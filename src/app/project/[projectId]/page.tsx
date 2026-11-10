@@ -2174,10 +2174,7 @@ export default function WorkspacePage() {
             <Rocket className="w-3.5 h-3.5" />
             <span>{translate("workspace.deploy.publish")}</span>
           </button>
-          <CreditsIndicator
-            refreshKey={isBuilding ? "running" : "idle"}
-            className="h-8 px-1.5 gap-1"
-          />
+          <CreditsIndicator refreshKey={isBuilding ? "running" : "idle"} />
           <button
             type="button"
             onClick={() => { setLeaveWorkspaceHref("/"); setLeaveWorkspaceOpen(true); }}

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { vcaasApi } from "@/lib/vcaas";
 
@@ -26,7 +27,7 @@ function fetchAvailableCredits(): Promise<number | null> {
 }
 
 /**
- * Compact available-credit indicator for dashboard and workspace headers.
+ * Available-credit indicator for dashboard and workspace headers.
  *
  * ⚠️ THE OLD COMPONENT RENDERED A HARDCODED `10`. There is now a real credit
  * account, so this component reads it from `GET /vcaas/credits` — the same
@@ -81,31 +82,33 @@ export function CreditsIndicator({ className, credits, refreshKey }: CreditsIndi
         : "Available credits";
 
   return (
-    <div
+    <Link
+      href="/credit-topup"
       data-testid="workspace-credits-indicator"
-      aria-label={`Credits: ${label}`}
-      title={title}
+      aria-label={`Credits: ${label}. View credit balance and top up.`}
+      title={`${title}. View credit balance and top up.`}
       className={cn(
-        "flex items-center gap-1.5 h-7 px-2 rounded-lg shrink-0 select-none",
-        "border border-[var(--clay-line)] ",
-        "bg-[var(--clay-sunken)]",
-        "text-foreground ",
-        "transition-colors",
+        "inline-flex h-11 min-w-[4.5rem] items-center justify-center gap-1.5 rounded-full px-2.5",
+        "border border-[var(--clay-line)] bg-card text-foreground shadow-[var(--clay-elev-1)]",
+        "shrink-0 whitespace-nowrap select-none clay-press outline-none",
+        "transition-[box-shadow,background-color,border-color] hover:border-[var(--clay-line-strong)] hover:shadow-[var(--clay-elev-2)]",
+        "active:shadow-[var(--clay-well-1)] focus-visible:shadow-[var(--clay-focus)]",
+        "sm:min-w-[5.5rem] sm:gap-2 sm:px-3",
         className
       )}
     >
       <Image
         src="/svg/credit.webp"
         alt=""
-        width={16}
-        height={16}
-        className="w-4 h-4 shrink-0 object-contain"
+        width={20}
+        height={20}
+        className="h-5 w-5 shrink-0 object-contain"
         priority
         unoptimized
       />
-      <span className="text-xs font-medium tabular-nums leading-none">
+      <span className="text-sm font-semibold tabular-nums leading-none">
         {label}
       </span>
-    </div>
+    </Link>
   );
 }

@@ -1014,7 +1014,7 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
             />
             <span className="font-semibold tracking-tight text-foreground text-sm">Mavly</span>
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-3">
             <CreditsIndicator />
             <AuthNav profile={profile} />
           </div>
