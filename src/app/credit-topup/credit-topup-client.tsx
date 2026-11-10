@@ -209,9 +209,9 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
                       <Image
                         src="/svg/credit.webp"
                         alt=""
-                        width={18}
-                        height={18}
-                        className="h-[18px] w-[18px] shrink-0 self-center object-contain"
+                        width={709}
+                        height={720}
+                        className="h-7 w-7 shrink-0 self-center object-contain"
                         unoptimized
                         aria-hidden="true"
                       />
@@ -270,9 +270,9 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
                   <Image
                     src="/svg/credit.webp"
                     alt=""
-                    width={18}
-                    height={18}
-                    className="h-[18px] w-[18px] shrink-0 object-contain"
+                    width={709}
+                    height={720}
+                    className="h-6 w-6 shrink-0 object-contain"
                     unoptimized
                     aria-hidden="true"
                   />
@@ -350,8 +350,8 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
               <Image
                 src="/svg/credit.webp"
                 alt=""
-                width={16}
-                height={16}
+                width={709}
+                height={720}
                 className="inline-block h-4 w-4 align-[-3px] object-contain"
                 unoptimized
                 aria-hidden="true"
@@ -372,8 +372,8 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
                 <Image
                   src="/svg/credit.webp"
                   alt=""
-                  width={16}
-                  height={16}
+                  width={709}
+                  height={720}
                   className="h-4 w-4 shrink-0 object-contain"
                   unoptimized
                   aria-hidden="true"

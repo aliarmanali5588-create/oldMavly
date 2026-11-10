@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import Image from "next/image";
-import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { vcaasApi } from "@/lib/vcaas";
 
@@ -82,33 +81,28 @@ export function CreditsIndicator({ className, credits, refreshKey }: CreditsIndi
         : "Available credits";
 
   return (
-    <Link
-      href="/credit-topup"
+    <div
+      role="status"
       data-testid="workspace-credits-indicator"
-      aria-label={`Credits: ${label}. View credit balance and top up.`}
-      title={`${title}. View credit balance and top up.`}
+      aria-label={`${title}: ${label}`}
+      title={title}
       className={cn(
-        "inline-flex h-11 min-w-[4.5rem] items-center justify-center gap-1.5 rounded-full px-2.5",
-        "border border-[var(--clay-line)] bg-card text-foreground shadow-[var(--clay-elev-1)]",
-        "shrink-0 whitespace-nowrap select-none clay-press outline-none",
-        "transition-[box-shadow,background-color,border-color] hover:border-[var(--clay-line-strong)] hover:shadow-[var(--clay-elev-2)]",
-        "active:shadow-[var(--clay-well-1)] focus-visible:shadow-[var(--clay-focus)]",
-        "sm:min-w-[5.5rem] sm:gap-2 sm:px-3",
+        "inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap text-foreground",
         className
       )}
     >
       <Image
         src="/svg/credit.webp"
         alt=""
-        width={20}
-        height={20}
-        className="h-5 w-5 shrink-0 object-contain"
+        width={709}
+        height={720}
+        className="h-9 w-9 shrink-0 object-contain"
         priority
         unoptimized
       />
       <span className="text-sm font-semibold tabular-nums leading-none">
         {label}
       </span>
-    </Link>
+    </div>
   );
 }

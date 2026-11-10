@@ -148,9 +148,9 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
               <Image
                 src="/svg/credit.webp"
                 alt=""
-                width={16}
-                height={16}
-                className="h-4 w-4 shrink-0 object-contain"
+                width={709}
+                height={720}
+                className="h-6 w-6 shrink-0 object-contain"
                 unoptimized
                 aria-hidden="true"
               />

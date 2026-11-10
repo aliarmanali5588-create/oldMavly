@@ -1025,24 +1025,13 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
         {/* Hero prompt */}
         <div className="mb-10">
           <div className="w-full max-w-3xl mx-auto">
-            <div className="text-center mb-6">
-              <div className="w-14 h-14 rounded-2xl mx-auto mb-4 shadow-[var(--clay-elev-2)] overflow-hidden flex items-center justify-center p-1 bg-card border border-[var(--clay-line)]">
-                <Image
-                  src="/applogo/applogo.png"
-                  alt="Mavly Logo"
-                  width={56}
-                  height={56}
-                  className="w-full h-full object-contain"
-                  priority
-                  referrerPolicy="no-referrer"
-                />
-              </div>
+            <div className="text-center mb-5">
               <h1 className="break-words text-center text-[2rem] font-bold leading-[1.12] tracking-tight text-foreground sm:text-[2.5rem] lg:text-[3.25rem]">
                 What do you want to build{headingName ? `, ${headingName}` : ""}?
               </h1>
-              <p className="text-muted-foreground max-w-md mx-auto mt-2 text-sm">Describe your app and AI will build it in minutes.</p>
+              <p className="text-muted-foreground max-w-md mx-auto mt-3 text-sm">Describe your app and AI will build it in minutes.</p>
             </div>
-            <div className="mb-2 px-4 sm:px-5">
+            <div className="mb-3 px-4 sm:px-5">
               <div role="group" aria-label="Project type" className="inline-flex max-w-full gap-1 rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] p-1 shadow-[var(--clay-well-2)]">
                 <button
                   type="button"
