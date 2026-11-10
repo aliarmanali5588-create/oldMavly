@@ -159,16 +159,17 @@ import {
   wireDeploymentStatus,
 } from "@/lib/deployments/service";
 import {
-  isAwsFrontendHostingProject,
-  readAwsFrontendHostingConfig,
-} from "@/lib/aws/config";
-import {
   disableFullstackProject,
   fullstackDeployableSnapshots,
   fullstackDeploymentHistory,
   isFullstackFailure,
   rollbackFullstackProject,
 } from "@/lib/deployments/fullstack";
+import {
+  isRailwayProjectRow,
+  rollbackRailwayProject,
+  unpublishRailwayProject,
+} from "@/lib/hosting/customer-hosting/service";
 import { toWorkflowView } from "@/lib/orchestration/engine";
 import {
   cancelOwnedWorkflow,
@@ -1302,22 +1303,11 @@ async function deleteProjectResponse(userId: string, projectId: string): Promise
   if (isDeploymentStoreFailure(deployment)) {
     return fail(500, "UNKNOWN", "Could not check the project's hosting state before deletion.");
   }
-  if (deployment.data?.provider === "aws") {
-    if (deployment.data.status !== "unpublished") {
-      const unpublished = await unpublishProject(userId, projectId);
-      if (isDeploymentServiceFailure(unpublished)) {
-        return fail(unpublished.status, unpublished.code, unpublished.error);
-      }
-      if (unpublished.data.status !== "unpublished") {
-        return fail(
-          409,
-          "VALIDATION",
-          "The AWS site is still being unpublished. Wait for that operation to finish before deleting the project.",
-        );
-      }
-    }
-  }
-
+  /**
+   * A retired `aws` row owns no remote resource any more: the Mavly runtime no
+   * longer serves that host, so deletion needs no provider call. Every other
+   * provider keeps its existing deletion behaviour.
+   */
   const deleted = await deleteProject(userId, projectId);
   if (isStoreFailure(deleted)) return fail(500, "UNKNOWN", "Could not delete this project.");
   return ok({ deleted: true });
@@ -1328,24 +1318,6 @@ async function deployResponse(
   projectId: string,
   body: unknown,
 ): Promise<NextResponse> {
-  const deployment = await getDeploymentRow(projectId);
-  if (isDeploymentStoreFailure(deployment)) {
-    return fail(500, "UNKNOWN", "Could not load the deployment status.");
-  }
-  const awsConfig = readAwsFrontendHostingConfig();
-  const awsRouteAllowed =
-    deployment.data?.provider === "aws" ||
-    (awsConfig.enabled &&
-      awsConfig.problem === null &&
-      isAwsFrontendHostingProject(projectId));
-  if (!awsRouteAllowed) {
-    return fail(
-      503,
-      "BACKEND_NOT_CONFIGURED",
-      "Customer-app publishing is unavailable for this project. No deployment provider is configured.",
-    );
-  }
-
   const record = recordOf(body);
   const result = await publishProject(userId, projectId, {
     snapshotId: stringOf(record.snapshotId),
@@ -1750,17 +1722,6 @@ async function androidBuildActionResponse(
 }
 
 async function unpublishResponse(userId: string, projectId: string): Promise<NextResponse> {
-  const deployment = await getDeploymentRow(projectId);
-  if (isDeploymentStoreFailure(deployment)) {
-    return fail(500, "UNKNOWN", "Could not load the deployment status.");
-  }
-  if (deployment.data?.provider !== "aws") {
-    return fail(
-      503,
-      "BACKEND_NOT_CONFIGURED",
-      "Mavly does not manage unpublishing for this deployment provider.",
-    );
-  }
   const result = await unpublishProject(userId, projectId);
   if (isDeploymentServiceFailure(result)) {
     return fail(result.status, result.code, result.error);
@@ -1769,24 +1730,6 @@ async function unpublishResponse(userId: string, projectId: string): Promise<Nex
 }
 
 async function deploymentStatusResponse(userId: string, projectId: string): Promise<NextResponse> {
-  const deployment = await getDeploymentRow(projectId);
-  if (isDeploymentStoreFailure(deployment)) {
-    return fail(500, "UNKNOWN", "Could not load the deployment status.");
-  }
-  const awsConfig = readAwsFrontendHostingConfig();
-  const awsRouteAllowed =
-    deployment.data?.provider === "aws" ||
-    (awsConfig.enabled &&
-      awsConfig.problem === null &&
-      isAwsFrontendHostingProject(projectId));
-  if (!awsRouteAllowed) {
-    return fail(
-      503,
-      "BACKEND_NOT_CONFIGURED",
-      "Customer-app deployment status is unavailable for this project.",
-    );
-  }
-
   const result = await getProjectDeploymentStatus(userId, projectId);
   if (isDeploymentServiceFailure(result)) {
     return fail(result.status, result.code, result.error);
@@ -1955,12 +1898,33 @@ async function rollbackResponse(
   projectId: string,
   body: unknown,
 ): Promise<NextResponse> {
+  /**
+   * A Railway row rolls back to its previously deployed commit-bound
+   * deployment. Provider targeting comes from the stored row, never the body.
+   */
+  if (await isRailwayProjectRow(projectId)) {
+    const railway = await rollbackRailwayProject(projectId);
+    if (railway) {
+      if (railway.ok === false) return fail(railway.status, railway.code, railway.error);
+      return ok(railway.data);
+    }
+  }
+
   const result = await rollbackFullstackProject(userId, projectId, body);
   if (isFullstackFailure(result)) return fullstackFailureResponse(result);
   return ok(result.data);
 }
 
 async function disableResponse(userId: string, projectId: string): Promise<NextResponse> {
+  /** A Railway takedown is the same contract as a Railway unpublish. */
+  if (await isRailwayProjectRow(projectId)) {
+    const railway = await unpublishRailwayProject(projectId);
+    if (railway) {
+      if (railway.ok === false) return fail(railway.status, railway.code, railway.error);
+      return ok(railway.data);
+    }
+  }
+
   const result = await disableFullstackProject(userId, projectId);
   if (isFullstackFailure(result)) return fullstackFailureResponse(result);
   return ok(result.data);

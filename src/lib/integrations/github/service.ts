@@ -44,6 +44,7 @@ import {
   type GithubUpstreamError,
   type GithubUserInstallation,
 } from "./oauth";
+import { deploymentRepositoryName } from "@/lib/hosting/customer-hosting/naming";
 import {
   applyFilePolicy,
   isExcludedPath,
@@ -427,6 +428,135 @@ async function diagnoseRepositoryCreationDenial(
  * first real push, and that push verifies the ref with GitHub before reporting
  * success.
  */
+/**
+ * ═══ THE DEPLOYMENT SOURCE REPOSITORY ═══════════════════════════════════════
+ *
+ * Every customer app that is hosted on Railway is deployed from its OWN private
+ * GitHub repository, created by this GitHub App in the owner's account.
+ *
+ * Why the owner's account instead of a Mavly organization: a Mavly App user
+ * token can create repositories only for the user it acts as (`POST /user/repos`).
+ * Creating under an organization requires the installation token of an App
+ * installed on that organization. Using the user's own private repository keeps
+ * each customer's source in a namespace only that customer and Mavly's token can
+ * read, and needs no shared organization credential.
+ *
+ * ⚠️ EXTERNAL PREREQUISITE. Railway deploys from a repository only when the
+ * Railway GitHub App is installed on that repository's owner; Mavly cannot
+ * install it. The caller surfaces Railway's refusal as an actionable error
+ * instead of claiming a deployment.
+ *
+ * The repository is append-only in practice: each publish is a normal commit on
+ * `main`, and the deployment is bound to that exact commit SHA.
+ */
+export interface DeploymentRepositorySource {
+  owner: string;
+  repo: string;
+  fullName: string;
+  branch: string;
+  commitSha: string;
+  unchanged: boolean;
+}
+
+export async function ensureDeploymentRepositorySource(
+  input: {
+    userId: string;
+    projectId: string;
+    commitMessage: string;
+  },
+  config: GithubIntegrationConfig,
+): Promise<GithubServiceResult<DeploymentRepositorySource>> {
+  const token = await resolveToken(input.userId, config);
+  if (isGithubServiceFailure(token)) {
+    return { ok: false, code: token.code, upstream: token.upstream };
+  }
+
+  const viewer = await getViewer(token.data);
+  if (isGithubFailure(viewer)) return { ok: false, code: viewer.code };
+  const owner = viewer.data.login;
+
+  const repo = deploymentRepositoryName(input.projectId);
+  let empty = false;
+
+  const state = await getRepositoryState(token.data, owner, repo);
+  if (isGithubFailure(state)) {
+    if (state.code !== "github_not_found") {
+      return { ok: false, code: state.code, upstream: state.upstream };
+    }
+    const created = await createRepository(token.data, {
+      name: repo,
+      private: true,
+      description: `Mavly deployment source for project ${input.projectId}`,
+    });
+    if (isGithubFailure(created)) {
+      return { ok: false, code: created.code, upstream: created.upstream };
+    }
+    if (created.data.private !== true) {
+      // Never deploy from a repository that turned out to be public.
+      return { ok: false, code: "github_failed" };
+    }
+    empty = true;
+  } else {
+    empty = state.data.empty;
+  }
+
+  const files = await listFiles(input.projectId);
+  if (isStoreFailure(files)) return { ok: false, code: "store_unavailable" };
+
+  const policy = applyFilePolicy(
+    files.data.map((file) => ({ path: file.path, content: file.content })),
+  );
+  if (policy.excluded.some((file) => file.reason === TOO_MANY_FILES_REASON)) {
+    return { ok: false, code: "github_too_many_files" };
+  }
+  if (policy.included.length === 0) return { ok: false, code: "github_failed" };
+
+  /**
+   * Mirror the repository: paths Mavly pushed in an earlier commit and no longer
+   * has are removed. Only safe project paths are eligible, and a path that still
+   * exists in the project is never deleted.
+   */
+  let deletePaths: string[] = [];
+  if (!empty) {
+    const head = await getBranchHead(token.data, owner, repo, "main");
+    if (isGithubFailure(head)) return { ok: false, code: head.code };
+    if (head.data) {
+      const tree = await readTree(token.data, owner, repo, head.data.treeSha);
+      if (isGithubFailure(tree)) return { ok: false, code: tree.code };
+      const current = new Set(policy.included.map((file) => file.path));
+      deletePaths = tree.data
+        .map((entry) => entry.path)
+        .filter((path) => isSafeProjectPath(path) && !current.has(path));
+    }
+  }
+
+  const pushed = await pushSource({
+    accessToken: token.data,
+    owner,
+    repo,
+    branch: "main",
+    files: policy.included,
+    message: input.commitMessage.slice(0, 500),
+    deletePaths,
+    createInitialBranch: empty,
+  });
+  if (isPushSourceFailure(pushed)) {
+    return { ok: false, code: pushed.code };
+  }
+
+  return {
+    ok: true,
+    data: {
+      owner,
+      repo,
+      fullName: `${owner}/${repo}`,
+      branch: "main",
+      commitSha: pushed.data.commitSha,
+      unchanged: pushed.data.unchanged,
+    },
+  };
+}
+
 export async function createRepositoryAndConnect(
   input: CreateRepositoryConnectionInput,
   config: GithubIntegrationConfig,

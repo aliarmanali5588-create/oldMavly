@@ -5,8 +5,28 @@ import Image from "next/image";
 import { cn } from "@/lib/utils";
 import { vcaasApi } from "@/lib/vcaas";
 
+// The desktop and mobile workspace headers mount together; share their balance read.
+let inFlightCreditsRequest: Promise<number | null> | null = null;
+
+function fetchAvailableCredits(): Promise<number | null> {
+  if (!inFlightCreditsRequest) {
+    inFlightCreditsRequest = vcaasApi
+      .credits()
+      .then((result) => {
+        const available = result.ok ? result.data?.available : null;
+        return result.ok && result.data?.enabled && typeof available === "number"
+          ? available
+          : null;
+      })
+      .finally(() => {
+        inFlightCreditsRequest = null;
+      });
+  }
+  return inFlightCreditsRequest;
+}
+
 /**
- * Compact available-credit indicator for the workspace navigation bar.
+ * Compact available-credit indicator for dashboard and workspace headers.
  *
  * ⚠️ THE OLD COMPONENT RENDERED A HARDCODED `10`. There is now a real credit
  * account, so this component reads it from `GET /vcaas/credits` — the same
@@ -37,14 +57,10 @@ export function CreditsIndicator({ className, credits, refreshKey }: CreditsIndi
     let active = true;
     setAccountCredits(undefined);
 
-    vcaasApi
-      .credits()
+    fetchAvailableCredits()
       .then((result) => {
         if (!active) return;
-        const available = result.ok ? result.data?.available : null;
-        setAccountCredits(
-          result.ok && result.data?.enabled && typeof available === "number" ? available : null,
-        );
+        setAccountCredits(result);
       })
       .catch(() => {
         if (active) setAccountCredits(null);
@@ -79,11 +95,11 @@ export function CreditsIndicator({ className, credits, refreshKey }: CreditsIndi
       )}
     >
       <Image
-        src="/svg/credit.svg"
+        src="/svg/credit.webp"
         alt=""
         width={16}
         height={16}
-        className="w-4 h-4 shrink-0 object-contain dark:invert"
+        className="w-4 h-4 shrink-0 object-contain"
         priority
         unoptimized
       />

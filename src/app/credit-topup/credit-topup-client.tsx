@@ -206,6 +206,15 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
                       <span className="text-3xl font-black text-foreground tracking-tight">
                         {pkg.credits.toLocaleString("en-IN")}
                       </span>
+                      <Image
+                        src="/svg/credit.webp"
+                        alt=""
+                        width={18}
+                        height={18}
+                        className="h-[18px] w-[18px] shrink-0 self-center object-contain"
+                        unoptimized
+                        aria-hidden="true"
+                      />
                       <span className="text-xs font-semibold text-muted-foreground">
                         credits
                       </span>
@@ -254,10 +263,19 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
               <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
                 Current Package Selection
               </span>
-              <h3 className="text-2xl font-black text-foreground tracking-tight flex items-center gap-2">
+              <h3 className="text-2xl font-black text-foreground tracking-tight flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span>{selectedPackage.name}</span>
                 <span className="text-base font-normal text-muted-foreground">·</span>
-                <span className="text-xl font-bold text-foreground">
+                <span className="inline-flex items-center gap-1.5 text-xl font-bold text-foreground">
+                  <Image
+                    src="/svg/credit.webp"
+                    alt=""
+                    width={18}
+                    height={18}
+                    className="h-[18px] w-[18px] shrink-0 object-contain"
+                    unoptimized
+                    aria-hidden="true"
+                  />
                   {selectedPackage.credits.toLocaleString("en-IN")} Credits
                 </span>
               </h3>
@@ -328,7 +346,17 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
               Payment Gateway Offline
             </DialogTitle>
             <DialogDescription className="text-xs sm:text-sm text-muted-foreground leading-relaxed pt-2">
-              Automated payment processing for <strong className="text-foreground">{selectedPackage.name}</strong> ({selectedPackage.credits.toLocaleString("en-IN")} Credits) is not configured in this environment.
+              Automated payment processing for <strong className="text-foreground">{selectedPackage.name}</strong> (
+              <Image
+                src="/svg/credit.webp"
+                alt=""
+                width={16}
+                height={16}
+                className="inline-block h-4 w-4 align-[-3px] object-contain"
+                unoptimized
+                aria-hidden="true"
+              />{" "}
+              {selectedPackage.credits.toLocaleString("en-IN")} Credits) is not configured in this environment.
               No charges have been made, and credits cannot be granted without verified payment confirmation.
             </DialogDescription>
           </DialogHeader>
@@ -340,7 +368,18 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
             </div>
             <div className="flex justify-between font-medium">
               <span>Credits:</span>
-              <span>{selectedPackage.credits.toLocaleString("en-IN")}</span>
+              <span className="inline-flex items-center gap-1.5">
+                <Image
+                  src="/svg/credit.webp"
+                  alt=""
+                  width={16}
+                  height={16}
+                  className="h-4 w-4 shrink-0 object-contain"
+                  unoptimized
+                  aria-hidden="true"
+                />
+                {selectedPackage.credits.toLocaleString("en-IN")}
+              </span>
             </div>
             <div className="flex justify-between font-medium">
               <span>Provisional Price:</span>

@@ -47,9 +47,9 @@ audits listed at the end of this file; it is not a runtime dependency.
 | Preview | Sandboxed static `preview.html`, or an imported static `index.html` / `public/index.html` with local assets |
 | Supabase account connection | OAuth with PKCE, encrypted server-side tokens, organization/project discovery and one selected project |
 | Figma design reference | Personal access token validated with Figma, encrypted per project, and a bounded design summary injected into generation |
-| Customer publishing | Retired; no deployment provider is configured. Publish, unpublish, and deployment-status actions fail closed with `BACKEND_NOT_CONFIGURED` and do not claim a live deployment or success. Source editing, static preview, source export, generation, and restore points remain available. Historical deployment rows and migrations are preserved rather than destructively rewritten. |
+| Customer publishing | Provider-dependent. The workspace publishes to the provider the deployment is configured for: **Railway** (explicit project cohort, private GitHub source repository, Cloudflare hostname), Mavly's shared tenant runtime, or the preserved legacy Vercel path. When none is configured the action fails closed with `BACKEND_NOT_CONFIGURED` and never claims a live deployment. Historical deployment rows and migrations are preserved. |
 | Shared tenant hosting (opt-in, off by default) | Immutable published versions stored in Supabase and served at `<project-id>.mavly.xyz` by Mavly's own tenant runtime. Enabled per project cohort with `MAVLY_HOSTING_MODE=shared` + `MAVLY_SHARED_HOSTING_PROJECTS`; the legacy Vercel path remains the default. See [`MAVLY_SHARED_HOSTING.md`](MAVLY_SHARED_HOSTING.md). |
-| Durable generation worker (Render preserved, current fallback; AWS worker adapter added) | The Render Background Worker implementation remains in place as a preserved fallback and future reactivation target, but it is intentionally disabled while AWS hosts Mavly's active background workers. The existing `project_runs` queue, claims, leases, retries, recovery and safeguards remain unchanged. A minimal AWS worker adapter is provided at [`workers/aws-generation-worker.ts`](workers/aws-generation-worker.ts), and the AWS deployment runbook is at [`docs/runbooks/aws-generation-worker.md`](docs/runbooks/aws-generation-worker.md). Local development and Vercel previews keep the inline `after()` path. The root `render.yaml` and render worker files remain available for future reactivation without deletion. See [`docs/runbooks/render-generation-worker.md`](docs/runbooks/render-generation-worker.md). |
+| Durable generation worker | A **bounded Vercel Cron** invocation (`GET /api/internal/generation-worker/tick`, every minute) consumes the durable `project_runs` queue with `FOR UPDATE SKIP LOCKED`, a 420 s fenced lease and verified checkpoints. One tick claims one job and runs inside the pipeline's 240 s budget (route limit 300 s); an unfinished run returns to `retry_wait` with its checkpoints and the next tick resumes it. There is **no AWS worker and no Render worker**: AWS, Render and the Cloudflare scheduler were removed. Local development and Vercel previews keep the inline `after()` path. See [`docs/runbooks/generation-worker.md`](docs/runbooks/generation-worker.md) and [`docs/ENVIRONMENT_VARIABLES.md`](docs/ENVIRONMENT_VARIABLES.md). |
 | Verification sandbox (opt-in, off by default) | Worker-dispatched runs enqueue one durable verification for their completed run and immutable snapshot. A later worker tick installs and builds the project's source in a Vercel Sandbox microVM, starts the validated `next start` on `127.0.0.1`, and requests `/` from inside the sandbox. `passed` requires the build to exit `0`, the runtime to start and the local health response to be `2xx`/`3xx`; a build-only success is never `passed`. Unsupported formats return `unsupported_runtime`. Detached stages span ticks, every terminal path destroys the sandbox, and cleanup failure never overwrites the outcome. An optional bounded AI repair (default 1, hard cap 2) may create one new immutable snapshot after a source-level `build_failed`/`runtime_start_failed`/`health_check_failed`, then rebuild and recheck. Preview remains unavailable: no public provider URL is stored or returned. Requires `MAVLY_VERIFICATION_SANDBOX_ENABLED`, `MAVLY_VERIFICATION_SANDBOX_PROJECTS`, Vercel provider credentials, migrations `17` then `19`, and a human-run `npm install` for `@vercel/sandbox`. No generated code runs on a Mavly host. See [`docs/architecture/phase-4-runtime-verification.md`](docs/architecture/phase-4-runtime-verification.md). |
 | `/api/config` | `200 { "ok": true, "data": { "configured": false } }` |
 | Visual shell | Dashboard, workspace, chat, composer, dialogs and preview frame render |
@@ -76,9 +76,9 @@ edits do not have a local implementation. Credit accounting exists only as the o
 off-by-default generation foundation above; it has no funding flow, pricing engine or
 billing integration. The workspace has no mobile-app management or runtime-log viewer;
 Android source generation and its isolated debug builds remain, but generated apps are
-never run on a Mavly host. The durable generation worker has a Render Background Worker
-Blueprint; until it is deployed and observed, worker-dispatched runs stay queued. Disable
-the retained Cloudflare Cron trigger before enabling the Render poller. The
+never run on a Mavly host. The durable generation worker is invoked by Vercel Cron; if the
+cron schedule or `CRON_SECRET` is missing, worker-dispatched runs stay queued and the tick
+route answers 401 rather than running unauthenticated. The
 verification sandbox is
 implemented but off by default, applies only to worker-dispatched runs, and its `passed`
 status means the production build exited `0`, the validated runtime started, and a
@@ -125,9 +125,12 @@ browser ── src/lib/vcaas.ts (client catalog, same-origin only)
    │      └── src/lib/deployments/*      opt-in publish/unpublish orchestration
    │             ├── store.ts            project_deployments (RLS)
    │             └── service.ts → src/lib/vercel/provider.ts → api.vercel.com
-   ├── Render Background Worker    continuous Node process → service-role worker tick
-   │      ├── workers/render-generation-worker.ts → src/lib/generation/worker.ts
-   │      └── run-agent → OpenRouter + durable checkpoints
+   ├── Vercel Cron (every minute)  bounded service-role worker tick
+   │      └── /api/internal/generation-worker/tick → src/lib/generation/worker.ts
+   │             └── run-agent → OpenRouter + durable checkpoints
+   ├── Railway (customer only)     private GitHub repo → customer service + domain
+   │      └── src/lib/hosting/customer-hosting/service.ts → api.railway.com
+   ├── Cloudflare DNS              CNAME + Railway verification TXT for mavly.xyz
    ├── /api/vcaas/source-code/{id} auth + ownership → generated ZIP
    ├── /api/preview/{id}/…         auth + ownership → sandboxed static site
    ├── /api/vcaas/upload|env|git-diff
@@ -145,21 +148,24 @@ browser ── src/lib/vcaas.ts (client catalog, same-origin only)
   through RLS.
 - **Generation:** `POST …/agent/start` atomically admits one run per project (and bounded
   per-user/global concurrency) through `create_generation_job`. Production admissions use
-  `dispatch_mode = 'worker'`; the Render Background Worker repeatedly invokes the existing
-  worker tick, adding a fenced lease, heartbeat renewal, expired-lease recovery, bounded
-  retries and dead letters while reusing the same generator and checkpoints. Local
-  development and Vercel previews retain the inline `after()` path. A truncated response is
-  never written; a failed/interrupted run can be resumed from its verified checkpoints
-  with `POST …/agent/resume`, and `POST …/agent/stop` cooperatively cancels it. See
+  `dispatch_mode = 'worker'`; Vercel Cron invokes the existing worker tick once a minute,
+  adding a fenced lease, heartbeat renewal, expired-lease recovery, bounded retries and dead
+  letters while reusing the same generator and checkpoints. Each tick is bounded; checkpoint
+  resume makes a multi-tick run safe. Local development and Vercel previews retain the
+  inline `after()` path. A truncated response is never written; a failed/interrupted run can
+  be resumed from its verified checkpoints with `POST …/agent/resume`, and
+  `POST …/agent/stop` cooperatively cancels it. See
   [Generation reliability](#generation-reliability) and the
-  [worker runbook](docs/runbooks/render-generation-worker.md).
-- **Publishing:** retired. The workspace does not expose a customer publish action, and
-  the deployment API returns `503 BACKEND_NOT_CONFIGURED` without creating a provider
-  deployment, changing a live URL, or reporting success. Source editing, static preview,
-  source export, generation, and restore points remain unchanged.
-- **Unpublishing:** unavailable until a replacement deployment provider is implemented.
-  The retired path does not call Vercel or claim that an external deployment was removed;
-  historical deployment rows and migrations are preserved.
+  [worker runbook](docs/runbooks/generation-worker.md).
+- **Publishing:** the workspace exposes one publish action whose provider is decided
+  server-side. A project in the explicit Railway cohort is deployed from its own private
+  GitHub repository to Railway and exposed at `<project-id>.mavly.xyz` through Cloudflare;
+  a shared-hosting project is published as an immutable version; a legacy Vercel row keeps
+  its path. With no provider configured the API returns `503 BACKEND_NOT_CONFIGURED`
+  without creating anything or reporting success.
+- **Unpublishing:** removes the public hostname for the provider that owns the row. A
+  Railway takedown deletes the Railway custom domain and the Cloudflare records but never
+  the customer's repository or source. Historical rows and migrations are preserved.
 - **Verification (opt-in):** after a worker-dispatched run completes, one verification row
   is enqueued for its immutable snapshot. A later worker tick re-validates the snapshot,
   uploads a manifest-validated copy into a Vercel Sandbox microVM with restricted egress,
@@ -218,10 +224,10 @@ The invariants are:
 
 **The inline path has no autonomous worker.** `after()` is opportunistic and a serverless
 instance can be terminated after the response. Production admissions use the durable queue
-and Render Background Worker (`docs/runbooks/render-generation-worker.md`), which executes
+and Vercel Cron worker (`docs/runbooks/generation-worker.md`), which executes
 under a lease and recovers crashed jobs. Do not claim automatic processing is operational
-until the Render runtime has passed an isolated startup check and repeated worker ticks
-have been observed. The service-role key remains server-only in both the app and worker.
+until the deployed cron schedule has produced repeated successful ticks in production.
+The service-role key remains server-only in both the app and the tick.
 
 ### Metric definitions
 
@@ -324,8 +330,8 @@ Only the two `NEXT_PUBLIC_SUPABASE_*` values and `NEXT_PUBLIC_APP_URL` are publi
 `SUPABASE_SERVICE_ROLE_KEY` is server-only: never prefix it with `NEXT_PUBLIC_`, never
 commit them, and configure usage/spend limits in your OpenRouter account as
 appropriate. The service-role key is used by the durable worker and is confined to
-`src/lib/supabase/worker.ts`, the worker orchestrator, the Render worker entrypoint
-and the verification tick it invokes. Sandbox provider credentials
+`src/lib/supabase/worker.ts`, the worker orchestrator, the cron tick route and the
+verification tick it invokes. Sandbox provider credentials
 are used only by the server-side adapter and are never uploaded into a sandbox. OpenRouter
 generation is billed to your OpenRouter account; confirm the current price for
 `deepseek/deepseek-v4.1-flash` and your account's credit and rate limits. The project-secrets key must not be stored in the database:

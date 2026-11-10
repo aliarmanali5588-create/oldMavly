@@ -181,6 +181,13 @@ announcement banner: it extends the existing `admin_settings` registry with the
 plain-text `announcements.message`, adds an atomic admin-only enabled/message write
 RPC with audit logging, and adds the anonymous read-only banner RPC. It creates no
 new announcement table and fails closed on invalid or empty enabled messages.
+Apply `56_customer_railway_hosting.sql` after 53 before enabling Railway customer
+hosting: it adds the Railway project/service/environment/deployment ids, the private
+source repository and commit SHA, the custom-domain/DNS/certificate state and the
+`railway` provider value to `project_deployments`. It is additive and nullable, and
+it also drops the legacy `vercel_project_name` NOT NULL so a Railway row can exist
+without pretending to be a Vercel project. It stores no credential and no customer
+data. Without it, a Railway publish fails to persist and is never reported as live.
 Project-secret encryption also
 requires the server-only `MAVLY_PROJECT_SECRETS_ENCRYPTION_KEY` (32 random bytes,
 base64-encoded); without it create/update fail closed. `npm test` covers the pure
@@ -302,10 +309,23 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   request reports the exact capability. No build row, log or artifact is fabricated. See
   `docs/architecture/phase-9-android.md`, `docs/runbooks/android.md` and
   `infra/android-build/README.md`.
-- **Customer Vercel publishing is retired** and is not a builder backend. The workspace
-  does not expose a publish action, and deployment routes fail closed instead of calling
-  Vercel or reporting success. Historical deployment rows and migrations are preserved;
-  no production database mutation or external takedown is performed by this removal.
+- **Customer hosting on Railway is implemented for an explicit cohort.** Mavly's
+  platform (Vercel + Supabase) never runs customer compute. A project in
+  `MAVLY_RAILWAY_PROJECTS` is published by (a) creating/reusing a **private** GitHub
+  repository in the owner's account through the GitHub App, (b) committing the project's
+  source and taking GitHub's commit SHA, (c) creating a Railway project/environment/service
+  bound to that repository and deploying that **exact commit**, and (d) attaching
+  `<project>.mavly.xyz` plus a routing CNAME and Railway's `_railway-verify` TXT record in
+  Cloudflare. A hostname is `success` only when Railway reports the deployment `SUCCESS`,
+  every DNS record `VALID` and the certificate `ISSUED`; otherwise it stays `deploying`
+  with the provider's own state and no URL. Rollback uses the stored previous deployment
+  id. Unpublish removes the Railway custom domain and the two Mavly-owned Cloudflare
+  records and never the repository or source. **Two prerequisites Mavly cannot satisfy
+  itself:** the Railway GitHub App must be installed on the repository owner, and the
+  GitHub App needs `Administration: read and write` to create the private repository.
+  Either failure is reported, never disguised as a deployment. The legacy per-project
+  Vercel path and Phase 5 full-stack hosting remain preserved but off by default; no
+  publish path falls back to them silently.
 - **Shared tenant hosting is implemented but off by default** (`MAVLY_HOSTING_MODE=shared`
   plus an explicit `MAVLY_SHARED_HOSTING_PROJECTS` cohort). A shared publish stores an
   immutable version in `project_published_versions` / `project_published_files`, then
@@ -356,12 +376,18 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   and Android generation admissions use `dispatch_mode = 'worker'`; there is no worker
   enable flag, shared worker secret, project allowlist or public invocation route. Local
   development and Vercel previews retain the inline `after()` path. The app admission path
-  and Render Background Worker require only the existing server-side
-  `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL` and `OPENROUTER_API_KEY`. AWS
-  EC2 is the designated production worker host through
-  `workers/aws-generation-worker.ts`; it polls the existing worker engine. The preserved
-  Render entry point and `render.yaml` are disabled with
-  `MAVLY_RENDER_WORKER_DISABLED=true` and remain a future fallback. The worker recovers
+  and the cron tick require only the existing server-side `SUPABASE_SERVICE_ROLE_KEY`,
+  `NEXT_PUBLIC_SUPABASE_URL` and `OPENROUTER_API_KEY`, plus `CRON_SECRET` for the tick.
+  **MAVLY HAS NO AWS DEPENDENCY AND NO RENDER DEPENDENCY.** There is no EC2 host, no S3
+  publisher, no CloudFront distribution, no `MAVLY_AWS_*` variable, no Render Blueprint and
+  no Cloudflare scheduler; `workers/`, `render.yaml`, `wrangler.jsonc`, `src/lib/aws/*` and
+  the AWS SDK dependencies were deleted. The queue is consumed by a **bounded Vercel Cron
+  invocation**: `vercel.json` calls `GET /api/internal/generation-worker/tick` every minute,
+  the route authenticates with a constant-time `CRON_SECRET` check, and one invocation
+  claims one job. The pipeline's own budget is 240 s (route limit 300 s) and every batch is
+  checkpointed, so a run that cannot finish returns to `retry_wait` and the next tick
+  resumes the remaining paths. There is no long-lived process and no public unauthenticated
+  invocation route. The worker recovers
   expired leases, claims one ready job with `FOR UPDATE SKIP LOCKED`, re-verifies the owner
   with a service-role client, executes the unchanged generation pipeline under a 420 s
   fenced `lease_token`, and renews it every 120 s. Retries reuse only verified checkpoints
@@ -369,14 +395,11 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   Expired leases become retries or dead letters, never duplicates. Cancellation is persisted
   and fences the worker at safe checkpoints; a provider request already sent cannot be
   undone. **The service-role client is confined to `src/lib/supabase/worker.ts`, the worker
-  orchestrator and trusted worker entrypoints; the managed-backend provisioning service
+  orchestrator and trusted entrypoints; the managed-backend provisioning service
   only receives that client from the worker. RLS is unchanged, and the authenticated role's
-  UPDATE grant explicitly excludes all worker-owned columns.** The previous Cloudflare Cron
-  configuration is retained in `wrangler.jsonc` but its scheduler is disabled by
-  `MAVLY_CLOUDFLARE_WORKER_DISABLED=true`; remove its deployed trigger before AWS-only
-  production operation. Render is preserved but inactive; its reactivation instructions
-  are in `docs/runbooks/aws-generation-worker.md`. AWS deployment, runtime compatibility
-  and production behavior remain unverified. Do not raise the 2/user or 8/global admission caps to claim
+  UPDATE grant explicitly excludes all worker-owned columns.** Worker operation and pause
+  are documented in `docs/runbooks/generation-worker.md`. The cron tick has not been
+  exercised from this repository. Do not raise the 2/user or 8/global admission caps to claim
   support for 1,000 concurrent users.
   **An inline run that cannot finish can be handed to the worker (migration 36).** When an
   inline attempt reaches its terminal decision with a retryable failure and this deployment
@@ -777,11 +800,9 @@ browser ── src/lib/vcaas.ts (client catalog, same-origin only)
    │      └── src/lib/deployments/*      opt-in static publish/unpublish
    │             ├── store.ts            project_deployments (RLS)
    │             └── service.ts → src/lib/vercel/provider.ts → api.vercel.com
-   ├── AWS EC2 Background Worker    systemd Node process → service-role worker tick
-   │      ├── workers/aws-generation-worker.ts → src/lib/generation/worker.ts
-   │      └── run-agent → OpenRouter + durable checkpoints
-   ├── Render Background Worker    preserved, disabled future fallback
-   │      └── workers/render-generation-worker.ts → src/lib/generation/worker.ts
+   ├── Platform Worker (non-AWS)   long-lived Node process → service-role worker tick
+   │      └── /api/internal/generation-worker/tick → src/lib/generation/worker.ts
+   │             └── run-agent → OpenRouter + durable checkpoints
    ├── /api/app/v1/apps/{id}/data|auth/*  public, project id + end-user session
    │      └── src/lib/app-data/gateway.ts → parameterized SQL → customer Neon database
    ├── /api/app/v1/payments/*      public, project API key (integrations:*) → Razorpay
@@ -820,10 +841,13 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `src/lib/generation/worker-config.ts` | Platform credential readiness and production/local admission dispatch mode. |
 | `src/lib/generation/verification.ts` | Claim parsing plus owner re-verification for the service-role worker. |
 | `src/lib/generation/worker.ts` | One bounded worker tick: preflight → recover → claim → verify → execute → renew. |
-| `workers/aws-generation-worker.ts`, `infra/aws-generation-worker/mavly-aws-worker.service` | AWS EC2 process entrypoint and systemd unit; reuses the existing queue worker. |
-| `workers/render-generation-worker.ts`, `render.yaml` | Preserved Render fallback; `MAVLY_RENDER_WORKER_DISABLED=true` prevents it from polling. |
-| `workers/generation-scheduler.ts`, `wrangler.jsonc` | Retained legacy Cloudflare Cron with `MAVLY_CLOUDFLARE_WORKER_DISABLED=true`; scheduler no-ops before a worker tick. |
-| `workers/register-node-ts-resolver.mjs`, `workers/node-ts-resolver.mjs` | Node resolver hook for native TypeScript execution and source `@/` aliases in the standalone worker process. |
+| `src/app/api/internal/generation-worker/tick/route.ts`, `vercel.json` | The generation worker: a Vercel Cron invocation every minute, authenticated by a constant-time `CRON_SECRET` check, bounded to 300 s around the 240 s generation budget. |
+| `src/lib/hosting/railway/` | Server-only Railway control plane (config, bounded GraphQL client, deploy/status/domain calls). Never injected into customer runtime. |
+| `src/lib/cloudflare/` | Server-only Cloudflare DNS writer for tenant CNAMEs, with an explicit zone allowlist. |
+| `src/lib/hosting/customer-hosting/service.ts` | Railway customer publish/status/unpublish/rollback: private GitHub source → immutable commit → Railway service → Cloudflare hostname, with readiness from provider DNS and certificate state. |
+| `src/lib/hosting/customer-hosting/naming.ts` | Pure server-derived repository, service and hostname names; no browser-supplied name is accepted. |
+| `src/lib/integrations/github/service.ts` | `ensureDeploymentRepositorySource`: creates the private per-project repository once, commits the project source, and returns GitHub's exact commit SHA. |
+| `supabase/migrations/56_customer_railway_hosting.sql` | Additive Railway/source/domain metadata on `project_deployments` and the `railway` provider value. |
 | `src/lib/supabase/worker.ts` | The confined service-role client factory (scheduled worker, credit accounting, and owner-checked Android artifact download only). |
 | `src/lib/observability/` | Correlation ids, structured generation events, redaction and reported-cost accounting. |
 | `src/lib/runtime/` | Generated-project runtime detection (App Router only), package-manifest validation, the bounded `next build` plan and the fixed loopback runtime start. |
@@ -857,9 +881,9 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `supabase/migrations/34_runtime_sandboxes.sql` | Runtime sandbox lifecycle table, active-session uniqueness, database transition table, owner-checked begin/update/stop RPCs, service-role expiry sweep, SELECT-only RLS and schema marker 34. Additive; apply after 33. |
 | `docs/architecture/phase-13-live-runtime-preview.md`, `docs/runbooks/runtime-sandbox.md` | Phase 13 design, authority, security model, residuals and the operator enable/smoke/rollback runbook. |
 | `supabase/migrations/16_durable_generation_worker.sql` | Queue columns/constraints/indexes, claim/lease/retry/recovery/resume RPCs, least-privilege grants and the worker schema marker. |
-| `docs/runbooks/aws-generation-worker.md` | AWS worker deployment, shutdown/rollback, Cloudflare deactivation and preserved Render fallback runbook. |
-| `docs/runbooks/render-generation-worker.md` | Historical Render worker operations; use only when deliberately reactivating the fallback. |
-| `docs/runbooks/generation-worker.md` | Historical Cloudflare Cron runbook; do not use for current deployment. |
+| `docs/ENVIRONMENT_VARIABLES.md` | Every active variable, the service that owns it, and the removed AWS/Totalum names. |
+| `docs/architecture/hosting-topology.md` | Railway/Cloudflare customer hosting, external prerequisites, resource governance and the manual acceptance checklist. |
+| `docs/runbooks/generation-worker.md` | The Vercel Cron worker runbook: schedule, `CRON_SECRET`, health checks, pause/drain, capacity and troubleshooting. |
 | `src/lib/ai/retry.ts` | Bounded exponential retry, jitter and `Retry-After` parsing. |
 | `src/lib/ai/budget.ts` | Pure run-deadline policy: finalization reserve, per-attempt planning from the time actually left, the minimum useful attempt, the capped reserve for work still queued (`reserveForPendingWork`) and the reserve that keeps every queued group's own minimum (`reserveForPendingFloors`). A batch group's minimum scales with its own estimated bytes (`batchAttemptFloorMs` / `batchGroupFloorFor` in `src/lib/ai/agent.ts`), so a single small file gets a usable window instead of the full-batch 60 s floor, and the one deadline is reserved for the groups that still need it rather than letting the first consume it. |
 | `docs/architecture/generation-reliability.md` | Static audit of the generation pipeline: which of the seven roles really execute, the budget/timeout and parse-recovery defects that were found and fixed, and what remains unverified (nothing was executed to produce it). |
@@ -991,7 +1015,8 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
    through the caller's RLS-scoped Supabase client. Missing and foreign rows must return
    the same non-enumerating 403. Lookup errors fail closed with 500.
 3. **No secret reaches the browser.** Only `NEXT_PUBLIC_SUPABASE_URL` and
-   `NEXT_PUBLIC_SUPABASE_ANON_KEY` are public. `OPENROUTER_API_KEY`
+   `NEXT_PUBLIC_SUPABASE_ANON_KEY` are public. `OPENROUTER_API_KEY`,
+   `RAILWAY_API_TOKEN`, `CLOUDFLARE_API_TOKEN`, `CRON_SECRET`
    (text generation and images), `VERCEL_API_TOKEN`,
    `VERCEL_OIDC_TOKEN`, `VERCEL_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`,
    `SUPABASE_SERVICE_ROLE_KEY`,

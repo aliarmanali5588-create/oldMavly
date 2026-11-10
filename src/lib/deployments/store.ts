@@ -21,9 +21,11 @@ export type MavlyDomainStatus = "pending" | "verified" | "error";
 /**
  * `vercel` — one per-project Vercel deployment (legacy, still supported);
  * `shared` — an immutable published version served by Mavly's tenant runtime;
- * `aws` — an immutable version published to private S3 and routed by CloudFront.
+ * `aws` — RETIRED legacy value. It is kept only so a historical row still
+ * parses; no AWS runtime code exists. Such a row is presented as an actionable
+ * error and its unpublish finalizes locally (the host is not served any more).
  */
-export type DeploymentProvider = "vercel" | "shared" | "aws";
+export type DeploymentProvider = "vercel" | "shared" | "aws" | "railway";
 
 export interface DeploymentRow {
   project_id: string;
@@ -41,6 +43,19 @@ export interface DeploymentRow {
   mavly_domain_checked_at: string | null;
   /** The published version the shared runtime may serve. NULL for legacy rows. */
   active_version_id?: string | null;
+  /** Railway customer hosting (provider = 'railway'). Nullable for legacy rows. */
+  railway_project_id?: string | null;
+  railway_service_id?: string | null;
+  railway_environment_id?: string | null;
+  railway_deployment_id?: string | null;
+  railway_previous_deployment_id?: string | null;
+  source_repository?: string | null;
+  source_branch?: string | null;
+  source_commit_sha?: string | null;
+  custom_domain_id?: string | null;
+  dns_target?: string | null;
+  dns_status?: string | null;
+  certificate_status?: string | null;
   created_at: string;
   updated_at: string;
   last_published_at: string | null;
@@ -69,7 +84,7 @@ export function isDeploymentStoreFailure<T>(
   return result.ok === false;
 }
 
-const SELECT = "project_id,provider,vercel_project_id,vercel_project_name,vercel_deployment_id,status,url,error_code,error_message,mavly_hostname,mavly_domain_status,mavly_domain_error,mavly_domain_checked_at,active_version_id,created_at,updated_at,last_published_at,last_unpublished_at";
+const SELECT = "project_id,provider,vercel_project_id,vercel_project_name,vercel_deployment_id,status,url,error_code,error_message,mavly_hostname,mavly_domain_status,mavly_domain_error,mavly_domain_checked_at,active_version_id,railway_project_id,railway_service_id,railway_environment_id,railway_deployment_id,railway_previous_deployment_id,source_repository,source_branch,source_commit_sha,custom_domain_id,dns_target,dns_status,certificate_status,created_at,updated_at,last_published_at,last_unpublished_at";
 
 function dbError(scope: string, message: string, code?: string): DeploymentStoreFailure {
   console.error(`[deployments] ${scope}:`, message);
@@ -147,6 +162,8 @@ export async function beginDeployment(
      * the shared runtime's live pointer and is changed only on activation.
      */
     vercel_deployment_id: null,
+    /** A Railway attempt never inherits the previous attempt's provider id. */
+    railway_deployment_id: null,
     status: "queued",
     url: null,
     error_code: null,
@@ -212,6 +229,18 @@ export interface DeploymentPatch {
   mavly_domain_error?: string | null;
   mavly_domain_checked_at?: string | null;
   active_version_id?: string | null;
+  railway_project_id?: string | null;
+  railway_service_id?: string | null;
+  railway_environment_id?: string | null;
+  railway_deployment_id?: string | null;
+  railway_previous_deployment_id?: string | null;
+  source_repository?: string | null;
+  source_branch?: string | null;
+  source_commit_sha?: string | null;
+  custom_domain_id?: string | null;
+  dns_target?: string | null;
+  dns_status?: string | null;
+  certificate_status?: string | null;
   last_published_at?: string;
   last_unpublished_at?: string | null;
 }
@@ -294,6 +323,16 @@ export async function finishUnpublish(
     .update({
       status: "unpublished",
       vercel_deployment_id: null,
+      railway_deployment_id: null,
+      /**
+       * The Railway custom domain and its DNS records were deleted by the
+       * unpublish. Clearing the id is required: a later republish must create a
+       * new domain instead of reusing one that no longer exists.
+       */
+      custom_domain_id: null,
+      dns_target: null,
+      dns_status: null,
+      certificate_status: null,
       url: null,
       error_code: null,
       error_message: null,

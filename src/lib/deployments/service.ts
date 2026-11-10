@@ -29,18 +29,6 @@ import {
   isSharedHostingRuntimeEnabled,
   sharedDeploymentName,
 } from "@/lib/hosting/config";
-import {
-  isAwsFrontendHostingProject,
-  readAwsFrontendHostingConfig,
-} from "@/lib/aws/config";
-import {
-  enqueueAwsFrontendPublication,
-  enqueueAwsFrontendUnpublish,
-  readAwsFrontendSchemaVersion,
-} from "@/lib/aws/publication-store";
-import {
-  verifyAwsPublicTenantRoute,
-} from "@/lib/aws/tenant-mapping";
 import { logHostingEvent } from "@/lib/hosting/events";
 import type { HostingEvent } from "@/lib/hosting/events";
 import { isFullstackHostingRequested } from "@/lib/hosting/fullstack-config";
@@ -113,6 +101,13 @@ import {
   isFullstackDeploymentRow,
   publishFullstackProject,
 } from "./fullstack";
+import {
+  getRailwayDeploymentStatus,
+  isRailwayProjectRow,
+  publishRailwayProject,
+  unpublishRailwayProject,
+} from "@/lib/hosting/customer-hosting/service";
+import { isRailwayProject } from "@/lib/hosting/railway/config";
 import { resolveVercelProject } from "./vercel-project";
 import { publicDeploymentFailure } from "./vercel-failure";
 
@@ -235,7 +230,7 @@ export function wireDeploymentStatus(row: DeploymentRow): WireDeploymentStatus {
     row.mavly_domain_status === "error" &&
     (deploymentState === "success" || domainErrorCode.startsWith("domain"));
   const providerName =
-    row.provider === "aws" ? "AWS" : row.provider === "shared" ? "Mavly" : "Vercel";
+    row.provider === "aws" ? "AWS (retired)" : row.provider === "shared" ? "Mavly" : "Vercel";
   const status =
     deploymentState === "success"
       ? domainFailed
@@ -676,101 +671,6 @@ export async function publishSharedVersion(
   return { ok: true, data: wireDeploymentStatus(saved.data) };
 }
 
-async function enqueueAwsPublication(input: {
-  projectId: string;
-  hostname: string;
-  site: StaticSite;
-  publishFiles: readonly StaticPublishFile[];
-}): Promise<DeploymentServiceResult<WireDeploymentStatus>> {
-  const { projectId, hostname, site, publishFiles } = input;
-  const schema = await readAwsFrontendSchemaVersion();
-  if (schema.ok === false) {
-    return fail(
-      schema.code === "MIGRATION_REQUIRED" ? 503 : 500,
-      schema.code === "MIGRATION_REQUIRED" ? "BACKEND_NOT_CONFIGURED" : "UNKNOWN",
-      schema.error,
-    );
-  }
-  if (schema.data < 51) {
-    return fail(
-      503,
-      "BACKEND_NOT_CONFIGURED",
-      "AWS frontend hosting is not installed. Apply migration 51_aws_frontend_deployment.sql.",
-    );
-  }
-
-  const prepared = preparePublishedFiles(publishFiles, contentTypeForPath);
-  if (isHostingStoreFailure(prepared)) {
-    return fail(400, "VALIDATION", prepared.error);
-  }
-
-  const began = await beginDeployment(
-    projectId,
-    "",
-    "aws",
-    { preserveLastPublishedAt: true },
-  );
-  if (isDeploymentStoreFailure(began)) {
-    const migration = migrationFailure(began.code, began.error);
-    if (migration) return migration;
-    return began.code === "CONFLICT"
-      ? fail(409, "VALIDATION", began.error)
-      : fail(500, "UNKNOWN", "Could not start the AWS publish.");
-  }
-
-  const version = await createPublishedVersion({
-    projectId,
-    prepared: prepared.data,
-    entryPath: "index.html",
-    spaFallback: site.generated,
-  });
-  if (isHostingStoreFailure(version)) {
-    await updateDeploymentRow(projectId, {
-      status: "error",
-      error_code: "aws_version_store_failed",
-      error_message: "Mavly could not store the published website.",
-    });
-    const migration = migrationFailure(version.code, version.error);
-    if (migration) return migration;
-    return fail(500, "UNKNOWN", "Mavly could not store the published website.");
-  }
-
-  const queued = await enqueueAwsFrontendPublication({
-    projectId,
-    versionId: version.data.id,
-  });
-  if (queued.ok === false) {
-    await markPublishedVersionFailed(version.data.id);
-    await updateDeploymentRow(projectId, {
-      status: "error",
-      error_code: "aws_queue_failed",
-      error_message: "Mavly could not queue the AWS publication.",
-    });
-    return fail(
-      queued.code === "MIGRATION_REQUIRED" ? 503 : 500,
-      queued.code === "MIGRATION_REQUIRED" ? "BACKEND_NOT_CONFIGURED" : "UNKNOWN",
-      queued.error,
-    );
-  }
-
-  const recorded = await updateDeploymentRow(projectId, {
-    mavly_hostname: hostname,
-    mavly_domain_status: "pending",
-    mavly_domain_error: null,
-    mavly_domain_checked_at: null,
-    error_code: null,
-    error_message: null,
-  });
-  if (isDeploymentStoreFailure(recorded)) {
-    return fail(
-      500,
-      "UNKNOWN",
-      "The AWS publication was queued, but Mavly could not refresh its status.",
-    );
-  }
-  return { ok: true, data: wireDeploymentStatus(recorded.data) };
-}
-
 /**
  * Re-prove a pending shared publication. A transient lookup/read failure keeps
  * the row `pending` (and therefore non-successful) instead of inventing either a
@@ -849,32 +749,6 @@ async function unpublishSharedProject(
   }
 }
 
-async function unpublishAwsProject(
-  projectId: string,
-  lease: string,
-  previousStatus: StoredDeploymentStatus,
-  unpublishingRow: DeploymentRow,
-): Promise<DeploymentServiceResult<WireDeploymentStatus>> {
-  const queued = await enqueueAwsFrontendUnpublish({
-    projectId,
-    leaseUpdatedAt: lease,
-  });
-  if (queued.ok === false) {
-    const restoredStatus =
-      previousStatus === "unpublishing" ? "error" : previousStatus;
-    await releaseUnpublish(projectId, lease, restoredStatus as Exclude<StoredDeploymentStatus, "unpublishing" | "unpublished">, {
-      code: queued.code,
-      message: "Mavly could not queue the AWS route removal.",
-    });
-    return fail(
-      queued.code === "MIGRATION_REQUIRED" ? 503 : 500,
-      queued.code === "MIGRATION_REQUIRED" ? "BACKEND_NOT_CONFIGURED" : "UNKNOWN",
-      queued.error,
-    );
-  }
-  return { ok: true, data: wireDeploymentStatus(unpublishingRow) };
-}
-
 /**
  * Status for a shared row never consults Vercel: there is no Vercel project.
  * Terminal states are authoritative; a pending probe is retried at most once a
@@ -899,47 +773,6 @@ async function sharedDeploymentStatus(
     return {
       ok: true,
       data: wireDeploymentStatus(isDeploymentStoreFailure(finished) ? current : finished.data),
-    };
-  }
-
-  async function awsDeploymentStatus(
-    projectId: string,
-    row: DeploymentRow,
-  ): Promise<DeploymentServiceResult<WireDeploymentStatus>> {
-    if (row.status === "unpublishing") {
-      return { ok: true, data: wireDeploymentStatus(row) };
-    }
-
-    if (
-      row.status !== "ready" ||
-      !row.mavly_hostname ||
-      row.mavly_domain_status === "verified" ||
-      row.mavly_domain_status === "error" ||
-      !row.active_version_id ||
-      !domainCheckDue(row)
-    ) {
-      return { ok: true, data: wireDeploymentStatus(row) };
-    }
-
-    let verified = false;
-    try {
-      verified = await verifyAwsPublicTenantRoute({
-        projectId,
-        versionId: row.active_version_id,
-        hostname: row.mavly_hostname,
-      });
-    } catch {
-      return { ok: true, data: wireDeploymentStatus(row) };
-    }
-
-    const patched = await updateDeploymentRow(projectId, {
-      mavly_domain_status: verified ? "verified" : "pending",
-      mavly_domain_error: null,
-      mavly_domain_checked_at: new Date().toISOString(),
-    });
-    return {
-      ok: true,
-      data: wireDeploymentStatus(isDeploymentStoreFailure(patched) ? row : patched.data),
     };
   }
 
@@ -1012,6 +845,19 @@ export async function publishProject(
   if (allowance.ok === false) return rateLimitFailure(allowance);
 
   /**
+   * ═══ RAILWAY CUSTOMER HOSTING IS A DIFFERENT CONTRACT ═════════════════════
+   *
+   * A project in the explicit Railway cohort is deployed from its own private
+   * GitHub repository to Railway and exposed on its Mavly hostname through
+   * Cloudflare. An existing Railway row is routed here even when the project has
+   * left the cohort, so removing a project from the cohort cannot silently
+   * replace its server app with a static publish.
+   */
+  if (isRailwayProject(projectId) || (await isRailwayProjectRow(projectId))) {
+    return publishRailwayProject(userId, projectId);
+  }
+
+  /**
    * ═══ FULL-STACK HOSTING IS A DIFFERENT CONTRACT ═══════════════════════════
    *
    * A project the operator explicitly listed is routed here BEFORE any static
@@ -1041,52 +887,7 @@ export async function publishProject(
     return fail(500, "UNKNOWN", "Could not load the deployment status.");
   }
 
-  const awsConfig = readAwsFrontendHostingConfig();
-  if (awsConfig.enabled && awsConfig.problem !== null) {
-    return fail(
-      503,
-      "BACKEND_NOT_CONFIGURED",
-      `AWS frontend hosting is enabled but not fully configured (${awsConfig.problem}).`,
-    );
-  }
-  const awsCohort = isAwsFrontendHostingProject(projectId);
-  const existingAwsDeployment = existing.data?.provider === "aws";
-  if (existingAwsDeployment && !awsCohort) {
-    return fail(
-      503,
-      "BACKEND_NOT_CONFIGURED",
-      "This project already uses AWS hosting, but its AWS hosting configuration or cohort is no longer enabled.",
-    );
-  }
-  const aws = existingAwsDeployment || awsCohort;
-
-  if (aws && existing.data?.provider === "vercel") {
-    return fail(
-      409,
-      "HOSTING_MIGRATION_REQUIRED",
-      "This project has an existing Vercel deployment. It must be migrated and verified before AWS hosting can replace it.",
-    );
-  }
-  if (aws && existing.data?.provider === "shared") {
-    return fail(
-      409,
-      "HOSTING_MIGRATION_REQUIRED",
-      "This project has an existing shared-hosting publication. It must be migrated and verified before AWS hosting can replace it.",
-    );
-  }
-
-  /**
-   * Which hosting path this project uses. Existing AWS mappings remain on AWS;
-   * a new AWS cohort does not silently replace a Vercel deployment.
-   */
   const shared = isSharedHostingProject(projectId);
-  if (aws && shared) {
-    return fail(
-      409,
-      "HOSTING_PROVIDER_CONFLICT",
-      "This project is configured for both AWS and shared hosting. Select exactly one hosting provider.",
-    );
-  }
 
   /**
    * Vercel credentials are required only for the legacy path. A shared publish
@@ -1094,7 +895,7 @@ export async function publishProject(
    * whole point.
    */
   let config: VercelDeploymentConfigResult | null = null;
-  if (!shared && !aws) {
+  if (!shared) {
     config = readVercelDeploymentConfig();
     if (isVercelDeploymentConfigFailure(config)) {
     /**
@@ -1188,15 +989,6 @@ export async function publishProject(
 
   if (shared) {
     return publishSharedVersion({
-      projectId,
-      hostname,
-      site: resolved.site,
-      publishFiles,
-    });
-  }
-
-  if (aws) {
-    return enqueueAwsPublication({
       projectId,
       hostname,
       site: resolved.site,
@@ -1489,6 +1281,16 @@ export async function unpublishProject(
   projectId: string,
 ): Promise<DeploymentServiceResult<WireDeploymentStatus>> {
   /**
+   * A Railway row removes only its public hostname: the Railway custom domain,
+   * the Cloudflare CNAME/TXT records and the mapping. The private repository and
+   * the customer's source are never deleted.
+   */
+  if (await isRailwayProjectRow(projectId)) {
+    const railway = await unpublishRailwayProject(projectId);
+    if (railway) return railway;
+  }
+
+  /**
    * A full-stack row takes the provider takedown path (detach the Mavly domain,
    * remove production deployments, then record `disabled`). A project that is
    * merely in the cohort but still has a static mapping keeps the static
@@ -1540,10 +1342,15 @@ export async function unpublishProject(
    * Vercel configuration at all.
    */
   const sharedRow = row.provider === "shared";
-  const awsRow = row.provider === "aws";
+  /**
+   * A legacy `aws` row is retired, not routable. AWS no longer appears anywhere
+   * in Mavly's runtime, so its public host is already gone; the local mapping is
+   * finalized as unpublished instead of contacting a provider that is not there.
+   */
+  const retiredAwsRow = row.provider === "aws";
 
   let config: VercelDeploymentConfigResult | null = null;
-  if (!sharedRow && !awsRow) {
+  if (!sharedRow && !retiredAwsRow) {
     config = readVercelDeploymentConfig();
     if (isVercelDeploymentConfigFailure(config)) {
       return fail(
@@ -1590,8 +1397,12 @@ export async function unpublishProject(
   if (sharedRow) {
     return unpublishSharedProject(projectId, lease, row);
   }
-  if (awsRow) {
-    return unpublishAwsProject(projectId, lease, row.status, claimed.data);
+  if (retiredAwsRow) {
+    const finished = await finishUnpublish(projectId, lease);
+    return {
+      ok: true,
+      data: wireDeploymentStatus(isDeploymentStoreFailure(finished) ? claimed.data : finished.data),
+    };
   }
 
   if (!config || isVercelDeploymentConfigFailure(config)) {
@@ -1801,6 +1612,15 @@ export async function getProjectDeploymentStatus(
   }
 
   /**
+   * A Railway row is read from Railway's own deployment, DNS and certificate
+   * state. It is never advanced to `success` from stored intent alone.
+   */
+  if (row.data.provider === "railway") {
+    const railway = await getRailwayDeploymentStatus(projectId);
+    if (railway) return railway;
+  }
+
+  /**
    * A recorded unpublish is terminal. It still keeps the Vercel project mapping
    * for a later republish, but no remote read is needed and no live URL exists.
    */
@@ -1817,7 +1637,21 @@ export async function getProjectDeploymentStatus(
     return sharedDeploymentStatus(projectId, row.data);
   }
   if (row.data.provider === "aws") {
-    return { ok: true, data: wireDeploymentStatus(row.data) };
+    /**
+     * The site this row describes is not served by Mavly any more. Reporting the
+     * stored `ready` would claim a live deployment, so it is presented as an
+     * actionable error until the owner republishes on a current provider.
+     */
+    return {
+      ok: true,
+      data: wireDeploymentStatus({
+        ...row.data,
+        status: "error",
+        error_code: "hosting_provider_retired",
+        error_message:
+          "This project was published to the retired AWS frontend host. Republish it to move it to a supported provider.",
+      }),
+    };
   }
 
   /**

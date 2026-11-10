@@ -16,6 +16,7 @@ import { FigmaPromptButton } from "@/components/prompt/FigmaPromptButton";
 import { GithubModal } from "@/components/workspace/GithubModal";
 import { GithubPromptButton } from "@/components/prompt/GithubPromptButton";
 import { AuthNav } from "@/components/auth/AuthNav";
+import { CreditsIndicator } from "@/components/workspace/CreditsIndicator";
 import { AnimatedPlaceholder } from "@/components/builder/AnimatedPlaceholder";
 import {
   ANDROID_ANIMATED_PROMPTS,
@@ -1014,6 +1015,7 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
             <span className="font-semibold tracking-tight text-foreground text-sm">Mavly</span>
           </Link>
           <div className="flex items-center gap-2">
+            <CreditsIndicator />
             <AuthNav profile={profile} />
           </div>
         </div>

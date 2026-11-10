@@ -1,0 +1,600 @@
+/**
+ * Narrow Railway public API surface used by Mavly.
+ *
+ * Endpoint, authentication and the operations below are taken from Railway's
+ * published public-API documentation (GraphQL at
+ * `https://backboard.railway.com/graphql/v2`, `Authorization: Bearer <token>`).
+ * Only operations that documentation shows are implemented here: no endpoint is
+ * invented, and an unavailable capability is reported rather than guessed.
+ *
+ * The transport is bounded: a fixed origin, an abort timeout and at most one
+ * retry for a rate-limited or server-side transient response. It never follows a
+ * caller-supplied URL.
+ */
+
+import type { RailwayConfig } from "./config";
+
+export const RAILWAY_API_URL = "https://backboard.railway.com/graphql/v2";
+const REQUEST_TIMEOUT_MS = 15_000;
+
+export type RailwayFailureCode =
+  | "not_configured"
+  | "unauthorized"
+  | "rate_limited"
+  | "upstream_error"
+  | "timeout"
+  | "network_error"
+  | "invalid_response";
+
+export class RailwayError extends Error {
+  constructor(
+    readonly code: RailwayFailureCode,
+    message: string,
+    readonly status = 0,
+  ) {
+    super(message);
+    this.name = "RailwayError";
+  }
+}
+
+interface GraphQLResponse<T> {
+  data?: T;
+  errors?: Array<{ message?: string }>;
+}
+
+function classify(status: number): RailwayFailureCode {
+  if (status === 401 || status === 403) return "unauthorized";
+  if (status === 429) return "rate_limited";
+  return "upstream_error";
+}
+
+async function post<T>(
+  config: RailwayConfig,
+  query: string,
+  variables: Record<string, unknown>,
+): Promise<T> {
+  if (!config.enabled || config.problem !== null || !config.token) {
+    throw new RailwayError("not_configured", "Railway hosting is not configured.");
+  }
+
+  let lastError: RailwayError | null = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const response = await fetch(RAILWAY_API_URL, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${config.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ query, variables }),
+        redirect: "error",
+        signal: controller.signal,
+        cache: "no-store",
+      });
+
+      if (!response.ok) {
+        const code = classify(response.status);
+        lastError = new RailwayError(code, `Railway answered ${response.status}.`, response.status);
+        if ((code === "rate_limited" || response.status >= 500) && attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 750));
+          continue;
+        }
+        throw lastError;
+      }
+
+      const payload = (await response.json()) as GraphQLResponse<T>;
+      if (payload.errors?.length) {
+        /**
+         * GraphQL errors are application answers (invalid input, unknown id).
+         * They are not transient, so they are never retried.
+         */
+        throw new RailwayError(
+          "invalid_response",
+          payload.errors[0]?.message ?? "Railway rejected the request.",
+          response.status,
+        );
+      }
+      if (payload.data === undefined) {
+        throw new RailwayError("invalid_response", "Railway returned no data.");
+      }
+      return payload.data;
+    } catch (error) {
+      if (error instanceof RailwayError) {
+        if (error.code === "invalid_response" || error.code === "unauthorized") throw error;
+        lastError = error;
+      } else if (error instanceof DOMException && error.name === "AbortError") {
+        lastError = new RailwayError("timeout", "Railway did not answer in time.");
+      } else {
+        lastError = new RailwayError("network_error", "Railway could not be reached.");
+      }
+      if (attempt === 1) break;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastError ?? new RailwayError("network_error", "Railway could not be reached.");
+}
+
+export interface RailwayDeployment {
+  id: string;
+  status: string;
+  createdAt: string | null;
+}
+
+export interface RailwayProjectRef {
+  id: string;
+  name: string;
+}
+
+/**
+ * Create the empty project that will hold one customer service.
+ *
+ * The name is supplied by Mavly from the owned project id, never by a browser.
+ */
+export async function createProject(
+  config: RailwayConfig,
+  input: { name: string; description?: string },
+): Promise<RailwayProjectRef> {
+  const data = await post<{ projectCreate: RailwayProjectRef }>(
+    config,
+    `mutation projectCreate($input: ProjectCreateInput!) {
+      projectCreate(input: $input) { id name }
+    }`,
+    {
+      input: {
+        name: input.name,
+        workspaceId: config.workspaceId,
+        ...(input.description ? { description: input.description } : {}),
+      },
+    },
+  );
+  return data.projectCreate;
+}
+
+/** The default environment Railway creates with the project. */
+export async function listProjectEnvironments(
+  config: RailwayConfig,
+  projectId: string,
+): Promise<Array<{ id: string; name: string }>> {
+  const data = await post<{
+    project: { environments: { edges: Array<{ node: { id: string; name: string } }> } } | null;
+  }>(
+    config,
+    `query project($id: String!) {
+      project(id: $id) {
+        environments { edges { node { id name } } }
+      }
+    }`,
+    { id: projectId },
+  );
+  if (!data.project) throw new RailwayError("invalid_response", "The Railway project was not found.");
+  return data.project.environments.edges.map((edge) => edge.node);
+}
+
+/**
+ * Create a service bound to one private GitHub repository and branch.
+ *
+ * ⚠️ THE RAILWAY GITHUB APP MUST BE INSTALLED ON THE REPOSITORY OWNER. Railway
+ * returns a GraphQL error when it cannot read the repository; that is reported
+ * as `railway_github_app_required` by the service layer, never as a success.
+ */
+export async function createServiceFromRepository(
+  config: RailwayConfig,
+  input: { projectId: string; name: string; repo: string; branch: string },
+): Promise<{ id: string; name: string }> {
+  const data = await post<{ serviceCreate: { id: string; name: string } }>(
+    config,
+    `mutation serviceCreate($input: ServiceCreateInput!) {
+      serviceCreate(input: $input) { id name }
+    }`,
+    {
+      input: {
+        projectId: input.projectId,
+        name: input.name,
+        source: { repo: input.repo },
+        branch: input.branch,
+      },
+    },
+  );
+  return data.serviceCreate;
+}
+
+/** Attach an existing service to a repository branch. */
+export async function connectServiceToRepository(
+  config: RailwayConfig,
+  input: { serviceId: string; repo: string; branch: string },
+): Promise<boolean> {
+  const data = await post<{ serviceConnect: { id: string } | null }>(
+    config,
+    `mutation serviceConnect($id: String!, $input: ServiceConnectInput!) {
+      serviceConnect(id: $id, input: $input) { id }
+    }`,
+    { id: input.serviceId, input: { repo: input.repo, branch: input.branch } },
+  );
+  return data.serviceConnect?.id === input.serviceId;
+}
+
+/** Build/deploy settings for one service instance. */
+export async function updateServiceInstance(
+  config: RailwayConfig,
+  input: {
+    serviceId: string;
+    environmentId: string;
+    startCommand?: string;
+    buildCommand?: string;
+    healthcheckPath?: string;
+    restartPolicyType?: "ON_FAILURE" | "ALWAYS" | "NEVER";
+    numReplicas?: number;
+  },
+): Promise<boolean> {
+  const { serviceId, environmentId, ...settings } = input;
+  const data = await post<{ serviceInstanceUpdate: boolean }>(
+    config,
+    `mutation serviceInstanceUpdate($serviceId: String!, $environmentId: String!, $input: ServiceInstanceUpdateInput!) {
+      serviceInstanceUpdate(serviceId: $serviceId, environmentId: $environmentId, input: $input)
+    }`,
+    { serviceId, environmentId, input: settings },
+  );
+  return data.serviceInstanceUpdate === true;
+}
+
+/**
+ * Deploy one exact commit. The commit SHA is what makes the deployment
+ * immutable: a later push to the branch cannot change what was deployed.
+ *
+ * Railway returns the deployment id as a scalar.
+ */
+export async function deployServiceAtCommit(
+  config: RailwayConfig,
+  input: { serviceId: string; environmentId: string; commitSha: string },
+): Promise<{ deploymentId: string }> {
+  const data = await post<{ serviceInstanceDeployV2: string | null }>(
+    config,
+    `mutation deploy($serviceId: String!, $environmentId: String!, $commitSha: String!) {
+      serviceInstanceDeployV2(serviceId: $serviceId, environmentId: $environmentId, commitSha: $commitSha)
+    }`,
+    input,
+  );
+  const deploymentId = data.serviceInstanceDeployV2;
+  if (!deploymentId) {
+    throw new RailwayError("invalid_response", "Railway did not return a deployment id.");
+  }
+  return { deploymentId };
+}
+
+/** Current state of one deployment. */
+export async function getDeployment(
+  config: RailwayConfig,
+  deploymentId: string,
+): Promise<{ id: string; status: string; createdAt: string | null }> {
+  const data = await post<{
+    deployment: { id: string; status: string; createdAt: string | null } | null;
+  }>(
+    config,
+    `query deployment($id: String!) { deployment(id: $id) { id status createdAt } }`,
+    { id: deploymentId },
+  );
+  if (!data.deployment) {
+    throw new RailwayError("invalid_response", "The Railway deployment was not found.");
+  }
+  return data.deployment;
+}
+
+/** Provider-reported resource limits (JSON object), used by the admin view. */
+export async function getServiceInstanceLimits(
+  config: RailwayConfig,
+  input: { serviceId: string; environmentId: string },
+): Promise<Record<string, unknown>> {
+  const data = await post<{ serviceInstanceLimits: Record<string, unknown> | null }>(
+    config,
+    `query serviceInstanceLimits($serviceId: String!, $environmentId: String!) {
+      serviceInstanceLimits(serviceId: $serviceId, environmentId: $environmentId)
+    }`,
+    input,
+  );
+  return data.serviceInstanceLimits ?? {};
+}
+
+/** Verify the token and workspace are usable before any customer resource is created. */
+export async function verifyRailwayAccess(config: RailwayConfig): Promise<{ workspaceName: string }> {
+  const data = await post<{ workspace: { name: string } | null }>(
+    config,
+    `query workspace($workspaceId: String!) { workspace(workspaceId: $workspaceId) { name } }`,
+    { workspaceId: config.workspaceId },
+  );
+  if (!data.workspace) {
+    throw new RailwayError("invalid_response", "The configured Railway workspace was not found.");
+  }
+  return { workspaceName: data.workspace.name };
+}
+
+/**
+ * Deploy the service's current source. Railway's documented mutation takes the
+ * service and environment ids and returns a boolean.
+ */
+export async function deployServiceInstance(
+  config: RailwayConfig,
+  input: { serviceId: string; environmentId: string },
+): Promise<{ accepted: boolean }> {
+  const data = await post<{ serviceInstanceDeploy: boolean }>(
+    config,
+    `mutation deploy($serviceId: String!, $environmentId: String!) {
+      serviceInstanceDeploy(serviceId: $serviceId, environmentId: $environmentId)
+    }`,
+    { serviceId: input.serviceId, environmentId: input.environmentId },
+  );
+  return { accepted: data.serviceInstanceDeploy === true };
+}
+
+/**
+ * Latest deployments for one service. Railway's documented query returns a
+ * newest-first edge list; the status string is provider-owned, so it is passed
+ * through rather than translated into a Mavly claim.
+ */
+export async function listServiceDeployments(
+  config: RailwayConfig,
+  input: { projectId: string; serviceId: string; limit?: number },
+): Promise<RailwayDeployment[]> {
+  const data = await post<{
+    deployments: {
+      edges: Array<{
+        node: { id: string; status: string; createdAt: string | null };
+      }>;
+    };
+  }>(
+    config,
+    `query deployments($input: DeploymentListInput!, $first: Int) {
+      deployments(input: $input, first: $first) {
+        edges { node { id status createdAt } }
+      }
+    }`,
+    {
+      input: { projectId: input.projectId, serviceId: input.serviceId },
+      first: Math.min(Math.max(input.limit ?? 5, 1), 20),
+    },
+  );
+  return data.deployments.edges.map((edge) => ({
+    id: edge.node.id,
+    status: edge.node.status,
+    createdAt: edge.node.createdAt,
+  }));
+}
+
+export interface RailwayDomain {
+  id: string;
+  domain: string;
+  kind: "service" | "custom";
+  /** Provider verification state, when the provider reports one. */
+  verified: boolean | null;
+}
+
+/** Both Railway-provided and custom domains for a service. */
+export async function listServiceDomains(
+  config: RailwayConfig,
+  input: { projectId: string; environmentId: string; serviceId: string },
+): Promise<RailwayDomain[]> {
+  const data = await post<{
+    domains: {
+      serviceDomains: Array<{ id: string; domain: string }>;
+      customDomains: Array<{
+        id: string;
+        domain: string;
+        status: {
+          dnsRecords: Array<{ hostlabel: string; requiredValue: string; status: string }>;
+        } | null;
+      }>;
+    };
+  }>(
+    config,
+    `query domains($projectId: String!, $environmentId: String!, $serviceId: String!) {
+      domains(projectId: $projectId, environmentId: $environmentId, serviceId: $serviceId) {
+        serviceDomains { id domain }
+        customDomains {
+          id
+          domain
+          status { dnsRecords { hostlabel requiredValue status } }
+        }
+      }
+    }`,
+    input,
+  );
+  return [
+    ...data.domains.serviceDomains.map((domain) => ({
+      id: domain.id,
+      domain: domain.domain,
+      kind: "service" as const,
+      verified: null,
+    })),
+    ...data.domains.customDomains.map((domain) => ({
+      id: domain.id,
+      domain: domain.domain,
+      kind: "custom" as const,
+      /**
+       * Railway reports per-record DNS status, not a single verified flag. Only
+       * when it reports no records at all is the claim definitive.
+       */
+      verified:
+        domain.status === null
+          ? null
+          : domain.status.dnsRecords.length > 0 &&
+              domain.status.dnsRecords.every((record) => record.status === "VALID")
+            ? true
+            : false,
+    })),
+  ];
+}
+
+/**
+ * Attach an exact hostname to a service.
+ *
+ * Railway's `customDomainCreate` is the documented operation for a hostname the
+ * customer supplies; `serviceDomainCreate` generates a Railway-provided domain
+ * and takes no hostname. The caller must pass a hostname Mavly derived from an
+ * owned project, never a browser-supplied value.
+ */
+export async function createCustomDomain(
+  config: RailwayConfig,
+  input: { projectId: string; environmentId: string; serviceId: string; domain: string },
+): Promise<{
+  id: string;
+  domain: string;
+  verificationToken: string | null;
+  dnsRecords: Array<{ hostlabel: string; requiredValue: string }>;
+}> {
+  const data = await post<{
+    customDomainCreate: {
+      id: string;
+      domain: string;
+      status: {
+        verificationToken: string | null;
+        dnsRecords: Array<{ hostlabel: string; requiredValue: string }>;
+      } | null;
+    };
+  }>(
+    config,
+    `mutation customDomainCreate($input: CustomDomainCreateInput!) {
+      customDomainCreate(input: $input) {
+        id
+        domain
+        status { verificationToken dnsRecords { hostlabel requiredValue } }
+      }
+    }`,
+    { input },
+  );
+  return {
+    id: data.customDomainCreate.id,
+    domain: data.customDomainCreate.domain,
+    verificationToken: data.customDomainCreate.status?.verificationToken ?? null,
+    dnsRecords: data.customDomainCreate.status?.dnsRecords ?? [],
+  };
+}
+
+/**
+ * Domain readiness: every routing record VALID and the certificate ISSUED.
+ *
+ * Both are required before Mavly may call a hostname live. Railway reports the
+ * DNS record states and the certificate state separately, so the two are
+ * returned as separate facts rather than squeezed into one optimistic boolean.
+ */
+export interface RailwayCustomDomainStatus {
+  id: string;
+  domain: string;
+  dns: Array<{
+    hostlabel: string;
+    requiredValue: string;
+    currentValue: string | null;
+    status: string;
+  }>;
+  dnsValid: boolean;
+  certificateStatus: string | null;
+  certificateIssued: boolean;
+  verificationToken: string | null;
+}
+
+export async function getCustomDomainStatus(
+  config: RailwayConfig,
+  input: { id: string; projectId: string },
+): Promise<RailwayCustomDomainStatus> {
+  const data = await post<{
+    customDomain: {
+      id: string;
+      domain: string;
+      status: {
+        verificationToken: string | null;
+        certificateStatus: string | null;
+        dnsRecords: Array<{
+          hostlabel: string;
+          requiredValue: string;
+          currentValue: string | null;
+          status: string;
+        }>;
+      } | null;
+    } | null;
+  }>(
+    config,
+    `query customDomain($id: String!, $projectId: String!) {
+      customDomain(id: $id, projectId: $projectId) {
+        id
+        domain
+        status {
+          verificationToken
+          certificateStatus
+          dnsRecords { hostlabel requiredValue currentValue status }
+        }
+      }
+    }`,
+    input,
+  );
+  if (!data.customDomain) {
+    throw new RailwayError("invalid_response", "The Railway custom domain was not found.");
+  }
+  const dns = data.customDomain.status?.dnsRecords ?? [];
+  return {
+    id: data.customDomain.id,
+    domain: data.customDomain.domain,
+    dns,
+    dnsValid: dns.length > 0 && dns.every((record) => record.status === "VALID"),
+    certificateStatus: data.customDomain.status?.certificateStatus ?? null,
+    certificateIssued: data.customDomain.status?.certificateStatus === "ISSUED",
+    verificationToken: data.customDomain.status?.verificationToken ?? null,
+  };
+}
+
+/** A hostname Railway will accept (not already attached elsewhere). */
+export async function checkCustomDomainAvailable(
+  config: RailwayConfig,
+  domain: string,
+): Promise<{ available: boolean; message: string | null }> {
+  const data = await post<{
+    customDomainAvailable: { available: boolean; message: string | null } | null;
+  }>(
+    config,
+    `query customDomainAvailable($domain: String!) {
+      customDomainAvailable(domain: $domain) { available message }
+    }`,
+    { domain },
+  );
+  return data.customDomainAvailable ?? { available: false, message: null };
+}
+
+export async function deleteCustomDomain(
+  config: RailwayConfig,
+  id: string,
+): Promise<boolean> {
+  const data = await post<{ customDomainDelete: boolean }>(
+    config,
+    `mutation customDomainDelete($id: String!) { customDomainDelete(id: $id) }`,
+    { id },
+  );
+  return data.customDomainDelete === true;
+}
+
+/**
+ * Roll a service back to a previous deployment. Railway's documented mutation
+ * takes the deployment id and returns the new deployment.
+ */
+export async function rollbackDeployment(
+  config: RailwayConfig,
+  deploymentId: string,
+): Promise<{ id: string }> {
+  const data = await post<{ deploymentRollback: { id: string } }>(
+    config,
+    `mutation deploymentRollback($id: String!) { deploymentRollback(id: $id) { id } }`,
+    { id: deploymentId },
+  );
+  return data.deploymentRollback;
+}
+
+export async function deleteServiceDomain(
+  config: RailwayConfig,
+  domainId: string,
+): Promise<boolean> {
+  const data = await post<{ serviceDomainDelete: boolean }>(
+    config,
+    `mutation serviceDomainDelete($id: String!) { serviceDomainDelete(id: $id) }`,
+    { id: domainId },
+  );
+  return data.serviceDomainDelete === true;
+}

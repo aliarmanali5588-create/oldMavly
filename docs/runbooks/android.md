@@ -39,7 +39,7 @@ VERCEL_PROJECT_ID=<project id>
 # Worker and database (required; builds are not claimed without these)
 SUPABASE_SERVICE_ROLE_KEY=<server-only service role key>
 NEXT_PUBLIC_SUPABASE_URL=https://<project>.supabase.co
-# The active AWS worker uses the same service-role key and Supabase URL; Render remains disabled.
+# The active non-AWS generation worker uses the same service-role key and Supabase URL.
 ```
 
 Semantics, all read by `src/lib/android/build-config.ts`:
@@ -54,13 +54,13 @@ Semantics, all read by `src/lib/android/build-config.ts`:
 | `VERCEL_OIDC_TOKEN` or the access-token triple | yes | Presence only is checked. Mavly does not probe the provider during admission; a rejected token surfaces as a typed provider error. |
 | `SUPABASE_SERVICE_ROLE_KEY` | yes | Worker and private storage only. Never `NEXT_PUBLIC_*`. |
 | `NEXT_PUBLIC_SUPABASE_URL` | yes | Project URL. |
-| AWS generation worker | yes | The active worker advances build jobs when no generation job is ready. |
+| Platform generation worker | yes | The active non-AWS worker advances build jobs when no generation job is ready. |
 
 **Only a presence check happens at request time.** Nothing in the API proves that
 the credentials work, that the image exists, that the bucket is private, or that the
-worker is running. Confirm operation in the AWS systemd/journal logs. Keep Render and the
-legacy Cloudflare scheduler disabled while AWS is the active host; see
-`docs/runbooks/aws-generation-worker.md`.
+worker is running. Confirm operation in the worker host's logs. Keep the legacy
+Cloudflare scheduler disabled while one worker host is active; see
+`docs/runbooks/generation-worker.md`.
 
 **Provider plan.** The worker creates each sandbox with the 24-hour session timeout
 in `ANDROID_BUILD_SESSION_TIMEOUT_MS` and a 22-minute build deadline. Vercel
@@ -131,7 +131,7 @@ sandbox to paper over a cache miss.
 
 ## Durable worker
 
-Android builds do not have their own worker. They are advanced by the Render
+Android builds do not have their own worker. They are advanced by the Vercel Cron
 Background Worker through the existing `src/lib/generation/worker.ts` tick. The
 worker process is trusted; there is no public worker route or worker-specific bearer
 secret.
@@ -145,7 +145,7 @@ secret.
   build lease (renewed while the tick runs) and 2 attempts for provider/storage
   failures. Concurrency is capped at 1 active build per project, 2 per user and 4
   globally, enforced in SQL.
-- **Scheduling:** The Render Background Worker continuously polls, waiting five
+- **Scheduling:** The Vercel Cron worker continuously polls, waiting five
   seconds after an empty tick. Multiple instances are safe (`FOR UPDATE SKIP
   LOCKED` and fenced leases prevent double claims) but consume the small global
   admission caps. The generation lease is 420 seconds (renewed every 120 s), and
@@ -155,7 +155,7 @@ secret.
   so cancel or finish active builds first; otherwise a `running` row stays
   `running` until a tick resumes.
 - **Capability reporting:** `GET …/mobile/builds` reports the exact blocker when
-  the engine is not available. A configured worker is not proof that the Render
+  the engine is not available. A configured worker is not proof that the cron worker
   process is running.
 
 ## Private artifact bucket
@@ -251,7 +251,7 @@ queued → preparing → uploading → building → validating_artifact → uplo
 - **Storage authorization.** `artifact_storage_failed` means the upload was
   refused. Confirm the bucket exists, is private, and the service-role key is the
   one for this Supabase project. The build row never fabricates a download.
-- **Build never leaves `queued`.** Check that the Render Background Worker is deployed
+- **Build never leaves `queued`.** Check that the Vercel Cron worker is deployed
   and running, and that the project is in `MAVLY_ANDROID_BUILD_PROJECTS`. Review its
   structured logs; there is no public worker HTTP response. A disabled Android flag
   still recovers DB-only state, but will not claim new builds.
@@ -285,8 +285,8 @@ Run these as the human developer; agents must not run them under `AGENTS.md`.
 3. Set `OPENROUTER_API_KEY`, Vercel Sandbox credentials, `SUPABASE_SERVICE_ROLE_KEY`,
    `NEXT_PUBLIC_SUPABASE_URL`, the generation-worker variables, and the Android
    build variables above.
-4. Deploy the Render Background Worker from `render.yaml` and observe its start and
-   repeated tick logs. Confirm it resumes polling after a Render redeploy.
+4. Deploy the Vercel Cron worker from `vercel.json` and observe its start and
+   repeated tick logs. Confirm it resumes polling after the next scheduled tick.
 5. `npm install`; `npm run dev`; create an Android project from the dashboard and
    generate source. Confirm the source contract passes.
 6. Edit/save a Kotlin file; reload and confirm persistence. Try an `.env`, `.apk`

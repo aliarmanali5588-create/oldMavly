@@ -256,16 +256,14 @@ Interpretation rules that keep the number honest:
 
 Production website and Android admissions now write `dispatch_mode = 'worker'` for every
 project; no worker-specific flag or project allowlist gates dispatch. Local development and
-Vercel previews retain the inline `after()` path. AWS is the designated production worker
-host; its process repeatedly invokes the existing durable worker and uses the existing
-Supabase queue, atomic claim, lease, retry and checkpoint machinery. Render remains
-preserved but disabled by `MAVLY_RENDER_WORKER_DISABLED=true`. The legacy Cloudflare Cron
-configuration remains in the repository with `MAVLY_CLOUDFLARE_WORKER_DISABLED=true`; the
-scheduler no-ops before invoking a worker tick. Operators must still remove the deployed
-Cron trigger and verify Render is disabled before treating AWS as the sole active host.
-Atomic claiming prevents two hosts from owning the same run, but does not prevent two
-active hosts from consuming different queued runs. No AWS, Render, or Cloudflare deployment
-state was accessed or verified for this audit.
+Vercel previews retain the inline `after()` path. The bounded Vercel Cron tick is the active worker
+trigger; each invocation runs one bounded unit of the existing durable worker and uses the
+existing Supabase queue, atomic claim, lease, retry and checkpoint machinery. Render and
+the Cloudflare scheduler were removed; there is no second host and no host-specific
+flag. A run that exceeds one invocation's budget returns to `retry_wait` with its
+checkpoints and the next tick resumes it, so a bounded trigger does not lose work.
+Atomic claiming prevents two overlapping invocations from owning the same run. No Vercel
+Cron invocation was executed or verified for this audit.
 
 Migration 36 remains useful for legacy inline runs that cannot finish:
 
@@ -404,19 +402,18 @@ secrets or raw provider errors. Completed attempt records are also checkpointed 
 existing run row through its lease/claim fence; credit usage RPCs and settlement semantics
 are unchanged.
 
-`runGenerationWorkerOnce()` remains one generation claim per tick. The AWS process polls
+`runGenerationWorkerOnce()` remains one generation claim per tick. The worker process polls
 again after each tick; multiple worker processes use migration 16's atomic
 `FOR UPDATE SKIP LOCKED` claim and random lease tokens, so they can work on different runs
 without both owning the same live run. This does not make parallel hosts a singleton or
 increase provider capacity. Migration 10 still serializes admissions at 2 unfinished runs
 per user / 8 globally; the global ceiling includes queued work and can throttle new
-admissions before more EC2 capacity helps. No cap was raised.
+admissions before more worker invocations help. No cap was raised.
 
-The legacy Cloudflare schedule remains in `wrangler.jsonc` for rollback, but the checked-in
-`MAVLY_CLOUDFLARE_WORKER_DISABLED=true` guard makes scheduled invocations no-op before a
-claim. To guarantee AWS-only operation, an operator must also remove the deployed Cron
-trigger and verify Render remains disabled; see
-[`../runbooks/aws-generation-worker.md`](../runbooks/aws-generation-worker.md).
+The former Cloudflare schedule and Render worker were removed. Vercel Cron is the only
+trigger; pausing it (or unsetting `CRON_SECRET`) stops all claims without deleting queue
+state. See
+[`../runbooks/generation-worker.md`](../runbooks/generation-worker.md).
 
 ## Human-run verification commands
 
@@ -438,5 +435,5 @@ npm run lint
 ```
 
 These commands were not run for this change. A static migration-contract test is not a
-live concurrent-claim test; database concurrency and AWS/Cloudflare/Render operation remain
+live concurrent-claim test; database concurrency and worker/Cloudflare operation remain
 unverified.

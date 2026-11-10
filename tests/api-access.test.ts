@@ -19,9 +19,12 @@ test("public exact API paths stay narrowly allowlisted", () => {
   assert.deepEqual([...PUBLIC_API_PATHS], [
     "/api/config",
     "/api/public/announcement",
+    "/api/internal/generation-worker/tick",
   ]);
   assert.equal(isPublicApiPath("/api/config"), true);
   assert.equal(isPublicApiPath("/api/public/announcement"), true);
+  // Vercel Cron cannot carry a session; the route verifies CRON_SECRET itself.
+  assert.equal(isPublicApiPath("/api/internal/generation-worker/tick"), true);
 });
 
 test("the exceptions are exact matches, not prefixes", () => {
@@ -31,6 +34,9 @@ test("the exceptions are exact matches, not prefixes", () => {
   assert.equal(isPublicApiPath("/api/config/nested"), false);
   assert.equal(isPublicApiPath("/api/public/announcement/"), false);
   assert.equal(isPublicApiPath("/api/public/announcementx"), false);
+  assert.equal(isPublicApiPath("/api/internal/generation-worker/tick/"), false);
+  assert.equal(isPublicApiPath("/api/internal/generation-worker/tickx"), false);
+  assert.equal(isPublicApiPath("/api/internal/generation-worker"), false);
   assert.equal(isPublicApiPath("/API/config"), false);
   assert.equal(isPublicApiPath("/apiconfig"), false);
   assert.equal(isPublicApiPath(""), false);
@@ -85,9 +91,17 @@ test("public read-only compatibility and announcement APIs are allowed without a
   assert.equal(apiSessionDecision("/api/public/announcement/other", false), "unauthenticated");
 });
 
-test("generation worker invocation is not exposed as a public route", () => {
+test("only the signed cron tick is public; other worker paths stay protected", () => {
   assert.equal(apiSessionDecision("/api/generation/worker", false), "unauthenticated");
   assert.equal(apiSessionDecision("/api/generation/worker/run", false), "unauthenticated");
+  assert.equal(
+    apiSessionDecision("/api/internal/generation-worker/tick", false),
+    "allow",
+  );
+  assert.equal(
+    apiSessionDecision("/api/internal/generation-worker/other", false),
+    "unauthenticated",
+  );
 });
 
 test("the two Phase 6 prefixes are public and authenticate themselves", () => {

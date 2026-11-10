@@ -26,6 +26,7 @@ import { CodePanel, invalidateCodeCache } from "@/components/workspace/CodePanel
 import { VersionsModal } from "@/components/workspace/VersionsModal";
 import { SecretsModal } from "@/components/workspace/SecretsModal";
 import { ProjectDomainPanel } from "@/components/workspace/v2/ProjectDomainPanel";
+import { DeployControl } from "@/components/workspace/DeployControl";
 import { GithubModal } from "@/components/workspace/GithubModal";
 import { CreditsIndicator } from "@/components/workspace/CreditsIndicator";
 import { CloneProjectDialog } from "@/components/workspace/ProjectTransferDialogs";
@@ -1960,22 +1961,27 @@ export default function WorkspacePage() {
               </div>
             </div>
             {/*
-              ⭐ PUBLISH — A PLACEHOLDER, AND DELIBERATELY AN INERT ONE. The header had
-              no publish affordance at all. This button is the slot for it: it is styled
-              as the header's one ink surface (the same `bg-primary` + `clay-elev-ink-1`
-              treatment as the composer's send button) and it has NO handler, no request
-              and no state. Wiring it to `vcaasApi.deployments.deploy` is a separate
-              change; until then pressing it must do nothing rather than pretend.
+              ⭐ PUBLISH — THE REAL CONTROL, NOT A PLACEHOLDER. It opens the deploy
+              dialog, sends `POST deployments/deploy` through the page's handler, and
+              owns the same authoritative status/unpublish flow as the rest of the
+              workspace. A deployment without a provider still shows the button: the
+              dialog explains that publishing is unavailable instead of the control
+              silently doing nothing.
             */}
-            <button
-              type="button"
-              title={translate("workspace.deploy.publish")}
-              aria-label={translate("workspace.deploy.publish")}
-              className="h-7 px-2.5 flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground shadow-[var(--clay-elev-ink-1)] hover:bg-[var(--clay-brand-hover)] active:shadow-[var(--clay-press-ink)] transition-[box-shadow,background-color] duration-200 shrink-0 text-xs font-semibold"
-            >
-              <Rocket className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">{translate("workspace.deploy.publish")}</span>
-            </button>
+            <DeployControl
+              projectId={projectId}
+              project={project}
+              deploymentStatus={deploymentStatus}
+              isDeploying={deploying}
+              isUnpublishing={unpublishing}
+              isRunning={isBuilding}
+              blockedReason={operationBusyReason}
+              onDeploy={() => void handleDeploy()}
+              onOpenDomain={() => setOpenModal("domain")}
+              onUnpublish={handleUnpublish}
+              open={publishDialogOpen}
+              onOpenChange={setPublishDialogOpen}
+            />
             <CreditsIndicator refreshKey={isBuilding ? "running" : "idle"} />
           </div>
         </header>
@@ -2155,17 +2161,23 @@ export default function WorkspacePage() {
             </span>
           </div>
 
-          {/* RIGHT: publish, then leave the workspace. Publish is the same inert
-              placeholder as the desktop header's — no handler, no request. */}
+          {/* RIGHT: publish, then leave the workspace. This opens the same controlled
+              deploy dialog the desktop header's `DeployControl` owns. */}
           <button
             type="button"
             title={translate("workspace.deploy.publish")}
             aria-label={translate("workspace.deploy.publish")}
-            className="h-8 px-2.5 mr-1 flex items-center gap-1 rounded-lg bg-primary text-primary-foreground shadow-[var(--clay-elev-ink-1)] active:shadow-[var(--clay-press-ink)] transition-[box-shadow,background-color] duration-200 shrink-0 text-xs font-semibold"
+            disabled={isBuilding || deploying || unpublishing}
+            onClick={() => setPublishDialogOpen(true)}
+            className="h-8 px-2.5 mr-1 flex items-center gap-1 rounded-lg bg-primary text-primary-foreground shadow-[var(--clay-elev-ink-1)] active:shadow-[var(--clay-press-ink)] disabled:opacity-50 disabled:cursor-not-allowed transition-[box-shadow,background-color] duration-200 shrink-0 text-xs font-semibold"
           >
             <Rocket className="w-3.5 h-3.5" />
             <span>{translate("workspace.deploy.publish")}</span>
           </button>
+          <CreditsIndicator
+            refreshKey={isBuilding ? "running" : "idle"}
+            className="h-8 px-1.5 gap-1"
+          />
           <button
             type="button"
             onClick={() => { setLeaveWorkspaceHref("/"); setLeaveWorkspaceOpen(true); }}

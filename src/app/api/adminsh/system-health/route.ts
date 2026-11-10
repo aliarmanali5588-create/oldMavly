@@ -8,6 +8,9 @@ import type {
   AdminServiceState,
 } from "@/lib/admin/console";
 import { generationWorkerConfig } from "@/lib/generation/worker-config";
+import { readRailwayConfig } from "@/lib/hosting/railway/config";
+import { readCloudflareConfig } from "@/lib/cloudflare/config";
+import { githubIntegrationConfig } from "@/lib/integrations/github/config";
 
 export const dynamic = "force-dynamic";
 
@@ -264,6 +267,10 @@ export async function GET(_request: NextRequest) {
 
   // ── 8. Hosting ────────────────────────────────────────────────────────────
   const hostingMode = (process.env.MAVLY_HOSTING_MODE ?? "").trim().toLowerCase() || null;
+  const railway = readRailwayConfig();
+  const cloudflare = readCloudflareConfig();
+  const github = githubIntegrationConfig();
+
   services.push({
     id: "hosting",
     label: "Project Hosting",
@@ -272,7 +279,65 @@ export async function GET(_request: NextRequest) {
     detail:
       hostingMode === "shared"
         ? "Shared tenant hosting is enabled. Wildcard DNS and TLS are operator prerequisites and are not verified here."
-        : "No hosting mode is enabled on this deployment.",
+        : "No shared hosting mode is enabled on this deployment.",
+    latencyMs: null,
+    measured: false,
+  });
+
+  /**
+   * Railway is the customer compute provider. `configured` here means only that
+   * the control-plane prerequisites parse; no project, service or deployment is
+   * created by a health check.
+   */
+  services.push({
+    id: "railway_hosting",
+    label: "Customer Hosting (Railway)",
+    description: "Private GitHub source → Railway service → Mavly hostname.",
+    state:
+      railway.enabled && railway.problem === null
+        ? "unknown"
+        : railway.enabled
+          ? "degraded"
+          : "not_configured",
+    detail:
+      railway.enabled && railway.problem === null
+        ? "Control-plane credentials and an explicit project cohort are configured. No Railway resource is created or read by this check."
+        : railway.enabled
+          ? `Railway hosting is enabled but incomplete (${railway.problem}). Customer publishes fail closed.`
+          : "Railway customer hosting is not enabled.",
+    latencyMs: null,
+    measured: false,
+  });
+
+  services.push({
+    id: "cloudflare_dns",
+    label: "Customer DNS (Cloudflare)",
+    description: "Routing CNAME and Railway ownership TXT records for Mavly hostnames.",
+    state:
+      cloudflare.enabled && cloudflare.problem === null
+        ? "unknown"
+        : cloudflare.enabled
+          ? "degraded"
+          : "not_configured",
+    detail:
+      cloudflare.enabled && cloudflare.problem === null
+        ? "The zone and token are configured. No DNS record is read or written by this check."
+        : cloudflare.enabled
+          ? `Cloudflare DNS is enabled but incomplete (${cloudflare.problem}). A Railway hostname cannot be created.`
+          : "Cloudflare DNS is not enabled; Railway hostnames stay pending.",
+    latencyMs: null,
+    measured: false,
+  });
+
+  services.push({
+    id: "deployment_source",
+    label: "Deployment Source (GitHub App)",
+    description: "Private per-project repositories used as the Railway deploy source.",
+    state: github.ok === false ? "not_configured" : "unknown",
+    detail:
+      github.ok === false
+        ? `The GitHub App is not configured (${github.reason}), so a deployment source cannot be created.`
+        : "The GitHub App is configured. Repository creation permission and the Railway GitHub App installation are verified only by a real publish.",
     latencyMs: null,
     measured: false,
   });

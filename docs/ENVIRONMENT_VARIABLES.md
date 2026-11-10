@@ -1,0 +1,199 @@
+# Environment variables
+
+This document is the authority for **which service holds which variable**. It was
+built by tracing the actual reads in `src/`, `next.config.ts`, `vercel.json` and the
+deployment manifests; `.env.example` mirrors it.
+
+No value is recorded here. A secret is named, never printed.
+
+## Deployment targets
+
+| Target | What runs there | Trust boundary |
+|---|---|---|
+| **Vercel** | Mavly's Next.js app, API routes, admin console, generation admission | Holds platform server secrets |
+| **Platform worker** | Vercel Cron → `/api/internal/generation-worker/tick` — durable `project_runs` queue | Holds the service-role key, the provider key and `CRON_SECRET` |
+| **Railway control plane** | Mavly server → Railway API | Control-plane credential, server-only |
+| **Railway customer runtime** | One customer's frontend/backend/API/worker service | Never receives a Mavly platform secret |
+| **Cloudflare** | DNS, wildcard tenant hosts, custom domains | Zone-scoped DNS token |
+| **Neon** | One database per customer application | Org-scoped provisioning key |
+| **Supabase** | Auth, platform Postgres, RLS, storage, migrations | Platform data only |
+
+---
+
+## Vercel — Mavly platform
+
+| Variable | Purpose | Required | Secret |
+|---|---|---|---|
+| `NEXT_PUBLIC_APP_URL` | Canonical origin; CORS entry and cookie `Secure` decision | yes | no (public) |
+| `MAVLY_ALLOWED_ORIGINS` | Extra exact credentialed origins | no | no |
+| `MAVLY_ENVIRONMENT` | Admin console environment label | no | no |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL | yes | no (public) |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser client key (RLS-scoped) | yes | no (public) |
+| `OPENROUTER_API_KEY` | Text + image generation | yes | **yes** |
+| `MAVLY_DEFAULT_MODEL` | Catalog-validated default model override | no | no |
+| `MAVLY_NORTH_MINI_CODE_PROJECTS` | Cohort for the Cohere evaluation model | no | no |
+| `MAVLY_MAX_PROVIDER_ATTEMPTS_PER_RUN` | 4–40 provider attempts per run | no | no |
+| `MAVLY_INTEGRATION_ENCRYPTION_KEY` | AES-256-GCM for GitHub/Figma/Supabase tokens | if integrations used | **yes** |
+| `MAVLY_PROJECT_SECRETS_ENCRYPTION_KEY` | AES-256-GCM for project secrets | if secrets used | **yes** |
+| `CRON_SECRET` | Authenticates the Vercel Cron worker tick (Vercel sets it) | yes, in production | **yes** |
+| `MAVLY_VERCEL_DEPLOYMENTS_ENABLED` | Legacy/Phase 5 Vercel publishing switch | no | no |
+| `VERCEL_API_TOKEN` | Vercel REST access token (deployments) | only if Vercel publishing | **yes** |
+| `VERCEL_TEAM_ID` | Team that owns created Vercel projects | no | no |
+| `VERCEL_PROJECT_PREFIX` | Deterministic project-name prefix (default `mavly`) | no | no |
+| `VERCEL_OIDC_TOKEN` | Verification sandbox auth (preferred) | only for the sandbox | **yes** |
+| `VERCEL_TOKEN` | Verification sandbox access-token auth | only if OIDC absent | **yes** |
+| `VERCEL_PROJECT_ID` | Verification sandbox project | only for the sandbox | no |
+| `E2B_API_KEY` | Phase 13 live preview sandbox | only if that feature is on | **yes** |
+| `GITHUB_APP_CLIENT_ID` / `_SECRET` / `GITHUB_OAUTH_REDIRECT_URI` | GitHub App connect/push/import | no; absent ⇒ truthful 503 | client id no; **secret yes** |
+| `SUPABASE_OAUTH_*` | Retired customer-Supabase surface | no | **yes** |
+
+`VERCEL_API_TOKEN` and `VERCEL_TOKEN` are different credentials and are not
+interchangeable: the first drives deployment API calls, the second authenticates
+Sandbox execution. Neither may be renamed with a `NEXT_PUBLIC_` prefix.
+
+### Optional feature flags (Vercel)
+
+All are off unless set, and all cohort values must be explicit project ids —
+`*` and an empty entry are refused.
+
+| Variable | Feature |
+|---|---|
+| `MAVLY_HOSTING_MODE`, `MAVLY_SHARED_HOSTING_PROJECTS` | Shared tenant hosting |
+| `MAVLY_FULLSTACK_HOSTING_ENABLED`, `MAVLY_FULLSTACK_HOSTING_PROJECTS` | Phase 5 full-stack hosting |
+| `MAVLY_VERIFICATION_SANDBOX_ENABLED`, `..._PROVIDER`, `..._PROJECTS` | Isolated verification |
+| `MAVLY_VERIFICATION_REPAIR_ENABLED`, `MAVLY_VERIFICATION_MAX_REPAIRS` | Bounded repair |
+| `MAVLY_RUNTIME_SANDBOX_*` | Phase 13 live preview |
+| `MAVLY_BUSINESS_INTEGRATIONS_ENABLED`, `..._PROJECTS`, `..._RPC_SECRET` | Razorpay for generated apps |
+| `MAVLY_AGENT_MEMORY_ENABLED`, `MAVLY_AGENT_MEMORY_PROJECTS` | Agent memory |
+| `MAVLY_MULTI_AGENT_ENABLED`, `..._PROJECTS`, `..._REPAIR_ENABLED`, limits | Orchestration |
+| `MAVLY_DEPLOYMENT_APPROVAL_REQUIRED`, `..._TTL_MINUTES` | Deployment approval gate |
+| `MAVLY_CREDITS_ENABLED`, `..._PROJECTS`, `..._GENERATION_COST` | Credit enforcement |
+| `MAVLY_IMAGE_PLANNING_ENABLED` and the `MAVLY_IMAGE_*` bounds | Planned imagery |
+| `MAVLY_ANDROID_BUILD_ENABLED`, `..._PROJECTS`, `..._IMAGE`, `..._ARTIFACT_BUCKET`, `..._VCPUS` | Android debug builds |
+
+---
+
+## Platform worker (non-AWS)
+
+| Variable | Purpose | Required | Secret |
+|---|---|---|---|
+| `SUPABASE_SERVICE_ROLE_KEY` | Lease-fenced queue access, credit settlement, verification | yes | **yes** |
+| `NEXT_PUBLIC_SUPABASE_URL` | Queue endpoint | yes | no |
+| `OPENROUTER_API_KEY` | Generation provider | yes | **yes** |
+| `CRON_SECRET` | Authenticates the cron tick (Vercel sets it) | yes in production | **yes** |
+
+> **AWS and Render were removed.** There is no `MAVLY_AWS_*`, `MAVLY_RENDER_*`,
+> Cloudflare scheduler or long-lived worker host. `vercel.json` calls the tick
+> once a minute; each tick is bounded by the pipeline's 240 s budget and resumes
+> from checkpoints. See `docs/runbooks/generation-worker.md`.
+
+---
+
+## Railway control plane (Vercel server only)
+
+| Variable | Purpose | Required | Secret |
+|---|---|---|---|
+| `MAVLY_RAILWAY_HOSTING_ENABLED` | Gate for customer Railway hosting | no (off) | no |
+| `RAILWAY_API_TOKEN` | Workspace token for the Railway public API | only when enabled | **yes** |
+| `RAILWAY_WORKSPACE_ID` | Workspace that owns customer projects | only when enabled | no |
+| `MAVLY_RAILWAY_PROJECTS` | Explicit Mavly project cohort | only when enabled | no |
+
+These are **not** customer runtime variables. Putting `RAILWAY_API_TOKEN` inside
+a customer service would let that customer control every other customer's
+deployments.
+
+---
+
+## Railway customer runtime (injected per service)
+
+| Variable | Purpose | Secret |
+|---|---|---|
+| `PORT` | Port the customer process listens on | no |
+| `NODE_ENV` | `production` | no |
+| `DATABASE_URL` | That customer's Neon connection string | **yes** |
+| `MAVLY_APP_ORIGIN` | Public origin of the customer's own app | no |
+
+Customer worker queues and credentials are per customer. Mavly's `project_runs`
+queue is not a customer queue, and the platform Supabase service-role key is
+never injected into a customer service.
+
+---
+
+## Supabase platform configuration
+
+| Variable | Purpose | Where it lives |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Project URL | Vercel + worker |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser key | Vercel |
+| `SUPABASE_SERVICE_ROLE_KEY` | Queue/credit/verification mutations | Vercel server + worker only |
+| `MAVLY_MANAGED_BACKENDS_RPC_SECRET` | Server-only proof for the data gateway RPCs | Vercel server |
+
+Migrations are applied in numeric order; see the list in `AGENTS.md`. There is no
+customer application schema in Mavly's Supabase project.
+
+---
+
+## Cloudflare
+
+| Variable | Purpose | Required | Secret |
+|---|---|---|---|
+| `MAVLY_CLOUDFLARE_DNS_ENABLED` | Gate for automated DNS | no (off) | no |
+| `CLOUDFLARE_API_TOKEN` | Zone-scoped `DNS:Edit` token | only when enabled | **yes** |
+| `CLOUDFLARE_ZONE_ID` | Zone that owns `mavly.xyz` | only when enabled | no |
+| `CLOUDFLARE_ZONE_NAME` | Zone name, must be allowlisted | only when enabled | no |
+| `MAVLY_CLOUDFLARE_ALLOWED_ZONES` | Explicit zone allowlist | only when enabled | no |
+
+A zone not named in `MAVLY_CLOUDFLARE_ALLOWED_ZONES` is refused. The DNS writer
+only creates or deletes CNAME records it wrote (comment `mavly-tenant`) and
+refuses to re-point an existing hostname at a different origin.
+
+---
+
+## Neon
+
+| Variable | Purpose | Required | Secret |
+|---|---|---|---|
+| `MAVLY_MANAGED_BACKENDS_ENABLED` | Gate for managed databases | no (off) | no |
+| `MAVLY_NEON_AGENT_PLAN_APPROVED` | Operator confirmation of Neon approval | only when enabled | no |
+| `NEON_API_KEY` | Org-scoped provisioning key | only when enabled | **yes** |
+| `NEON_ORG_ID` / `NEON_REGION_ID` | Target org and region | only when enabled | no |
+| `MAVLY_MANAGED_BACKENDS_ENCRYPTION_KEY` | AES-256-GCM for connection URIs | only when enabled | **yes** |
+| `MAVLY_APP_GATEWAY_ORIGIN` | Absolute origin of the data gateway | only when enabled | no |
+| `MAVLY_MANAGED_BACKENDS_RPC_SECRET` | Server-only gateway proof (≥32 chars) | only when enabled | **yes** |
+| `MAVLY_MANAGED_BACKENDS_ENROLLMENT_MODE` + cohort/rollout values | Who may auto-enroll | no | no |
+
+---
+
+## Removed variables
+
+| Variable | Why it is gone |
+|---|---|
+| `MAVLY_AWS_WORKER` | No AWS worker exists |
+| `MAVLY_AWS_FRONTEND_HOSTING_ENABLED` | AWS frontend hosting deleted |
+| `MAVLY_AWS_S3_BUCKET`, `MAVLY_AWS_REGION` | No S3 publisher |
+| `MAVLY_AWS_CLOUDFRONT_KEY_VALUE_STORE_ARN` | No CloudFront routing |
+| `MAVLY_AWS_FRONTEND_HOSTING_PROJECTS` | No AWS cohort |
+| `MAVLY_RENDER_WORKER`, `MAVLY_RENDER_WORKER_DISABLED` | Render was removed; the queue is consumed by Vercel Cron |
+| `MAVLY_CLOUDFLARE_WORKER`, `MAVLY_CLOUDFLARE_WORKER_DISABLED` | The Cloudflare scheduler was removed |
+| `TOTALUM_VCAAS_API_KEY`, `VCAAS_API_KEY`, `TOTALUM_API_URL` | Totalum integration removed long ago |
+
+`TOTALUM_SOURCE_TAGS` is **not** a Mavly platform variable: it is read inside a
+generated app's own build config. It is intentionally absent from `.env.example`.
+
+---
+
+## Production checklist
+
+- [ ] Vercel: app URL, Supabase public pair, `OPENROUTER_API_KEY`, both
+      encryption keys, `MAVLY_ENVIRONMENT`.
+- [ ] Worker: `CRON_SECRET` (Vercel sets it), `SUPABASE_SERVICE_ROLE_KEY`,
+      `NEXT_PUBLIC_SUPABASE_URL`, `OPENROUTER_API_KEY`; `vercel.json` cron deployed.
+- [ ] Supabase: migrations applied in order; the service-role key is scoped to
+      the platform project only.
+- [ ] Railway: workspace token stored in Vercel secrets only; cohort named;
+      Railway GitHub App installed on the repository owner.
+- [ ] Cloudflare: DNS token limited to `DNS:Edit` on one allowlisted zone
+      (`Zone:DNS:Edit`, and the zone is allowlisted).
+- [ ] Neon: approval recorded before `MAVLY_NEON_AGENT_PLAN_APPROVED` is set.
+- [ ] None of the values above appear in a committed file, a log, or a
+      `NEXT_PUBLIC_` name.

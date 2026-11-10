@@ -15,7 +15,7 @@ the baseline and provider decision. Where they disagree, Phase 4 and migration
 
 ## 1. Prerequisites
 
-- The platform-wide Render Background Worker is deployed and its polling loop is healthy.
+- The platform-wide Vercel Cron worker is deployed and its polling loop is healthy.
 - A human has run `npm install`, so `@vercel/sandbox` is present in
   `node_modules` and the lockfile. It is declared in `package.json` but has not
   been installed by the agent that wrote this code.
@@ -61,7 +61,7 @@ VERCEL_TOKEN=...
 VERCEL_TEAM_ID=...
 VERCEL_PROJECT_ID=...
 
-# already required by the production application and Render worker:
+# already required by the production application and cron worker:
 SUPABASE_SERVICE_ROLE_KEY=...
 NEXT_PUBLIC_SUPABASE_URL=...
 ```
@@ -74,7 +74,7 @@ and never implies verification. `MAVLY_VERIFICATION_MAX_REPAIRS` is clamped to
 `0..2`, defaults to `1` when repair is enabled, and `0` disables repair even if
 the flag is on.
 
-**Order matters:** deploy and observe the Render Background Worker first, confirm
+**Order matters:** deploy and observe the Vercel Cron worker first, confirm
 one production generation completes, then enable verification for the desired
 verification cohort. Verification only enqueues after a *worker-dispatched* run
 completes.
@@ -83,7 +83,7 @@ completes.
 
 ## 3. Verify the first run
 
-Observe the Render worker logs. Verification runs only when no generation job is
+Observe the cron tick logs. Verification runs only when no generation job is
 ready; expected progression spans several worker ticks:
 
 1. `{"ok":true,"status":"empty","verification":{"status":"advanced","reason":"installing"}}`

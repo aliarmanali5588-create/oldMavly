@@ -1,0 +1,58 @@
+/**
+ * ═══ THE PLATFORM GENERATION WORKER TICK (Vercel Cron) ═══════════════════════
+ *
+ * One bounded invocation of the durable generation queue. Vercel Cron calls
+ * this path once per minute in production and signs the request with
+ * `Authorization: Bearer ${CRON_SECRET}`.
+ *
+ * ⚠️ THIS ROUTE IS A TRUSTED WORKER ENTRYPOINT. It is the only place besides
+ * the service-role client factory that may start a service-role tick. It never
+ * trusts a caller-supplied run, project or owner: the tick claims the queue and
+ * re-verifies ownership itself. Authentication is the Vercel cron bearer secret
+ * compared in constant time; without it the route fails closed.
+ *
+ * ⚠️ BOUNDED, NOT LONG-LIVED. The generation pipeline's own budget is 240 s and
+ * this route allows 300 s, leaving room for claim, recovery and persistence. If
+ * the budget ends mid-run, the run returns to `retry_wait` with its verified
+ * checkpoints and the next tick resumes it. Nothing here keeps a process alive.
+ */
+
+import { timingSafeEqual } from "node:crypto";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+
+import { runGenerationWorkerOnce } from "@/lib/generation/worker";
+import { CRON_SECRET_ENV } from "@/lib/generation/worker-config";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+/** Must stay above the generation budget (240 s) plus claim/persist overhead. */
+export const maxDuration = 300;
+
+const NO_STORE = { "cache-control": "private, no-store, max-age=0" } as const;
+
+function authorized(request: NextRequest): boolean {
+  const secret = (process.env[CRON_SECRET_ENV] ?? "").trim();
+  if (!secret) return false;
+
+  const header = request.headers.get("authorization") ?? "";
+  const expected = Buffer.from(`Bearer ${secret}`, "utf8");
+  const actual = Buffer.from(header, "utf8");
+  if (actual.length !== expected.length) return false;
+  return timingSafeEqual(actual, expected);
+}
+
+export async function GET(request: NextRequest) {
+  if (!authorized(request)) {
+    return NextResponse.json(
+      { ok: false, error: "Not authorized.", code: "UNAUTHORIZED", data: null },
+      { status: 401, headers: NO_STORE },
+    );
+  }
+
+  const result = await runGenerationWorkerOnce();
+  return NextResponse.json(
+    { ok: true, data: result },
+    { status: 200, headers: NO_STORE },
+  );
+}

@@ -2,8 +2,9 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { toast } from "sonner";
-import { CreditCard, HelpCircle, LogOut, Sparkles, UserRound } from "lucide-react";
+import { HelpCircle, LogOut, Sparkles, UserRound } from "lucide-react";
 import { ConfirmDialog } from "@/components/primitives";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -144,7 +145,15 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
             className="cursor-pointer gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-foreground focus:bg-[var(--clay-sunken)] focus:text-foreground [&_svg]:text-muted-foreground"
           >
             <Link href="/credit-topup">
-              <CreditCard className="h-4 w-4" aria-hidden="true" />
+              <Image
+                src="/svg/credit.webp"
+                alt=""
+                width={16}
+                height={16}
+                className="h-4 w-4 shrink-0 object-contain"
+                unoptimized
+                aria-hidden="true"
+              />
               <span>Credits / Top up</span>
             </Link>
           </DropdownMenuItem>
