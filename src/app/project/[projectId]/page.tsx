@@ -1911,11 +1911,11 @@ export default function WorkspacePage() {
           <div ref={leftHeaderRef} className="flex items-center gap-1.5 px-3 shrink-0" style={{ width: typeof leftHeaderWidth === "number" ? leftHeaderWidth : undefined }}>
             <button type="button" onClick={() => { setLeaveWorkspaceHref("/dashboard"); setLeaveWorkspaceOpen(true); }} title="Back to Mavly" aria-label="Back to Mavly" className="h-7 px-1.5 flex items-center gap-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-[var(--clay-sunken)] transition-[box-shadow,background-color,color] duration-200 shrink-0">
               <ArrowLeft className="w-4 h-4" />
-              <Image src="/logo/Mavly.png" alt="" width={18} height={18} className="w-4.5 h-4.5 rounded object-contain shrink-0" priority referrerPolicy="no-referrer" />
+              <Image src="/applogo/applogo.png" alt="" width={18} height={18} className="w-4.5 h-4.5 rounded object-contain shrink-0" priority referrerPolicy="no-referrer" />
             </button>
             <div className="relative flex-1 min-w-0" ref={menuRef}>
               <button onClick={() => setMenuOpen(!menuOpen)} className="flex items-center gap-1.5 max-w-full rounded-lg px-1.5 py-1 hover:bg-[var(--clay-sunken)] transition-[box-shadow,background-color] duration-200">
-                <Image src="/logo/Mavly.png" alt="Mavly" width={20} height={20} className="w-5 h-5 rounded object-contain shrink-0" priority referrerPolicy="no-referrer" />
+                <Image src="/applogo/applogo.png" alt="Mavly" width={20} height={20} className="w-5 h-5 rounded object-contain shrink-0" priority referrerPolicy="no-referrer" />
                 <span className="text-sm font-medium text-foreground truncate">{project.label || projectId}</span>
                 <ChevronDown className="w-3 h-3 text-muted-foreground shrink-0" />
               </button>
@@ -2142,7 +2142,7 @@ export default function WorkspacePage() {
               ever pushing the controls off the edge. */}
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <Image
-              src="/logo/Mavly.png"
+              src="/applogo/applogo.png"
               alt=""
               width={20}
               height={20}

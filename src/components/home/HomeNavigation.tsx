@@ -38,7 +38,7 @@ export function HomeNavigation() {
         <Link href="/" className="flex items-center gap-2.5 group select-none">
           <div className="w-8 h-8 rounded-xl overflow-hidden bg-card shadow-[var(--clay-elev-1)] p-0.5 border border-[var(--clay-line)] flex items-center justify-center transition-[box-shadow] duration-200 active:shadow-[var(--clay-well-1)]">
             <Image
-              src="/logo/Mavly.png"
+              src="/applogo/applogo.png"
               alt="Mavly Logo"
               width={28}
               height={28}

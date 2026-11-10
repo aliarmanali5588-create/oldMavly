@@ -420,7 +420,7 @@ export function HeroSection() {
         <div className="flex items-center justify-center mb-6 sm:mb-8">
           <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl sm:rounded-3xl overflow-hidden bg-card shadow-[var(--clay-elev-3)] p-1.5 border border-[var(--clay-line)] flex items-center justify-center shrink-0 transition-[box-shadow] duration-300 select-none">
             <Image
-              src="/logo/Mavly.png"
+              src="/applogo/applogo.png"
               alt="Mavly Logo"
               width={72}
               height={72}

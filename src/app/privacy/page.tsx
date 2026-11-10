@@ -11,7 +11,7 @@ export const metadata: Metadata = {
     title: "Privacy Policy — Mavly AI Website Builder",
     description:
       "Learn how Mavly handles your account data, project prompts, source code, and connected integrations with transparency and security.",
-    images: ["/logo/Mavly.png"],
+    images: ["/applogo/applogo.png"],
   },
 };
 

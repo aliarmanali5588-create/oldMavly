@@ -91,7 +91,7 @@ export default function LoginScreen({
           >
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl overflow-hidden bg-card shadow-[var(--clay-elev-1)] p-0.5 border border-[var(--clay-line)] flex items-center justify-center transition-transform clay-press shrink-0">
               <Image
-                src="/logo/Mavly.png"
+                src="/applogo/applogo.png"
                 alt="Mavly Logo"
                 width={36}
                 height={36}
@@ -114,7 +114,7 @@ export default function LoginScreen({
           <div className="flex flex-col items-center text-center">
             <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden bg-card shadow-[var(--clay-elev-2)] p-1 border border-[var(--clay-line)] flex items-center justify-center mb-5 sm:mb-6 transition-transform duration-200 shrink-0 select-none">
               <Image
-                src="/logo/Mavly.png"
+                src="/applogo/applogo.png"
                 alt="Mavly Logo"
                 width={56}
                 height={56}

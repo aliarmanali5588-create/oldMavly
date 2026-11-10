@@ -10,7 +10,7 @@ export const metadata: Metadata = {
     title: "Pricing Plans — Mavly AI Website Builder",
     description:
       "Explore transparent plans for individual creators, studios, and agencies. Base tier in INR with full source code export and custom domains.",
-    images: ["/logo/Mavly.png"],
+    images: ["/applogo/applogo.png"],
   },
 };
 

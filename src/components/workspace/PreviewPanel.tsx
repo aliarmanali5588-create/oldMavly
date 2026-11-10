@@ -208,7 +208,7 @@ export function PreviewPanel({ previewUrl, onRefresh, loading, mobilePreview = f
                 >
                   <span className="preview-frame-loading-mark">
                     <Image
-                      src="/logo/Mavly.png"
+                      src="/applogo/applogo.png"
                       alt=""
                       width={30}
                       height={30}

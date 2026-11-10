@@ -18,8 +18,6 @@ const SHELL_ASSETS = [
   "/favicon-16x16.png",
   "/favicon-32x32.png",
   "/robots.txt",
-  "/logo/Mavly.png",
-  "/logo/Mavly.ico",
   "/applogo/applogo.png",
   "/applogo/applogo-192.png",
   "/applogo/applogo-512.png",
@@ -42,7 +40,6 @@ function isCacheableAsset(pathname) {
   // on every deploy, so stale bytes are never served after an update.
   if (pathname.startsWith("/_next/static/")) return true;
   // Branding / static public assets.
-  if (pathname.startsWith("/logo/")) return true;
   if (pathname.startsWith("/applogo/")) return true;
   if (pathname.startsWith("/svg/")) return true;
   if (pathname === "/favicon.ico" || pathname === "/favicon-16x16.png" || pathname === "/favicon-32x32.png") return true;

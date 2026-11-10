@@ -132,7 +132,7 @@ export function AdminSidebar({
         >
           <div className="w-8 h-8 rounded-xl overflow-hidden bg-card shadow-[var(--clay-elev-1)] p-0.5 border border-[var(--clay-line)] flex items-center justify-center shrink-0 transition-transform duration-200">
             <Image
-              src="/logo/Mavly.png"
+              src="/applogo/applogo.png"
               alt="Mavly Logo"
               width={32}
               height={32}

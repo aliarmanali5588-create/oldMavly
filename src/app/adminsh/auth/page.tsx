@@ -125,7 +125,7 @@ export default function AdminAuthPage({ initialError = null }: { initialError?: 
           <div className="flex items-center gap-2.5">
             <div className="w-7 h-7 rounded-xl overflow-hidden bg-card shadow-[var(--clay-elev-1)] p-0.5 border border-[var(--clay-line)] flex items-center justify-center shrink-0">
               <Image
-                src="/logo/Mavly.png"
+                src="/applogo/applogo.png"
                 alt="Mavly Logo"
                 width={28}
                 height={28}
@@ -154,7 +154,7 @@ export default function AdminAuthPage({ initialError = null }: { initialError?: 
             <div className="relative">
               <div className="w-14 h-14 rounded-2xl overflow-hidden bg-card shadow-[var(--clay-elev-1)] p-1 border border-[var(--clay-line)] flex items-center justify-center shrink-0 select-none">
                 <Image
-                  src="/logo/Mavly.png"
+                  src="/applogo/applogo.png"
                   alt="Mavly Logo"
                   width={48}
                   height={48}

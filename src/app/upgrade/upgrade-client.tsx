@@ -45,7 +45,7 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
             >
               <div className="w-8 h-8 rounded-xl overflow-hidden bg-card shadow-[var(--clay-elev-1)] p-0.5 border border-[var(--clay-line)] flex items-center justify-center transition-transform duration-200 clay-press">
                 <Image
-                  src="/logo/Mavly.png"
+                  src="/applogo/applogo.png"
                   alt="Mavly Logo"
                   width={28}
                   height={28}
