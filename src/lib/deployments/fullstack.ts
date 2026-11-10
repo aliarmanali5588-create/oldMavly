@@ -1093,7 +1093,9 @@ export async function getFullstackDeploymentStatus(
       return {
         ok: true,
         data: wireFullstackStatus(
-          isDeploymentStoreFailure(patched) ? row : { ...row, ...patched.data },
+          isDeploymentStoreFailure(patched)
+            ? row
+            : { ...row, ...patched.data, provider: row.provider },
         ),
       };
     }
@@ -1148,7 +1150,9 @@ export async function getFullstackDeploymentStatus(
   return {
     ok: true,
     data: wireFullstackStatus(
-      isDeploymentStoreFailure(patched) ? row : { ...row, ...patched.data },
+      isDeploymentStoreFailure(patched)
+        ? row
+        : { ...row, ...patched.data, provider: row.provider },
     ),
   };
 }
