@@ -24,7 +24,7 @@ test("the platform worker is ready with existing Supabase server credentials", (
   assert.equal(config.requested, true);
   assert.equal(config.ready, true);
   assert.deepEqual(config.problems, []);
-  assert.equal(config.workerId, "vercel-cron-generation-worker");
+  assert.equal(config.workerId, "platform-generation-worker");
   assert.equal(config.production, true);
 });
 
@@ -89,7 +89,7 @@ test("production dispatch never depends on a host-specific flag", () => {
   assert.equal(dispatchModeForProject("any-project", config), "worker");
 });
 
-test("the cron secret stays a server-only variable name", () => {
+test("the dispatcher bearer secret stays a server-only variable name", () => {
   assert.equal(CRON_SECRET_ENV, "CRON_SECRET");
   assert.equal(CRON_SECRET_ENV.startsWith("NEXT_PUBLIC_"), false);
 });

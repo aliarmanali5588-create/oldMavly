@@ -11,7 +11,7 @@ No value is recorded here. A secret is named, never printed.
 | Target | What runs there | Trust boundary |
 |---|---|---|
 | **Vercel** | Mavly's Next.js app, API routes, admin console, generation admission | Holds platform server secrets |
-| **Platform worker** | Vercel Cron → `/api/internal/generation-worker/tick` — durable `project_runs` queue | Holds the service-role key, the provider key and `CRON_SECRET` |
+| **Platform worker** | Railway dispatcher → authenticated Vercel production tick → durable `project_runs` queue | Railway holds only the production origin and `CRON_SECRET`; Vercel holds Supabase/OpenRouter secrets |
 | **Railway control plane** | Mavly server → Railway API | Control-plane credential, server-only |
 | **Railway customer runtime** | One customer's frontend/backend/API/worker service | Never receives a Mavly platform secret |
 | **Cloudflare** | DNS, wildcard tenant hosts, custom domains | Zone-scoped DNS token |
@@ -35,7 +35,7 @@ No value is recorded here. A secret is named, never printed.
 | `MAVLY_MAX_PROVIDER_ATTEMPTS_PER_RUN` | 4–40 provider attempts per run | no | no |
 | `MAVLY_INTEGRATION_ENCRYPTION_KEY` | AES-256-GCM for GitHub/Figma/Supabase tokens | if integrations used | **yes** |
 | `MAVLY_PROJECT_SECRETS_ENCRYPTION_KEY` | AES-256-GCM for project secrets | if secrets used | **yes** |
-| `CRON_SECRET` | Authenticates the Vercel Cron worker tick (Vercel sets it) | yes, in production | **yes** |
+| `CRON_SECRET` | Authenticates the Railway dispatcher at the production worker tick | yes, in production | **yes** |
 | `MAVLY_VERCEL_DEPLOYMENTS_ENABLED` | Legacy/Phase 5 Vercel publishing switch | no | no |
 | `VERCEL_API_TOKEN` | Vercel REST access token (deployments) | only if Vercel publishing | **yes** |
 | `VERCEL_TEAM_ID` | Team that owns created Vercel projects | no | no |
@@ -73,19 +73,31 @@ All are off unless set, and all cohort values must be explicit project ids —
 
 ---
 
-## Platform worker (non-AWS)
+## Platform worker (Railway dispatcher, Vercel execution)
+
+| Variable | Purpose | Required | Secret |
+|---|---|---|---|
+| `MAVLY_GENERATION_WORKER_ORIGIN` | HTTPS origin of the Vercel Production app; the poller appends the fixed tick path | yes on Railway | no |
+| `CRON_SECRET` | Bearer secret shared by Railway and Vercel Production; at least 32 random characters | yes on both | **yes** |
+
+Railway's small Node process invokes the existing authenticated Vercel route once
+per minute and allows at most four requests in flight to preserve bounded-tick
+capacity. The Vercel route remains responsible for creating the service-role
+client, claiming one job, and running the existing pipeline.
+
+The following variables belong on **Vercel Production only**, not on the Railway
+dispatcher:
 
 | Variable | Purpose | Required | Secret |
 |---|---|---|---|
 | `SUPABASE_SERVICE_ROLE_KEY` | Lease-fenced queue access, credit settlement, verification | yes | **yes** |
 | `NEXT_PUBLIC_SUPABASE_URL` | Queue endpoint | yes | no |
 | `OPENROUTER_API_KEY` | Generation provider | yes | **yes** |
-| `CRON_SECRET` | Authenticates the cron tick (Vercel sets it) | yes in production | **yes** |
 
-> **AWS and Render were removed.** There is no `MAVLY_AWS_*`, `MAVLY_RENDER_*`,
-> Cloudflare scheduler or long-lived worker host. `vercel.json` calls the tick
-> once a minute; each tick is bounded by the pipeline's 240 s budget and resumes
-> from checkpoints. See `docs/runbooks/generation-worker.md`.
+No Supabase `pgmq`/`pg_cron`, AWS, Render or Cloudflare scheduler is used. The
+durable queue remains `project_runs`; its claims use `FOR UPDATE SKIP LOCKED`,
+lease tokens, bounded retries and recovery. See
+`docs/runbooks/generation-worker.md`.
 
 ---
 
@@ -101,6 +113,10 @@ All are off unless set, and all cohort values must be explicit project ids —
 These are **not** customer runtime variables. Putting `RAILWAY_API_TOKEN` inside
 a customer service would let that customer control every other customer's
 deployments.
+
+The dedicated platform dispatcher is separate from this customer-hosting
+control plane. It does not need `RAILWAY_API_TOKEN`, `SUPABASE_SERVICE_ROLE_KEY`
+or `OPENROUTER_API_KEY`.
 
 ---
 
@@ -173,8 +189,8 @@ refuses to re-point an existing hostname at a different origin.
 | `MAVLY_AWS_S3_BUCKET`, `MAVLY_AWS_REGION` | No S3 publisher |
 | `MAVLY_AWS_CLOUDFRONT_KEY_VALUE_STORE_ARN` | No CloudFront routing |
 | `MAVLY_AWS_FRONTEND_HOSTING_PROJECTS` | No AWS cohort |
-| `MAVLY_RENDER_WORKER`, `MAVLY_RENDER_WORKER_DISABLED` | Render was removed; the queue is consumed by Vercel Cron |
-| `MAVLY_CLOUDFLARE_WORKER`, `MAVLY_CLOUDFLARE_WORKER_DISABLED` | The Cloudflare scheduler was removed |
+| `MAVLY_RENDER_WORKER`, `MAVLY_RENDER_WORKER_DISABLED` | Render was removed; the Railway dispatcher invokes the Vercel tick |
+| `MAVLY_CLOUDFLARE_WORKER`, `MAVLY_CLOUDFLARE_WORKER_DISABLED` | No Cloudflare scheduler is configured in this repository |
 | `TOTALUM_VCAAS_API_KEY`, `VCAAS_API_KEY`, `TOTALUM_API_URL` | Totalum integration removed long ago |
 
 `TOTALUM_SOURCE_TAGS` is **not** a Mavly platform variable: it is read inside a
@@ -186,8 +202,10 @@ generated app's own build config. It is intentionally absent from `.env.example`
 
 - [ ] Vercel: app URL, Supabase public pair, `OPENROUTER_API_KEY`, both
       encryption keys, `MAVLY_ENVIRONMENT`.
-- [ ] Worker: `CRON_SECRET` (Vercel sets it), `SUPABASE_SERVICE_ROLE_KEY`,
-      `NEXT_PUBLIC_SUPABASE_URL`, `OPENROUTER_API_KEY`; `vercel.json` cron deployed.
+- [ ] Vercel Production: manually configured `CRON_SECRET`,
+      `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `OPENROUTER_API_KEY`.
+- [ ] Railway dispatcher: same `CRON_SECRET`, production
+      `MAVLY_GENERATION_WORKER_ORIGIN`, and `railway.generation-worker.json`.
 - [ ] Supabase: migrations applied in order; the service-role key is scoped to
       the platform project only.
 - [ ] Railway: workspace token stored in Vercel secrets only; cohort named;

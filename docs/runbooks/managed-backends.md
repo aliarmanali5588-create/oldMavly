@@ -47,7 +47,7 @@ MAVLY_MANAGED_BACKENDS_MAX_ACTIVE_PROVISIONS=5    # 1-50
 MAVLY_MANAGED_BACKENDS_PROJECTS=
 ```
 
-Plus a deployed Vercel Cron worker and the existing server-side worker prerequisites
+Plus a deployed Railway dispatcher and the existing Vercel-side worker prerequisites
 (`SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `OPENROUTER_API_KEY`). Production
 generation dispatch itself has no project allowlist.
 

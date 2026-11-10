@@ -1,15 +1,15 @@
 /**
- * ═══ THE PLATFORM GENERATION WORKER TICK (Vercel Cron) ═══════════════════════
+ * ═══ THE PLATFORM GENERATION WORKER TICK (Railway dispatcher) ════════════════
  *
- * One bounded invocation of the durable generation queue. Vercel Cron calls
- * this path once per minute in production and signs the request with
+ * One bounded invocation of the durable generation queue. The Railway
+ * dispatcher calls this path on a fixed cadence with a server-only bearer secret.
  * `Authorization: Bearer ${CRON_SECRET}`.
  *
  * ⚠️ THIS ROUTE IS A TRUSTED WORKER ENTRYPOINT. It is the only place besides
  * the service-role client factory that may start a service-role tick. It never
  * trusts a caller-supplied run, project or owner: the tick claims the queue and
- * re-verifies ownership itself. Authentication is the Vercel cron bearer secret
- * compared in constant time; without it the route fails closed.
+ * re-verifies ownership itself. Authentication is a server-only bearer secret
+ * compared in constant time; non-production Vercel deployments are refused.
  *
  * ⚠️ BOUNDED, NOT LONG-LIVED. The generation pipeline's own budget is 240 s and
  * this route allows 300 s, leaving room for claim, recovery and persistence. If
@@ -32,6 +32,8 @@ export const maxDuration = 300;
 const NO_STORE = { "cache-control": "private, no-store, max-age=0" } as const;
 
 function authorized(request: NextRequest): boolean {
+  if (process.env.VERCEL_ENV !== "production") return false;
+
   const secret = (process.env[CRON_SECRET_ENV] ?? "").trim();
   if (!secret) return false;
 

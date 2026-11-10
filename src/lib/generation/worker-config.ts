@@ -1,9 +1,9 @@
 /**
  * Platform-wide generation worker configuration.
  *
- * Production deployments dispatch eligible runs to the durable queue. The queue
- * is consumed by a bounded Vercel Cron invocation
- * (`/api/internal/generation-worker/tick`), not by a long-lived external host.
+ * Production deployments dispatch eligible runs to the durable queue. A
+ * dedicated Railway dispatcher invokes the bounded Vercel tick endpoint;
+ * worker execution and all queue access remain in the existing application.
  *
  * ⚠️ THE EXECUTION MODEL IS BOUNDED AND RESUMABLE, NOT LONG-LIVED.
  * One invocation claims exactly one job, executes the existing generation
@@ -13,16 +13,16 @@
  * verified checkpoints intact; the next tick resumes the remaining paths. No
  * run state, lease fence, retry policy or credit settlement changes.
  *
- * ⚠️ NO OTHER HOST EXISTS. AWS and Render were removed. There is no
- * `MAVLY_RENDER_WORKER`, no Cloudflare scheduler and no Railway worker for
- * Mavly's own queue — Railway is reserved for customer workloads.
+ * ⚠️ RAILWAY IS ONLY THE DISPATCHER. It has no database or provider credentials;
+ * the authenticated Vercel route creates the service-role client and runs one
+ * existing, fenced queue tick.
  */
 
 import { sanitizeWorkerId } from "./leases";
 
 export const SERVICE_ROLE_ENV = "SUPABASE_SERVICE_ROLE_KEY";
 export const SUPABASE_URL_ENV = "NEXT_PUBLIC_SUPABASE_URL";
-/** Vercel sets this and signs its cron requests with `Authorization: Bearer`. */
+/** Shared manually configured bearer secret for the Railway dispatcher. */
 export const CRON_SECRET_ENV = "CRON_SECRET";
 
 export type WorkerConfigProblem = "missing_service_role" | "missing_supabase_url";
@@ -49,7 +49,7 @@ export function parseWorkerConfig(env: WorkerEnvironment): GenerationWorkerConfi
   return {
     requested: true,
     ready: problems.length === 0,
-    workerId: sanitizeWorkerId("vercel-cron-generation-worker"),
+    workerId: sanitizeWorkerId("platform-generation-worker"),
     production: env.NODE_ENV === "production" && productionRuntime,
     problems,
   };

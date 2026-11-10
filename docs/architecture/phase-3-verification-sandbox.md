@@ -99,7 +99,7 @@ instead of silently falling back.
 ## 3. Component map
 
 ```
-Vercel Cron worker serial poll
+Railway dispatcher → authenticated Vercel production tick
   └─ runGenerationWorkerOnce
        ├─ generation queue (unchanged Phase 2)
        └─ when the generation claim is EMPTY:
@@ -128,7 +128,7 @@ Vercel Cron worker serial poll
 | `src/lib/runtime/*` | The one supported runtime profile (Next.js App Router), manifest/lockfile validation, the build plan and the fixed loopback runtime start. |
 | `supabase/migrations/17_verification_sandbox.sql` | Table, RLS, grants, queue/lease/recovery/cleanup/cancel RPCs, schema marker 17. |
 | `supabase/migrations/19_runtime_verification.sql` | Phase 4 build/runtime/health/preview/repair state, the runtime-enforced `passed` rule and schema marker 19. |
-| `src/app/api/internal/generation-worker/tick/route.ts`, `vercel.json` | Vercel Cron invokes one bounded worker tick per minute; the existing worker tick does the work. There is no long-lived host. |
+| `src/app/api/internal/generation-worker/tick/route.ts`, `workers/generation-poller.mjs`, `railway.generation-worker.json` | Railway invokes one bounded production tick per minute; the existing worker tick does the work. |
 | `src/lib/mavly/api.ts` | `agent/status` verification block; `agent/stop` cancels an in-flight verification. |
 
 ---
@@ -340,7 +340,7 @@ There is no new route, no new public URL and no preview endpoint.
   dependency/install/infrastructure problems, or prove the app correct.
 - **Verification yields to generation.** It advances only when the generation
   claim is empty, preserving Phase 2's order. Under constant generation load,
-  verification waits; the Vercel Cron cadence determines how quickly
+  verification waits; the Railway dispatch cadence determines how quickly
   the next empty tick advances verification.
 - **Retry semantics.** A verification row gets at most two *new* claim attempts;
   continuation ticks do not consume attempts. The 26-minute deadline is the

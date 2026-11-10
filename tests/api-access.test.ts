@@ -23,7 +23,7 @@ test("public exact API paths stay narrowly allowlisted", () => {
   ]);
   assert.equal(isPublicApiPath("/api/config"), true);
   assert.equal(isPublicApiPath("/api/public/announcement"), true);
-  // Vercel Cron cannot carry a session; the route verifies CRON_SECRET itself.
+  // The Railway dispatcher cannot carry a session; the route verifies CRON_SECRET itself.
   assert.equal(isPublicApiPath("/api/internal/generation-worker/tick"), true);
 });
 
@@ -91,7 +91,7 @@ test("public read-only compatibility and announcement APIs are allowed without a
   assert.equal(apiSessionDecision("/api/public/announcement/other", false), "unauthenticated");
 });
 
-test("only the signed cron tick is public; other worker paths stay protected", () => {
+test("only the authenticated dispatcher tick is public; other worker paths stay protected", () => {
   assert.equal(apiSessionDecision("/api/generation/worker", false), "unauthenticated");
   assert.equal(apiSessionDecision("/api/generation/worker/run", false), "unauthenticated");
   assert.equal(

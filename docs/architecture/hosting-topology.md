@@ -10,10 +10,9 @@ been exercised. Nothing here is a claim that a real customer deployment has run.
 MAVLY PLATFORM                          CUSTOMER APPLICATION
 ────────────────                        ────────────────────
 Vercel                                  Railway
-  marketing, auth, dashboard,             frontend service
-  workspace, builder, preview,            backend / API service
-  admin, pricing, cron worker tick        background worker(s)
-                                          scheduled jobs
+  marketing, auth, dashboard,             Mavly generation dispatcher
+  workspace, builder, preview,            customer frontend / API service
+  admin, pricing, bounded worker tick     customer scheduled jobs
 Supabase                                Neon
   auth, RLS, projects/files/runs,         one database per customer
   credits, payments, storage              application schema
@@ -39,7 +38,7 @@ Mavly platform secret.
 | Rollback | **Wired** — `POST …/deployments/rollback` uses the stored previous deployment id | `rollbackRailwayProject` |
 | Shared tenant hosting | Implemented, cohort-gated, unchanged | `src/lib/hosting/`, migrations 14/15 |
 | Vercel static / Phase 5 full-stack | Preserved, off by default | `src/lib/deployments/`, `src/lib/vercel/` |
-| Platform generation worker | **Vercel Cron**, bounded 240 s tick, checkpoint-resumed | `src/app/api/internal/generation-worker/tick/route.ts`, `vercel.json` |
+| Platform generation worker | **Railway dispatcher → Vercel production tick**, bounded 240 s, checkpoint-resumed | `workers/generation-poller.mjs`, `railway.generation-worker.json`, `src/app/api/internal/generation-worker/tick/route.ts` |
 | Zero AWS / zero Render | Removed from runtime, deployment config and dependencies | — |
 
 ## The Railway publish sequence
@@ -146,14 +145,15 @@ not claimed anywhere in the UI.
 - A customer Railway service receives only its own non-secret runtime
   configuration. Mavly does not currently inject `DATABASE_URL` through the
   Railway API; generated apps use Mavly's data gateway.
-- `SUPABASE_SERVICE_ROLE_KEY` lives on Vercel only (server runtime and cron tick).
+- `SUPABASE_SERVICE_ROLE_KEY` lives on Vercel only (server runtime and bounded worker tick).
 
 ## Rollback and recovery
 
 - **Publish path:** `POST …/deployments/rollback` rolls Railway back to the stored
   previous deployment id. Unpublish removes the hostname only.
-- **Worker:** the cron schedule is the only trigger. Disabling it stops claims;
-  the queue, leases and checkpoints are unchanged, so it resumes when re-enabled.
+- **Worker:** the Railway dispatcher is the only configured trigger. Stopping
+  it stops new claims; the queue, leases and checkpoints are unchanged, so it
+  resumes when restarted.
 - **AWS/Render retirement:** migration-51 columns and historical rows remain
   readable. No cloud resource was deleted by this change.
 
@@ -161,7 +161,7 @@ not claimed anywhere in the UI.
 
 - No live Railway, Cloudflare or GitHub request has been made from this repository.
 - No generated application has been built or deployed end-to-end.
-- The Vercel Cron tick has not been invoked in a production deployment.
+- The Railway dispatcher and Vercel tick have not been invoked in production.
 - `npm test`, `tsc`, lint and build are human-run per `AGENTS.md`; they were not
   executed while producing this change.
 
@@ -170,8 +170,10 @@ not claimed anywhere in the UI.
 1. Apply migrations through `56_customer_railway_hosting.sql`.
 2. Install the Railway GitHub App on the account that owns customer repositories
    and grant it the repositories Mavly creates.
-3. Set `CRON_SECRET` (Vercel provides it to cron automatically) and confirm one
-   tick returns `{"ok":true,"data":{"status":"empty"}}` with an empty queue.
+3. Set the same randomly generated `CRON_SECRET` on Vercel Production and the
+   Railway dispatcher; set `MAVLY_GENERATION_WORKER_ORIGIN` on Railway. Confirm
+   `/health` is healthy and one authenticated tick returns
+   `{"ok":true,"data":{"status":"empty"}}` with an empty queue.
 4. Connect a test owner's GitHub account with repository-creation permission.
 5. Add one project id to `MAVLY_RAILWAY_PROJECTS`, set the Railway and Cloudflare
    variables, and publish.

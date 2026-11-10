@@ -256,14 +256,15 @@ Interpretation rules that keep the number honest:
 
 Production website and Android admissions now write `dispatch_mode = 'worker'` for every
 project; no worker-specific flag or project allowlist gates dispatch. Local development and
-Vercel previews retain the inline `after()` path. The bounded Vercel Cron tick is the active worker
-trigger; each invocation runs one bounded unit of the existing durable worker and uses the
-existing Supabase queue, atomic claim, lease, retry and checkpoint machinery. Render and
-the Cloudflare scheduler were removed; there is no second host and no host-specific
-flag. A run that exceeds one invocation's budget returns to `retry_wait` with its
+Vercel previews retain the inline `after()` path. A dedicated Railway dispatcher invokes the
+bounded production Vercel tick every minute, with up to four requests in flight; each tick
+runs one bounded unit of the existing durable worker and uses the existing `project_runs`
+queue, atomic claim, lease, retry and checkpoint machinery. Railway holds no database or
+provider credentials. No Supabase `pgmq`/`pg_cron`, AWS, Render or Cloudflare scheduler is
+used. A run that exceeds one invocation's budget returns to `retry_wait` with its
 checkpoints and the next tick resumes it, so a bounded trigger does not lose work.
-Atomic claiming prevents two overlapping invocations from owning the same run. No Vercel
-Cron invocation was executed or verified for this audit.
+Atomic claiming prevents two overlapping invocations from owning the same run. The Railway
+dispatcher and production tick were not executed or verified for this audit.
 
 Migration 36 remains useful for legacy inline runs that cannot finish:
 
@@ -402,17 +403,17 @@ secrets or raw provider errors. Completed attempt records are also checkpointed 
 existing run row through its lease/claim fence; credit usage RPCs and settlement semantics
 are unchanged.
 
-`runGenerationWorkerOnce()` remains one generation claim per tick. The worker process polls
-again after each tick; multiple worker processes use migration 16's atomic
-`FOR UPDATE SKIP LOCKED` claim and random lease tokens, so they can work on different runs
-without both owning the same live run. This does not make parallel hosts a singleton or
-increase provider capacity. Migration 10 still serializes admissions at 2 unfinished runs
-per user / 8 globally; the global ceiling includes queued work and can throttle new
-admissions before more worker invocations help. No cap was raised.
+`runGenerationWorkerOnce()` remains one generation claim per tick. The Railway dispatcher
+invokes the tick once a minute with at most four requests in flight. Migration 16's atomic
+`FOR UPDATE SKIP LOCKED` claims and random lease tokens let concurrent ticks work on
+different runs without both owning the same live run. This does not make parallel hosts a
+singleton or increase provider capacity. Migration 10 still serializes admissions at 2
+unfinished runs per user / 8 globally; the global ceiling includes queued work and can
+throttle new admissions before more worker invocations help. No cap was raised.
 
-The former Cloudflare schedule and Render worker were removed. Vercel Cron is the only
-trigger; pausing it (or unsetting `CRON_SECRET`) stops all claims without deleting queue
-state. See
+The Railway dispatcher is the only configured trigger; stopping it stops new claims
+without deleting queue state. Unsetting `CRON_SECRET` on Vercel also fails closed, but
+stopping the Railway service is the operational pause. See
 [`../runbooks/generation-worker.md`](../runbooks/generation-worker.md).
 
 ## Human-run verification commands

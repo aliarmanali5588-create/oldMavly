@@ -28,10 +28,10 @@
  * exposes only the currently enabled plain-text banner message and is safe for
  * signed-out visitors (`src/app/api/public/announcement/route.ts`).
  *
- * The generation worker tick is invoked by Vercel Cron, which cannot carry a
- * Supabase session. The route authenticates every call itself with a
- * constant-time comparison against the server-only `CRON_SECRET`; without that
- * variable it fails closed with 401.
+ * The generation worker tick is invoked by the Railway dispatcher, which
+ * cannot carry a Supabase session. The route authenticates every call itself
+ * with a constant-time comparison against the server-only `CRON_SECRET` and
+ * refuses non-production Vercel deployments.
  */
 export const PUBLIC_API_PATHS: readonly string[] = [
   "/api/config",

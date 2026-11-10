@@ -374,20 +374,22 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   written between lease checks), so a resumed run cannot be finalized by a stale worker.
 - **The durable generation worker is platform-wide in production.** Production website
   and Android generation admissions use `dispatch_mode = 'worker'`; there is no worker
-  enable flag, shared worker secret, project allowlist or public invocation route. Local
-  development and Vercel previews retain the inline `after()` path. The app admission path
-  and the cron tick require only the existing server-side `SUPABASE_SERVICE_ROLE_KEY`,
-  `NEXT_PUBLIC_SUPABASE_URL` and `OPENROUTER_API_KEY`, plus `CRON_SECRET` for the tick.
-  **MAVLY HAS NO AWS DEPENDENCY AND NO RENDER DEPENDENCY.** There is no EC2 host, no S3
-  publisher, no CloudFront distribution, no `MAVLY_AWS_*` variable, no Render Blueprint and
-  no Cloudflare scheduler; `workers/`, `render.yaml`, `wrangler.jsonc`, `src/lib/aws/*` and
-  the AWS SDK dependencies were deleted. The queue is consumed by a **bounded Vercel Cron
-  invocation**: `vercel.json` calls `GET /api/internal/generation-worker/tick` every minute,
-  the route authenticates with a constant-time `CRON_SECRET` check, and one invocation
-  claims one job. The pipeline's own budget is 240 s (route limit 300 s) and every batch is
-  checkpointed, so a run that cannot finish returns to `retry_wait` and the next tick
-  resumes the remaining paths. There is no long-lived process and no public unauthenticated
-  invocation route. The worker recovers
+  enable flag or project allowlist. The production-only tick route is public to reach but
+  requires the shared server-only `CRON_SECRET`; it does not accept a session as authority.
+  Local development and Vercel previews retain the inline `after()` path. The Vercel tick
+  requires the existing server-side `SUPABASE_SERVICE_ROLE_KEY`,
+  `NEXT_PUBLIC_SUPABASE_URL` and `OPENROUTER_API_KEY`.
+  **MAVLY HAS NO AWS OR RENDER DEPENDENCY.** There is no EC2 host, S3 publisher, CloudFront
+  distribution, `MAVLY_AWS_*` variable, Cloudflare generation-scheduler configuration, `src/lib/aws/*`
+  or AWS SDK dependency. A dedicated Railway dispatcher in `workers/generation-poller.mjs`
+  invokes the production-only `GET /api/internal/generation-worker/tick` every minute,
+  with at most four requests in flight. It holds only the production origin and
+  `CRON_SECRET`; service-role and AI-provider credentials stay on Vercel. The route
+  authenticates with a constant-time secret comparison, and each invocation claims one job.
+  The pipeline's own budget is 240 s (route limit 300 s) and every batch is checkpointed,
+  so a run that cannot finish returns to `retry_wait` and the next tick resumes the
+  remaining paths. No Vercel Cron, Supabase `pgmq`/`pg_cron`, or public unauthenticated
+  invocation is used. The worker recovers
   expired leases, claims one ready job with `FOR UPDATE SKIP LOCKED`, re-verifies the owner
   with a service-role client, executes the unchanged generation pipeline under a 420 s
   fenced `lease_token`, and renews it every 120 s. Retries reuse only verified checkpoints
@@ -398,8 +400,8 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   orchestrator and trusted entrypoints; the managed-backend provisioning service
   only receives that client from the worker. RLS is unchanged, and the authenticated role's
   UPDATE grant explicitly excludes all worker-owned columns.** Worker operation and pause
-  are documented in `docs/runbooks/generation-worker.md`. The cron tick has not been
-  exercised from this repository. Do not raise the 2/user or 8/global admission caps to claim
+  are documented in `docs/runbooks/generation-worker.md`. The Railway dispatcher and
+  production tick have not been exercised from this repository. Do not raise the 2/user or 8/global admission caps to claim
   support for 1,000 concurrent users.
   **An inline run that cannot finish can be handed to the worker (migration 36).** When an
   inline attempt reaches its terminal decision with a retryable failure and this deployment
@@ -800,8 +802,8 @@ browser ── src/lib/vcaas.ts (client catalog, same-origin only)
    │      └── src/lib/deployments/*      opt-in static publish/unpublish
    │             ├── store.ts            project_deployments (RLS)
    │             └── service.ts → src/lib/vercel/provider.ts → api.vercel.com
-   ├── Platform Worker (non-AWS)   long-lived Node process → service-role worker tick
-   │      └── /api/internal/generation-worker/tick → src/lib/generation/worker.ts
+   ├── Railway dispatcher         bounded authenticated requests; no DB/provider secrets
+   │      └── Vercel /api/internal/generation-worker/tick → generation/worker.ts
    │             └── run-agent → OpenRouter + durable checkpoints
    ├── /api/app/v1/apps/{id}/data|auth/*  public, project id + end-user session
    │      └── src/lib/app-data/gateway.ts → parameterized SQL → customer Neon database
@@ -841,7 +843,7 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `src/lib/generation/worker-config.ts` | Platform credential readiness and production/local admission dispatch mode. |
 | `src/lib/generation/verification.ts` | Claim parsing plus owner re-verification for the service-role worker. |
 | `src/lib/generation/worker.ts` | One bounded worker tick: preflight → recover → claim → verify → execute → renew. |
-| `src/app/api/internal/generation-worker/tick/route.ts`, `vercel.json` | The generation worker: a Vercel Cron invocation every minute, authenticated by a constant-time `CRON_SECRET` check, bounded to 300 s around the 240 s generation budget. |
+| `src/app/api/internal/generation-worker/tick/route.ts`, `workers/generation-poller.mjs`, `railway.generation-worker.json`, `workers/Dockerfile` | Railway dispatches authenticated, bounded production Vercel ticks; the existing worker executes one job per tick with lease fencing and a 240 s generation budget. |
 | `src/lib/hosting/railway/` | Server-only Railway control plane (config, bounded GraphQL client, deploy/status/domain calls). Never injected into customer runtime. |
 | `src/lib/cloudflare/` | Server-only Cloudflare DNS writer for tenant CNAMEs, with an explicit zone allowlist. |
 | `src/lib/hosting/customer-hosting/service.ts` | Railway customer publish/status/unpublish/rollback: private GitHub source → immutable commit → Railway service → Cloudflare hostname, with readiness from provider DNS and certificate state. |
@@ -883,7 +885,7 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `supabase/migrations/16_durable_generation_worker.sql` | Queue columns/constraints/indexes, claim/lease/retry/recovery/resume RPCs, least-privilege grants and the worker schema marker. |
 | `docs/ENVIRONMENT_VARIABLES.md` | Every active variable, the service that owns it, and the removed AWS/Totalum names. |
 | `docs/architecture/hosting-topology.md` | Railway/Cloudflare customer hosting, external prerequisites, resource governance and the manual acceptance checklist. |
-| `docs/runbooks/generation-worker.md` | The Vercel Cron worker runbook: schedule, `CRON_SECRET`, health checks, pause/drain, capacity and troubleshooting. |
+| `docs/runbooks/generation-worker.md` | Railway dispatcher and Vercel tick runbook: service setup, secrets, health checks, pause/drain, capacity and troubleshooting. |
 | `src/lib/ai/retry.ts` | Bounded exponential retry, jitter and `Retry-After` parsing. |
 | `src/lib/ai/budget.ts` | Pure run-deadline policy: finalization reserve, per-attempt planning from the time actually left, the minimum useful attempt, the capped reserve for work still queued (`reserveForPendingWork`) and the reserve that keeps every queued group's own minimum (`reserveForPendingFloors`). A batch group's minimum scales with its own estimated bytes (`batchAttemptFloorMs` / `batchGroupFloorFor` in `src/lib/ai/agent.ts`), so a single small file gets a usable window instead of the full-batch 60 s floor, and the one deadline is reserved for the groups that still need it rather than letting the first consume it. |
 | `docs/architecture/generation-reliability.md` | Static audit of the generation pipeline: which of the seven roles really execute, the budget/timeout and parse-recovery defects that were found and fixed, and what remains unverified (nothing was executed to produce it). |
@@ -1033,7 +1035,7 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
    entered per project, encrypted as project secrets, and decrypted only inside the
    owner test or gateway request. Never commit `.env*` files. The service-role client is
    confined to `src/lib/supabase/worker.ts`, the worker orchestrator and trusted
-   Render/legacy scheduler entrypoints, the
+   trusted Vercel worker tick, the
    verification sandbox tick, the Android build worker, the managed-backend provisioning
    service that receives it from the worker, and the owner-checked Android
    artifact-download handler that mints a short-lived signed URL (it re-reads the build
