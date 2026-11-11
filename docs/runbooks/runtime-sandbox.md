@@ -11,9 +11,11 @@ to production hosting.
 - Migrations `34_runtime_sandboxes.sql` and
   `57_runtime_multi_framework.sql` applied after 33.
 - A server-only E2B API key with sandbox-create permission.
-- An E2B template that provides **Node 20+ and npm on `PATH`**. The config default
-  is `base`; if `base` lacks `npm`, set `MAVLY_RUNTIME_SANDBOX_TEMPLATE` to a
-  template that does. The code does not install Node.
+- An explicitly configured E2B template name or ID in
+  `MAVLY_RUNTIME_SANDBOX_TEMPLATE` that provides **Node 20+ and npm on `PATH`**.
+  There is no implicit `base` default. The code does not install Node.
+- The Mavly server runtime must use Node.js `>=22.19.0`, as required by the
+  currently locked `e2b@2.62.0` package.
 - `NEXT_PUBLIC_SUPABASE_URL` configured (already required by the app).
 - The project is a website project whose persisted files match one adapter:
   - **React + Vite**: `package.json` (react + vite), a root `index.html` with a
@@ -33,15 +35,20 @@ framework detector, the per-user sandbox cap and the lifetime/install limits are
 the actual controls. `MAVLY_RUNTIME_SANDBOX_PROJECTS` is an optional temporary
 restriction only.
 
+The admin connectivity check can be used before enabling live previews. It still
+requires the server-only key and exact template setting but does not require the
+feature flag or a project session; the endpoint itself requires an active admin
+session.
+
 ## 2. Enable
 
 ```bash
 MAVLY_RUNTIME_SANDBOX_ENABLED=1
 E2B_API_KEY=...                    # server-only
+MAVLY_RUNTIME_SANDBOX_TEMPLATE=<actual E2B template name or ID>
 # Optional: restrict to a named subset (empty or `*` = every eligible project)
 # MAVLY_RUNTIME_SANDBOX_PROJECTS=
-# Optional defaults:
-# MAVLY_RUNTIME_SANDBOX_TEMPLATE=base
+# Optional runtime limits:
 # MAVLY_RUNTIME_SANDBOX_PORT=5173
 # MAVLY_RUNTIME_SANDBOX_MAX_LIFETIME_SECONDS=1800
 # MAVLY_RUNTIME_SANDBOX_IDLE_SECONDS=600
@@ -54,6 +61,11 @@ E2B_API_KEY=...                    # server-only
 
 A misconfigured deployment shows the static preview plus a truthful
 `RUNTIME_SANDBOX_NOT_CONFIGURED` message; it never creates a sandbox.
+
+To verify connectivity without enabling project previews, an authenticated
+Mavly admin can send `POST /api/adminsh/e2b/connection-check`. The route uses
+the configured key/template, runs the harmless marker command and reports
+whether cleanup succeeded. It does not expose the sandbox ID or credential.
 
 ## 3. Human-run smoke test
 
@@ -83,8 +95,8 @@ operator must:
 11. In the database, confirm the row reaches `ready` only with
     `provider_sandbox_id`, `port` and `preview_url` set.
 
-If a real start cannot be performed (no E2B key), report the feature as
-**unverified**, not working.
+If a real start cannot be performed (missing E2B key/template or another
+prerequisite), report the feature as **unverified**, not working.
 
 ## 4. Observability
 

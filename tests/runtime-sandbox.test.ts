@@ -80,6 +80,7 @@ function env(overrides: RuntimeEnvironment = {}): RuntimeEnvironment {
     MAVLY_RUNTIME_SANDBOX_ENABLED: "on",
     MAVLY_RUNTIME_SANDBOX_PROJECTS: "demo-site",
     E2B_API_KEY: "e2b_test_key_value",
+    MAVLY_RUNTIME_SANDBOX_TEMPLATE: "mavly-test-template",
     NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
     ...overrides,
   };
@@ -483,6 +484,13 @@ test("a missing key, an invalid template and an invalid port are reported", () =
   assert.equal(parsed.problems.includes("invalid_template"), true);
   assert.equal(parsed.problems.includes("invalid_port"), true);
   assert.equal(parsed.apiKey, null);
+});
+
+test("the runtime requires an explicit template instead of defaulting to base", () => {
+  const parsed = config({ MAVLY_RUNTIME_SANDBOX_TEMPLATE: "" });
+  assert.equal(parsed.ready, false);
+  assert.equal(parsed.problems.includes("missing_template"), true);
+  assert.equal(parsed.template, "");
 });
 
 test("QA flags are separately opt-in and the cohort never splits on spaces", () => {

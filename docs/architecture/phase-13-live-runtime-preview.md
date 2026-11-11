@@ -37,6 +37,7 @@ Off unless the deployment prerequisites are present:
 ```
 MAVLY_RUNTIME_SANDBOX_ENABLED=1
 E2B_API_KEY=<server-only key>
+MAVLY_RUNTIME_SANDBOX_TEMPLATE=<actual E2B template name or ID>
 NEXT_PUBLIC_SUPABASE_URL=<project url>
 # OPTIONAL temporary restriction; empty or `*` = every eligible project
 # MAVLY_RUNTIME_SANDBOX_PROJECTS=<explicit project ids>
@@ -47,11 +48,11 @@ eligible when the persisted files are a supported React + Vite, Next.js or
 Expo web app; ownership, RLS, the framework detector and the per-user/lifetime
 limits are the controls.
 
-Optional, bounded:
+The template is required. Other runtime limits are optional and bounded:
 
 | Variable | Default | Range |
 |---|---|---|
-| `MAVLY_RUNTIME_SANDBOX_TEMPLATE` | `base` | E2B template name |
+| `MAVLY_RUNTIME_SANDBOX_TEMPLATE` | required | Exact E2B template name or ID; no default or provider fallback |
 | `MAVLY_RUNTIME_SANDBOX_PORT` | `5173` | 1024–65535 |
 | `MAVLY_RUNTIME_SANDBOX_MAX_LIFETIME_SECONDS` | `1800` | 120–3600 |
 | `MAVLY_RUNTIME_SANDBOX_IDLE_SECONDS` | `600` | 60–lifetime |
@@ -108,6 +109,15 @@ API key never reach a route, the database or a log.
 
 `Sandbox.connect` reuses a persisted sandbox by id. Mavly never keeps an SDK
 object in memory across requests; every operation reconnects with the server key.
+
+The authenticated admin-only `POST /api/adminsh/e2b/connection-check` route
+uses the same adapter to create one short-lived sandbox, run
+`echo MAVLY_E2B_CONNECTED`, verify the exact output, and terminate the sandbox
+in a `finally` block. It reports only sanitized status and never returns the key.
+The route explicitly uses the Node.js runtime. The resolved SDK package declares
+Node.js `>=22.19.0`; deploy this route on a compatible Node.js runtime. It does
+not require turning on the customer live-preview flag or changing provider
+selection.
 
 ## 4. Lifecycle
 
@@ -404,6 +414,8 @@ repository's verification policy forbids the coding agent from running tests,
 typechecks, builds or live probes. Therefore:
 
 * No real sandbox was created.
+* The admin-only E2B connection-check route was added but not invoked; no
+  sandbox creation, command execution or cleanup result is available yet.
 * No real `npm` install, Vite/Next/Expo dev server, readiness request or build
   ran.
 * The E2B SDK calls are verified against `e2b@2.62.0`’s type definitions, not

@@ -8,7 +8,7 @@
  *   MAVLY_RUNTIME_SANDBOX_PROJECTS           OPTIONAL restriction. Empty or `*`
  *                                            means every eligible project.
  *   E2B_API_KEY                              server-only provider key
- *   MAVLY_RUNTIME_SANDBOX_TEMPLATE           E2B template with Node + npm (default `base`)
+ *   MAVLY_RUNTIME_SANDBOX_TEMPLATE           Required E2B template name or ID
  *   MAVLY_RUNTIME_SANDBOX_PORT               dev-server port (default 5173)
  *   MAVLY_RUNTIME_SANDBOX_MAX_LIFETIME_SECONDS   sandbox lifetime (default 1800, max 3600)
  *   MAVLY_RUNTIME_SANDBOX_IDLE_SECONDS       idle window before expiry (default 600)
@@ -50,7 +50,6 @@ export const RUNTIME_QA_EVIDENCE_ENV = "MAVLY_RUNTIME_SANDBOX_QA_EVIDENCE";
 export const RUNTIME_QA_BUILD_ENV = "MAVLY_RUNTIME_SANDBOX_QA_BUILD";
 
 export const MAX_RUNTIME_COHORT = 500;
-export const DEFAULT_TEMPLATE = "base";
 export const MIN_SANDBOX_LIFETIME_SECONDS = 120;
 export const MAX_SANDBOX_LIFETIME_SECONDS = 3600;
 export const MAX_INSTALL_TIMEOUT_SECONDS = 420;
@@ -64,6 +63,7 @@ export type RuntimeConfigProblem =
   | "disabled"
   | "invalid_cohort"
   | "missing_api_key"
+  | "missing_template"
   | "invalid_template"
   | "invalid_port"
   | "invalid_limit"
@@ -141,6 +141,10 @@ function boundedInteger(
 
 const TEMPLATE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$/;
 
+export function isValidRuntimeTemplate(value: string): boolean {
+  return TEMPLATE_PATTERN.test(value);
+}
+
 /** Pure configuration parse. Reads no environment of its own. */
 export function parseRuntimeSandboxConfig(env: RuntimeEnvironment): RuntimeSandboxConfig {
   const requested = isOn(env[RUNTIME_ENABLED_ENV]);
@@ -166,9 +170,10 @@ export function parseRuntimeSandboxConfig(env: RuntimeEnvironment): RuntimeSandb
   const apiKey = env[E2B_API_KEY_ENV]?.trim() || null;
   if (!apiKey) problems.push("missing_api_key");
 
-  const rawTemplate = env[RUNTIME_TEMPLATE_ENV]?.trim() || DEFAULT_TEMPLATE;
-  const template = TEMPLATE_PATTERN.test(rawTemplate) ? rawTemplate : DEFAULT_TEMPLATE;
-  if (template !== rawTemplate) problems.push("invalid_template");
+  const rawTemplate = env[RUNTIME_TEMPLATE_ENV]?.trim() ?? "";
+  const template = isValidRuntimeTemplate(rawTemplate) ? rawTemplate : "";
+  if (!rawTemplate) problems.push("missing_template");
+  else if (!template) problems.push("invalid_template");
 
   const port = boundedInteger(env[RUNTIME_PORT_ENV], 5173, 1024, 65535);
   if (!port.valid) problems.push("invalid_port");
@@ -268,6 +273,15 @@ export function runtimeProblemSummary(config: RuntimeSandboxConfig): string {
   if (config.ready) return "Live runtime previews are configured.";
   if (config.problems.includes("disabled")) {
     return "Live runtime previews are switched off for this deployment.";
+  }
+  if (config.problems.includes("missing_api_key")) {
+    return "Set the server-only E2B_API_KEY in the deployment environment.";
+  }
+  if (config.problems.includes("missing_template")) {
+    return "Set MAVLY_RUNTIME_SANDBOX_TEMPLATE to the E2B template name or ID to use.";
+  }
+  if (config.problems.includes("invalid_template")) {
+    return "MAVLY_RUNTIME_SANDBOX_TEMPLATE must be a valid E2B template name or ID.";
   }
   return `Live runtime previews are not ready: ${config.problems.join(", ")}.`;
 }

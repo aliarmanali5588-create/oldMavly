@@ -697,7 +697,10 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   arguments and a validated port, and mark the session `ready` only after a server-side
   request to the provider's preview host returns 2xx/3xx. Enabled by
   `MAVLY_RUNTIME_SANDBOX_ENABLED` plus server-only `E2B_API_KEY`,
-  `NEXT_PUBLIC_SUPABASE_URL`, migrations 34 and 57. It is global: there
+  the explicit `MAVLY_RUNTIME_SANDBOX_TEMPLATE`, `NEXT_PUBLIC_SUPABASE_URL`,
+  migrations 34 and 57. There is no implicit `base` template fallback. The
+  admin-only `POST /api/adminsh/e2b/connection-check` uses the same adapter for a
+  bounded create/echo/verify/terminate smoke test. It is global: there
   is no per-project allowlist, and `MAVLY_RUNTIME_SANDBOX_PROJECTS` is only an
   optional temporary restriction (empty or `*` means every eligible project). The
   framework detector, project ownership/RLS and the resource limits are the actual
@@ -889,11 +892,12 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `docs/architecture/phase-4-runtime-verification.md` | Phase 4 runtime/health verification, preview security contract, bounded repair, budgets and rollout. |
 | `docs/runbooks/verification-sandbox.md` | Operator validation, alerting, pause/drain, rollback and capacity runbook. |
 | `src/lib/runtime-sandbox/types.ts` | Phase 13 shared, client-safe lifecycle vocabulary, the only legal transition table, the typed provider contract and the owner-visible session/status/evidence views. |
-| `src/lib/runtime-sandbox/config.ts` | Off-by-default live-runtime prerequisites, bounded limits, global-by-default project eligibility (optional restriction list) and the exact capability problem. Pure parse. |
+| `src/lib/runtime-sandbox/config.ts` | Off-by-default live-runtime prerequisites (including an explicit template), bounded limits, global-by-default project eligibility (optional restriction list) and the exact capability problem. Pure parse. |
 | `src/lib/runtime-sandbox/policy.ts` | Framework detection (React + Vite / Next.js / Expo web) from persisted files, the fixed install/dev/build commands, provider-preview-host validation and bounded/redacted terminal output. Pure. |
 | `src/lib/runtime-sandbox/frameworks.ts` | Pure per-framework adapter: the saved structure that proves each framework, the fixed dev/build binary + argument vectors (never a package script), and the files a sync must contain. |
 | `src/lib/runtime-sandbox/paths.ts` | Materialization policy: relative-path safety, secret/runtime exclusions, file/byte limits, per-file content hashes (sync writes only changed files), stale-path removal and required-file checks. Pure. |
 | `src/lib/runtime-sandbox/e2b-provider.ts`, `provider.ts` | The only E2B SDK adapter (`e2b@2.62.0`) behind the typed surface, and the lazy factory that returns `null` unless configured. |
+| `src/lib/runtime-sandbox/connection-check.ts`, `src/app/api/adminsh/e2b/connection-check/route.ts` | Admin-only E2B connectivity check using the existing adapter; verifies a fixed echo marker and reports cleanup without returning credentials. |
 | `src/lib/runtime-sandbox/store.ts` | Migration-34/57 RPC wrappers, row normalization and read-time preview-URL re-validation; caller-scoped client only. |
 | `src/lib/runtime-sandbox/service.ts` | One bounded lifecycle: status/reconcile → begin/reuse → sync → install → deny egress → start → readiness → ready, plus live file sync into a ready sandbox; idempotent stop, owner log refresh, approved build and service-role expiry sweep. |
 | `src/lib/runtime-sandbox/evidence.ts` | Pure mapping from a durable runtime row to explicit install/dev-server/readiness/build checks and the subordinate QA/Security/Repair blocks. |
