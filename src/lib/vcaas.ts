@@ -1116,6 +1116,17 @@ export const vcaasApi = {
       ),
 
     /**
+     * Copy the current saved files into an ALREADY RUNNING sandbox so its file
+     * watcher applies them (HMR). It never creates a sandbox, installs anything
+     * or starts a server; a non-running preview is refused.
+     */
+    sync: (projectId: string): Promise<VcaasResponse<{ outcome: string; status: RuntimeSandboxStatus | null }>> =>
+      proxy.post<{ outcome: string; status: RuntimeSandboxStatus | null }>(
+        `${RUNTIME_API}/${encodeURIComponent(projectId)}`,
+        { action: "sync" },
+      ),
+
+    /**
      * Run the one approved `vite build` in an existing ready sandbox. It is a
      * fixed server-side operation (no arguments) and is off unless the operator
      * enables `MAVLY_RUNTIME_SANDBOX_QA_BUILD`.

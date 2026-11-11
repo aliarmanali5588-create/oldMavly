@@ -7,7 +7,8 @@ files through its OpenAI-compatible chat-completions API, and the same server-on
 serves the separate OpenRouter image-generation API. OpenRouter is the only supported
 text-generation provider. Supabase stores projects/files/messages/runs, and the workspace
 previews a generated static `preview.html`. An opt-in Phase 13 runtime can instead run a
-supported React + Vite project's real Vite dev server inside an isolated E2B sandbox;
+supported React + Vite, Next.js or Expo (React Native Web) project's real dev server
+inside an isolated E2B sandbox, with live file sync driven by the framework's own HMR;
 that preview is off by default, uses a disposable copy of the persisted files, and never
 writes back to them. Customer-owned Supabase account/project OAuth connections are not
 supported.
@@ -144,6 +145,12 @@ sweep, the database transition table, SELECT-only owner RLS, schema marker 34 an
 alter generation runs, credits, images, verification, payments or deployment, and stores
 no generated source or artifact. With the flag off no sandbox is created and the static
 preview is unchanged. It requires a separately managed E2B template with Node + npm.
+Apply `57_runtime_multi_framework.sql` after 34 before enabling the multi-framework
+runtime: it adds `nextjs`/`expo_web` to the framework constraint and the owner-checked
+`sync_runtime_sandbox` RPC that updates a `ready` row's source hash, synced paths, logs
+and expiry, and bumps schema marker 57. It is additive and non-destructive, stores no
+generated source, and does not alter any other table or RPC. Without it the live runtime
+still works for `react_vite` but refuses sync and the new frameworks fail closed.
 Apply `37_managed_backend_enrollment.sql` after 35 before enabling automatic managed-backend
 enrollment: it adds `project_managed_backend_enrollments` (one row per project incarnation,
 unique on `(project_id, project_created_at)`), the append-only
@@ -200,8 +207,9 @@ provider-error mapping, the payment state machine, the gateway session exemption
 Phase 7 durable rate-limit migration contracts, payment-event metadata/redaction, the
 admin surface gate, Phase 8 memory validation/retrieval/prompt framing/migration
 contracts, the planning-driven image plan validator/approval/budget/prompt/stage rules,
-the Phase 13 live-runtime config/path/command/preview-host/log-redaction/lifecycle/
-evidence rules against a mocked provider and an in-memory store,
+the Phase 13 live-runtime config/path/framework-detection/command/preview-host/
+log-redaction/lifecycle/live-sync/evidence rules against a mocked provider and an
+in-memory store,
 the Phase 9 Android source contract/profile/capability rules, the Android build
 config/policy/archive/artifact/migration contracts, the Phase 10 workflow transition/
 dependency/budget/output/config/approval/security/tool/parser rules and its static
@@ -271,7 +279,8 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   Project deletion and `cleanup_pending` do not delete the Neon resource; there is no
   automatic backup/restore and no credit pricing for managed databases. **A hosting runtime
   for generated Next.js server code is still absent** (customer Vercel publishing is
-  retired, Phase 5 is off by default, Phase 13 is a React + Vite dev preview), so the data
+  retired, Phase 5 is off by default, Phase 13 is a React + Vite / Next.js / Expo dev
+  preview), so the data
   API is real but cannot be exercised from a published generated app in this repository.
   Password reset is not implemented (no email transport). No live Neon provisioning, schema
   run, gateway request or end-to-end generated app has been verified.
@@ -581,8 +590,8 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   1:1 `agent_workflows` record, dependency-aware `agent_tasks` and a bounded
   `agent_workflow_events` audit trail. Role IDs are pinned in
   `src/lib/ai/model-roles.ts` to the finalized product mapping: Planner and Repair
-  `deepseek/deepseek-v4-pro`, UI/UX, Coding and Security `anthropic/claude-sonnet-5`,
-  QA `openai/gpt-5.6-sol`, Deployment deterministic. All of them are catalog entries
+  `deepseek/deepseek-v4-pro-0813`, UI/UX, Coding and Security `anthropic/claude-sonnet-5.5`,
+  QA `openai/gpt-6.1-sol`, Deployment deterministic. All of them are catalog entries
   with no environment override and no implicit fallback: a role whose pinned id is
   rejected fails with its exact id instead of being substituted. **Configured is not
   verified.** Only DeepSeek V4.1 Flash and the cohort-gated Cohere North Mini Code are
@@ -671,7 +680,7 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   a NULL cost, never zero. **There is no image credit price and no credit reservation,
   charge, refund or settlement for images** — provider spend is provider spend, and the
   Phase 11 credit foundation still prices generation runs only. The model is locked to
-  `recraft/recraft-v4.1-flash` through OpenRouter's dedicated image API with no fallback;
+  `black-forest-labs/flux.2-klein-4b` through OpenRouter's dedicated image API with no fallback;
   `MAVLY_IMAGE_MODEL` is a selector over the one-entry catalog, and an unregistered value
   resolves to that model rather than being forwarded. No UI surface calls the image stage:
   it is a generation-path feature, and the standalone unbilled
@@ -682,16 +691,21 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   minutes) and its 3 MB response cap; the plan-driven stage is bounded by its own count,
   spend, concurrency, attempt and deadline limits instead.
 - **Live runtime previews are implemented but OFF BY DEFAULT (Phase 13).** For an
-  existing **React + Vite** website project, Mavly can materialize the authoritative
-  `project_files` into an isolated **E2B** sandbox, run `npm ci|install --ignore-scripts`,
-  start the installed Vite binary with fixed arguments and a validated port, and mark the
-  session `ready` only after a server-side request to the provider's preview host returns
-  2xx/3xx. Enabled by `MAVLY_RUNTIME_SANDBOX_ENABLED` plus server-only
-  `E2B_API_KEY`, `NEXT_PUBLIC_SUPABASE_URL` and migration 34. It is global: there
+  existing **React + Vite, Next.js or Expo (React Native Web)** website project, Mavly can
+  materialize the authoritative `project_files` into an isolated **E2B** sandbox, run
+  `npm ci|install --ignore-scripts`, start the installed framework binary with fixed
+  arguments and a validated port, and mark the session `ready` only after a server-side
+  request to the provider's preview host returns 2xx/3xx. Enabled by
+  `MAVLY_RUNTIME_SANDBOX_ENABLED` plus server-only `E2B_API_KEY`,
+  `NEXT_PUBLIC_SUPABASE_URL`, migrations 34 and 57. It is global: there
   is no per-project allowlist, and `MAVLY_RUNTIME_SANDBOX_PROJECTS` is only an
   optional temporary restriction (empty or `*` means every eligible project). The
   framework detector, project ownership/RLS and the resource limits are the actual
-  gates. The pinned SDK is `e2b@2.62.0`, loaded
+  gates. Detection reads saved structure, not a claim: React + Vite needs Vite plus
+  `index.html`; Next.js needs `next` plus an `app/` or `pages/` entry; Expo needs
+  `expo`/`expo-router` or an Expo config, `react-native-web`, an `app.json`/`app.config.*`
+  and an entry (`app/_layout.*`, or a root `App.*`/`index.*`). Native-only Expo fails
+  closed with the exact reason. The pinned SDK is `e2b@2.62.0`, loaded
   lazily behind the typed adapter in `src/lib/runtime-sandbox/`. One durable
   `project_runtime_sandboxes` row per project (partial unique index + advisory lock) makes
   concurrent starts reuse one sandbox; a ready row with the same source hash is reused, an
@@ -699,21 +713,29 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   reconciled on read and by the worker's bounded sweep. The sandbox never writes back to
   `project_files`; only `generateApp` does. Generated lifecycle scripts never run, package
   scripts are never executed, browser input cannot supply a command/path/port/env, log
-  output is bounded and redacted, and egress is denied after install. The preview URL is
-  validated on write **and on every read** against `https://<label>.e2b.app`; the iframe
-  has no top navigation, downloads or Mavly origin. **The preview host is public by URL
+  output is bounded and redacted, and egress is denied after install. **Live sync:** the
+  workspace's `sync` action re-materializes only changed files into a `ready` sandbox and
+  lets the framework's own HMR pick them up; `sync_runtime_sandbox` (migration 57) is the
+  only writer of a synced source hash and refuses a non-`ready` or foreign row. Device
+  frames (mobile/tablet/desktop, orientation, zoom, fullscreen, reload) are presentation
+  only and never restart the sandbox; iframe messages are origin-checked and the frame has
+  no top navigation, downloads or Mavly origin. The preview URL is
+  validated on write **and on every read** against `https://<label>.e2b.app`.
+  **The preview host is public by URL
   unless the provider project is configured otherwise — Mavly does not proxy it, so a
   private preview is not claimed.** QA and Security read the durable row only when
   `MAVLY_RUNTIME_SANDBOX_QA_EVIDENCE` is on, and a running dev server is never a build,
-  a QA pass or a deployment authorization; the separate owner-triggered
-  `vite build` requires `MAVLY_RUNTIME_SANDBOX_QA_BUILD`. Repair receives the recorded
+  a QA pass or a deployment authorization; the separate owner-triggered framework build
+  requires `MAVLY_RUNTIME_SANDBOX_QA_BUILD`. Repair receives the recorded
   failure as subordinate coding context; source changes still flow through
-  `generateApp`. Unsupported frameworks (Next.js/Android/anything else) keep the static
-  preview and fail closed with the exact reason; Mavly's own generated websites are
-  Next.js App Router, so they are not eligible for this React + Vite runtime.
-  **Unverified:** no real E2B sandbox,
-  npm install, Vite server, readiness probe, build, migration 34 or workspace render has
-  been exercised. See `docs/architecture/phase-13-live-runtime-preview.md` and
+  `generateApp`. Android and unsupported or ambiguous structures keep the static preview
+  and fail closed with the exact reason. **Expo generation is an internal profile, not a
+  new persisted project type:** `shouldGenerateExpoWeb` decides from the project type,
+  the prompt and the current files, and the persisted project stays `website`. A website
+  project may therefore be generated as Expo/React Native Web when explicitly requested,
+  while Android stays native. **Unverified:** no real E2B sandbox,
+  npm install, Vite/Next/Expo dev server, HMR sync, readiness probe, build, migration 34/57
+  or workspace render has been exercised. See `docs/architecture/phase-13-live-runtime-preview.md` and
   `docs/runbooks/runtime-sandbox.md`.
 - **The GitHub integration is implemented** as a GitHub App used with user-to-server
   tokens: OAuth start, callback, status, repository/branch discovery, connect, disconnect,
@@ -748,7 +770,7 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   claim generated apps can read saved secrets until a real server-side injection path and
   tests exist.
 - Anything not implemented (uploads, rebuild, production dynamic hosting beyond the
-  opt-in React + Vite live preview, domains, versions, usage, visual-edit apply, Android
+  opt-in React + Vite / Next.js / Expo live preview, domains, versions, usage, visual-edit apply, Android
   release signing/AAB/store publishing, …)
   still authenticates and authorizes, then returns:
 
@@ -778,9 +800,8 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   Supabase Edge Function or worker reads it. `MAVLY_DEFAULT_MODEL` may select only a model
   in the OpenRouter catalog; an unsupported override is ignored rather than forwarded.
   `MAVLY_IMAGE_MODEL` is a selector over the separate image catalog, whose single entry
-  is `recraft/recraft-v4.1-flash`; any value that is not a catalog entry resolves to that
-  model and is never forwarded. There is no second image model and no fallback.
-  `VERCEL_API_TOKEN` is also server-only and is never stored in the database or returned
+is `black-forest-labs/flux.2-klein-4b`; any value that is not a catalog entry resolves to that
+  model and is never forwarded. There is no second image model and no fallback.  `VERCEL_API_TOKEN` is also server-only and is never stored in the database or returned
   to a browser.
 - Obsolete operator secrets (`TOTALUM_VCAAS_API_KEY`, `VCAAS_API_KEY`, `TOTALUM_API_URL`)
   are not read. Their revocation/removal is a manual operator task; do not print, copy,
@@ -869,18 +890,21 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `docs/runbooks/verification-sandbox.md` | Operator validation, alerting, pause/drain, rollback and capacity runbook. |
 | `src/lib/runtime-sandbox/types.ts` | Phase 13 shared, client-safe lifecycle vocabulary, the only legal transition table, the typed provider contract and the owner-visible session/status/evidence views. |
 | `src/lib/runtime-sandbox/config.ts` | Off-by-default live-runtime prerequisites, bounded limits, global-by-default project eligibility (optional restriction list) and the exact capability problem. Pure parse. |
-| `src/lib/runtime-sandbox/policy.ts` | React + Vite detection from persisted files, the fixed install/dev/build commands, provider-preview-host validation and bounded/redacted terminal output. Pure. |
-| `src/lib/runtime-sandbox/paths.ts` | Materialization policy: relative-path safety, secret/runtime exclusions, file/byte limits, stale-path removal and required-file checks. Pure. |
+| `src/lib/runtime-sandbox/policy.ts` | Framework detection (React + Vite / Next.js / Expo web) from persisted files, the fixed install/dev/build commands, provider-preview-host validation and bounded/redacted terminal output. Pure. |
+| `src/lib/runtime-sandbox/frameworks.ts` | Pure per-framework adapter: the saved structure that proves each framework, the fixed dev/build binary + argument vectors (never a package script), and the files a sync must contain. |
+| `src/lib/runtime-sandbox/paths.ts` | Materialization policy: relative-path safety, secret/runtime exclusions, file/byte limits, per-file content hashes (sync writes only changed files), stale-path removal and required-file checks. Pure. |
 | `src/lib/runtime-sandbox/e2b-provider.ts`, `provider.ts` | The only E2B SDK adapter (`e2b@2.62.0`) behind the typed surface, and the lazy factory that returns `null` unless configured. |
-| `src/lib/runtime-sandbox/store.ts` | Migration-34 RPC wrappers, row normalization and read-time preview-URL re-validation; caller-scoped client only. |
-| `src/lib/runtime-sandbox/service.ts` | One bounded lifecycle: status/reconcile → begin/reuse → sync → install → deny egress → start → readiness → ready; idempotent stop, owner log refresh, approved build and service-role expiry sweep. |
+| `src/lib/runtime-sandbox/store.ts` | Migration-34/57 RPC wrappers, row normalization and read-time preview-URL re-validation; caller-scoped client only. |
+| `src/lib/runtime-sandbox/service.ts` | One bounded lifecycle: status/reconcile → begin/reuse → sync → install → deny egress → start → readiness → ready, plus live file sync into a ready sandbox; idempotent stop, owner log refresh, approved build and service-role expiry sweep. |
 | `src/lib/runtime-sandbox/evidence.ts` | Pure mapping from a durable runtime row to explicit install/dev-server/readiness/build checks and the subordinate QA/Security/Repair blocks. |
-| `src/app/api/runtime/[projectId]/route.ts` | Authenticated live-preview route: ownership check, status-only GET, and the fixed `start`/`restart`/`stop`/`build` actions. |
-| `src/components/workspace/LiveRuntimePreview.tsx` | Workspace live-preview surface with truthful states, start/restart/stop, logs and the opt-in build; the static preview stays mounted as fallback. |
+| `src/app/api/runtime/[projectId]/route.ts` | Authenticated live-preview route: ownership check, status-only GET, and the fixed `start`/`restart`/`stop`/`sync`/`build` actions. |
+| `src/components/workspace/LiveRuntimePreview.tsx` | Workspace live-preview surface with truthful states, start/restart/stop/sync, logs, device frames and the opt-in build; the static preview stays mounted as fallback. |
+| `src/components/workspace/RuntimeDeviceFrame.tsx` | Presentation-only device frame: mobile/tablet/desktop, orientation, zoom, fullscreen and reload, with origin-checked postMessage; never restarts the sandbox. |
 | `src/lib/generation/dispatch.ts` | Pure inline→worker hand-off decision: which runs may leave the inline path, and the exact reason every other one may not. |
 | `supabase/migrations/36_generation_worker_handoff.sql` | `handoff_generation_job` — owner-checked, claim-fenced, once-only move of a LIVE inline run to `retry_wait`/worker, refused without a persisted manifest and a verified checkpoint. Additive; apply after 16. |
 | `src/lib/verification/static.ts` | Stages A/B of verification: required files, non-empty contents, package manifest, balanced source delimiters, local import resolution and the preview document. Pure; `compiled`/`rendered`/`verified` are always false. |
 | `supabase/migrations/34_runtime_sandboxes.sql` | Runtime sandbox lifecycle table, active-session uniqueness, database transition table, owner-checked begin/update/stop RPCs, service-role expiry sweep, SELECT-only RLS and schema marker 34. Additive; apply after 33. |
+| `supabase/migrations/57_runtime_multi_framework.sql` | Adds `nextjs`/`expo_web` to the runtime framework check and the owner-checked `sync_runtime_sandbox` RPC for live HMR sync of a `ready` row; schema marker 57. Additive; apply after 34. |
 | `docs/architecture/phase-13-live-runtime-preview.md`, `docs/runbooks/runtime-sandbox.md` | Phase 13 design, authority, security model, residuals and the operator enable/smoke/rollback runbook. |
 | `supabase/migrations/16_durable_generation_worker.sql` | Queue columns/constraints/indexes, claim/lease/retry/recovery/resume RPCs, least-privilege grants and the worker schema marker. |
 | `docs/ENVIRONMENT_VARIABLES.md` | Every active variable, the service that owns it, and the removed AWS/Totalum names. |
@@ -901,7 +925,8 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `supabase/migrations/11_project_secrets.sql` | Encrypted project-secret table, ownership RLS and metadata-only column grants. |
 | `src/lib/figma-url.ts` | Pure, host-anchored Figma link parsing shared by the composer and the server. |
 | `src/lib/github-client.ts` | The browser's GitHub catalog. It never carries a credential. |
-| `src/lib/ai/agent.ts` | Profile-aware prompt, JSON parsing/repair, path and size validation, and final Android contract validation. |
+| `src/lib/ai/agent.ts` | Profile-aware prompt, JSON parsing/repair, path and size validation, Expo-web profile prompts/required paths, and final Android contract validation. |
+| `src/lib/ai/expo-profile.ts` | Pure, conservative Expo-web profile selection from project type, prompt intent and current files; Android never becomes web. |
 | `src/lib/android/contract.ts` | Pure Kotlin/Compose project contract: required files, package/applicationId consistency, manifest/Gradle policy, forbidden binary/signing/secret paths, Compose entry point and size bounds. |
 | `src/lib/android/capability.ts` | Dynamic Android capability: source generation plus cohort/config-gated debug build and artifact availability with the exact blocker. |
 | `src/lib/android/build-config.ts` | Off-by-default build prerequisites: cohort, digest-pinned Vercel Container Registry image (external registries refused), bucket, strict vCPUs, provider credentials, service role and Supabase URL, plus the non-fatal `non_default_bucket` warning. |
@@ -913,7 +938,7 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `supabase/migrations/26_android_builds.sql` | Durable Android build table, fenced lifecycle/recovery/cleanup RPCs, retention state, owner column grants, schema marker 26 and the private artifact bucket. |
 | `infra/android-build/` | Reproducible `android-debug-v1` image definition (digest-pinned base, checksum-verified JDK 17/Gradle 8.9/command-line tools, SDK 35 + `aapt`, seed-warmed offline Gradle cache), the seed project, pin templates, and `build.sh`/`verify.sh`/`publish.sh`. The repository never builds or publishes the image. |
 | `docs/architecture/phase-9-android.md`, `docs/runbooks/android.md` | Phase 9 Android profile, validation, isolation, artifact lifecycle, capability matrix, security boundaries and rollout. |
-| `src/lib/ai/image-models.ts` | The one-entry image-model catalog (locked `recraft/recraft-v4.1-flash`, its verified aspect-ratio enum and $0.007/image price) and image-request validation, kept apart from the text catalog. |
+| `src/lib/ai/image-models.ts` | The one-entry image-model catalog (locked `black-forest-labs/flux.2-klein-4b`, its verified aspect-ratio enum and $0.007/image price) and image-request validation, kept apart from the text catalog. |
 | `src/lib/ai/openrouter-images.ts` | The separate OpenRouter image API client: response validation, size cap, bounded retry, server-only key. |
 | `src/lib/images/policy.ts` | Backend-owned image plan policy: site-type guidance, the effective asset ceiling, the large-catalog cohort, spend ceiling, concurrency/timeout/attempt bounds and the stage's deadline slice. Pure. |
 | `src/lib/images/manifest.ts` | The typed image plan: validation of the planner's `images` array (ids, paths, ratios, placements, bounds) and deterministic approval of required-first assets within the count and spend ceilings. Pure. |
@@ -1192,7 +1217,12 @@ different contracts: `/payments/*` requires a hashed project API key carrying
     the service; the table is SELECT-only for its owner. The sandbox is materialized from
     `project_files` only and never writes back; generated lifecycle/package scripts are
     not executed; the adapter shell-quotes fixed arguments; files are path/secret/size
-    filtered; logs are bounded and redacted. The preview URL is derived from the
+    filtered; logs are bounded and redacted. Only the supported framework adapters
+    (React + Vite, Next.js, Expo web) may start, each with a fixed binary and argument
+    vector; a package script is never executed and a native-only Expo project is refused.
+    A sync writes only changed `project_files` into an already-`ready` sandbox through the
+    owner-checked `sync_runtime_sandbox` RPC and never creates a new execution path. The
+    preview URL is derived from the
     provider's host and re-validated on every read, and the iframe has no Mavly origin,
     top navigation or downloads. `ready` requires an actual readiness response, never a
     submitted command; a running preview is not a build, a QA pass, a verification

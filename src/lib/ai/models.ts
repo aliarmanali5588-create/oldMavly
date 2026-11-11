@@ -55,9 +55,12 @@ export const COHERE_NORTH_MINI_CODE_PROJECTS_ENV = "MAVLY_NORTH_MINI_CODE_PROJEC
  * confirmed them against the provider account, because this repository cannot
  * prove live availability without a paid request.
  */
-export const OPENROUTER_DEEPSEEK_V4_PRO_MODEL_ID = "deepseek/deepseek-v4-pro";
-export const OPENROUTER_CLAUDE_SONNET_5_MODEL_ID = "anthropic/claude-sonnet-5";
-export const OPENROUTER_GPT_5_6_SOL_MODEL_ID = "openai/gpt-5.6-sol";
+export const OPENROUTER_DEEPSEEK_V4_PRO_MODEL_ID = "deepseek/deepseek-v4-pro-0813";
+export const OPENROUTER_DEEPSEEK_V4_PRO_0813_MODEL_ID = OPENROUTER_DEEPSEEK_V4_PRO_MODEL_ID;
+export const OPENROUTER_CLAUDE_SONNET_5_MODEL_ID = "anthropic/claude-sonnet-5.5";
+export const OPENROUTER_CLAUDE_SONNET_5_5_MODEL_ID = OPENROUTER_CLAUDE_SONNET_5_MODEL_ID;
+export const OPENROUTER_GPT_5_6_SOL_MODEL_ID = "openai/gpt-6.1-sol";
+export const OPENROUTER_GPT_6_1_SOL_MODEL_ID = OPENROUTER_GPT_5_6_SOL_MODEL_ID;
 
 /**
  * The verified OpenRouter model ID. It is an OpenRouter ID (`vendor/model`);
@@ -83,7 +86,7 @@ export const OPENROUTER_MODEL_CATALOG: readonly AiModel[] = [
   },
   {
     id: OPENROUTER_DEEPSEEK_V4_PRO_MODEL_ID,
-    label: "DeepSeek V4 Pro (OpenRouter)",
+    label: "DeepSeek V4 Pro 0813 (OpenRouter)",
     provider: "openrouter",
     // Planner and Repair roles. No implicit default ever selects this model:
     // `resolveModel` only picks it when a caller names it explicitly.
@@ -93,7 +96,7 @@ export const OPENROUTER_MODEL_CATALOG: readonly AiModel[] = [
   },
   {
     id: OPENROUTER_CLAUDE_SONNET_5_MODEL_ID,
-    label: "Claude Sonnet 5 (OpenRouter)",
+    label: "Claude Sonnet 5.5 (OpenRouter)",
     provider: "openrouter",
     // Coding, UI/UX and Security roles.
     tasks: ["app-generation", "repair", "review", "reasoning"],
@@ -102,7 +105,7 @@ export const OPENROUTER_MODEL_CATALOG: readonly AiModel[] = [
   },
   {
     id: OPENROUTER_GPT_5_6_SOL_MODEL_ID,
-    label: "GPT-5.6 Sol (OpenRouter)",
+    label: "GPT-6.1 Sol (OpenRouter)",
     provider: "openrouter",
     // QA role.
     tasks: ["review", "reasoning"],

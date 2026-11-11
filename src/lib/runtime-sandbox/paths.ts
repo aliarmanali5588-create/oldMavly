@@ -112,17 +112,34 @@ export interface SkippedFile {
 }
 
 export interface RuntimeSyncPlan {
+  /** Files whose content changed (or are new) and must be copied in. */
   files: SyncSourceFile[];
   skipped: SkippedFile[];
   /** Previously synced paths that are no longer authoritative. */
   removed: string[];
+  /** Total bytes of every authoritative file. */
   bytes: number;
+  /** Bytes actually copied in this plan (changed or new files only). */
+  writtenBytes: number;
+  /**
+   * Every safe, within-limit path the project now has, including unchanged
+   * files. This is the next sync's `previousPaths`; it must never shrink to
+   * just the written subset or unchanged files would be treated as removed.
+   */
+  authoritativePaths: string[];
+  /** SHA-256 of each authoritative file, so the next sync writes only changes. */
+  fileHashes: Record<string, string>;
 }
 
 export interface SyncLimits {
   maxFiles: number;
   maxFileBytes: number;
   maxTotalBytes: number;
+}
+
+/** Stable per-file hash used to detect an unchanged file without writing it. */
+export function hashFileContent(content: string): string {
+  return createHash("sha256").update(content).digest("hex");
 }
 
 /**
@@ -134,11 +151,15 @@ export function planProjectSync(
   files: readonly SyncSourceFile[],
   limits: SyncLimits,
   previousPaths: readonly string[] = [],
+  previousHashes: Readonly<Record<string, string>> = {},
 ): RuntimeSyncPlan {
   const planned: SyncSourceFile[] = [];
+  const authoritative: SyncSourceFile[] = [];
   const skipped: SkippedFile[] = [];
+  const fileHashes: Record<string, string> = {};
   const seen = new Set<string>();
   let bytes = 0;
+  let writtenBytes = 0;
 
   for (const file of files) {
     const rejection = projectPathRejection(file.path);
@@ -163,7 +184,7 @@ export function planProjectSync(
       skipped.push({ path: file.path, reason: "too_large" });
       continue;
     }
-    if (planned.length >= limits.maxFiles) {
+    if (authoritative.length >= limits.maxFiles) {
       skipped.push({ path: file.path, reason: "too_large" });
       continue;
     }
@@ -172,16 +193,35 @@ export function planProjectSync(
       continue;
     }
     seen.add(file.path);
-    planned.push({ path: file.path, content: file.content });
+    authoritative.push({ path: file.path, content: file.content });
+    const hash = hashFileContent(file.content);
+    fileHashes[file.path] = hash;
     bytes += size;
+    /**
+     * A file whose hash matches what the running sandbox already has is not
+     * rewritten. Its watcher has nothing to recompile, so a small code change
+     * does not cause a full-project copy.
+     */
+    if (previousHashes[file.path] !== hash) {
+      planned.push({ path: file.path, content: file.content });
+      writtenBytes += size;
+    }
   }
 
-  const authoritative = new Set(planned.map((file) => file.path));
+  const authoritativeSet = new Set(authoritative.map((file) => file.path));
   const removed = previousPaths.filter(
-    (path) => isSafeProjectPath(path) && !authoritative.has(path),
+    (path) => isSafeProjectPath(path) && !authoritativeSet.has(path),
   );
 
-  return { files: planned, skipped, removed, bytes };
+  return {
+    files: planned,
+    skipped,
+    removed,
+    bytes,
+    writtenBytes,
+    authoritativePaths: authoritative.map((file) => file.path),
+    fileHashes,
+  };
 }
 
 /**
@@ -193,6 +233,6 @@ export function syncMissingRequiredFiles(
   plan: RuntimeSyncPlan,
   required: readonly string[] = ["package.json", "index.html"],
 ): string[] {
-  const present = new Set(plan.files.map((file) => file.path));
+  const present = new Set(plan.authoritativePaths);
   return required.filter((path) => !present.has(path));
 }

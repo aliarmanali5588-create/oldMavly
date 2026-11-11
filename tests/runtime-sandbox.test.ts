@@ -11,9 +11,11 @@ import {
 } from "../src/lib/runtime-sandbox/config";
 import {
   buildCommand,
+  buildCommandFor,
   commandLine,
   detectRuntimeProject,
   devServerCommand,
+  devServerCommandFor,
   installCommand,
   isReadyStatus,
   moduleEntryFromHtml,
@@ -22,6 +24,7 @@ import {
   sanitizeTerminalOutput,
 } from "../src/lib/runtime-sandbox/policy";
 import {
+  hashFileContent,
   planProjectSync,
   projectPathRejection,
   type SyncSourceFile,
@@ -38,6 +41,7 @@ import {
   sourceHashForFiles,
   startRuntimeSandbox,
   stopRuntimeSandbox,
+  syncRuntimeSandbox,
   type RuntimeFileLoader,
   type RuntimeServiceDeps,
 } from "../src/lib/runtime-sandbox/service";
@@ -234,6 +238,32 @@ class MemoryStore implements RuntimeSandboxStore {
     if (["stopped", "expired", "failed"].includes(row.state)) return { ok: true, data: row };
     row.state = "stopping";
     return { ok: true, data: row };
+  }
+
+  async sync(input: {
+    id: string;
+    sourceHash: string;
+    syncedPaths: string[];
+    logs: string;
+    diagnostics: Record<string, unknown>;
+    extendSeconds: number | null;
+  }): Promise<RuntimeStoreResult<RuntimeSandboxRecord>> {
+    const index = this.rows.findIndex((row) => row.id === input.id);
+    if (index === -1) return { ok: false, error: "not found", code: "NOT_FOUND" };
+    if (this.rows[index].state !== "ready") {
+      return { ok: false, error: "The runtime sandbox rejected an invalid lifecycle update.", code: "RUNTIME_SANDBOX_INVALID" };
+    }
+    const next: RuntimeSandboxRecord = {
+      ...this.rows[index],
+      sourceHash: input.sourceHash,
+      syncedPaths: input.syncedPaths,
+      logs: input.logs,
+      diagnostics: input.diagnostics,
+      updatedAt: new Date(NOW).toISOString(),
+      lastActivityAt: new Date(NOW).toISOString(),
+    };
+    this.rows[index] = next;
+    return { ok: true, data: next };
   }
 }
 
@@ -488,25 +518,143 @@ test("a project without the declared Vite dependency is refused, not guessed", (
   assert.match(support.detail ?? "", /React project/);
 });
 
-test("a Next.js project is classified by framework, not as a missing Vite dependency", () => {
-  const withDependency = detectRuntimeProject(
-    projectFiles({
-      "package.json": JSON.stringify({
+test("a Next.js project is supported and its router entry is resolved", () => {
+  const supportedFiles = [
+    {
+      path: "package.json",
+      content: JSON.stringify({
         dependencies: { next: "16", react: "19" },
       }),
-    }),
-  );
-  assert.equal(withDependency.supported, false);
-  assert.equal(withDependency.reason, "unsupported_framework");
-  assert.match(withDependency.detail ?? "", /Next\.js/);
+    },
+    { path: "app/layout.tsx", content: "export default function Layout({ children }) { return children; }\n" },
+    { path: "app/page.tsx", content: "export default function Page() { return null; }\n" },
+  ];
+  const support = detectRuntimeProject(supportedFiles);
+  assert.equal(support.supported, true);
+  assert.equal(support.framework, "nextjs");
+  assert.equal(support.entryHtml, "app/layout.tsx");
 
+  // A Next.js manifest without a router entry has nothing to render: it is
+  // refused before a dev server is ever started.
+  const noEntry = detectRuntimeProject([
+    {
+      path: "package.json",
+      content: JSON.stringify({ dependencies: { next: "16", react: "19" } }),
+    },
+  ]);
+  assert.equal(noEntry.supported, false);
+  assert.equal(noEntry.reason, "missing_entry_module");
+  assert.match(noEntry.detail ?? "", /app\/layout or app\/page/);
+
+  // Even a config-only project (no manifest dependency) is classified as
+  // Next.js rather than as a missing Vite dependency.
   const configOnly = detectRuntimeProject([
     ...projectFiles({
-      "package.json": JSON.stringify({ dependencies: { next: "16" } }),
+      "package.json": JSON.stringify({ dependencies: { react: "19" } }),
     }),
     { path: "next.config.ts", content: "export default {};\n" },
   ]);
-  assert.equal(configOnly.reason, "unsupported_framework");
+  assert.equal(configOnly.supported, false);
+  assert.equal(configOnly.reason, "missing_entry_module");
+});
+
+test("an Expo + React Native Web project is supported when config and entry exist", () => {
+  const expoFiles = (overrides: Record<string, string> = {}, extra: SyncSourceFile[] = []) => [
+    {
+      path: "package.json",
+      content: JSON.stringify({
+        dependencies: {
+          expo: "~54.0.0",
+          react: "19.0.0",
+          "react-native": "0.81.0",
+          "react-native-web": "~0.21.0",
+        },
+      }),
+    },
+    ...extra,
+  ].map((file) => ({ ...file, content: overrides[file.path] ?? file.content }));
+
+  const router = detectRuntimeProject(
+    expoFiles({}, [
+      { path: "app.json", content: JSON.stringify({ expo: { name: "demo" } }) },
+      { path: "app/_layout.tsx", content: "export default function RootLayout() { return null; }\n" },
+    ]),
+  );
+  assert.equal(router.supported, true);
+  assert.equal(router.framework, "expo_web");
+  assert.equal(router.entryHtml, "app/_layout.tsx");
+
+  const classic = detectRuntimeProject(
+    expoFiles({}, [
+      { path: "app.config.ts", content: "export default {};\n" },
+      { path: "App.tsx", content: "export default function App() { return null; }\n" },
+    ]),
+  );
+  assert.equal(classic.supported, true);
+  assert.equal(classic.framework, "expo_web");
+  assert.equal(classic.entryHtml, "App.tsx");
+
+  const nativeOnly = detectRuntimeProject(
+    expoFiles(
+      {
+        "package.json": JSON.stringify({
+          dependencies: { expo: "~54.0.0", react: "19.0.0", "react-native": "0.81.0" },
+        }),
+      },
+      [
+        { path: "app.json", content: JSON.stringify({ expo: { name: "demo" } }) },
+        { path: "App.tsx", content: "export default function App() { return null; }\n" },
+      ],
+    ),
+  );
+  assert.equal(nativeOnly.supported, false);
+  assert.equal(nativeOnly.reason, "expo_web_unsupported");
+  assert.match(nativeOnly.detail ?? "", /react-native-web/);
+
+  const noConfig = detectRuntimeProject(
+    expoFiles({}, [
+      { path: "App.tsx", content: "export default function App() { return null; }\n" },
+    ]),
+  );
+  assert.equal(noConfig.supported, false);
+  assert.equal(noConfig.reason, "missing_expo_entry");
+
+  const noEntry = detectRuntimeProject(
+    expoFiles({}, [{ path: "app.json", content: JSON.stringify({ expo: { name: "demo" } }) }]),
+  );
+  assert.equal(noEntry.supported, false);
+  assert.equal(noEntry.reason, "missing_expo_entry");
+});
+
+test("each supported framework has a fixed dev and build command", () => {
+  const vite = devServerCommandFor("react_vite", { port: 5173 });
+  assert.equal(vite.command, "./node_modules/.bin/vite");
+  assert.deepEqual(vite.args, ["--host", "0.0.0.0", "--port", "5173", "--strictPort"]);
+
+  const next = devServerCommandFor("nextjs", { port: 3000 });
+  assert.equal(next.command, "./node_modules/.bin/next");
+  assert.deepEqual(next.args, ["dev", "--hostname", "0.0.0.0", "--port", "3000"]);
+
+  const expo = devServerCommandFor("expo_web", { port: 8081 });
+  assert.equal(expo.command, "env");
+  assert.deepEqual(expo.args, [
+    "CI=1",
+    "./node_modules/.bin/expo",
+    "start",
+    "--web",
+    "--host",
+    "lan",
+    "--port",
+    "8081",
+  ]);
+
+  assert.deepEqual(buildCommandFor("react_vite").args, ["build"]);
+  assert.deepEqual(buildCommandFor("nextjs").args, ["build"]);
+  assert.deepEqual(buildCommandFor("expo_web").args, ["export", "--platform", "web", "--output-dir", "dist"]);
+
+  for (const framework of ["react_vite", "nextjs", "expo_web"] as const) {
+    assert.throws(() => devServerCommandFor(framework, { port: 80 }));
+  }
 });
 
 test("another non-Vite framework is named instead of reported as a Vite gap", () => {
@@ -664,6 +812,24 @@ test("file-count and byte limits are enforced and reported", () => {
   assert.equal(plan.files.length <= 2, true);
   assert.equal(plan.bytes <= 30, true);
   assert.equal(plan.skipped.some((file) => file.reason === "too_large"), true);
+});
+
+test("a sync writes only files whose content hash changed", () => {
+  const files = projectFiles();
+  const limits = { maxFiles: 20, maxFileBytes: 1024 * 1024, maxTotalBytes: 4 * 1024 * 1024 };
+  const first = planProjectSync(files, limits);
+  const second = planProjectSync(files, limits, first.authoritativePaths, first.fileHashes);
+  assert.equal(first.files.length, first.authoritativePaths.length);
+  assert.equal(second.files.length, 0, "unchanged files are not rewritten");
+  assert.deepEqual(second.authoritativePaths, first.authoritativePaths);
+  assert.deepEqual(second.removed, []);
+  assert.equal(hashFileContent("same"), hashFileContent("same"));
+
+  const changed = files.map((file) =>
+    file.path === "src/App.tsx" ? { ...file, content: `${file.content}\n// changed\n` } : file,
+  );
+  const third = planProjectSync(changed, limits, second.authoritativePaths, second.fileHashes);
+  assert.deepEqual(third.files.map((file) => file.path), ["src/App.tsx"]);
 });
 
 // ── Preview host and logs ───────────────────────────────────────────────────
@@ -919,6 +1085,99 @@ test("stop is idempotent and destroys the owned sandbox once", async () => {
   assert.equal(provider.calls.destroy, 1);
 });
 
+test("sync copies only changed files into a ready sandbox and records the new hash", async () => {
+  const store = new MemoryStore();
+  store.rows.push(baseRecord());
+  const provider = mockProvider();
+
+  const synced = await syncRuntimeSandbox({
+    client: clientStub(),
+    projectId: "demo-site",
+    deps: deps(store, provider),
+  });
+  assert.equal(synced.ok, true, synced.message ?? "");
+  assert.equal(synced.outcome, "synced");
+  assert.equal(provider.calls.create, 0, "sync must never create a sandbox");
+  assert.equal(provider.calls.startBackground, 0, "sync must never start a server");
+  assert.equal(provider.calls.write > 0, true, "changed files are copied in");
+  assert.equal(store.rows[0].sourceHash, sourceHashForFiles(projectFiles()));
+});
+
+test("syncing an unchanged project is a no-op, not a rewrite", async () => {
+  const store = new MemoryStore();
+  store.rows.push(baseRecord({ sourceHash: sourceHashForFiles(projectFiles()) }));
+  const provider = mockProvider();
+
+  const synced = await syncRuntimeSandbox({
+    client: clientStub(),
+    projectId: "demo-site",
+    deps: deps(store, provider),
+  });
+  assert.equal(synced.ok, true);
+  assert.equal(synced.outcome, "reused");
+  assert.equal(provider.calls.write, 0);
+});
+
+test("sync rewrites only the file whose content changed", async () => {
+  const files = projectFiles();
+  const fileHashes = Object.fromEntries(
+    files.map((file) => [file.path, hashFileContent(file.content)]),
+  );
+  const changed = files.map((file) =>
+    file.path === "src/App.tsx" ? { ...file, content: `${file.content}\n// changed\n` } : file,
+  );
+  const store = new MemoryStore();
+  store.rows.push(
+    baseRecord({
+      sourceHash: "b".repeat(64),
+      syncedPaths: files.map((file) => file.path),
+      diagnostics: { fileHashes },
+    }),
+  );
+  const provider = mockProvider();
+
+  const synced = await syncRuntimeSandbox({
+    client: clientStub(),
+    projectId: "demo-site",
+    deps: deps(store, provider, { files: changed }),
+  });
+  assert.equal(synced.ok, true, synced.message ?? "");
+  assert.equal(provider.calls.write, 1, "only the changed file is copied");
+  assert.equal(store.rows[0].sourceHash, sourceHashForFiles(changed));
+});
+
+test("sync refuses when there is no ready sandbox or the framework changed", async () => {
+  const emptyStore = new MemoryStore();
+  const emptyProvider = mockProvider();
+  const missing = await syncRuntimeSandbox({
+    client: clientStub(),
+    projectId: "demo-site",
+    deps: deps(emptyStore, emptyProvider),
+  });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.outcome, "failed");
+  assert.equal(emptyProvider.calls.write, 0);
+
+  const store = new MemoryStore();
+  store.rows.push(baseRecord());
+  const provider = mockProvider();
+  const nextFiles = [
+    {
+      path: "package.json",
+      content: JSON.stringify({ dependencies: { next: "16", react: "19" } }),
+    },
+    { path: "app/layout.tsx", content: "export default function Layout({ children }) { return children; }\n" },
+  ];
+  const changed = await syncRuntimeSandbox({
+    client: clientStub(),
+    projectId: "demo-site",
+    deps: deps(store, provider, { files: nextFiles }),
+  });
+  assert.equal(changed.ok, false);
+  assert.match(changed.message ?? "", /framework changed/i);
+  assert.equal(provider.calls.write, 0);
+});
+
 test("status reconciles an expired session and never reports it ready", async () => {
   const store = new MemoryStore();
   store.rows.push(baseRecord({ expiresAt: new Date(NOW - 1_000).toISOString() }));
@@ -1106,4 +1365,15 @@ test("the lifecycle migration enforces transitions and the ready rule", async ()
   assert.match(migration, /RUNTIME_STATE_TRANSITION_INVALID/);
   assert.match(migration, /state <> 'ready'/);
   assert.match(migration, /revoke insert, update, delete/i);
+});
+
+test("migration 57 adds the framework check and an owner-checked, ready-only sync RPC", async () => {
+  const migration = await source("supabase/migrations/57_runtime_multi_framework.sql");
+  assert.match(migration, /'react_vite', 'nextjs', 'expo_web'/);
+  assert.match(migration, /create or replace function public\.sync_runtime_sandbox/);
+  assert.match(migration, /runtime_sandbox_caller_owns_project/);
+  assert.match(migration, /state <> 'ready'/);
+  assert.match(migration, /RUNTIME_STATE_TRANSITION_INVALID/);
+  assert.match(migration, /grant execute on function public\.sync_runtime_sandbox[^;]*to authenticated, service_role/i);
+  assert.match(migration, /select 57/);
 });

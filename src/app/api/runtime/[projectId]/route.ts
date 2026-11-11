@@ -10,6 +10,7 @@ import {
   runRuntimeBuildCheck,
   startRuntimeSandbox,
   stopRuntimeSandbox,
+  syncRuntimeSandbox,
   type RuntimeStartOutcome,
 } from "@/lib/runtime-sandbox/service";
 
@@ -88,12 +89,13 @@ export async function GET(
 }
 
 /**
- * `POST /api/runtime/{projectId}` — `{ action: "start" | "restart" | "stop" | "build" }`.
+ * `POST /api/runtime/{projectId}` — `{ action: "start" | "restart" | "stop" | "sync" | "build" }`.
  *
  * ⚠️ THE BODY CARRIES NO COMMAND, PATH, PORT OR ENVIRONMENT. Every operation is
- * a fixed server-side one; a request can only ask for start, restart, stop or
- * the separately enabled QA build. `build` runs the one fixed `vite build` in an
- * existing ready sandbox and records its result; it never accepts arguments.
+ * a fixed server-side one; a request can only ask for start, restart, stop,
+ * a live file sync, or the separately enabled QA build. `build` runs the one
+ * fixed framework build in an existing ready sandbox and records its result; it
+ * never accepts arguments.
  */
 export async function POST(
   request: NextRequest,
@@ -123,8 +125,22 @@ export async function POST(
     body && typeof body === "object" && !Array.isArray(body)
       ? (body as Record<string, unknown>).action
       : null;
-  if (action !== "start" && action !== "restart" && action !== "stop" && action !== "build") {
-    return failure(400, "VALIDATION", "action must be start, restart, stop or build.");
+  if (
+    action !== "start" &&
+    action !== "restart" &&
+    action !== "stop" &&
+    action !== "sync" &&
+    action !== "build"
+  ) {
+    return failure(400, "VALIDATION", "action must be start, restart, stop, sync or build.");
+  }
+
+  if ((action === "build" || action === "sync") && projectType === "android") {
+    return failure(
+      409,
+      "RUNTIME_SANDBOX_UNSUPPORTED",
+      "Live runtime previews are available for website projects only.",
+    );
   }
 
   if (action === "build") {
@@ -137,6 +153,19 @@ export async function POST(
     }
     const check = await runRuntimeBuildCheck({ client, projectId });
     return json({ ok: true, data: { check } });
+  }
+
+  if (action === "sync") {
+    const synced = await syncRuntimeSandbox({ client, projectId, projectType });
+    if (!synced.ok) {
+      return failure(
+        failureStatus(synced),
+        synced.code ?? "RUNTIME_SANDBOX_FAILED",
+        synced.message ?? "The live preview could not be synced.",
+        synced.status,
+      );
+    }
+    return json({ ok: true, data: { outcome: synced.outcome, status: synced.status } });
   }
 
   if (action === "stop") {

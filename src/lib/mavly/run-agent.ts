@@ -41,7 +41,8 @@ import {
   GENERATION_BUDGET_MS,
   generateApp,
   isGenerationFailure,
-  requiredCreatePathsFor,
+  requiredCreatePathsForProfile,
+  resolveGenerationProfile,
   sanitizeProjectPath,
   AgentGenerationSetupError,
   type AgentGenerationInput,
@@ -72,6 +73,7 @@ import {
   seededUsage,
 } from "@/lib/ai/usage";
 import { androidPackageForProject } from "@/lib/android/contract";
+import { shouldGenerateExpoWeb } from "@/lib/ai/expo-profile";
 import {
   claimRun,
   finishRun,
@@ -1136,9 +1138,21 @@ async function execute(
     content: file.content,
   }));
   const existingPaths = new Set(before.map((file) => file.path));
-  const isComplete = requiredCreatePathsFor(projectType, androidPackage).every((path) =>
-    existingPaths.has(path),
-  );
+  /**
+   * Expo is a GENERATION profile, not a persisted project type. The project
+   * stays a website; this flag only changes which source contract the run uses.
+   * An existing Expo project keeps its profile on later updates.
+   */
+  const expoWeb = shouldGenerateExpoWeb({
+    projectType,
+    prompt: input.prompt,
+    existingFiles: before,
+  });
+  const generationProfile = resolveGenerationProfile(projectType, expoWeb);
+  const isComplete = requiredCreatePathsForProfile(
+    generationProfile,
+    androidPackage,
+  ).every((path) => existingPaths.has(path));
   const mode = isComplete ? "update" : "create";
 
   /**
@@ -1146,7 +1160,7 @@ async function execute(
    * prompt, the scope guard and the work log, so they cannot disagree.
    */
   const changeClass =
-    projectType === "website"
+    projectType === "website" && !expoWeb
       ? classifyChange({
           mode,
           prompt: input.prompt,
@@ -1155,7 +1169,7 @@ async function execute(
         })
       : null;
   const projectRules =
-    projectType === "website" && changeClass
+    projectType === "website" && !expoWeb && changeClass
       ? {
           rules: ruleFiles.files.rules,
           workState: ruleFiles.files.workState,
@@ -1413,7 +1427,7 @@ async function execute(
   const prepareManagedBackend = async (manifest: AgentManifest): Promise<void> => {
     if (managedBackendPrepared) return;
     managedBackendPrepared = true;
-    if (projectType !== "website") return;
+    if (projectType !== "website" || expoWeb) return;
 
     const decision = detectBackendRequirement({
       prompt: input.prompt,
@@ -1745,7 +1759,7 @@ async function execute(
   let imageStageAttempted = false;
 
   const prepareImageStage = async (manifest: AgentManifest): Promise<void> => {
-    if (projectType !== "website" || imageStageAttempted) return;
+    if (projectType !== "website" || expoWeb || imageStageAttempted) return;
     imageStageAttempted = true;
 
     if (manifest.imagePlanIssue) {
@@ -2203,6 +2217,7 @@ async function execute(
     prompt: input.prompt,
     mode,
     projectType,
+    expoWeb,
     androidPackage,
     existingFiles: before,
     projectRules,
@@ -2227,7 +2242,7 @@ async function execute(
      * planner cannot know its own site category yet); the real policy is applied
      * after the plan is validated.
      */
-    ...(planningPolicy.enabled
+    ...(planningPolicy.enabled && !expoWeb
       ? { imagePlanning: { addendum: plannerImageAddendum(planningPolicy) } }
       : {}),
     ...(generationPlanContext ? { planContext: generationPlanContext } : {}),
@@ -2498,7 +2513,7 @@ async function execute(
   let selectionRuleEnsured = false;
   let selectionRulePath: string | null = null;
   let selectionRuleError: string | null = null;
-  if (projectType === "website") {
+  if (projectType === "website" && !expoWeb) {
     const afterGeneration = await readCurrentFiles(input.projectId, client);
     const selection = await applySelectionRule({
       userId: input.userId,
@@ -2554,6 +2569,7 @@ async function execute(
     writtenPaths.size,
     latestProviderRequestId,
     projectType,
+    expoWeb,
     mode,
     orchestration,
     changeClass,
@@ -2582,6 +2598,7 @@ async function complete(
   filesWritten: number,
   latestProviderRequestId: string | null,
   projectType: AgentProjectType,
+  expoWeb: boolean,
   mode: "create" | "update",
   orchestration: OrchestrationHandle | null,
   changeClass: ReturnType<typeof classifyChange> | null,
@@ -2595,12 +2612,12 @@ async function complete(
   const diff = diffSource(before, after);
 
   const websiteVerification =
-    projectType === "website"
+    projectType === "website" && !expoWeb
       ? runStaticVerification({
           files: after.filter((file) => !isAgentControlPath(file.path)),
           projectType: "website",
           ...(mode === "create"
-            ? { requiredPaths: requiredCreatePathsFor("website") }
+            ? { requiredPaths: requiredCreatePathsForProfile("website") }
             : {}),
         })
       : null;
@@ -2623,7 +2640,7 @@ async function complete(
    * a completed website update without its required project state.
    */
   let afterWithWork = after;
-  if (projectType === "website" && changeClass) {
+  if (projectType === "website" && !expoWeb && changeClass) {
     const work = await updateProjectWorkState({
       userId: input.userId,
       projectId: input.projectId,
@@ -2803,7 +2820,7 @@ async function complete(
     costKnown: cost.known,
   });
 
-  if (projectType === "website") {
+  if (projectType === "website" && !expoWeb) {
     await handOffVerification(input, guard, resultSnapshot ?? baseline);
   }
 

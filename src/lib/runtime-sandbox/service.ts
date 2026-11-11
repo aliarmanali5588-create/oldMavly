@@ -30,13 +30,13 @@ import {
 } from "./config";
 import {
   appendTerminalOutput,
-  buildCommand,
+  buildCommandFor,
   detectRuntimeProject,
-  devServerCommand,
-  nextDevServerCommand,
+  devServerCommandFor,
   installCommand,
   isReadyStatus,
   previewUrlFromProvider,
+  requiredSyncFilesFor,
   sanitizeTerminalOutput,
   type RuntimeCommand,
 } from "./policy";
@@ -51,6 +51,25 @@ import {
 
 /** Re-exported so callers keep one import; the implementation is pure. */
 export { sourceHashForFiles };
+
+/**
+ * Recover the per-file hashes a previous materialization recorded. A missing or
+ * malformed value simply means "unknown", which makes the next sync rewrite the
+ * file instead of wrongly skipping it.
+ */
+function fileHashesFromDiagnostics(
+  diagnostics: Record<string, unknown>,
+): Record<string, string> {
+  const raw = diagnostics.fileHashes;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const hashes: Record<string, string> = {};
+  for (const [path, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === "string" && /^[a-f0-9]{64}$/.test(value)) {
+      hashes[path] = value;
+    }
+  }
+  return hashes;
+}
 import { createRuntimeSandboxProvider } from "./provider";
 import {
   createSupabaseRuntimeStore,
@@ -64,6 +83,7 @@ import {
   isRuntimeProviderOk,
   runtimeCapabilityReasonMessage,
   type RuntimeCheck,
+  type RuntimeFramework,
   type RuntimeProjectSupport,
   type RuntimeSandboxProvider,
   type RuntimeSandboxRecord,
@@ -107,7 +127,7 @@ export interface RuntimeStartOutcome {
   ok: boolean;
   code: RuntimeFailureCode | null;
   message: string | null;
-  outcome: "started" | "reused" | "busy" | "stopped" | "already_stopped" | "failed";
+  outcome: "started" | "reused" | "synced" | "busy" | "stopped" | "already_stopped" | "failed";
   status: RuntimeSandboxStatus | null;
 }
 
@@ -485,7 +505,10 @@ export async function getRuntimeSandboxStatus(input: {
   }
 
   return {
-    capability,
+    capability: {
+      ...capability,
+      framework: support.supported ? support.framework : capability.framework,
+    },
     support: {
       supported: support.supported,
       reason: support.reason,
@@ -534,7 +557,7 @@ export async function startRuntimeSandbox(input: {
   if (!status.support.supported) {
     return failure(
       "RUNTIME_SANDBOX_UNSUPPORTED",
-      status.support.detail ?? "Live runtime previews support React + Vite projects only.",
+      status.support.detail ?? "Live runtime previews support React + Vite, Next.js and Expo web projects.",
       status,
       "failed",
     );
@@ -556,7 +579,7 @@ export async function startRuntimeSandbox(input: {
   if (!support.supported) {
     return failure(
       "RUNTIME_SANDBOX_UNSUPPORTED",
-      support.detail ?? "Live runtime previews support React + Vite projects only.",
+      support.detail ?? "Live runtime previews support React + Vite, Next.js and Expo web projects.",
       status,
       "failed",
     );
@@ -715,7 +738,7 @@ export async function startRuntimeSandbox(input: {
   }, record.syncedPaths);
   const missing = syncMissingRequiredFiles(
     plan,
-    (support.framework ?? "react_vite") === "nextjs" ? ["package.json"] : ["package.json", "index.html"],
+    requiredSyncFilesFor(support.framework ?? "react_vite"),
   );
   if (missing.length > 0) {
     const failed = await persistFailure(
@@ -758,12 +781,12 @@ export async function startRuntimeSandbox(input: {
   }
 
   const syncLogs = sanitizeTerminalOutput(
-    `Synced ${plan.files.length} file(s), ${plan.bytes} bytes. Removed ${plan.removed.length} stale path(s).`,
+    `Synced ${plan.files.length} file(s), ${plan.writtenBytes} bytes. Removed ${plan.removed.length} stale path(s).`,
   );
   const synced = await ctx.store.update({
     id: record.id,
     sandboxId: record.sandboxId,
-    syncedPaths: plan.files.map((file) => file.path),
+    syncedPaths: plan.authoritativePaths,
     logs: syncLogs,
     diagnostics: {
       ...record.diagnostics,
@@ -772,6 +795,7 @@ export async function startRuntimeSandbox(input: {
       hasViteConfig: support.hasViteConfig,
       scriptWarnings: support.scriptWarnings,
       skippedFiles: plan.skipped.slice(0, 40),
+      fileHashes: plan.fileHashes,
       egressRestricted: false,
     },
   });
@@ -784,7 +808,7 @@ export async function startRuntimeSandbox(input: {
     runtimeSandboxId: record.id,
     status: "synced",
     fileCount: plan.files.length,
-    fileBytes: plan.bytes,
+    fileBytes: plan.writtenBytes,
   });
 
   const installing = await transition(ctx, record, "installing");
@@ -834,10 +858,10 @@ export async function startRuntimeSandbox(input: {
   if (!starting) return failure("RUNTIME_SANDBOX_FAILED", "The lifecycle was rejected.", status);
   record = starting;
 
-  const devCommand =
-    (support.framework ?? "react_vite") === "nextjs"
-      ? nextDevServerCommand({ port: ctx.config.port })
-      : devServerCommand({ port: ctx.config.port });
+  const devCommand = devServerCommandFor(
+    (support.framework ?? "react_vite") as RuntimeFramework,
+    { port: ctx.config.port },
+  );
   const started = await ctx.provider.startBackground(
     record.sandboxId as string,
     { ...devCommand, timeoutMs: 0 },
@@ -989,6 +1013,185 @@ export async function startRuntimeSandbox(input: {
 }
 
 /**
+ * ═══ LIVE FILE SYNC (HMR) ═══════════════════════════════════════════════════
+ *
+ * Copy the current authoritative files into an ALREADY READY sandbox and let
+ * the framework's own file watcher apply the change (Vite/Next/Expo HMR). This
+ * is the difference between "the preview shows the source it was started with"
+ * and "the preview follows the code".
+ *
+ * ⚠️ IT NEVER CREATES A SANDBOX, INSTALLS DEPENDENCIES OR STARTS A SERVER. A
+ * project without a ready session is told to start one; a failed session stays
+ * failed. Source changes still enter only through `generateApp` — the sandbox
+ * never writes back.
+ */
+export async function syncRuntimeSandbox(input: {
+  client: SupabaseClient;
+  projectId: string;
+  projectType?: "website" | "android" | null;
+  deps?: RuntimeServiceDeps;
+}): Promise<RuntimeStartOutcome> {
+  const ctx = await contextFor(input, input.deps ?? {});
+  const latest = await ctx.store.latest(input.projectId);
+  if (isRuntimeStoreFailure(latest)) {
+    return failure(
+      latest.code === "MIGRATION_REQUIRED" ? "MIGRATION_REQUIRED" : "RUNTIME_SANDBOX_FAILED",
+      latest.error,
+    );
+  }
+  const record = latest.data;
+  if (!record) {
+    return failure(
+      "RUNTIME_SANDBOX_FAILED",
+      "Start the live preview before syncing changes.",
+    );
+  }
+  const status = await getRuntimeSandboxStatus({
+    client: input.client,
+    projectId: input.projectId,
+    projectType: input.projectType ?? "website",
+    deps: {
+      config: ctx.config,
+      store: ctx.store,
+      provider: ctx.provider,
+      loader: ctx.loadFiles,
+      probe: ctx.probe,
+      now: ctx.now,
+      pollIntervalMs: ctx.pollIntervalMs,
+    },
+  });
+  if (!status.capability.available) {
+    return failure(
+      "RUNTIME_SANDBOX_NOT_CONFIGURED",
+      status.capability.message ?? "Live runtime previews are unavailable.",
+      status,
+    );
+  }
+  const currentState = status.session?.state ?? record.state;
+  if (currentState !== "ready" || !record.sandboxId || !ctx.provider) {
+    return failure(
+      isActiveRuntimeState(currentState) ? "RUNTIME_SANDBOX_BUSY" : "RUNTIME_SANDBOX_FAILED",
+      isActiveRuntimeState(currentState)
+        ? "The live sandbox is still being prepared."
+        : "The live preview is not running; start it again to pick up these changes.",
+      { ...status, pending: isActiveRuntimeState(currentState) },
+      isActiveRuntimeState(currentState) ? "busy" : "failed",
+    );
+  }
+
+  const files = await ctx.loadFiles(ctx.client, input.projectId);
+  if (files.ok === false) {
+    return failure("RUNTIME_SANDBOX_FAILED", files.error, status);
+  }
+  const support = detectRuntimeProject(files.data);
+  if (!support.supported || !support.framework) {
+    return failure(
+      "RUNTIME_SANDBOX_UNSUPPORTED",
+      support.detail ?? "These files are not a supported live-preview project.",
+      status,
+    );
+  }
+  if (support.framework !== record.framework) {
+    return failure(
+      "RUNTIME_SANDBOX_FAILED",
+      "The project's framework changed. Restart the live preview instead of syncing it.",
+      status,
+    );
+  }
+
+  const sourceHash = sourceHashForFiles(files.data);
+  if (record.sourceHash === sourceHash) {
+    return {
+      ok: true,
+      code: null,
+      message: null,
+      outcome: "reused",
+      status: { ...status, session: toView(record), pending: false },
+    };
+  }
+
+  const plan = planProjectSync(
+    files.data,
+    {
+      maxFiles: ctx.config.maxFiles,
+      maxFileBytes: ctx.config.maxFileBytes,
+      maxTotalBytes: ctx.config.maxTotalBytes,
+    },
+    record.syncedPaths,
+    fileHashesFromDiagnostics(record.diagnostics),
+  );
+  const missing = syncMissingRequiredFiles(plan, requiredSyncFilesFor(support.framework));
+  if (missing.length > 0) {
+    return failure(
+      "RUNTIME_SANDBOX_FAILED",
+      `These required files could not be materialized: ${missing.join(", ")}.`,
+      status,
+    );
+  }
+
+  if (plan.files.length > 0) {
+    const written = await ctx.provider.writeFiles(
+      record.sandboxId,
+      RUNTIME_PROJECT_DIR,
+      plan.files,
+    );
+    if (!isRuntimeProviderOk(written)) {
+      return failure(
+        "RUNTIME_SANDBOX_FAILED",
+        "The changed files could not be copied into the running sandbox.",
+        status,
+      );
+    }
+  }
+  if (plan.removed.length > 0) {
+    await ctx.provider.removeFiles(record.sandboxId, RUNTIME_PROJECT_DIR, plan.removed);
+  }
+
+  const logs = appendTerminalOutput(
+    record.logs,
+    `Synced ${plan.files.length} file(s) into the running sandbox. The dev server's file watcher applies them.`,
+  );
+  const synced = await ctx.store.sync({
+    id: record.id,
+    sourceHash,
+    syncedPaths: plan.authoritativePaths,
+    logs,
+    diagnostics: {
+      ...record.diagnostics,
+      lastSyncAt: new Date(ctx.now()).toISOString(),
+      lastSyncFileCount: plan.files.length,
+      lastSyncRemoved: plan.removed.slice(0, 40),
+      skippedFiles: plan.skipped.slice(0, 40),
+      fileHashes: plan.fileHashes,
+    },
+    extendSeconds: ctx.config.idleSeconds,
+  });
+  if (isRuntimeStoreFailure(synced)) {
+    return failure(
+      synced.code === "MIGRATION_REQUIRED" ? "MIGRATION_REQUIRED" : "RUNTIME_SANDBOX_FAILED",
+      synced.error,
+      status,
+    );
+  }
+
+  emitRuntimeSandboxEvent("sandbox.sync.completed", {
+    projectId: ctx.projectId,
+    runtimeSandboxId: record.id,
+    status: "synced",
+    fileCount: plan.files.length,
+    fileBytes: plan.writtenBytes,
+  });
+
+  return {
+    ok: true,
+    code: null,
+    message: null,
+    outcome: "synced",
+    status: { ...status, session: toView(synced.data), pending: false },
+  };
+}
+
+/**
  * Owner-requested stop. It kills the fixed dev-server process, destroys the
  * provider sandbox and finalizes the row. A second stop is a confirmed no-op.
  */
@@ -1060,7 +1263,7 @@ export async function stopRuntimeSandbox(input: {
         reason: ctx.config.ready ? null : "disabled",
         message: ctx.config.ready ? null : runtimeProblemSummary(ctx.config),
         provider: ctx.config.ready ? "e2b" : null,
-    framework: "react_vite",
+        framework: current.framework,
       },
       support: { supported: true, reason: null, detail: null },
       session: runtimeSessionView(finalized.ok === true ? finalized.data : current),
@@ -1137,7 +1340,7 @@ export async function runRuntimeBuildCheck(input: {
   }
 
   const result = await ctx.provider.run(record.sandboxId, {
-    ...buildCommand(record.framework === "nextjs" ? "nextjs" : undefined),
+    ...buildCommandFor(record.framework),
     timeoutMs: Math.min(ctx.config.installTimeoutMs, 240_000),
   });
   if (!isRuntimeProviderOk(result)) {

@@ -1,22 +1,29 @@
 # Runbook — live runtime preview sandbox (Phase 13)
 
-The live preview runs an existing React + Vite project's real Vite dev server in
-an isolated E2B sandbox. It is **off by default**, **globally enabled once the
+The live preview runs an existing web project's real development server in an
+isolated E2B sandbox. It supports **React + Vite**, **Next.js** and **Expo +
+React Native Web**. It is **off by default**, **globally enabled once the
 deployment flag is on**, and unrelated to the Phase 3/4 verification sandbox and
 to production hosting.
 
 ## 1. Prerequisites
 
-- Migration `34_runtime_sandboxes.sql` applied after 33.
+- Migrations `34_runtime_sandboxes.sql` and
+  `57_runtime_multi_framework.sql` applied after 33.
 - A server-only E2B API key with sandbox-create permission.
 - An E2B template that provides **Node 20+ and npm on `PATH`**. The config default
   is `base`; if `base` lacks `npm`, set `MAVLY_RUNTIME_SANDBOX_TEMPLATE` to a
   template that does. The code does not install Node.
 - `NEXT_PUBLIC_SUPABASE_URL` configured (already required by the app).
-- The project is a **React + Vite** website project whose persisted files include
-  `package.json` (react + vite), a root `index.html` with a local module entry,
-  and that entry module. Android, Next.js, SvelteKit and other frameworks return
-  `RUNTIME_SANDBOX_UNSUPPORTED` with an exact reason.
+- The project is a website project whose persisted files match one adapter:
+  - **React + Vite**: `package.json` (react + vite), a root `index.html` with a
+    local module entry, and that entry module;
+  - **Next.js**: a `next` dependency/config and an `app/layout.*`/`app/page.*`
+    (or `pages/`) entry;
+  - **Expo web**: `expo`/`expo-router` plus `react-native-web`, an
+    `app.json`/`app.config.*` and an entry (`app/_layout.*` or root `App.*`).
+  Android and other frameworks return `RUNTIME_SANDBOX_UNSUPPORTED` with an exact
+  reason.
 - For QA/Security evidence and the worker expiry sweep, the run must be
   production-dispatched to the durable worker and the deployment must have
   `SUPABASE_SERVICE_ROLE_KEY`. Production dispatch has no project allowlist.
@@ -53,23 +60,28 @@ A misconfigured deployment shows the static preview plus a truthful
 The repository's policy forbids the coding agent from running these. A human
 operator must:
 
-1. Open any owned React + Vite project in the workspace.
+1. Open any owned React + Vite, Next.js or Expo web project in the workspace.
 2. Press **Start live preview**.
 3. Confirm the status moves through `Preparing`, `Copying project files`,
-   `Installing dependencies`, `Starting Vite dev server`, then `Live sandbox
-   runtime` — and only after readiness.
-4. Open the **Logs** panel; confirm install/Vite output is visible and contains
-   no `e2b_…`, `sk-…`, bearer token, JWT or URL.
+   `Installing dependencies`, `Starting application dev server`, then `Live
+   sandbox runtime` — and only after readiness.
+4. Open the **Logs** panel; confirm install/dev-server output is visible and
+   contains no `e2b_…`, `sk-…`, bearer token, JWT or URL.
 5. Press **Restart**; confirm the old process is stopped, not duplicated.
 6. Reload the page; confirm the same session is reused and no second install
    starts.
-7. Press **Stop**; confirm the provider sandbox is deleted and a second Stop says
+7. Finish a generation that changes a file, then press **Sync** (it also runs
+   automatically once). Confirm the preview updates without a restart and the
+   sandbox id is unchanged.
+8. Change viewport, orientation and zoom, and press the frame Reload; confirm
+   none of these restarts the sandbox.
+9. Press **Stop**; confirm the provider sandbox is deleted and a second Stop says
    stopped/already stopped.
-8. With `MAVLY_RUNTIME_SANDBOX_QA_BUILD=1`, press **Build** on a ready session;
-   confirm the check reports `passed`/`failed` from the actual command, and that
-   a failed build is not shown as a passing preview.
-9. In the database, confirm the row reaches `ready` only with
-   `provider_sandbox_id`, `port` and `preview_url` set.
+10. With `MAVLY_RUNTIME_SANDBOX_QA_BUILD=1`, press **Build** on a ready session;
+    confirm the check reports `passed`/`failed` from the actual framework build,
+    and that a failed build is not shown as a passing preview.
+11. In the database, confirm the row reaches `ready` only with
+    `provider_sandbox_id`, `port` and `preview_url` set.
 
 If a real start cannot be performed (no E2B key), report the feature as
 **unverified**, not working.
@@ -104,19 +116,22 @@ Suggested alerts:
 | Symptom | Meaning | Action |
 |---|---|---|
 | `RUNTIME_SANDBOX_NOT_CONFIGURED` | flag/key/Supabase URL missing or invalid | fix configuration; nothing was created |
-| `MIGRATION_REQUIRED` | migration 34 missing | apply it; start fails before provider work |
-| `RUNTIME_SANDBOX_UNSUPPORTED` | not a supported React+Vite project | keep static preview; do not force-install Vite |
+| `MIGRATION_REQUIRED` | migration 34 or 57 missing | apply it; start/sync fails before provider work |
+| `RUNTIME_SANDBOX_UNSUPPORTED` | not a supported web framework project | keep static preview; do not force-install a framework |
 | `RUNTIME_SANDBOX_BUSY` | a start is already in flight for this project | wait; the route polls the same row |
 | `PROVIDER_CREATE_FAILED` / `PROVIDER_RATE_LIMITED` | E2B rejected creation | check key/quota; retry by hand once, no automatic loop |
 | `SYNC_INCOMPLETE` | required files exceeded limits or were excluded | inspect `diagnostics.skippedFiles`; raise limits only deliberately |
 | `SYNC_FAILED` | provider write failed | check provider status; retry |
 | `INSTALL_FAILED` | npm exited non-zero | read bounded logs; the project is likely missing/broken dependencies |
 | `INSTALL_TIMEOUT` | install exceeded 420 s or the configured limit | investigate size/network; do not raise blindly |
-| `DEV_SERVER_START_FAILED` | background command rejected | check template has Vite installed after npm install |
-| `DEV_SERVER_EXITED` | Vite exited before readiness | read logs; often a syntax/config error |
+| `DEV_SERVER_START_FAILED` | background command rejected | check the template has the framework binary after npm install |
+| `DEV_SERVER_EXITED` | dev server exited before readiness | read logs; often a syntax/config or missing Expo web dependency |
 | `STARTUP_TIMEOUT` | no 2xx/3xx within the startup limit | check `healthHttpStatus` and logs |
 | `PREVIEW_HOST_INVALID` | provider returned a host Mavly will not embed | verify E2B domain/defaults |
 | `EXPIRED` / `PROVIDER_EXPIRED` | lifetime elapsed or provider lost it | press Start; it rebuilds from persisted files |
+
+A failed **sync** does not change the run, the files or the sandbox state; a
+framework change is refused with “restart instead of syncing”.
 
 A failure is terminal for that session. It never changes the generation run,
 checkpoints, images, credits or deployment state.
@@ -151,10 +166,14 @@ checkpoints, images, credits or deployment state.
 
 ## 8. Known limitations
 
-- React + Vite only. No Next.js, backend server, database or arbitrary framework.
+- React + Vite, Next.js and Expo + React Native Web only. No backend server
+  process, database or arbitrary framework.
 - Debug/preview only: no production build is implied by `ready`, and no
   deployment is authorized by a running preview.
-- No sandbox writeback to `project_files`.
+- No sandbox writeback to `project_files`; only the explicit sync copies files
+  *into* the sandbox.
+- Expo web requires a real `react-native-web` dependency; native-only Expo is
+  refused rather than guessed.
 - The E2B preview host is public by URL unless the provider project configures
   otherwise; Mavly does not proxy it. Do not describe a preview as private.
 - Sandbox expiry destroys installed dependencies; a restart reinstalls them.

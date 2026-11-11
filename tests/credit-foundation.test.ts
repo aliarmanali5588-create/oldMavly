@@ -621,12 +621,12 @@ test("each role resolves exactly its own finalized catalog model", () => {
   const status = roleModelStatus({ MAVLY_MODEL_PLANNER: "not/a-model" } as unknown as NodeJS.ProcessEnv);
   const byRole = (role: string) => status.find((entry) => entry.role === role);
   const finalized: Record<string, string> = {
-    planner: "deepseek/deepseek-v4-pro",
-    ui_ux: "anthropic/claude-sonnet-5",
-    coding: "anthropic/claude-sonnet-5",
-    qa: "openai/gpt-5.6-sol",
-    security: "anthropic/claude-sonnet-5",
-    repair: "deepseek/deepseek-v4-pro",
+    planner: "deepseek/deepseek-v4-pro-0813",
+    ui_ux: "anthropic/claude-sonnet-5.5",
+    coding: "anthropic/claude-sonnet-5.5",
+    qa: "openai/gpt-6.1-sol",
+    security: "anthropic/claude-sonnet-5.5",
+    repair: "deepseek/deepseek-v4-pro-0813",
   };
 
   for (const [role, expectedModel] of Object.entries(finalized)) {

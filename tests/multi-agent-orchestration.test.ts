@@ -825,12 +825,12 @@ test("source-review findings must cite an existing path and source line", () => 
 test("each multi-agent role resolves its exact finalized model without fallback", () => {
   /** The locked product mapping. Changing a pin must change this expectation. */
   const expected: Record<string, string | null> = {
-    planner: "deepseek/deepseek-v4-pro",
-    ui_ux: "anthropic/claude-sonnet-5",
-    coding: "anthropic/claude-sonnet-5",
-    qa: "openai/gpt-5.6-sol",
-    security: "anthropic/claude-sonnet-5",
-    repair: "deepseek/deepseek-v4-pro",
+    planner: "deepseek/deepseek-v4-pro-0813",
+    ui_ux: "anthropic/claude-sonnet-5.5",
+    coding: "anthropic/claude-sonnet-5.5",
+    qa: "openai/gpt-6.1-sol",
+    security: "anthropic/claude-sonnet-5.5",
+    repair: "deepseek/deepseek-v4-pro-0813",
     deployment: null,
   };
   assert.deepEqual(

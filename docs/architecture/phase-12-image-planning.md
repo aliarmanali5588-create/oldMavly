@@ -170,7 +170,7 @@ generation is exactly the previous behaviour.
 
 - The model id, aspect-ratio enum, `n` range, `supports_streaming: false` and the $0.007
   per-image price were read from
-  `https://openrouter.ai/api/v1/images/models/recraft/recraft-v4.1-flash/endpoints`
+  `https://openrouter.ai/api/v1/images/models/black-forest-labs/flux.2-klein-4b/endpoints`
   on 2026-10-29. No paid generation was made.
 - `tests/image-planning.test.ts` covers validation, approval/budget, reuse, idempotency,
   storage failure, uncertainty, cancellation, deadlines and the coding prompt contract

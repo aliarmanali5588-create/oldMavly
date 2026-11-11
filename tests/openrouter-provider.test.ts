@@ -74,9 +74,9 @@ test("the catalog contains the production default, the cohort model and the fina
   const expectedCatalog = [
     MODEL_ID,
     NORTH_MINI_CODE_ID,
-    "deepseek/deepseek-v4-pro",
-    "anthropic/claude-sonnet-5",
-    "openai/gpt-5.6-sol",
+    "deepseek/deepseek-v4-pro-0813",
+    "anthropic/claude-sonnet-5.5",
+    "openai/gpt-6.1-sol",
   ];
   assert.deepEqual(AI_PROVIDER_IDS, ["openrouter"]);
   assert.deepEqual(
@@ -104,9 +104,9 @@ test("the catalog contains the production default, the cohort model and the fina
 
 test("finalized specialist IDs resolve exactly and are marked unverified, never defaulted", () => {
   const specialistIds = [
-    "deepseek/deepseek-v4-pro",
-    "anthropic/claude-sonnet-5",
-    "openai/gpt-5.6-sol",
+    "deepseek/deepseek-v4-pro-0813",
+    "anthropic/claude-sonnet-5.5",
+    "openai/gpt-6.1-sol",
   ];
   for (const id of specialistIds) {
     const entry = OPENROUTER_MODEL_CATALOG.find((model) => model.id === id);

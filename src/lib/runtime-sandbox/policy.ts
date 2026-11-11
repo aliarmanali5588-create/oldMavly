@@ -18,13 +18,27 @@
  * instead of silently executing untrusted code.
  */
 
-import type { RuntimeProjectSupport, RuntimeUnsupportedReason } from "./types";
+import type {
+  RuntimeFramework,
+  RuntimeProjectSupport,
+  RuntimeUnsupportedReason,
+} from "./types";
+import {
+  EXPO_CONFIG_FILES,
+  detectExpoWeb,
+  detectNextEntry,
+  frameworkBuildCommand,
+  frameworkDevCommand,
+  requiredSyncFilesFor,
+} from "./frameworks";
 import {
   RUNTIME_DEV_LOG,
   RUNTIME_INSTALL_LOG,
   RUNTIME_PROJECT_DIR,
   type SyncSourceFile,
 } from "./paths";
+
+export { requiredSyncFilesFor };
 
 export { RUNTIME_DEV_LOG, RUNTIME_INSTALL_LOG, RUNTIME_PROJECT_DIR };
 
@@ -203,6 +217,17 @@ export function detectRuntimeProject(files: readonly SyncSourceFile[]): RuntimeP
     if (byPath.has(LOCKFILES.yarn) || byPath.has(LOCKFILES.pnpm) || byPath.has(LOCKFILES.bun)) {
       return unsupported("unsupported_package_manager", "Only npm projects are supported by the isolated runtime. yarn/pnpm/bun lockfiles are refused rather than converted.");
     }
+    /**
+     * A Next.js dev server needs a router entry. Without one `next dev` exits
+     * immediately, which would otherwise be misreported as a startup failure.
+     */
+    const nextEntry = detectNextEntry([...byPath.keys()]);
+    if (!nextEntry) {
+      return unsupported(
+        "missing_entry_module",
+        "This Next.js project has no app/layout or app/page (or pages/) entry, so a dev server has nothing to render.",
+      );
+    }
     const scripts = dependencyMap(manifest.scripts);
     const warnings: string[] = [];
     for (const hook of ["preinstall", "install", "postinstall", "prepare"]) {
@@ -215,18 +240,68 @@ export function detectRuntimeProject(files: readonly SyncSourceFile[]): RuntimeP
       framework: "nextjs",
       reason: null,
       detail: null,
-      entryHtml: null,
+      entryHtml: nextEntry,
       hasLockfile: byPath.has(LOCKFILES.npm),
       hasViteConfig: false,
       scriptWarnings: warnings,
     };
   }
+
+  /**
+   * ═══ EXPO + REACT NATIVE WEB ═════════════════════════════════════════════
+   *
+   * Expo is detected from the saved project (expo dependency or app config),
+   * then proven to have a browser target, a config and a real entry point.
+   * A native-only Expo app is refused with the exact missing capability rather
+   * than started and left broken.
+   */
+  const hasExpoConfig = (EXPO_CONFIG_FILES as readonly string[]).some((path) =>
+    byPath.has(path),
+  );
+  if (dependencies.expo || dependencies["expo-router"] || hasExpoConfig) {
+    const expo = detectExpoWeb({ paths: [...byPath.keys()], dependencies });
+    if (expo && "reason" in expo) {
+      return unsupported(expo.reason, expo.detail);
+    }
+    if (expo && "framework" in expo) {
+      if (!dependencies.react) {
+        return unsupported(
+          "missing_react_dependency",
+          "package.json does not declare the `react` dependency.",
+        );
+      }
+      if (byPath.has(LOCKFILES.yarn) || byPath.has(LOCKFILES.pnpm) || byPath.has(LOCKFILES.bun)) {
+        return unsupported(
+          "unsupported_package_manager",
+          "Only npm projects are supported by the isolated runtime. yarn/pnpm/bun lockfiles are refused rather than converted.",
+        );
+      }
+      const scripts = dependencyMap(manifest.scripts);
+      const warnings: string[] = [];
+      for (const hook of ["preinstall", "install", "postinstall", "prepare"]) {
+        if (typeof scripts[hook] === "string" && scripts[hook].trim()) {
+          warnings.push(`package.json declares a \`${hook}\` lifecycle script; Mavly does not execute it.`);
+        }
+      }
+      return {
+        supported: true,
+        framework: "expo_web",
+        reason: null,
+        detail: null,
+        entryHtml: expo.entry,
+        hasLockfile: byPath.has(LOCKFILES.npm),
+        hasViteConfig: false,
+        scriptWarnings: warnings,
+      };
+    }
+  }
+
   if (declaredFramework) {
     const label = declaredFramework.label;
     const evidence = `package.json declares ${label}`;
     return unsupported(
       "unsupported_framework",
-      `${evidence}, and a live runtime preview runs a React + Vite dev server only. Use the static preview or the verification/deployment path for this framework.`,
+      `${evidence}, and a live runtime preview runs React + Vite, Next.js or Expo web only. Use the static preview or the verification/deployment path for this framework.`,
     );
   }
 
@@ -314,33 +389,43 @@ export function installCommand(input: { hasLockfile: boolean }): RuntimeCommand 
 
 /** The validated dev server. `--strictPort` makes a busy port fail instead of moving silently. */
 export function devServerCommand(input: { port: number }): RuntimeCommand {
+  return devServerCommandFor("react_vite", input);
+}
+
+/**
+ * Framework-aware dev command. Every branch comes from
+ * `frameworks.ts`; the port is the only numeric input and it is validated here.
+ */
+export function devServerCommandFor(
+  framework: RuntimeFramework,
+  input: { port: number },
+): RuntimeCommand {
   if (!Number.isInteger(input.port) || input.port < 1024 || input.port > 65535) {
     throw new Error("Invalid runtime port");
   }
-  return {
-    command: "./node_modules/.bin/vite",
-    args: ["--host", "0.0.0.0", "--port", String(input.port), "--strictPort"],
-    cwd: RUNTIME_PROJECT_DIR,
-  };
+  const fixed = frameworkDevCommand(framework, input.port);
+  return { command: fixed.command, args: fixed.args, cwd: RUNTIME_PROJECT_DIR };
 }
 
 /** Next.js dev server. Binds to 0.0.0.0 so the provider preview host can reach it. */
 export function nextDevServerCommand(input: { port: number }): RuntimeCommand {
-  if (!Number.isInteger(input.port) || input.port < 1024 || input.port > 65535) {
-    throw new Error("Invalid runtime port");
-  }
-  return {
-    command: "./node_modules/.bin/next",
-    args: ["dev", "--hostname", "0.0.0.0", "--port", String(input.port)],
-    cwd: RUNTIME_PROJECT_DIR,
-  };
+  return devServerCommandFor("nextjs", input);
+}
+
+/** Expo web dev server (Metro + React Native Web). */
+export function expoDevServerCommand(input: { port: number }): RuntimeCommand {
+  return devServerCommandFor("expo_web", input);
 }
 
 export function buildCommand(framework?: string): RuntimeCommand {
-  if (framework === "nextjs") {
-    return { command: "./node_modules/.bin/next", args: ["build"], cwd: RUNTIME_PROJECT_DIR };
-  }
-  return { command: "./node_modules/.bin/vite", args: ["build"], cwd: RUNTIME_PROJECT_DIR };
+  return buildCommandFor(
+    framework === "nextjs" ? "nextjs" : framework === "expo_web" ? "expo_web" : "react_vite",
+  );
+}
+
+export function buildCommandFor(framework: RuntimeFramework): RuntimeCommand {
+  const fixed = frameworkBuildCommand(framework);
+  return { command: fixed.command, args: fixed.args, cwd: RUNTIME_PROJECT_DIR };
 }
 
 /** A fixed command that flushes the log file; no shell interpolation is accepted. */

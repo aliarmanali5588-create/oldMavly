@@ -5,10 +5,11 @@ account in this repository.** The code, migration and unit tests exist; no real
 sandbox, install, dev server or preview was created while writing it. See
 “Unverified” at the end before treating any of it as production-ready.
 
-This phase adds one capability: **for a generated React + Vite project, run the
-real Vite development server in an isolated E2B sandbox and show it in the
-workspace**, with bounded install/start/readiness steps, authenticated
-diagnostics and real runtime evidence for QA, Security and Repair.
+This phase adds one capability: **for a generated web project, run its real
+development server in an isolated E2B sandbox and show it in the workspace**,
+with bounded install/start/readiness steps, authenticated diagnostics and real
+runtime evidence for QA, Security and Repair. Three framework adapters are
+supported: **React + Vite**, **Next.js** and **Expo + React Native Web**.
 
 It does not replace the generation engine, the static preview, the verification
 sandbox, hosting, images, credits or the seven-agent role mapping.
@@ -21,7 +22,7 @@ sandbox, hosting, images, credits or the seven-agent role mapping.
 | Generation job, lease, checkpoints | `project_runs` / `project_run_batches` |
 | Browser preview | `/api/preview/{id}` (static) — unchanged |
 | Verification (`passed`) | `project_verifications` (Phase 3/4) — unchanged |
-| Live preview lifecycle | `project_runtime_sandboxes` (migration 34, this phase) |
+| Live preview lifecycle | `project_runtime_sandboxes` (migration 34) plus live sync (migration 57) |
 | Provider key | server-only `E2B_API_KEY` |
 | E2B sandbox filesystem | disposable copy, never authoritative |
 
@@ -42,8 +43,9 @@ NEXT_PUBLIC_SUPABASE_URL=<project url>
 ```
 
 There is no per-project allowlist by default. Every project the caller owns is
-eligible when the persisted files are a supported React + Vite app; ownership,
-RLS, the framework detector and the per-user/lifetime limits are the controls.
+eligible when the persisted files are a supported React + Vite, Next.js or
+Expo web app; ownership, RLS, the framework detector and the per-user/lifetime
+limits are the controls.
 
 Optional, bounded:
 
@@ -70,8 +72,10 @@ Production runs are dispatched to the platform-wide durable worker, which is the
 execution context for QA/Security evidence. Local and preview runs remain inline;
 the runtime route itself does not depend on a worker project allowlist.
 
-Migration **34** creates the table, RPCs, RLS and schema marker. It is additive
-and safe to apply while the previous application version is live.
+Migration **34** creates the table, RPCs, RLS and schema marker. Migration
+**57** expands the stored framework check to `react_vite | nextjs | expo_web`
+and adds the owner-checked `sync_runtime_sandbox` RPC. Both are additive and
+safe to apply while the previous application version is live; apply 57 after 34.
 
 ## 3. SDK and adapter
 
@@ -148,8 +152,9 @@ finalize `stopped`; a second stop is `already_stopped`.
   lockfile-adjacent binaries, keys, keystores, APK/AAB and native libraries are
   excluded;
 * per-file and total byte caps and a file-count cap are enforced;
-* every skipped file is reported; a skipped `package.json`/`index.html` fails the
-  start instead of producing an unexplainable Vite error;
+* every skipped file is reported; a skipped required file for the detected
+  framework (`package.json`, plus `index.html` for React + Vite) fails the start
+  instead of producing an unexplainable framework error;
 * only paths Mavly previously synced are removed on resync, so a file the sandbox
   created is never deleted by accident.
 
@@ -159,24 +164,53 @@ reuse: a ready sandbox with the same hash is reused and its expiry extended; a
 changed hash requires an explicit Restart, which stops and rebuilds. Sandbox
 writeback is **not implemented**: source changes only enter through `generateApp`.
 
+### Live file sync (HMR)
+
+`POST /api/runtime/{id} { action: "sync" }` copies the current authoritative
+files into an **already `ready`** sandbox (`syncRuntimeSandbox` in `service.ts`):
+
+* it never creates a sandbox, installs dependencies or starts a server;
+* only changed files are written, and previously synced paths that disappeared
+  are removed (never a file the sandbox created);
+* the dev server's own watcher applies the change (Vite, Next.js or Metro HMR),
+  so a small edit does not pay for a restart;
+* it records the new source hash and synced paths through migration 57's
+  `sync_runtime_sandbox` RPC, which only updates a `ready` row — it cannot change
+  state, port, preview URL or provider reference, and it cannot resurrect a
+  terminal session;
+* a project whose detected framework changed is refused with “restart instead of
+  syncing”, because HMR cannot swap the server itself.
+
+The workspace also syncs automatically once when the source revision advances
+(`refreshKey`) after a generation run finishes, and offers a manual **Sync**
+button. Viewport, orientation, zoom and reload are presentation-only and never
+touch the sandbox or its source hash.
+
 ## 6. Supported projects and commands
 
 Detection uses persisted files, not the planner's claim:
 
-* the declared framework is classified **first**: `next`, `nuxt`,
-  `@sveltejs/kit`, `astro`, `@remix-run/react`, `@angular/core` and any
-  `next.config.*` file return `unsupported_framework` (naming the framework),
-  not a misleading "missing vite" message. This includes the Next.js App Router
-  sites Mavly itself generates;
-* `package.json` parses and declares `react` **and** `vite`;
-* only npm is supported; a yarn/pnpm/bun lockfile is refused;
-* `index.html` exists and declares a local `<script type="module" src=...>`;
-* that entry module exists.
+* a Next.js project is recognised from a `next` dependency or a `next.config.*`
+  file and needs a real router entry (`app/layout.*`, `app/page.*`,
+  `pages/_app.*` or `pages/index.*`); without one it returns
+  `missing_entry_module` instead of starting a server with nothing to render;
+* an Expo project is recognised from an `expo`/`expo-router` dependency (or an
+  app config) and requires **all** of: `react-native-web` declared, an
+  `app.json`/`app.config.*`, and an entry (`app/_layout.*` for Expo Router, or a
+  root `App.*`/`index.*`). A native-only Expo app returns `expo_web_unsupported`;
+  a missing config/entry returns `missing_expo_entry`;
+* other declared frameworks (`nuxt`, `@sveltejs/kit`, `astro`,
+  `@remix-run/react`, `@angular/core`) return `unsupported_framework` naming the
+  framework, not a misleading "missing vite" message;
+* React + Vite: `package.json` declares `react` **and** `vite`, a root
+  `index.html` declares a local `<script type="module" src=...>`, and that entry
+  module exists;
+* only npm is supported; a yarn/pnpm/bun lockfile is refused.
 
 Mavly never adds a dependency, rewrites `package.json` or converts a lockfile to
-make a project eligible. A project that needs Vite must already declare it and
-commit a consistent manifest; otherwise it is reported honestly and keeps the
-static preview.
+make a project eligible. A project that needs a framework dependency must
+already declare it and commit a consistent manifest; otherwise it is reported
+honestly and keeps the static preview.
 
 ### The four states an absent root `package.json` can mean
 
@@ -205,19 +239,31 @@ Commands are fixed, server-generated, and never browser-supplied:
 
 ```
 npm ci|install --ignore-scripts --no-audit --no-fund --no-progress
+
+# React + Vite
 ./node_modules/.bin/vite --host 0.0.0.0 --port <validated> --strictPort
-./node_modules/.bin/vite build            (QA only, separately enabled)
+
+# Next.js
+./node_modules/.bin/next dev --hostname 0.0.0.0 --port <validated>
+
+# Expo web (non-interactive; the CLI is invoked directly)
+env CI=1 ./node_modules/.bin/expo start --web --host lan --port <validated>
+
+# QA build only, separately enabled
+./node_modules/.bin/vite build
+./node_modules/.bin/next build
+./node_modules/.bin/expo export --platform web --output-dir dist
 ```
 
 `--ignore-scripts` is the security decision: lifecycle scripts (`preinstall`,
 `install`, `postinstall`, `prepare`) from generated code never execute. The
 tradeoff: a dependency that genuinely needs a native build step fails honestly
 instead of running untrusted code. Package `scripts` are not executed at all;
-the local Vite binary is invoked directly.
+the framework's local binary is invoked directly.
 
 The adapter shell-quotes each argument as defence in depth. The HTTP route accepts
-only `start`, `restart`, `stop` or `build`; there is no body field for a command,
-path, port, environment variable or provider key.
+only `start`, `restart`, `stop`, `sync` or `build`; there is no body field for a
+command, path, port, environment variable or provider key.
 
 ## 7. Preview security
 
@@ -229,6 +275,12 @@ path, port, environment variable or provider key.
   allow-popups allow-modals"` with `referrerPolicy="no-referrer"`: no top
   navigation, no downloads, no Mavly origin. `allow-same-origin` is the E2B
   origin's storage, not Mavly's.
+* The device frame (`RuntimeDeviceFrame`) is presentation only. Its inbound
+  `postMessage` listener accepts an event only when `event.origin` exactly equals
+  the validated preview origin, and reads only the documented
+  `mavly:preview:error` shape. Viewport, orientation, zoom and fullscreen change
+  CSS geometry; reload remounts the iframe only. None of them starts, stops,
+  syncs or restarts the sandbox.
 * No E2B key, internal token or Mavly cookie is placed in the preview document.
 * Egress is denied after dependency installation. The dev server needs inbound
   traffic only; if E2B refuses the update, the row records
@@ -255,11 +307,11 @@ older revision (`runtimeEvidenceMatchesSource`). A stale preview is reported as
 `unavailable`, never as a ready pass or a failure of the new code.
 
 **Practical consequence:** because a generation usually changes files, a preview
-started before that run is stale for the new output. QA therefore reports
-`unavailable` (not a pass) unless the preview was started for exactly the files
-the run produced. Re-running a prompt with no source changes, or previewing and
-then asking for a follow-up, can produce a matching session. This is a deliberate
-conservative limit, not a claim that every run gets runtime QA evidence.
+started before that run is stale for the new output until it is synced or
+restarted. The workspace syncs the finished run's files automatically, but QA
+evidence is still bound to the exact source hash it ran: `unavailable` (not a
+pass) is reported for a stale session. This is a deliberate conservative limit,
+not a claim that every run gets runtime QA evidence.
 
 * **Planner / UI-UX / Coding**: unchanged. `generateApp` remains the only writer.
 * **QA** (`recordQa` in `orchestration/engine.ts`): when the durable row is in the
@@ -291,6 +343,22 @@ The owner starts (or reconnects to) the preview from the workspace; a later QA o
 Security review in a worker-dispatched run reads whatever that durable session
 recorded. This means a fresh run's QA evidence is `unavailable` until a preview
 has been started, and the projection says exactly that. It is not a silent pass.
+
+## 8.1 Expo generation profile
+
+The persisted project type stays `website`; Expo is a **generation profile**, not
+a project type. A website run selects it only when:
+
+* the prompt explicitly requests Expo / React Native (and does not negate it), or
+* the current files already declare `expo`/`expo-router` or an app config, so an
+  existing Expo project keeps its profile on later updates.
+
+An Android project can never select it. The profile uses an Expo Router contract
+(`package.json` with `"main": "expo-router/entry"`, `app.json` with
+`"web": { "bundler": "metro" }`, `app/_layout.tsx`, `app/index.tsx`,
+`README.md`), does not require `preview.html`, and disables the managed-database,
+image-plan and static-Next.js verification paths for that run. All file writes,
+checkpoints, snapshots and terminal accounting remain the existing website run.
 
 ## 9. Diagnostics and events
 
@@ -336,11 +404,16 @@ repository's verification policy forbids the coding agent from running tests,
 typechecks, builds or live probes. Therefore:
 
 * No real sandbox was created.
-* No real `npm` install, Vite start, readiness request or build ran.
+* No real `npm` install, Vite/Next/Expo dev server, readiness request or build
+  ran.
 * The E2B SDK calls are verified against `e2b@2.62.0`’s type definitions, not
   against the live API.
-* Migration 34 has not been applied to a database.
-* The workspace component has not been rendered in a browser.
+* Migrations 34 and 57 have not been applied to a database.
+* The workspace component and the device-frame controls have not been rendered
+  in a browser.
+* Expo Router / Metro web, `react-native-web` and the `expo export --platform
+  web` build have not been run; the Expo version pins in the generated prompt
+  have not been resolved by a real install.
 * E2B rate limits, template contents, preview-host public-access defaults,
   `updateNetwork` availability and background-process behaviour are unverified.
 
@@ -350,18 +423,21 @@ preview-host validation, cleanup), not the vendor's behaviour.
 
 ## 12. Rollout
 
-1. Apply `supabase/migrations/34_runtime_sandboxes.sql`.
+1. Apply `supabase/migrations/34_runtime_sandboxes.sql`, then
+   `supabase/migrations/57_runtime_multi_framework.sql`.
 2. Confirm the E2B template provides Node 20+ and npm on `PATH`; if `base` does
    not, set `MAVLY_RUNTIME_SANDBOX_TEMPLATE` to one that does (this has not been
    verified against a live account).
 3. Set the flag, `E2B_API_KEY` and Supabase URL in one deployment. A project
    list is optional and only narrows access; nothing else is per-project.
-4. Open any owned React + Vite website project, press **Start live preview**, and
-   watch the state move to `ready` only after the readiness probe.
-5. Inspect the log panel; confirm no key or environment value appears.
-6. Press **Stop**; confirm the provider sandbox is gone and a second Stop is a
+4. Open any owned React + Vite, Next.js or Expo web project, press **Start live
+   preview**, and watch the state move to `ready` only after the readiness probe.
+5. Edit a file through a generation run and confirm the **Sync** action updates
+   the running preview without a new install or a new sandbox.
+6. Inspect the log panel; confirm no key or environment value appears.
+7. Press **Stop**; confirm the provider sandbox is gone and a second Stop is a
    no-op.
-7. Only then enable `MAVLY_RUNTIME_SANDBOX_QA_EVIDENCE` and/or
+8. Only then enable `MAVLY_RUNTIME_SANDBOX_QA_EVIDENCE` and/or
    `MAVLY_RUNTIME_SANDBOX_QA_BUILD`.
 
 See `docs/runbooks/runtime-sandbox.md` for operator checks and failure handling.

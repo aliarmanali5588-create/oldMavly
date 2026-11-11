@@ -163,8 +163,8 @@ DeepSeek V4.1 Flash entry until each replacement is verified:
 | Repair | `deepseek/deepseek-v4.1-flash` | Bounded diagnosis; suggestions re-enter only through Coding |
 | Deployment | — | Deterministic; no model call |
 
-The originally requested `deepseek/deepseek-v4-pro`, `anthropic/claude-sonnet-5`, and
-`openai/gpt-5.6-sol` IDs are intentionally not allowlisted until verified. A role whose
+The originally requested `deepseek/deepseek-v4-pro-0813`, `anthropic/claude-sonnet-5.5`, and
+`openai/gpt-6.1-sol` IDs are intentionally not allowlisted until verified. A role whose
 explicitly pinned model is absent or disabled fails rather than falling back to a requested
 or global model. Specialist usage is recorded per provider attempt by migrations 31/32;
 unknown provider cost stays `NULL`, and actual USD is never converted into credits here.

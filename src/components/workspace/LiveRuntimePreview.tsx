@@ -8,6 +8,7 @@ import {
   FileTerminal,
   Loader2,
   Play,
+  RefreshCw,
   RotateCw,
   Square,
 } from "lucide-react";
@@ -17,6 +18,11 @@ import type {
   RuntimeSandboxStatus,
   RuntimeSandboxView,
 } from "@/lib/runtime-sandbox/types";
+import {
+  RuntimeDeviceFrame,
+  type PreviewOrientation,
+  type PreviewViewport,
+} from "@/components/workspace/RuntimeDeviceFrame";
 
 interface LiveRuntimePreviewProps {
   projectId: string;
@@ -40,7 +46,7 @@ function stateLabel(session: RuntimeSandboxView | null): string {
     case "installing":
       return "Installing dependencies…";
     case "starting":
-      return "Starting Vite dev server…";
+      return "Starting application dev server…";
     case "ready":
       return "Live sandbox runtime";
     case "stopping":
@@ -108,10 +114,16 @@ export function LiveRuntimePreview({
   const [notice, setNotice] = useState<string | null>(null);
   /** Remounts only the iframe; it never starts or restarts the sandbox. */
   const [frameNonce, setFrameNonce] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+  const [viewport, setViewport] = useState<PreviewViewport>(mobilePreview ? "mobile" : "desktop");
+  const [orientation, setOrientation] = useState<PreviewOrientation>("portrait");
+  const [zoom, setZoom] = useState(1);
 
   const mountedRef = useRef(true);
   const pollsRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The last refresh key whose source was already copied into the sandbox. */
+  const syncedKeyRef = useRef<number | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -143,12 +155,6 @@ export function LiveRuntimePreview({
     setNotice(null);
     void load();
   }, [projectId, load]);
-
-  useEffect(() => {
-    // A new generation changed the source: re-read the state, never auto-start.
-    if (refreshKey === 0) return;
-    void load();
-  }, [refreshKey, load]);
 
   const session = status?.session ?? null;
   const pending = isPending(session);
@@ -222,6 +228,54 @@ export function LiveRuntimePreview({
     setLogsOpen(true);
   }, [load]);
 
+  /**
+   * Copy the finished run's files into the RUNNING sandbox. The dev server's
+   * watcher applies them (HMR); the session, its install and its URL stay.
+   * A sandbox that is not running is not started here — the status is re-read
+   * so the workspace can offer Start honestly.
+   */
+  const syncChanges = useCallback(async () => {
+    setSyncing(true);
+    setError(null);
+    const response = await vcaasApi.runtime.sync(projectId);
+    if (!mountedRef.current) return;
+    setSyncing(false);
+    const next = response.ok && response.data ? response.data.status : null;
+    if (next) setStatus(next);
+    if (!response.ok) {
+      const message = response.error ?? "The live preview could not be synced.";
+      /**
+       * A stopped/failed session is a state, not a sync error the user can act
+       * on in place. Re-read and explain through the normal Start/Retry path.
+       */
+      if (/not running|start it again/i.test(message)) {
+        setNotice(message);
+        await load();
+        return;
+      }
+      setError(message);
+      return;
+    }
+    if (response.data?.outcome === "synced") {
+      setNotice("Changes applied to the running preview.");
+    }
+  }, [load, projectId]);
+
+  useEffect(() => {
+    if (refreshKey === 0) return;
+    if (syncedKeyRef.current === refreshKey) return;
+    syncedKeyRef.current = refreshKey;
+    const current = status?.session;
+    if (!current || current.state !== "ready") {
+      void load();
+      return;
+    }
+    void syncChanges();
+    // Deliberately keyed on the source revision only: a status refresh must not
+    // trigger a second sync of the same files.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey]);
+
   /** The one approved QA build. No arguments; the server owns the command. */
   const runBuild = useCallback(async () => {
     if (building) return;
@@ -274,7 +328,7 @@ export function LiveRuntimePreview({
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--clay-line)] bg-card/90 px-2.5 py-1.5 text-[11px]">
         <span className={`h-2 w-2 rounded-full ${stateTone(session)}`} aria-hidden="true" />
         <span className="font-medium text-foreground ">
-          {unsupported && !session ? "Static preview" : stateLabel(session)}
+          {unsupported && !session ? "Static preview" : syncing ? "Applying code changes…" : stateLabel(session)}
         </span>
         {session?.state === "ready" && session.port !== null && (
           <span className="text-muted-foreground">port {session.port}</span>
@@ -329,6 +383,17 @@ export function LiveRuntimePreview({
               <RotateCw className="h-3 w-3" /> Restart
             </button>
           )}
+          {session?.state === "ready" && (
+            <button
+              type="button"
+              onClick={() => void syncChanges()}
+              disabled={syncing || busy}
+              title="Copy the current saved files into the running preview"
+              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-50 dark:hover:bg-foreground shadow-[var(--clay-well-1)]"
+            >
+              {syncing ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />} Sync
+            </button>
+          )}
           {canStop && (
             <button
               type="button"
@@ -363,7 +428,7 @@ export function LiveRuntimePreview({
 
       {unsupported && (
         <p className="border-b border-warning/25 bg-warning-subtle px-3 py-1.5 text-[11px] text-warning-subtle-foreground dark:border-warning/30">
-          {status.support.detail ?? "Live runtime previews support React + Vite projects only."}
+          {status.support.detail ?? "Live runtime previews support React + Vite, Next.js and Expo web projects."}
         </p>
       )}
 
@@ -396,20 +461,17 @@ export function LiveRuntimePreview({
           {fallback}
         </div>
         {live && (
-          <iframe
-            key={`${session?.previewUrl ?? "runtime"}:${frameNonce}`}
-            src={session?.previewUrl ?? undefined}
-            title="Live runtime preview"
-            className={`h-full w-full border-0 bg-white ${
-              mobilePreview ? "mx-auto max-w-[375px]" : ""
-            }`}
-            /**
-             * The live app runs on the provider's own origin. `allow-same-origin`
-             * is that origin's storage, not Mavly's; no top navigation, no
-             * downloads and no Mavly credentials are granted.
-             */
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
-            referrerPolicy="no-referrer"
+          <RuntimeDeviceFrame
+            previewUrl={session?.previewUrl as string}
+            viewport={viewport}
+            orientation={orientation}
+            zoom={zoom}
+            reloadKey={frameNonce}
+            onViewportChange={setViewport}
+            onOrientationChange={setOrientation}
+            onZoomChange={setZoom}
+            onReload={() => setFrameNonce((value) => value + 1)}
+            onRuntimeMessage={(message) => setNotice(message)}
           />
         )}
       </div>

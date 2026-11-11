@@ -104,15 +104,36 @@ export function canTransitionRuntimeState(
 }
 
 /**
- * The runtime profile this phase actually executes. There is deliberately one
- * member: claiming a broader matrix than the code supports is the failure mode
- * this union exists to prevent.
+ * The runtime profiles this deployment actually executes. Every member has a
+ * fixed server-side command and a real detection contract; adding a name here
+ * without both would be a claim, not a capability.
+ *
+ *   · `react_vite` — a React + Vite web app (root index.html entry).
+ *   · `nextjs`     — a Next.js App Router project.
+ *   · `expo_web`   — an Expo + React Native Web project rendered in the browser.
+ *
+ * A native Android project is NOT a member: it keeps the Android workspace and
+ * can never be started as a web runtime.
  */
-export const RUNTIME_FRAMEWORKS = ["react_vite", "nextjs"] as const;
+export const RUNTIME_FRAMEWORKS = ["react_vite", "nextjs", "expo_web"] as const;
 export type RuntimeFramework = (typeof RUNTIME_FRAMEWORKS)[number];
 
 export function isRuntimeFramework(value: unknown): value is RuntimeFramework {
   return typeof value === "string" && (RUNTIME_FRAMEWORKS as readonly string[]).includes(value);
+}
+
+/** Human label shared by the workspace and server diagnostics. */
+export function runtimeFrameworkLabel(framework: RuntimeFramework | null): string {
+  switch (framework) {
+    case "react_vite":
+      return "React + Vite";
+    case "nextjs":
+      return "Next.js";
+    case "expo_web":
+      return "Expo + React Native Web";
+    default:
+      return "Unsupported";
+  }
 }
 
 /** Why a project cannot be previewed live. Each reason has its own copy in the UI. */
@@ -132,6 +153,10 @@ export type RuntimeUnsupportedReason =
   | "missing_entry_module"
   | "unsupported_package_manager"
   | "unsupported_framework"
+  /** An Expo project whose declared entry point or app config is incomplete. */
+  | "missing_expo_entry"
+  /** An Expo project that only targets native platforms (no React Native Web). */
+  | "expo_web_unsupported"
   | "too_many_files";
 
 export interface RuntimeProjectSupport {

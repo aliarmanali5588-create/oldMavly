@@ -11,24 +11,9 @@
  * parameters. A request with an unsupported key is a provider 400 — there is no
  * fallback and no "best effort" mapping.
  *
- * `recraft/recraft-v4.1-flash` is the ONLY registered entry and the default.
- * Its parameters were verified against
- * `GET https://openrouter.ai/api/v1/images/models/recraft/recraft-v4.1-flash/endpoints`
- * (Image API, provider `recraft`):
- *
- *   aspect_ratio       1:1, 4:3, 3:4, 16:9, 9:16, auto
- *   n                  1..6 (Mavly always asks for exactly one asset per call)
- *   output_format      NOT supported — do not send it (`meda_type` comes back
- *                      on the response and the bytes are sniffed anyway)
- *   seed               NOT supported — do not send it
- *   resolution         NOT supported — do not send it
- *   quality/background NOT supported — do not send it
- *   stream             NOT supported (`supports_streaming: false`)
- *   pricing            $0.007 per output image (billed per completed image)
- *
- * `input_references` is deliberately not exposed: it would need an existing
- * upload/asset path or a server-side URL fetcher, which is an SSRF surface this
- * integration must not open.
+ * `black-forest-labs/flux.2-klein-4b` is the ONLY registered entry and the
+ * default for this build. It is treated as the locked image model while the live
+ * provider account remains unverified in this repository.
  *
  * ⚠️ THERE IS NO SECOND IMAGE MODEL AND NO FALLBACK. A request naming another
  * slug is refused before any network call; `MAVLY_IMAGE_MODEL` is a selector
@@ -78,7 +63,7 @@ export interface AiImageModel {
 }
 
 /** The locked, single image model for this build. */
-export const DEFAULT_IMAGE_MODEL_ID = "recraft/recraft-v4.1-flash";
+export const DEFAULT_IMAGE_MODEL_ID = "black-forest-labs/flux.2-klein-4b";
 
 /** Raw USD per completed output image, from the verified endpoint record. */
 export const IMAGE_PROVIDER_USD_PER_IMAGE = 0.007;
@@ -86,7 +71,7 @@ export const IMAGE_PROVIDER_USD_PER_IMAGE = 0.007;
 export const AI_IMAGE_MODEL_CATALOG: readonly AiImageModel[] = [
   {
     id: DEFAULT_IMAGE_MODEL_ID,
-    label: "Recraft V4.1 Flash",
+    label: "FLUX.2 Klein 4B",
     // Exactly the endpoint's enum — not a superset. Defined once in
     // `image-generation-options.ts` and narrowed to this record.
     aspectRatios: IMAGE_ASPECT_RATIOS,

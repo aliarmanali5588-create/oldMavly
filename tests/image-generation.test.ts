@@ -32,7 +32,7 @@ import { POST as catchAllPost } from "../src/app/api/vcaas/[...path]/route";
  * planning/budget/persistence suite lives in `tests/image-planning.test.ts`.
  */
 
-const RECRAFT = "recraft/recraft-v4.1-flash";
+const FLUX = "black-forest-labs/flux.2-klein-4b";
 
 /** A real 1×1 PNG — the signature is what `sniffImageFormat` checks. */
 const PNG_BASE64 =
@@ -94,12 +94,12 @@ const request = {
 
 // ── the catalog ─────────────────────────────────────────────────────────────
 
-test("the image catalog uses the exact locked Recraft slug and its verified capabilities", () => {
-  assert.equal(DEFAULT_IMAGE_MODEL_ID, RECRAFT);
-  assert.equal(model.id, RECRAFT);
+test("the image catalog uses the exact locked FLUX slug and its verified capabilities", () => {
+  assert.equal(DEFAULT_IMAGE_MODEL_ID, FLUX);
+  assert.equal(model.id, FLUX);
   assert.deepEqual(
     AI_IMAGE_MODEL_CATALOG.map((entry) => entry.id),
-    [RECRAFT],
+    [FLUX],
   );
   /**
    * Exactly the endpoint record's enum — not a superset. The verified record
@@ -118,11 +118,11 @@ test("the image catalog uses the exact locked Recraft slug and its verified capa
 
 test("the image model is not selectable as the website-generation model", () => {
   assert.equal(
-    AI_MODEL_CATALOG.some((entry) => entry.id === RECRAFT),
+    AI_MODEL_CATALOG.some((entry) => entry.id === FLUX),
     false,
   );
   // An explicit request naming the image model still resolves to a text model.
-  assert.notEqual(resolveModel(RECRAFT, "app-generation").id, RECRAFT);
+  assert.notEqual(resolveModel(FLUX, "app-generation").id, FLUX);
 });
 
 test("MAVLY_IMAGE_MODEL selects a catalog entry, and only a catalog entry", () => {
@@ -131,18 +131,18 @@ test("MAVLY_IMAGE_MODEL selects a catalog entry, and only a catalog entry", () =
   try {
     // Unset → the locked model.
     delete process.env.MAVLY_IMAGE_MODEL;
-    assert.equal(resolveImageModel().id, RECRAFT);
+    assert.equal(resolveImageModel().id, FLUX);
 
     // A registered entry is honoured (today the only entry is the locked one).
-    process.env.MAVLY_IMAGE_MODEL = RECRAFT;
-    assert.equal(resolveImageModel().id, RECRAFT);
+    process.env.MAVLY_IMAGE_MODEL = FLUX;
+    assert.equal(resolveImageModel().id, FLUX);
 
     // An unregistered slug — including a text model — is never forwarded…
     process.env.MAVLY_IMAGE_MODEL = "deepseek/deepseek-v4.1-flash";
-    assert.equal(resolveImageModel().id, RECRAFT);
+    assert.equal(resolveImageModel().id, FLUX);
     // …and there is no second image model to fall back to.
     process.env.MAVLY_IMAGE_MODEL = "black-forest-labs/flux.2-klein-4b";
-    assert.equal(resolveImageModel().id, RECRAFT);
+    assert.equal(resolveImageModel().id, FLUX);
     // …so the resolved model is always an entry in the image catalog.
     assert.ok(
       AI_IMAGE_MODEL_CATALOG.some((entry) => entry.id === resolveImageModel().id),
@@ -151,7 +151,7 @@ test("MAVLY_IMAGE_MODEL selects a catalog entry, and only a catalog entry", () =
 
     // MAVLY_DEFAULT_MODEL stays the website/code-generation selector.
     process.env.MAVLY_DEFAULT_MODEL = "provider/unsupported-model";
-    assert.equal(resolveImageModel().id, RECRAFT);
+    assert.equal(resolveImageModel().id, FLUX);
     assert.equal(resolveModel(null, "app-generation").id, "deepseek/deepseek-v4.1-flash");
   } finally {
     if (previousImage === undefined) delete process.env.MAVLY_IMAGE_MODEL;
@@ -190,7 +190,7 @@ test("a generation calls the images endpoint with only supported parameters", as
       assert.equal(headers["Content-Type"], "application/json");
 
       const body = JSON.parse(String(calls[0].init?.body)) as Record<string, unknown>;
-      assert.equal(body.model, RECRAFT);
+      assert.equal(body.model, FLUX);
       assert.equal(body.prompt, request.prompt);
       assert.equal(body.aspect_ratio, "16:9");
       assert.equal(body.n, 1);
@@ -208,7 +208,7 @@ test("a generation calls the images endpoint with only supported parameters", as
       assert.equal(result.image.mediaType, "image/png");
       assert.equal(result.image.format, "png");
       assert.ok(result.image.bytes > 0);
-      assert.equal(result.model, RECRAFT);
+      assert.equal(result.model, FLUX);
       assert.equal(result.usage.totalTokens, 4175);
       assert.equal(result.usage.costUsd, 0.04);
 

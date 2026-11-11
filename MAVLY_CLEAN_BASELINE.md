@@ -44,7 +44,7 @@ revocation or database mutation was performed while preparing this document.
 | Managed Neon databases + app data API (opt-in) | Only worker-dispatched projects in an explicit cohort can provision one quota-bounded Neon project per Mavly project. A validated `dataModel` is compiled into additive, idempotent steps and applied by a ledgered, advisory-locked runner that reads the schema back before anything is called ready. `ready` separately requires a verified connection, a verified schema and a configured data gateway; `provisioned` alone is only "a database exists". Generated apps call `/api/app/v1/apps/{projectId}/data|auth/*`, which executes only Mavly-authored parameterized SQL and scopes user rows by the end user's own session; no connection credential ever reaches the model, browser or project files. End-user accounts (scrypt + hashed opaque sessions) live in the customer database. Requires approved Neon Agent Plan access, migrations 30 and 35, and explicit server configuration. **Not implemented:** a hosting runtime for generated server code, password reset, automatic database deletion/cleanup, backup/restore and Mavly credit pricing for databases. No live provisioning, schema run or gateway request has been verified. |
 | Project activity | Real run history aggregated from `project_runs`; visitor analytics are not collected. |
 | Project files | `project_files`; tree/content reads and content writes. |
-| Image generation | The locked model is `recraft/recraft-v4.1-flash` on OpenRouter's dedicated image API. Planning-driven website imagery (off by default, migration 33) persists approved assets and gives the coding agent their URLs; the standalone `POST …/images/generate` route uses the same model, returns base64, persists nothing and has no UI caller. Nothing is charged to user credits. |
+| Image generation | The locked model is `black-forest-labs/flux.2-klein-4b` on OpenRouter's dedicated image API. Planning-driven website imagery (off by default, migration 33) persists approved assets and gives the coding agent their URLs; the standalone `POST …/images/generate` route uses the same model, returns base64, persists nothing and has no UI caller. Nothing is charged to user credits. |
 | Source archive | ZIP built from `project_files`. |
 | Restore points | `project_snapshots` + `project_snapshot_files`; a "Restore Code" action in the chat. |
 | GitHub | A GitHub App with user-to-server tokens: connect, push, import. |
@@ -238,10 +238,10 @@ RLS, project storage, runs, snapshots, and worker state.
 
 The image catalog lives in `src/lib/ai/image-models.ts` — deliberately separate from
 `models.ts`, so the website-generation model cannot resolve to an image model — and has
-**one entry**: `recraft/recraft-v4.1-flash`, called on OpenRouter's **dedicated image
+**one entry**: `black-forest-labs/flux.2-klein-4b`, called on OpenRouter's **dedicated image
 API** (`POST https://openrouter.ai/api/v1/images`), which is a different contract from
 chat completions. Its parameters come from the provider's own endpoint record
-(`GET /api/v1/images/models/recraft/recraft-v4.1-flash/endpoints`, checked 2026-10-29):
+(`GET /api/v1/images/models/black-forest-labs/flux.2-klein-4b/endpoints`, checked 2026-10-29):
 `aspect_ratio` is the enum 1:1, 4:3, 3:4, 16:9, 9:16, auto; `n` is 1..6 (Mavly always sends
 1); `supports_streaming` is false; billing is $0.007 per output image. The record lists no
 `output_format`, `seed`, `resolution`, `quality` or `background`, so none of those is ever

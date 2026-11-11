@@ -65,12 +65,12 @@ pipeline and record no workflow. There is no simulated fallback.
 
 | Role | Task kind | Model call | Writes files | Authority |
 |---|---|---|---|---|
-| Planner | `plan` | `deepseek/deepseek-v4-pro` (45 s, 2k tokens) | No | Advisory implementation plan. |
-| UI/UX | `design_review` | `anthropic/claude-sonnet-5` (30 s, 1.5k tokens) | No | Advisory design/accessibility/responsive directives. |
-| Coding | `implement` | `anthropic/claude-sonnet-5` via existing pipeline | **Yes** (only writer) | The existing generation engine and its checkpoint path. |
-| QA | `verify` | `openai/gpt-5.6-sol` (20 s, 1.5k tokens) | No | Advisory source review plus sandbox delegation; model output never proves a build/runtime pass. |
-| Repair | `repair` | `deepseek/deepseek-v4-pro` (45 s, 1.5k tokens) | No | Bounded diagnosis; validated suggestions are handed to the existing coding engine on a durable retry. |
-| Security | `security_review` | `anthropic/claude-sonnet-5` plus deterministic scan | No | Bounded source review; the deterministic scan remains a separate required check, and source-backed critical model findings may fail the workflow for owner review. |
+| Planner | `plan` | `deepseek/deepseek-v4-pro-0813` (45 s, 2k tokens) | No | Advisory implementation plan. |
+| UI/UX | `design_review` | `anthropic/claude-sonnet-5.5` (30 s, 1.5k tokens) | No | Advisory design/accessibility/responsive directives. |
+| Coding | `implement` | `anthropic/claude-sonnet-5.5` via existing pipeline | **Yes** (only writer) | The existing generation engine and its checkpoint path. |
+| QA | `verify` | `openai/gpt-6.1-sol` (20 s, 1.5k tokens) | No | Advisory source review plus sandbox delegation; model output never proves a build/runtime pass. |
+| Repair | `repair` | `deepseek/deepseek-v4-pro-0813` (45 s, 1.5k tokens) | No | Bounded diagnosis; validated suggestions are handed to the existing coding engine on a durable retry. |
+| Security | `security_review` | `anthropic/claude-sonnet-5.5` plus deterministic scan | No | Bounded source review; the deterministic scan remains a separate required check, and source-backed critical model findings may fail the workflow for owner review. |
 | Deployment | `deployment_proposal` | No | No | Can only propose that the owner review a deployment. Never deploys. |
 
 Every role output is bounded and normalized before persistence (`normalizeAgentOutput`):

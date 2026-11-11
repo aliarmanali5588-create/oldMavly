@@ -320,6 +320,44 @@ export async function updateRuntimeSandbox(
   return { ok: true, data: record };
 }
 
+export interface SyncRuntimeSandboxInput {
+  id: string;
+  sourceHash: string;
+  syncedPaths: string[];
+  logs: string;
+  diagnostics: Record<string, unknown>;
+  extendSeconds: number | null;
+}
+
+/**
+ * Persist a live-file sync (migration 57). This RPC updates only the source
+ * hash, synced-path manifest, bounded log/diagnostics and expiry of an
+ * already-`ready` row; it cannot change state or preview URL.
+ */
+export async function syncRuntimeSandbox(
+  client: SupabaseClient,
+  input: SyncRuntimeSandboxInput,
+): Promise<RuntimeStoreResult<RuntimeSandboxRecord>> {
+  const { data, error } = await client.rpc("sync_runtime_sandbox", {
+    p_id: input.id,
+    p_source_hash: input.sourceHash,
+    p_synced_paths: input.syncedPaths,
+    p_logs: input.logs,
+    p_diagnostics: input.diagnostics,
+    p_extend_seconds: input.extendSeconds,
+  });
+  if (error) return mapRpcFailure("sync runtime sandbox", error);
+  const record = normalizeRuntimeSandboxRecord(data);
+  if (!record) {
+    return {
+      ok: false,
+      error: "The runtime sandbox no longer exists.",
+      code: "NOT_FOUND",
+    };
+  }
+  return { ok: true, data: record };
+}
+
 export async function stopRuntimeSandbox(
   client: SupabaseClient,
   projectId: string,
@@ -374,6 +412,7 @@ export interface RuntimeSandboxStore {
   latest(projectId: string): Promise<RuntimeStoreResult<RuntimeSandboxRecord | null>>;
   begin(input: BeginRuntimeSandboxInput): Promise<RuntimeStoreResult<BeginRuntimeSandboxAnswer>>;
   update(input: UpdateRuntimeSandboxInput): Promise<RuntimeStoreResult<RuntimeSandboxRecord>>;
+  sync(input: SyncRuntimeSandboxInput): Promise<RuntimeStoreResult<RuntimeSandboxRecord>>;
   stop(projectId: string, id: string): Promise<RuntimeStoreResult<RuntimeSandboxRecord | null>>;
 }
 
@@ -383,6 +422,7 @@ export function createSupabaseRuntimeStore(client: SupabaseClient): RuntimeSandb
     latest: (projectId) => latestRuntimeSandbox(client, projectId),
     begin: (input) => beginRuntimeSandbox(client, input),
     update: (input) => updateRuntimeSandbox(client, input),
+    sync: (input) => syncRuntimeSandbox(client, input),
     stop: (projectId, id) => stopRuntimeSandbox(client, projectId, id),
   };
 }

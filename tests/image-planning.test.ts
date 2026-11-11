@@ -41,7 +41,7 @@ import type { ClaimedImageAsset, PersistedImageAssetRow } from "../src/lib/image
  * only ever "ready" after its bytes were validated, stored and the row written.
  */
 
-const RECRAFT = "recraft/recraft-v4.1-flash";
+const FLUX = "black-forest-labs/flux.2-klein-4b";
 
 const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -419,11 +419,11 @@ function success(costUsd: number | null = IMAGE_PROVIDER_USD_PER_IMAGE): ImageGe
   return {
     ok: true,
     image: { base64: PNG_BASE64, mediaType: "image/png", format: "png", bytes: 70 },
-    model: RECRAFT,
+    model: DEFAULT_IMAGE_MODEL_ID,
     usage: { promptTokens: null, completionTokens: null, totalTokens: null, costUsd },
     metadata: {
       status: 200,
-      requestedModel: RECRAFT,
+      requestedModel: DEFAULT_IMAGE_MODEL_ID,
       providerRequestId: "req-test",
       retryAfterMs: null,
       errorCode: null,
@@ -441,7 +441,7 @@ function failure(code: ImageGenerationFailure["code"]): ImageGenerationFailure {
     retryAfterMs: null,
     metadata: {
       status: null,
-      requestedModel: RECRAFT,
+      requestedModel: DEFAULT_IMAGE_MODEL_ID,
       providerRequestId: null,
       retryAfterMs: null,
       errorCode: code,
@@ -850,7 +850,7 @@ test("a policy naming a different model refuses to run instead of substituting o
 
 test("the approved plan records the locked model id", () => {
   const approved = approveImagePlan(approvedPlanOf({ images: [rawAsset()] }), policyFor());
-  assert.equal(approved.modelId, RECRAFT);
+  assert.equal(approved.modelId, DEFAULT_IMAGE_MODEL_ID);
   assert.equal(approved.modelId, DEFAULT_IMAGE_MODEL_ID);
 });
 

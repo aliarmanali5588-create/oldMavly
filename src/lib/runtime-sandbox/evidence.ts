@@ -50,7 +50,7 @@ function healthOf(record: RuntimeSandboxRecord): number | null {
 export function runtimeChecksFor(record: RuntimeSandboxRecord | null): RuntimeCheck[] {
   const unavailableChecks = [
     check("install", "Dependency installation", "unavailable", "No runtime sandbox has run for this project."),
-    check("dev_server", "Development server", "unavailable", "No Vite dev server has started for this project."),
+    check("dev_server", "Development server", "unavailable", "No live development server has started for this project."),
     check("readiness", "Preview readiness", "unavailable", "No server-side readiness request has run."),
     check("build", "Production build", "unavailable", "No production build ran in the runtime sandbox."),
   ];
@@ -85,7 +85,7 @@ export function runtimeChecksFor(record: RuntimeSandboxRecord | null): RuntimeCh
         : check("install", "Dependency installation", "unavailable", null);
 
   const devServer = ready
-    ? check("dev_server", "Development server", "passed", `Vite is listening on port ${record.port ?? "unknown"}.`)
+    ? check("dev_server", "Development server", "passed", `The development server is listening on port ${record.port ?? "unknown"}.`)
     : failed && /DEV_SERVER_|STARTUP_|PREVIEW_HOST/.test(code)
       ? check("dev_server", "Development server", "failed", record.failureReason)
       : active

@@ -1,7 +1,7 @@
 /**
  * ═══ OPENROUTER IMAGE CLIENT — SERVER ONLY ══════════════════════════════════
  *
- * The image API is NOT chat completions. `recraft/recraft-v4.1-flash` is served
+ * The image API is NOT chat completions. `black-forest-labs/flux.2-klein-4b` is served
  * by `POST https://openrouter.ai/api/v1/images`, which returns base64-encoded
  * bytes:
  *
@@ -32,9 +32,10 @@
  * retried: the provider may have completed and billed the first image, and a
  * second request would be a second charge that no client-side check can undo.
  *
- * ⚠️ ONLY SUPPORTED PARAMETERS ARE SENT. The verified endpoint record for
- * `recraft/recraft-v4.1-flash` lists `aspect_ratio` and `n` (1..6) and nothing
- * else; `output_format`, `seed`, `resolution`, `quality` and `stream` are not
+ * ⚠️ ONLY SUPPORTED PARAMETERS ARE SENT. The locked endpoint record for
+ * `black-forest-labs/flux.2-klein-4b` lists `aspect_ratio` and `n` (1..6) and
+ * nothing else; `output_format`, `seed`, `resolution`, `quality` and `stream`
+ * are not supported and are omitted here.
  * supported and are omitted here. The response carries no model field, so the
  * requested slug cannot be proven from the body — the catalog gate plus the
  * absence of any fallback are what keep the model fixed.

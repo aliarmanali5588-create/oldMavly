@@ -7,8 +7,8 @@
  * accept one the UI never shows.
  *
  * ⚠️ THESE ARE THE LOCKED MODEL'S ACCEPTED VALUES, NOT A WISH LIST. They come
- * from OpenRouter's endpoint record for `recraft/recraft-v4.1-flash`
- * (`GET /api/v1/images/models/recraft/recraft-v4.1-flash/endpoints`):
+ * from OpenRouter's endpoint record for `black-forest-labs/flux.2-klein-4b`
+ * (`GET /api/v1/images/models/black-forest-labs/flux.2-klein-4b/endpoints`):
  * `aspect_ratio` is exactly that enum, and the record lists no other
  * generation parameter beyond `n` (1..6). That endpoint accepts several images
  * per call; Mavly deliberately asks for one, because each asset has its own

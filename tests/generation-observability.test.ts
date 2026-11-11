@@ -164,7 +164,7 @@ test("provider-attempt events retain safe run-scoped metadata without prompt con
     phaseAttempt: 2,
     stage: "batch",
     status: "TIMEOUT",
-    model: "anthropic/claude-sonnet-5",
+    model: "anthropic/claude-sonnet-5.5",
     providerRequestId: "req_123",
     providerAttemptId: "33333333-3333-4333-8333-333333333333",
     startedAt: "2026-01-02T03:04:05.000Z",
