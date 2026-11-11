@@ -441,6 +441,49 @@ function RunDetailBody({
   const showCancel = canCancelRun(detail);
   const showRetry = canRetryRun(detail);
 
+  /**
+   * Queue wait is `admission → dispatch`. It is derived only from two real
+   * timestamps; an unclaimed run has no number yet and says so rather than
+   * showing a fabricated zero.
+   */
+  const enqueuedMs = detail.enqueuedAt ? Date.parse(detail.enqueuedAt) : Number.NaN;
+  const dispatchedMs = detail.dispatchedAt ? Date.parse(detail.dispatchedAt) : Number.NaN;
+  const queueWaitSeconds =
+    Number.isFinite(enqueuedMs) && Number.isFinite(dispatchedMs) && dispatchedMs >= enqueuedMs
+      ? (dispatchedMs - enqueuedMs) / 1000
+      : null;
+
+  /**
+   * Per-call evidence, not just the run-level aggregate. Each provider attempt
+   * carries the phase (manifest/batch/repair/…), the model actually sent, its
+   * status and tokens, and the provider-reported cost when there was one.
+   * Unknown cost stays visibly unknown; it is never rendered as $0.00.
+   */
+  const attempts = Array.isArray(detail.providerAttempts)
+    ? detail.providerAttempts.flatMap((entry) => {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+        const record = entry as Record<string, unknown>;
+        const text = (value: unknown) =>
+          typeof value === "string" && value.length > 0 ? value : null;
+        const number = (value: unknown) =>
+          typeof value === "number" && Number.isFinite(value) ? value : null;
+        return [
+          {
+            id: text(record.providerAttemptId),
+            phase: text(record.phase),
+            model: text(record.model) ?? text(record.requestedModel),
+            status: text(record.status),
+            attempt: number(record.attempt),
+            promptTokens: number(record.promptTokens),
+            completionTokens: number(record.completionTokens),
+            costUsd: number(record.costUsd),
+            at: text(record.at),
+            errorCode: text(record.errorCode),
+          },
+        ];
+      })
+    : [];
+
   return (
     <div className="space-y-4">
       {/* Status strip */}
@@ -495,6 +538,16 @@ function RunDetailBody({
         />
         <DetailRow label="Enqueued" value={formatTimestamp(detail.enqueuedAt)} />
         <DetailRow label="Dispatched" value={formatTimestamp(detail.dispatchedAt)} />
+        <DetailRow
+          label="Queue wait"
+          value={
+            queueWaitSeconds === null
+              ? detail.dispatchedAt
+                ? null
+                : "not dispatched yet"
+              : formatSeconds(queueWaitSeconds)
+          }
+        />
         <DetailRow label="Last heartbeat" value={formatAge(detail.heartbeatAt)} />
         <DetailRow label="Last progress" value={formatAge(detail.lastProgressAt)} />
         <DetailRow label="Next attempt" value={formatTimestamp(detail.nextAttemptAt)} />
@@ -543,6 +596,47 @@ function RunDetailBody({
           mono
         />
       </div>
+
+      {/* Per-attempt provider evidence */}
+      {attempts.length > 0 && (
+        <div className="space-y-2 bg-[var(--clay-sunken)] p-4 rounded-xl border border-[var(--clay-line)] text-xs shadow-[var(--clay-well-1)]">
+          <p className="text-[11px] font-semibold text-foreground">Provider attempts</p>
+          <div className="space-y-1.5">
+            {attempts.map((entry, index) => (
+              <div
+                key={entry.id ?? `${entry.phase ?? "call"}-${index}`}
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--clay-line)] pb-1.5 last:border-0 last:pb-0"
+              >
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  {entry.phase ?? "call"}
+                  {entry.attempt !== null ? ` #${entry.attempt}` : ""}
+                </span>
+                <span className="font-mono text-[11px]">{entry.model ?? "model unknown"}</span>
+                <Badge tone={entry.errorCode ? "negative" : entry.status === "completed" ? "positive" : "neutral"}>
+                  {entry.status ?? "unknown"}
+                </Badge>
+                <span className="text-[11px] text-muted-foreground">
+                  {entry.promptTokens !== null || entry.completionTokens !== null
+                    ? `${entry.promptTokens?.toLocaleString() ?? "?"} in / ${entry.completionTokens?.toLocaleString() ?? "?"} out`
+                    : "tokens unavailable"}
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  {entry.costUsd === null ? "cost unavailable" : `$${entry.costUsd.toFixed(6)}`}
+                </span>
+                {entry.errorCode && (
+                  <span className="font-mono text-[10px] text-warning-subtle-foreground">
+                    {entry.errorCode}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+          <p className="text-[10px] text-muted-foreground leading-relaxed">
+            Costs are provider-reported per call. “cost unavailable” means the provider did not
+            report one; it is never counted as zero.
+          </p>
+        </div>
+      )}
 
       {/* Failure */}
       {(detail.errorCode || detail.errorMessage || detail.lastErrorSummary) && (

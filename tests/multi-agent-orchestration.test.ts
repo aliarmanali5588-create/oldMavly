@@ -82,6 +82,7 @@ const read = (path: string) =>
 
 const MIGRATION = read("supabase/migrations/29_multi_agent_orchestration.sql");
 const RUN_AGENT = read("src/lib/mavly/run-agent.ts");
+const AGENT_SOURCE = read("src/lib/ai/agent.ts");
 const ENGINE = read("src/lib/orchestration/engine.ts");
 const MODEL_ROLE_SOURCE = read("src/lib/ai/model-roles.ts");
 const CREDITS_STORE = read("src/lib/credits/store.ts");
@@ -868,6 +869,12 @@ test("role completions use durable per-attempt accounting and the existing codin
   assert.match(CREDITS_STORE, /rpc\("record_ai_usage_attempt"/);
   assert.match(RUN_AGENT, /resolveRoleModel/);
   assert.match(RUN_AGENT, /requestedModel: codingRoleModel\?\.id \?\? input\.requestedModel/);
+  // Planning and repair are separate server-resolved roles, not aliases of coding.
+  assert.match(RUN_AGENT, /planningModel: planningRoleModel/);
+  assert.match(RUN_AGENT, /repairModel: repairRoleModel/);
+  assert.match(AGENT_SOURCE, /planManifest\(input, planningModel/);
+  assert.match(AGENT_SOURCE, /repairModel\.maxOutputTokens/);
+  assert.match(AGENT_SOURCE, /planningModel: planningModel\.id/);
   // A specialist call that cannot be durably recorded is never sent.
   assert.match(ENGINE, /usage_attempt_unavailable/);
 });

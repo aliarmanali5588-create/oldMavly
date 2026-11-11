@@ -147,6 +147,12 @@ export interface AgentManifest {
   dataModel?: AppDataModel;
   /** Set when the planner proposed a data model the server rejected. */
   dataModelIssue?: string;
+  /**
+   * The model that produced this plan. Persisted with the manifest so an
+   * operator can tell which agent planned a project, not just which one coded
+   * it. Absent on manifests saved before this field existed.
+   */
+  planningModel?: string;
   files: AgentManifestEntry[];
   deletedPaths: string[];
 }
@@ -289,6 +295,20 @@ export interface AgentGenerationInput {
   /** Ask the existing planner for the optional multi-step plan (Phase 8 cohort). */
   planning?: boolean;
   requestedModel?: string | null;
+  /**
+   * ⚠️ SERVER-RESOLVED, NEVER REQUEST-BODY INPUT.
+   *
+   * The model that produces the AUTHORITATIVE file plan (the Planner role when
+   * orchestration is active). Defaults to `requestedModel` so a run without the
+   * multi-agent layer is unchanged. `src/lib/mavly/run-agent.ts` resolves it
+   * from `model-roles.ts`; a browser can never set it.
+   */
+  planningModel?: AiModel | null;
+  /**
+   * The model for an in-run batch repair (the Repair role when orchestration is
+   * active). Also server-resolved and also defaulting to `requestedModel`.
+   */
+  repairModel?: AiModel | null;
   /** A bounded text summary of Figma frames the user referenced. Never a token. */
   designContext?: string | null;
   /**
@@ -1124,6 +1144,18 @@ export async function generateApp(
     process.env,
     input.projectId,
   );
+  /**
+   * ═══ PLANNER, CODING AND REPAIR ARE SEPARATE MODELS ═══════════════════════
+   *
+   * The approved architecture pins the Planner and the Repair roles to their own
+   * model ids. Before this, the coding model also produced the manifest and
+   * every in-run repair, so two of the seven roles did not exist in execution.
+   *
+   * The caller supplies the resolved role models; absent (orchestration off)
+   * keeps the previous single-model behaviour exactly.
+   */
+  const planningModel = input.planningModel ?? model;
+  const repairModel = input.repairModel ?? model;
   const now = deps.now ?? (() => Date.now());
   /**
    * ⚠️ ONE BUDGET FOR THE WHOLE RUN. `deadlineAt` is the WORK deadline: the
@@ -1198,7 +1230,7 @@ export async function generateApp(
   let manifestSource: "resumed" | "planned" = manifest ? "resumed" : "planned";
 
   if (!manifest) {
-    const planned = await planManifest(input, model, state, deps, deadlineAt, now);
+    const planned = await planManifest(input, planningModel, state, deps, deadlineAt, now);
     if (planned.ok === false) {
       return fail(planned.code, planned.error);
     }
@@ -1314,6 +1346,8 @@ export async function generateApp(
       typeof manifest.plan === "string" && manifest.plan.trim()
         ? manifest.plan.trim().slice(0, MAX_PLAN_CHARS)
         : undefined,
+    /** Which agent actually planned these files (see `planningModel` input). */
+    ...(manifestSource === "planned" ? { planningModel: planningModel.id } : {}),
     backendRequirement:
       profile === "website"
         ? {
@@ -1615,13 +1649,13 @@ export async function generateApp(
        */
       const repairPolicy = providerCallPolicyFor("repair", {
         previewBatch,
-        modelMaxTokens: model.maxOutputTokens,
+        modelMaxTokens: repairModel.maxOutputTokens,
         // Same rule as the original request: a small document gets a small floor.
         minAttemptMs: batchAttemptFloorMs(REPAIR_TIMEOUT_MS, groupBytes),
       });
       const repaired = await callModel(
         "repair",
-        model,
+        repairModel,
         repairMessages(messages, previousContent, requestedPaths),
         {
           policy: repairPolicy,
@@ -3083,6 +3117,52 @@ function formatExistingFileIndex(
     .join("\n");
 }
 
+/**
+ * ═══ CONTEXT IS BOUNDED, BUT NEVER SILENTLY LOSSY ═══════════════════════════
+ *
+ * The old assembly sorted every file alphabetically and, once the character
+ * budget ran out, dropped the rest with a bare count. That is both arbitrary
+ * (a component called `z-hero.tsx` mattered as much as `tsconfig.json`) and
+ * unreportable: nobody could tell WHICH context the model never saw.
+ *
+ * This version is still bounded, but the choice is deterministic and stated:
+ *
+ *   1. the manifest and entry points that define what the app IS;
+ *   2. build/type configuration that every batch must not break;
+ *   3. API routes and globals;
+ *   4. app/components source;
+ *   5. everything else.
+ *
+ * When a file does not fit, its path is named in the prompt (bounded list) so
+ * the model can ask for it to be re-requested rather than assume it is absent
+ * on purpose. A future operator-visible projection can reuse the same ordering.
+ */
+const CONTEXT_PRIORITY_ENTRY = new Set([
+  "package.json",
+  "app/layout.tsx",
+  "app/page.tsx",
+  "app/globals.css",
+  "index.html",
+  "preview.html",
+]);
+const CONTEXT_PRIORITY_CONFIG = /^(?:tsconfig|jsconfig|next\.config|vite\.config|tailwind\.config|postcss\.config|eslint\.config|app\.json|app\.config)\b/;
+
+function contextPriority(path: string): number {
+  if (CONTEXT_PRIORITY_ENTRY.has(path)) return 0;
+  if (CONTEXT_PRIORITY_CONFIG.test(path)) return 1;
+  if (path.startsWith("app/api/") || path.startsWith("pages/api/")) return 2;
+  if (path.startsWith("app/") || path.startsWith("src/") || path.startsWith("components/")) return 3;
+  return 4;
+}
+
+/** Named, bounded omission note so truncation is part of the request, not a guess. */
+function contextOmissionNote(omitted: readonly string[]): string {
+  if (omitted.length === 0) return "";
+  const named = omitted.slice(0, 12);
+  const more = omitted.length - named.length;
+  return `\n[${omitted.length} file(s) omitted to fit the model context: ${named.join(", ")}${more > 0 ? `, +${more} more` : ""}. Request a path to see it; do not assume it is absent by design.]`;
+}
+
 function formatContextFiles(
   files: readonly AgentFile[],
   generated: ReadonlyMap<string, string>,
@@ -3092,19 +3172,25 @@ function formatContextFiles(
   for (const [path, content] of generated) merged.set(path, content);
   if (merged.size === 0) return "";
 
-  const ordered = [...merged.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const ordered = [...merged.entries()].sort((a, b) => {
+    const priority = contextPriority(a[0]) - contextPriority(b[0]);
+    return priority !== 0 ? priority : a[0].localeCompare(b[0]);
+  });
+
   const parts: string[] = [];
+  const omitted: string[] = [];
   let used = 0;
   for (const [path, content] of ordered) {
     const block = `\n--- ${path} ---\n${content}`;
     if (used + block.length > MAX_CONTEXT_CHARS) {
-      parts.push(`\n[${ordered.length - parts.length} more files omitted to fit the model context]`);
-      break;
+      omitted.push(path);
+      continue;
     }
     parts.push(block);
     used += block.length;
   }
-  return parts.join("\n");
+  const note = contextOmissionNote(omitted);
+  return note ? `${parts.join("\n")}${note}` : parts.join("\n");
 }
 
 // ── Parsing helpers ─────────────────────────────────────────────────────────

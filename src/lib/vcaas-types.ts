@@ -698,6 +698,8 @@ export interface AgentStatus {
   dispatchMode?: "inline" | "worker";
   /** The model that actually served the most recent provider call. */
   model?: string;
+  /** Milliseconds between durable admission and the worker's claim; absent inline. */
+  queueWaitMs?: number;
   usage?: {
     promptTokens: number | null;
     completionTokens: number | null;
@@ -1294,6 +1296,8 @@ export interface ProjectLaunchResult {
     status?: string;
     message?: string;
   };
+  /** The model the admitted run carries; absent only for an existing-run replay. */
+  model?: string;
   /** `{ step, errorCode, errorMessage }` per step that did not happen (`message`/`endpoint` on older answers). */
   warnings?: { step?: string; errorCode?: string; errorMessage?: string; message?: string; endpoint?: string }[];
 }

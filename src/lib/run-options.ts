@@ -1,4 +1,9 @@
 import type { AgentEffort, AgentModelTier, AgentRunOptions } from "@/lib/vcaas-types";
+import {
+    LEGACY_MODEL_CHOICES,
+    SUPPORTED_MODEL_TIERS,
+    isSupportedModelTier,
+} from "@/lib/model-tier-options";
 
 export const EFFORTS: AgentEffort[] = ["low", "medium", "high", "xhigh"];
 /**
@@ -11,13 +16,28 @@ export const MODEL_TIERS: AgentModelTier[] = ["auto", "cheap", "normal", "expens
  * The tier the v2 picker shows: the saved choice, else `auto`. A prompt with no saved choice sends no tier and the
  * API's default (`auto`) applies, so what the picker shows is what runs.
  */
-/** The tiers the v2 picker offers: only cheap on a `cheapOnly` account (no reason is ever shown). */
-export const visibleTiers = (cheapOnly: boolean): AgentModelTier[] => (cheapOnly ? ["cheap"] : MODEL_TIERS);
+/**
+ * The tiers the v2 picker offers: only the ones the server can serve today
+ * (`auto`, `cheap`), and only `cheap` on a `cheapOnly` account. A tier that has
+ * no verified generation model is not rendered instead of being shown and then
+ * refused.
+ */
+export const visibleTiers = (cheapOnly: boolean): AgentModelTier[] =>
+    cheapOnly
+        ? ["cheap"]
+        : MODEL_TIERS.filter((tier) =>
+              (SUPPORTED_MODEL_TIERS as readonly AgentModelTier[]).includes(tier),
+          );
 
 export function selectedTier(options: AgentRunOptions, cheapOnly = false): AgentModelTier {
     if (cheapOnly) return "cheap";
+    /** A stale saved tier that is no longer served falls back to automatic. */
+    if (options.modelTier && !isSupportedModelTier(options.modelTier)) return "auto";
     return options.modelTier ?? "auto";
 }
+
+/** Whether this deployment offers a legacy model choice at all. */
+export const hasLegacyModelChoice = (): boolean => LEGACY_MODEL_CHOICES.length > 0;
 
 /**
  * Fast mode on a v2 project (decide2: the expensive tier's opt-in). Off since f5fast (2026-10-02):
@@ -35,11 +55,17 @@ export const V2_FAST_MODE_AVAILABLE: boolean = false;
  */
 export function normalizeRunOptions(raw: AgentRunOptions): AgentRunOptions {
     const out: AgentRunOptions = {};
+    /**
+     * ⚠️ ONLY A SERVED TIER SURVIVES NORMALIZATION. A value saved before a model
+     * was withdrawn must not be sent again just to be refused by the server.
+     */
     if (raw.modelTier && MODEL_TIERS.includes(raw.modelTier))
         return V2_FAST_MODE_AVAILABLE && raw.modelTier === "expensive" && raw.fastMode === true
             ? { modelTier: raw.modelTier, fastMode: true }
-            : { modelTier: raw.modelTier };
-    if (raw.model === "sonnet") out.model = "sonnet";
+            : isSupportedModelTier(raw.modelTier)
+              ? { modelTier: raw.modelTier }
+              : {};
+    if (raw.model && LEGACY_MODEL_CHOICES.includes(raw.model)) out.model = raw.model;
     if (raw.effort && EFFORTS.includes(raw.effort)) out.effort = raw.effort;
     if (raw.fastMode === true && !out.model) out.fastMode = true;
     return out;

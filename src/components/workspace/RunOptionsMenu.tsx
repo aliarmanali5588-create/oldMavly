@@ -19,7 +19,7 @@ import { useT } from "@/i18n";
 import { usePrice } from "@/components/credits/CreditsProvider";
 import { cn } from "@/lib/utils";
 import type { AgentEffort, AgentModel, AgentModelTier, AgentRunOptions } from "@/lib/vcaas-types";
-import { EFFORTS, normalizeRunOptions, selectedTier, V2_FAST_MODE_AVAILABLE, visibleTiers } from "@/lib/run-options";
+import { EFFORTS, hasLegacyModelChoice, normalizeRunOptions, selectedTier, V2_FAST_MODE_AVAILABLE, visibleTiers } from "@/lib/run-options";
 
 /**
  * Model / effort / fast-mode picker for the chat composer's tool tray (legacy). On a v2 project it
@@ -81,10 +81,18 @@ export function RunOptionsMenu({ value, onChange, disabled, onClearContext, clea
         onChange(normalizeRunOptions({ ...value, fastMode: checked }));
     };
 
+    const legacyModelChoice = hasLegacyModelChoice();
     const summary = v2
         ? t(`engineV2.runTier.${tier}`)
         : [
-              t(model === "sonnet" ? "workspace.chat.runOptions.modelSonnet" : "workspace.chat.runOptions.modelOpus"),
+              /**
+               * ⚠️ NO FAKE MODEL NAME. When no legacy model can be selected, the
+               * summary says automatic routing instead of naming a model the run
+               * will not use.
+               */
+              legacyModelChoice
+                  ? t(model === "sonnet" ? "workspace.chat.runOptions.modelSonnet" : "workspace.chat.runOptions.modelOpus")
+                  : t("engineV2.runTier.auto"),
               value.effort ? t(`workspace.chat.runOptions.effort_${value.effort}`) : null,
               value.fastMode ? t("workspace.chat.runOptions.fastMode") : null,
           ]
@@ -158,7 +166,7 @@ export function RunOptionsMenu({ value, onChange, disabled, onClearContext, clea
                         </DropdownMenuCheckboxItem>
                     ) : null}
                     </>
-                ) : (
+                ) : legacyModelChoice ? (
                 <DropdownMenuRadioGroup value={model} onValueChange={setModel}>
                     <DropdownMenuRadioItem value="opus" className="flex-col items-start gap-0.5">
                         <span>{t("workspace.chat.runOptions.modelOpus")}</span>
@@ -169,7 +177,7 @@ export function RunOptionsMenu({ value, onChange, disabled, onClearContext, clea
                         <span className="text-muted-foreground text-xs">{t("workspace.chat.runOptions.modelSonnetHint")}</span>
                     </DropdownMenuRadioItem>
                 </DropdownMenuRadioGroup>
-                )}
+                ) : null}
 
                 {v2 ? null : (
                 <>
@@ -246,7 +254,7 @@ export function RunOptionsChips({ value, onChange, disabled, className, v2 = fal
     const cheapOnly = false;
     const chips: { key: string; label: string; clear: () => void }[] = [];
     if (v2 && !cheapOnly && selectedTier(value) !== "auto") chips.push({ key: "tier", label: t(`engineV2.runTier.${value.modelTier}`), clear: () => onChange({}) });
-    if (!v2 && value.model === "sonnet") chips.push({ key: "model", label: t("workspace.chat.runOptions.modelSonnet"), clear: () => onChange(normalizeRunOptions({ ...value, model: undefined })) });
+    if (!v2 && hasLegacyModelChoice() && value.model === "sonnet") chips.push({ key: "model", label: t("workspace.chat.runOptions.modelSonnet"), clear: () => onChange(normalizeRunOptions({ ...value, model: undefined })) });
     if (!v2 && value.effort) chips.push({ key: "effort", label: t("workspace.chat.runOptions.chipEffort", { level: t(`workspace.chat.runOptions.effort_${value.effort}`) }), clear: () => onChange(normalizeRunOptions({ ...value, effort: undefined })) });
     if (value.fastMode && (!v2 || (V2_FAST_MODE_AVAILABLE && value.modelTier === "expensive"))) chips.push({ key: "fast", label: t("workspace.chat.runOptions.fastMode"), clear: () => onChange(normalizeRunOptions({ ...value, fastMode: false })) });
     if (!chips.length) return null;

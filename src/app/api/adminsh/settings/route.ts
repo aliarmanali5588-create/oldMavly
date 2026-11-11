@@ -4,6 +4,7 @@ import packageJson from "../../../../../package.json";
 import { adminError, adminJson, requireAdmin, withTimeout } from "@/lib/admin/http";
 import type { AdminSettingRow, AdminSettingsPayload } from "@/lib/admin/console";
 import { OPENROUTER_MODEL_CATALOG, configuredDefaultModelId } from "@/lib/ai/models";
+import { roleModelStatus } from "@/lib/ai/model-roles";
 import { generationWorkerConfig } from "@/lib/generation/worker-config";
 
 export const dynamic = "force-dynamic";
@@ -84,6 +85,20 @@ export async function GET(_request: NextRequest) {
           : null,
       defaultModel: configuredDefaultModelId(),
       modelCatalog: OPENROUTER_MODEL_CATALOG.map((entry) => entry.id),
+      /**
+       * Read-only role pins. The admin surface is where "configured" and
+       * "verified" must be separable: a deployment can be wired correctly and
+       * still have a provider reject a pin, and that must be visible.
+       */
+      agentModels: roleModelStatus().map((entry) => ({
+        role: entry.role,
+        kind: entry.kind,
+        configured: entry.configured,
+        resolved: entry.resolved,
+        verified: entry.verified,
+        accepted: entry.accepted,
+        note: entry.note,
+      })),
       workerConfigured: worker.ready,
       providerConfigured: configured("OPENROUTER_API_KEY"),
       paymentGateway:

@@ -438,3 +438,90 @@ npm run lint
 These commands were not run for this change. A static migration-contract test is not a
 live concurrent-claim test; database concurrency and worker/Cloudflare operation remain
 unverified.
+
+## 13. Model authorization, picker wiring and planner/coding separation
+
+This section records the remediation that followed the model-pipeline audit. It is a
+static description of the changes; nothing in it was executed or live-verified.
+
+### 13.1 A client model id is a request, not an authorization
+
+`src/lib/ai/models.ts` now exposes a strict request resolver:
+
+- `resolveRequestedModel()` accepts an id only when it is a catalog entry, enabled for the
+  project, eligible for the requested task, and `verified`. Every refusal is a typed
+  problem (`unknown_model`, `not_verified`, `not_eligible_for_task`,
+  `not_available_for_project`).
+- `isClientSelectableModel()` / `clientSelectableModelIds()` are the one source of "what
+  the browser may select".
+- `resolveModel()` remains the loose server resolver used for an admitted run row and for
+  server-pinned role ids. It is never applied directly to a request body.
+
+`serverPinnedIds` is the explicit escape hatch for a role pin: the id is checked against
+the catalog (so garbage never reaches the wire) but not against the client rules.
+
+### 13.2 Tier → model is decided on the server
+
+`src/lib/ai/model-tiers.ts` interprets `modelTier` and legacy `model` values:
+
+- `auto` and `cheap` resolve to the configured default only when that model is `verified`
+  and eligible for `app-generation`. An operator-set unverified `MAVLY_DEFAULT_MODEL`
+  cannot back a client-visible tier.
+- `normal` and `expensive` have no verified backing model and are refused with
+  `tier_unavailable` — never silently mapped to the default.
+- `sonnet` / `opus` are refused with an actionable message instead of being accepted as a
+  no-op.
+- A request that names an unusable selection fails before a run is admitted.
+
+Both `launchProjectResponse` and `startAgentResponse` call `resolveGenerationModelSelection`;
+the admitted run carries `selection.model.id`, so the picker and the job agree. The launch
+response returns that id to the client.
+
+The client capability list lives in `src/lib/model-tier-options.ts` and is imported by the
+client-safe `src/lib/run-options.ts`. `RunOptionsMenu` renders only served tiers and hides
+the legacy Sonnet/Opus radio group when no legacy choice is catalog-backed.
+
+### 13.3 Planner, coding and repair are separate roles in execution
+
+`src/lib/mavly/run-agent.ts` resolves `planner`, `coding` and `repair` role models
+independently. A missing pin fails the run with `ROLE_MODEL_UNAVAILABLE` instead of
+substituting the default.
+
+`generateApp` now accepts server-resolved `planningModel` and `repairModel`:
+
+- `planManifest()` (the authoritative file plan) uses the Planner role model.
+- Coding batches use the coding model.
+- In-run batch repair uses the Repair role model and its output-token bound.
+
+The persisted manifest records `planningModel` only when the plan was produced in this
+attempt, so a resumed run reports the model that actually planned its files. Planning
+remains the authority for the file list; the orchestration plan text stays advisory
+context and is never treated as a validated manifest.
+
+### 13.4 Context is bounded deterministically and omissions are named
+
+`formatContextFiles()` orders files by a fixed priority (manifest/entry points, build and
+type configuration, API routes, app/source, everything else) and, when the character
+budget is reached, names the omitted paths in the prompt instead of silently dropping them.
+
+### 13.5 Operator visibility
+
+- `/api/adminsh/settings` reports each of the seven roles with `configured` (the pin),
+  `resolved` (catalog result), `verified` (provider confirmation) and `accepted` as
+  separate facts. A configured-but-unverified pin is shown as such; it is never labelled
+  production-ready.
+- `agent/status` exposes `queueWaitMs` (admission → claim) when both timestamps exist and
+  omits it otherwise.
+- The admin generation drawer derives queue wait from `enqueuedAt`/`dispatchedAt` and lists
+  per-attempt provider calls (phase, model, status, tokens, provider-reported cost). An
+  unknown cost is rendered as “cost unavailable”, never as zero.
+
+### 13.6 What is still unverified
+
+- The specialist catalog pins (`deepseek/deepseek-v4-pro-0813`,
+  `anthropic/claude-sonnet-5.5`, `openai/gpt-6.1-sol`) remain `verified: false`. No live
+  OpenRouter call was made to confirm them for this deployment's account.
+- No generation, build, sandbox verification or picker interaction was executed. The
+  focused tests (`tests/model-authorization.test.ts`,
+  `tests/multi-agent-orchestration.test.ts`, `tests/openrouter-provider.test.ts`) and the
+  repository checks are human-run.

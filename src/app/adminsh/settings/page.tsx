@@ -421,6 +421,31 @@ function DeploymentPanel({
           value={`${deployment.modelCatalog.length} configured`}
         />
         <DetailRow
+          label="Agent model pins"
+          wrap
+          value={
+            <span className="flex flex-col gap-1">
+              {(deployment.agentModels ?? []).map((entry) => (
+                <span key={entry.role} className="inline-flex flex-wrap items-center gap-1.5">
+                  <span className="w-20 shrink-0 font-mono text-[11px] text-muted-foreground">
+                    {entry.role}
+                  </span>
+                  <span className="font-mono">{entry.resolved ?? entry.configured ?? "—"}</span>
+                  {entry.kind === "deterministic" ? (
+                    <Badge tone="neutral">deterministic</Badge>
+                  ) : entry.accepted ? (
+                    <Badge tone={entry.verified ? "positive" : "warning"}>
+                      {entry.verified ? "verified" : "configured, unverified"}
+                    </Badge>
+                  ) : (
+                    <Badge tone="negative">unavailable</Badge>
+                  )}
+                </span>
+              ))}
+            </span>
+          }
+        />
+        <DetailRow
           label="Generation worker"
           value={
             <span className="inline-flex items-center gap-1.5">

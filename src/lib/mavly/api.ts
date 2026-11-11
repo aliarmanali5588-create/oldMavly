@@ -42,8 +42,8 @@ import { generationConfigurationError, isAiConfigured } from "@/lib/ai/provider"
 import {
   COHERE_NORTH_MINI_CODE_MODEL_ID,
   isCohereNorthMiniCodeEnabledForProject,
-  resolveModel,
 } from "@/lib/ai/models";
+import { resolveGenerationModelSelection } from "@/lib/ai/model-tiers";
 import { parseImageGenerationRequest, resolveImageModel } from "@/lib/ai/image-models";
 import {
   generateImage,
@@ -829,6 +829,7 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
   const problem = validateProjectSlug(requestedId);
   if (problem) return fail(400, "VALIDATION", "Invalid project name.");
   const requestedModel = stringOf(record.model)?.trim() ?? null;
+  const requestedTier = stringOf(record.modelTier)?.trim() ?? null;
   if (
     requestedModel === COHERE_NORTH_MINI_CODE_MODEL_ID &&
     !isCohereNorthMiniCodeEnabledForProject(requestedId)
@@ -879,7 +880,23 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
     if (!mayReuseExistingProject) await deleteProject(userId, created.data.project_id);
     return fail(403, "FORBIDDEN", "The Cohere testing model is not enabled for this project.");
   }
-  const model = resolveModel(requestedModel, "app-generation", process.env, created.data.project_id);
+  /**
+   * ⚠️ THE MODEL SELECTION IS AUTHORIZED HERE, ONCE. A tier that this
+   * deployment cannot serve, an unverified or ineligible id, or a legacy
+   * Sonnet/Opus label is refused with a controlled error instead of being
+   * silently replaced by the default.
+   */
+  const selection = resolveGenerationModelSelection({
+    requestedModel,
+    requestedTier,
+    projectId: created.data.project_id,
+    env: process.env,
+  });
+  if (selection.ok === false) {
+    if (!mayReuseExistingProject) await deleteProject(userId, created.data.project_id);
+    return fail(400, "MODEL_NOT_ALLOWED", selection.error);
+  }
+  const model = selection.model;
   const warnings: NonNullable<ProjectLaunchResult["warnings"]> = [];
   if (record.figma !== undefined && record.figma !== null) {
     const figma = recordOf(record.figma);
@@ -966,6 +983,8 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
       projectId: created.data.project_id,
       ...(created.data.project_id !== requestedId ? { requestedProjectId: requestedId } : {}),
       agent: { started: true, status: admission.run.finished_at ? "done" : "init" },
+      /** The model the run was admitted with — the same id the job carries. */
+      model: model.id,
       warnings,
     });
   }
@@ -1032,6 +1051,7 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
     projectId: created.data.project_id,
     ...(created.data.project_id !== requestedId ? { requestedProjectId: requestedId } : {}),
     agent: { started: true, status: "init" },
+    model: model.id,
     warnings,
   };
   return ok(data);
@@ -2223,13 +2243,24 @@ async function startAgentResponse(userId: string, projectId: string, body: unkno
   if (!prompt) return fail(400, "VALIDATION", "A prompt is required.");
 
   const requestedModel = stringOf(record.model)?.trim() ?? null;
+  const requestedTier = stringOf(record.modelTier)?.trim() ?? null;
   if (
     requestedModel === COHERE_NORTH_MINI_CODE_MODEL_ID &&
     !isCohereNorthMiniCodeEnabledForProject(projectId)
   ) {
     return fail(403, "FORBIDDEN", "The Cohere testing model is not enabled for this project.");
   }
-  const model = resolveModel(requestedModel, "app-generation", process.env, projectId);
+  /** The same server-side authorization the launch path uses. */
+  const selection = resolveGenerationModelSelection({
+    requestedModel,
+    requestedTier,
+    projectId,
+    env: process.env,
+  });
+  if (selection.ok === false) {
+    return fail(400, "MODEL_NOT_ALLOWED", selection.error);
+  }
+  const model = selection.model;
   const dispatchMode = dispatchModeForProject(projectId, workerConfig);
   const creditPolicy = creditAdmissionForProject(projectId);
   if (creditPolicy.kind === "misconfigured") {
@@ -2785,6 +2816,8 @@ async function agentStatusResponse(projectId: string): Promise<NextResponse> {
     lastErrorClass: run.last_error_class,
     dispatchMode: run.dispatch_mode,
     model: run.model_used ?? run.model ?? undefined,
+    /** Time from queue admission to the worker's claim; absent inline. */
+    queueWaitMs: queueWaitMsOf(run),
     usage: {
       promptTokens: run.prompt_tokens,
       completionTokens: run.completion_tokens,
@@ -2795,6 +2828,25 @@ async function agentStatusResponse(projectId: string): Promise<NextResponse> {
     ...(managedBackend ? { managedBackend } : {}),
     ...(staticVerification ? { staticVerification } : {}),
   } satisfies AgentStatus);
+}
+
+/**
+ * Queue wait = durable admission → the worker's claim.
+ *
+ * Only a real pair of timestamps produces a number; an inline run, a run that
+ * has not been claimed yet, or a clock anomaly reports `undefined` instead of
+ * a fabricated zero.
+ */
+function queueWaitMsOf(run: {
+  enqueued_at?: string | null;
+  claimed_at?: string | null;
+}): number | undefined {
+  const enqueued = run.enqueued_at ? Date.parse(run.enqueued_at) : Number.NaN;
+  const claimed = run.claimed_at ? Date.parse(run.claimed_at) : Number.NaN;
+  if (!Number.isFinite(enqueued) || !Number.isFinite(claimed) || claimed < enqueued) {
+    return undefined;
+  }
+  return claimed - enqueued;
 }
 
 /**

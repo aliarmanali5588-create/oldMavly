@@ -2183,16 +2183,32 @@ async function execute(
   ]
     .filter((entry): entry is string => Boolean(entry))
     .join("\n\n");
+  /**
+   * ═══ THE THREE MODEL-CALLING GENERATION ROLES ═════════════════════════════
+   *
+   * Planning, coding and repair each have their own pinned model in the approved
+   * architecture. They are resolved here, server-side, and passed into the
+   * engine so the manifest, the batches and an in-run repair cannot silently
+   * share one model. A missing pin fails the run instead of substituting the
+   * default ("never swap a role's model").
+   */
   const codingRoleModel = orchestration
-    ? resolveRoleModel({
-        role: "coding",
-        env: process.env,
-        projectId: input.projectId,
-      })
+    ? resolveRoleModel({ role: "coding", env: process.env, projectId: input.projectId })
     : null;
-  if (orchestration && !codingRoleModel) {
+  const planningRoleModel = orchestration
+    ? resolveRoleModel({ role: "planner", env: process.env, projectId: input.projectId })
+    : null;
+  const repairRoleModel = orchestration
+    ? resolveRoleModel({ role: "repair", env: process.env, projectId: input.projectId })
+    : null;
+  if (orchestration && (!codingRoleModel || !planningRoleModel || !repairRoleModel)) {
+    const missing = [
+      !codingRoleModel ? "coding" : null,
+      !planningRoleModel ? "planner" : null,
+      !repairRoleModel ? "repair" : null,
+    ].filter((role): role is string => role !== null);
     return fail(input, guard, {
-      message: "The pinned model for the coding role is not available in the enabled OpenRouter catalog.",
+      message: `The pinned model for the ${missing.join(", ")} role is not available in the enabled OpenRouter catalog.`,
       before,
       baseline,
       signals: { code: "ROLE_MODEL_UNAVAILABLE" },
@@ -2234,6 +2250,8 @@ async function execute(
         }
       : {}),
     requestedModel: codingRoleModel?.id ?? input.requestedModel,
+    planningModel: planningRoleModel,
+    repairModel: repairRoleModel,
     designContext: design.data,
     supabaseSchemaContext: supabaseSchema,
     /**

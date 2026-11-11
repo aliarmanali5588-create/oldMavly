@@ -34,7 +34,7 @@
 import {
   OPENROUTER_CLAUDE_SONNET_5_MODEL_ID,
   OPENROUTER_DEEPSEEK_V4_PRO_MODEL_ID,
-  OPENROUTER_GPT_5_6_SOL_MODEL_ID,
+  OPENROUTER_GPT_6_1_SOL_MODEL_ID,
   OPENROUTER_MODEL_CATALOG,
   isModelEnabledForProject,
   type AiModel,
@@ -88,7 +88,7 @@ export const ROLE_MODEL_DEFINITIONS: readonly RoleModelDefinition[] = [
   {
     role: "qa",
     kind: "model",
-    modelId: OPENROUTER_GPT_5_6_SOL_MODEL_ID,
+    modelId: OPENROUTER_GPT_6_1_SOL_MODEL_ID,
     task: "review",
     deterministicReason: null,
   },

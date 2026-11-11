@@ -59,8 +59,14 @@ export const OPENROUTER_DEEPSEEK_V4_PRO_MODEL_ID = "deepseek/deepseek-v4-pro-081
 export const OPENROUTER_DEEPSEEK_V4_PRO_0813_MODEL_ID = OPENROUTER_DEEPSEEK_V4_PRO_MODEL_ID;
 export const OPENROUTER_CLAUDE_SONNET_5_MODEL_ID = "anthropic/claude-sonnet-5.5";
 export const OPENROUTER_CLAUDE_SONNET_5_5_MODEL_ID = OPENROUTER_CLAUDE_SONNET_5_MODEL_ID;
-export const OPENROUTER_GPT_5_6_SOL_MODEL_ID = "openai/gpt-6.1-sol";
-export const OPENROUTER_GPT_6_1_SOL_MODEL_ID = OPENROUTER_GPT_5_6_SOL_MODEL_ID;
+/**
+ * The QA pin. The product decision (2026-11-11) confirmed `openai/gpt-6.1-sol`
+ * as authoritative; the older `..._GPT_5_6_...` name is kept only as an alias
+ * because it now names a different id and would mislead a future reader.
+ */
+export const OPENROUTER_GPT_6_1_SOL_MODEL_ID = "openai/gpt-6.1-sol";
+/** @deprecated Use `OPENROUTER_GPT_6_1_SOL_MODEL_ID`; the value is the QA pin. */
+export const OPENROUTER_GPT_5_6_SOL_MODEL_ID = OPENROUTER_GPT_6_1_SOL_MODEL_ID;
 
 /**
  * The verified OpenRouter model ID. It is an OpenRouter ID (`vendor/model`);
@@ -104,7 +110,7 @@ export const OPENROUTER_MODEL_CATALOG: readonly AiModel[] = [
     verified: false,
   },
   {
-    id: OPENROUTER_GPT_5_6_SOL_MODEL_ID,
+    id: OPENROUTER_GPT_6_1_SOL_MODEL_ID,
     label: "GPT-6.1 Sol (OpenRouter)",
     provider: "openrouter",
     // QA role.
@@ -194,4 +200,113 @@ export function resolveOpenRouterModel(
   env: NodeJS.ProcessEnv = process.env,
 ): AiModel {
   return resolveModel(requestedModel, task, env);
+}
+
+/**
+ * ═══ A CLIENT-SUPPLIED MODEL IS A REQUEST, NOT AN AUTHORIZATION ═════════════
+ *
+ * `resolveModel` answers "which model should this run use?" and falls back to a
+ * default when a request is unusable, which is correct for a SERVER-resolved id
+ * (an admission row, a role pin) and wrong for anything that came from a
+ * browser. A crafted request must not be able to select an unverified,
+ * ineligible or experimental catalog entry — and it must not be silently
+ * downgraded, because then the user's choice and the run would disagree.
+ *
+ * This resolver is the only place a request-body model id is interpreted. It is
+ * strict: every failure is a typed, retryable-by-the-user error.
+ */
+export type RequestedModelProblem =
+  | "unknown_model"
+  | "not_verified"
+  | "not_eligible_for_task"
+  | "not_available_for_project";
+
+export type RequestedModelResult =
+  | { ok: true; model: AiModel }
+  | { ok: false; code: RequestedModelProblem; error: string };
+
+/**
+ * Whether a catalog entry may be picked by a CLIENT for app generation.
+ * `verified` is required: an unconfirmed id must never be spent on a paid run
+ * just because someone typed it.
+ */
+export function isClientSelectableModel(
+  modelId: string,
+  task: AiTask = "app-generation",
+  projectId?: string | null,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const model = OPENROUTER_MODEL_CATALOG.find((entry) => entry.id === modelId);
+  return Boolean(
+    model &&
+      model.verified &&
+      model.tasks.includes(task) &&
+      isModelEnabledForProject(model.id, projectId, env),
+  );
+}
+
+/** The ids a request body may select for a task, in catalog order. */
+export function clientSelectableModelIds(
+  task: AiTask = "app-generation",
+  projectId?: string | null,
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
+  return OPENROUTER_MODEL_CATALOG.filter((model) =>
+    isClientSelectableModel(model.id, task, projectId, env),
+  ).map((model) => model.id);
+}
+
+export function resolveRequestedModel(input: {
+  requestedModel?: string | null;
+  task?: AiTask;
+  projectId?: string | null;
+  env?: NodeJS.ProcessEnv;
+  /**
+   * Ids the SERVER pinned for this run (a role model). They are not client
+   * input, so the client rules do not apply to them; they are still checked
+   * against the catalog so an unknown id can never reach the wire.
+   */
+  serverPinnedIds?: readonly string[];
+}): RequestedModelResult {
+  const env = input.env ?? process.env;
+  const task = input.task ?? "app-generation";
+  const requested = input.requestedModel?.trim();
+
+  if (!requested) return { ok: true, model: resolveModel(null, task, env, input.projectId) };
+
+  const model = OPENROUTER_MODEL_CATALOG.find((entry) => entry.id === requested);
+  if (!model) {
+    return {
+      ok: false,
+      code: "unknown_model",
+      error: `The requested model "${requested.slice(0, 120)}" is not in Mavly's supported model catalog.`,
+    };
+  }
+
+  if (!isModelEnabledForProject(model.id, input.projectId, env)) {
+    return {
+      ok: false,
+      code: "not_available_for_project",
+      error: "That model is not enabled for this project.",
+    };
+  }
+
+  /** A server pin is exempt from the task/verification rules only. */
+  if (input.serverPinnedIds?.includes(model.id)) return { ok: true, model };
+
+  if (!model.tasks.includes(task)) {
+    return {
+      ok: false,
+      code: "not_eligible_for_task",
+      error: `The requested model "${model.id}" is not eligible for this task.`,
+    };
+  }
+  if (!model.verified) {
+    return {
+      ok: false,
+      code: "not_verified",
+      error: `The requested model "${model.id}" has not been verified as available on this deployment and cannot be selected.`,
+    };
+  }
+  return { ok: true, model };
 }
