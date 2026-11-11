@@ -11,11 +11,11 @@ No value is recorded here. A secret is named, never printed.
 | Target | What runs there | Trust boundary |
 |---|---|---|
 | **Vercel** | Mavly's Next.js app, API routes, admin console, generation admission | Holds platform server secrets |
-| **Platform worker** | Railway dispatcher → authenticated Vercel production tick → durable `project_runs` queue | Railway holds only the production origin and `CRON_SECRET`; Vercel holds Supabase/OpenRouter secrets |
+| **Platform worker** | Railway service → same app on loopback → authenticated tick → durable `project_runs` queue. Legacy mode dispatches to the Vercel tick instead. | Holds Supabase service-role, OpenRouter and `CRON_SECRET` in `runtime` mode; never the Railway/Cloudflare control-plane tokens |
 | **Railway control plane** | Mavly server → Railway API | Control-plane credential, server-only |
 | **Railway customer runtime** | One customer's frontend/backend/API/worker service | Never receives a Mavly platform secret |
 | **Cloudflare** | DNS, wildcard tenant hosts, custom domains | Zone-scoped DNS token |
-| **Neon** | One database per customer application | Org-scoped provisioning key |
+| **Neon (legacy)** | One database per customer application created before the migration | Org-scoped provisioning key. Railway PostgreSQL is the approved target but is not implemented yet |
 | **Supabase** | Auth, platform Postgres, RLS, storage, migrations | Platform data only |
 
 ---
@@ -85,26 +85,39 @@ All are off unless set, and all cohort values must be explicit project ids —
 
 ---
 
-## Platform worker (Railway dispatcher, Vercel execution)
+## Platform worker (Railway execution; legacy remote dispatch)
+
+Two modes, never both:
+
+- **`runtime` (target):** the Railway service builds this app, binds it to
+  `127.0.0.1`, and calls the tick route over loopback. Generation executes on
+  Railway.
+- **`remote` (legacy rollback):** the service only dispatches to the Vercel
+  Production tick over HTTPS.
 
 | Variable | Purpose | Required | Secret |
 |---|---|---|---|
-| `MAVLY_GENERATION_WORKER_ORIGIN` | HTTPS origin of the Vercel Production app; the poller appends the fixed tick path | yes on Railway | no |
-| `CRON_SECRET` | Bearer secret shared by Railway and Vercel Production; at least 32 random characters | yes on both | **yes** |
+| `MAVLY_WORKER_MODE` | `runtime` or `remote` | yes on Railway | no |
+| `MAVLY_GENERATION_WORKER_EXECUTION` | `runtime`; authorizes a self-hosted tick | yes in runtime mode | no |
+| `PORT` | Supervisor liveness endpoint | provider-set | no |
+| `MAVLY_WORKER_INTERNAL_PORT` | Loopback app port (default 3100) | no | no |
+| `MAVLY_WORKER_POLL_INTERVAL_MS` | Tick cadence, 5 000–300 000 | no | no |
+| `MAVLY_WORKER_MAX_IN_FLIGHT` | Concurrent bounded ticks, 1–8 | no | no |
+| `CRON_SECRET` | Bearer secret for every tick; ≥ 32 random characters | yes | **yes** |
+| `NEXT_PUBLIC_SUPABASE_URL` | Queue endpoint (also build-time) | yes | no |
+| `SUPABASE_SERVICE_ROLE_KEY` | Lease-fenced queue access, credit settlement, verification, cleanup | yes | **yes** |
+| `OPENROUTER_API_KEY` | Generation and image provider | yes | **yes** |
+| `MAVLY_GENERATION_WORKER_ORIGIN` | Legacy remote target: HTTPS origin of the Vercel Production app | only in remote mode | no |
 
-Railway's small Node process invokes the existing authenticated Vercel route once
-per minute and allows at most four requests in flight to preserve bounded-tick
-capacity. The Vercel route remains responsible for creating the service-role
-client, claiming one job, and running the existing pipeline.
+Copy the generation-side feature flags and the integration/project-secret
+encryption keys the enabled phases need; a missing key makes that stage fail
+truthfully. Vercel keeps the platform API and admission path, so it retains its
+own platform variables.
 
-The following variables belong on **Vercel Production only**, not on the Railway
-dispatcher:
-
-| Variable | Purpose | Required | Secret |
-|---|---|---|---|
-| `SUPABASE_SERVICE_ROLE_KEY` | Lease-fenced queue access, credit settlement, verification | yes | **yes** |
-| `NEXT_PUBLIC_SUPABASE_URL` | Queue endpoint | yes | no |
-| `OPENROUTER_API_KEY` | Generation provider | yes | **yes** |
+⚠️ No Supabase `pgmq`/`pg_cron`, AWS, Render or Cloudflare scheduler is used. The
+durable queue remains `project_runs`; its claims use `FOR UPDATE SKIP LOCKED`,
+lease tokens, bounded retries and recovery. See
+`docs/runbooks/generation-worker.md`.
 
 No Supabase `pgmq`/`pg_cron`, AWS, Render or Cloudflare scheduler is used. The
 durable queue remains `project_runs`; its claims use `FOR UPDATE SKIP LOCKED`,
@@ -138,7 +151,7 @@ or `OPENROUTER_API_KEY`.
 |---|---|---|
 | `PORT` | Port the customer process listens on | no |
 | `NODE_ENV` | `production` | no |
-| `DATABASE_URL` | That customer's Neon connection string | **yes** |
+| `DATABASE_URL` | That customer's own PostgreSQL connection string (Railway PostgreSQL is the approved target; pre-migration rows may still be Neon) | **yes** |
 | `MAVLY_APP_ORIGIN` | Public origin of the customer's own app | no |
 
 Customer worker queues and credentials are per customer. Mavly's `project_runs`
@@ -177,7 +190,11 @@ refuses to re-point an existing hostname at a different origin.
 
 ---
 
-## Neon
+## Neon (legacy customer databases)
+
+⚠️ Neon is **not** the target provider. It remains wired only for databases
+created before the Railway PostgreSQL migration. See
+`docs/migration/CUSTOMER_DATABASE_MIGRATION_REPORT.md`.
 
 | Variable | Purpose | Required | Secret |
 |---|---|---|---|
@@ -201,7 +218,7 @@ refuses to re-point an existing hostname at a different origin.
 | `MAVLY_AWS_S3_BUCKET`, `MAVLY_AWS_REGION` | No S3 publisher |
 | `MAVLY_AWS_CLOUDFRONT_KEY_VALUE_STORE_ARN` | No CloudFront routing |
 | `MAVLY_AWS_FRONTEND_HOSTING_PROJECTS` | No AWS cohort |
-| `MAVLY_RENDER_WORKER`, `MAVLY_RENDER_WORKER_DISABLED` | Render was removed; the Railway dispatcher invokes the Vercel tick |
+| `MAVLY_RENDER_WORKER`, `MAVLY_RENDER_WORKER_DISABLED` | Render was removed; the Railway worker executes generation |
 | `MAVLY_CLOUDFLARE_WORKER`, `MAVLY_CLOUDFLARE_WORKER_DISABLED` | No Cloudflare scheduler is configured in this repository |
 | `TOTALUM_VCAAS_API_KEY`, `VCAAS_API_KEY`, `TOTALUM_API_URL` | Totalum integration removed long ago |
 
@@ -214,10 +231,12 @@ generated app's own build config. It is intentionally absent from `.env.example`
 
 - [ ] Vercel: app URL, Supabase public pair, `OPENROUTER_API_KEY`, both
       encryption keys, `MAVLY_ENVIRONMENT`.
-- [ ] Vercel Production: manually configured `CRON_SECRET`,
-      `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `OPENROUTER_API_KEY`.
-- [ ] Railway dispatcher: same `CRON_SECRET`, production
-      `MAVLY_GENERATION_WORKER_ORIGIN`, and `railway.generation-worker.json`.
+- [ ] Railway worker: `MAVLY_WORKER_MODE=runtime`,
+      `MAVLY_GENERATION_WORKER_EXECUTION=runtime`, `CRON_SECRET`,
+      `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`,
+      `OPENROUTER_API_KEY`, and `railway.generation-worker.json`.
+- [ ] Vercel Production: the platform variables plus `CRON_SECRET` for the
+      preserved remote rollback path.
 - [ ] Supabase: migrations applied in order; the service-role key is scoped to
       the platform project only.
 - [ ] Railway: workspace token stored in Vercel secrets only; cohort named;

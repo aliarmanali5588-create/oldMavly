@@ -178,9 +178,9 @@ Android build. The worker process invokes the build tick directly; there is no p
 endpoint or bearer-secret authentication. The tick is bounded to one claim per invocation.
 Leases are fenced and concurrency caps (1/project, 2/user, 4/global) are enforced in SQL.
 
-The Railway dispatcher invokes the production Vercel tick every minute, with at most four
-requests in flight. The Vercel worker retains the durable queue and claims, so concurrent
-invocations remain claim-safe but consume the small global caps. No manual tick or
+The Railway worker service starts this same app on loopback and invokes the tick every
+minute, with at most four concurrent bounded ticks. The worker retains the durable queue and
+claims, so concurrent invocations remain claim-safe but consume the small global caps. No manual tick or
 project-specific worker configuration is required. Verify any legacy external Cloudflare
 trigger is disabled before enabling Railway. Disabling the Android flag leaves DB-only
 recovery/retention running, but stopping the dispatcher stops recovery too, so active

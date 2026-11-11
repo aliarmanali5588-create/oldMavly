@@ -10,16 +10,26 @@ been exercised. Nothing here is a claim that a real customer deployment has run.
 MAVLY PLATFORM                          CUSTOMER APPLICATION
 ────────────────                        ────────────────────
 Vercel                                  Railway
-  marketing, auth, dashboard,             Mavly generation dispatcher
-  workspace, builder, preview,            customer frontend / API service
-  admin, pricing, bounded worker tick     customer scheduled jobs
-Supabase                                Neon
-  auth, RLS, projects/files/runs,         one database per customer
-  credits, payments, storage              application schema
+  marketing, auth, dashboard,             customer frontend / API service
+  workspace, builder, preview,            customer workers / scheduled jobs
+  admin, pricing, platform APIs           customer runtime and builds
+  generation admission (queue write)      Mavly generation worker EXECUTION
+Supabase                                Railway PostgreSQL (target)
+  auth, RLS, projects/files/runs,           one database per customer
+  credits, payments, queue, migrations      application schema
+                                          (Neon remains only for databases
+                                           created before the migration)
 Cloudflare
   mavly.xyz DNS, tenant CNAME,
   Railway ownership TXT
 ```
+
+⚠️ **Generation execution moved off Vercel.** `workers/supervisor.mjs` is the
+`runtime` mode: the Railway worker service builds this app, binds it to
+`127.0.0.1` and calls the authenticated tick route over loopback. The previous
+topology (Railway dispatcher → Vercel production tick) is preserved as `remote`
+mode for rollback. Exactly one mode runs at a time; see
+`docs/migration/GENERATION_WORKER_MIGRATION.md`.
 
 Mavly's platform never runs customer code. Customer services never receive a
 Mavly platform secret.
@@ -38,7 +48,7 @@ Mavly platform secret.
 | Rollback | **Wired** — `POST …/deployments/rollback` uses the stored previous deployment id | `rollbackRailwayProject` |
 | Shared tenant hosting | Implemented, cohort-gated, unchanged | `src/lib/hosting/`, migrations 14/15 |
 | Vercel static / Phase 5 full-stack | Preserved, off by default | `src/lib/deployments/`, `src/lib/vercel/` |
-| Platform generation worker | **Railway dispatcher → Vercel production tick**, bounded 240 s, checkpoint-resumed | `workers/generation-poller.mjs`, `railway.generation-worker.json`, `src/app/api/internal/generation-worker/tick/route.ts` |
+| Platform generation worker | **Railway-executed** in `runtime` mode (app on loopback + bounded supervisor); legacy `remote` dispatch to the Vercel tick is preserved | `workers/supervisor.mjs`, `workers/generation-poller.mjs`, `workers/Dockerfile`, `railway.generation-worker.json`, `src/app/api/internal/generation-worker/tick/route.ts` |
 | Zero AWS / zero Render | Removed from runtime, deployment config and dependencies | — |
 
 ## The Railway publish sequence
@@ -113,7 +123,15 @@ Railway service or the customer's source.
   zone is supported; a customer-supplied domain would need its own verification
   and is not implemented.
 
-## Neon lifecycle: what exists
+## Customer database lifecycle: what exists
+
+⚠️ **The only wired customer-database provider is Neon.** Railway PostgreSQL is
+the approved target but is not implemented: migration 30 constrains
+`provider = 'neon'`, and `src/lib/managed-backend/config.ts` requires the Neon
+API key, org and region. Do not describe a new customer database as
+Railway-hosted until the provider change in
+`docs/migration/CUSTOMER_DATABASE_MIGRATION_REPORT.md` is implemented and
+live-verified.
 
 - Provisioning is idempotent and reconciled by the server-derived project name;
   an ambiguous create is not blindly retried.
@@ -161,7 +179,7 @@ not claimed anywhere in the UI.
 
 - No live Railway, Cloudflare or GitHub request has been made from this repository.
 - No generated application has been built or deployed end-to-end.
-- The Railway dispatcher and Vercel tick have not been invoked in production.
+- Neither the Railway worker container nor a production tick has been invoked.
 - `npm test`, `tsc`, lint and build are human-run per `AGENTS.md`; they were not
   executed while producing this change.
 
@@ -170,10 +188,13 @@ not claimed anywhere in the UI.
 1. Apply migrations through `56_customer_railway_hosting.sql`.
 2. Install the Railway GitHub App on the account that owns customer repositories
    and grant it the repositories Mavly creates.
-3. Set the same randomly generated `CRON_SECRET` on Vercel Production and the
-   Railway dispatcher; set `MAVLY_GENERATION_WORKER_ORIGIN` on Railway. Confirm
-   `/health` is healthy and one authenticated tick returns
-   `{"ok":true,"data":{"status":"empty"}}` with an empty queue.
+3. Deploy the Railway worker service with `MAVLY_WORKER_MODE=runtime`,
+   `MAVLY_GENERATION_WORKER_EXECUTION=runtime`, a ≥32-character `CRON_SECRET`,
+   the Supabase service-role key and `OPENROUTER_API_KEY`. Confirm `/health` is
+   healthy and the logs show `generation_worker.next_ready` and
+   `generation_worker.tick_finished`. Keep `MAVLY_WORKER_MODE=remote` +
+   `MAVLY_GENERATION_WORKER_ORIGIN` as the rollback configuration; never run
+   both.
 4. Connect a test owner's GitHub account with repository-creation permission.
 5. Add one project id to `MAVLY_RAILWAY_PROJECTS`, set the Railway and Cloudflare
    variables, and publish.

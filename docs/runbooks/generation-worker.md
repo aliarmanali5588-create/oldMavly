@@ -1,136 +1,146 @@
-# Generation worker runbook (Railway dispatcher)
+# Generation worker runbook (Railway execution)
 
-Production generation keeps its existing durable `project_runs` queue and
-worker implementation. A small Railway service dispatches authenticated,
-bounded ticks to the Vercel Production API; it does not connect to Supabase or
-call an AI provider itself.
+Production generation keeps the durable `project_runs` queue and the existing
+pipeline. What changed is **where the pipeline executes**: the Railway worker
+service now runs it, and Vercel keeps only the platform API and admission.
 
 ```text
-Railway dispatcher (one service replica)
-  ├─ every 60 s; at most 4 requests in flight
-  └─ GET https://<production-origin>/api/internal/generation-worker/tick
-       └─ Authorization: Bearer <CRON_SECRET>
-            └─ Vercel production route (max 300 s)
-                 recover → claim one run → verify owner → run existing pipeline
-                 → checkpoint / complete / retry / dead-letter
+Railway worker service (one replica, one mode)
+  ├─ MAVLY_WORKER_MODE=runtime
+  ├─ supervisor starts this app on 127.0.0.1:3100 (not publicly reachable)
+  └─ every 60 s (≤ 4 ticks in flight by default)
+       GET http://127.0.0.1:3100/api/internal/generation-worker/tick
+         Authorization: Bearer <CRON_SECRET>
+           └─ recover → claim one run → verify owner → existing pipeline
+                → checkpoint / complete / retry / dead-letter / settle
 ```
+
+Legacy rollback configuration (`MAVLY_WORKER_MODE=remote`) dispatches the same
+authenticated path to the Vercel Production deployment over HTTPS instead.
 
 `project_runs` is the queue; Mavly does not use Supabase `pgmq` or `pg_cron`.
 Migration 16's `FOR UPDATE SKIP LOCKED` claim, random lease fencing, bounded
-retry and recovery remain authoritative. Multiple tick requests can work on
-different jobs, but the database will not let them own the same live run. No
-queue migration or data rewrite is required for this scheduler change.
+retry and recovery remain authoritative. Multiple ticks work on different jobs;
+the database never lets two workers own the same live run. **Still run only one
+consumer** — the fence prevents corruption, not double provider spend.
 
 The worker preflight requires generation-worker schema marker 32 and account
-restriction marker 49. Apply migrations 16, 32, and 49 through the normal
-Supabase migration process before enabling the Railway dispatcher; the worker
-must not be pointed at an outdated schema.
+restriction marker 49. Apply migrations 16, 32 and 49 (through the normal Supabase
+process) before enabling the worker; it must not be pointed at an outdated
+schema. This change adds no migration.
 
-## Required configuration
-
-Configure these on **Vercel Production**:
+## Required configuration (runtime mode)
 
 | Variable | Purpose |
 |---|---|
-| `CRON_SECRET` | Shared bearer secret for the Railway dispatcher; generate a random value of at least 32 characters. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-only queue, worker, and recovery operations. |
-| `NEXT_PUBLIC_SUPABASE_URL` | Mavly's Supabase project URL. |
-| `OPENROUTER_API_KEY` | Server-only generation provider key. |
+| `MAVLY_WORKER_MODE` | `runtime` |
+| `MAVLY_GENERATION_WORKER_EXECUTION` | `runtime`; the tick route refuses a self-hosted process without it |
+| `CRON_SECRET` | ≥ 32 random characters, server-only |
+| `NEXT_PUBLIC_SUPABASE_URL` | Queue endpoint; also needed by `next build` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Claim, credits, verification, cleanup |
+| `OPENROUTER_API_KEY` | Text and image provider |
+| `PORT` | Supervisor `/health` only (Railway-provided) |
+| `MAVLY_WORKER_INTERNAL_PORT` | Loopback app port, default 3100 |
+| `MAVLY_WORKER_POLL_INTERVAL_MS` | 5 000–300 000, default 60 000 |
+| `MAVLY_WORKER_MAX_IN_FLIGHT` | 1–8, default 4 |
 
-Set the *same* `CRON_SECRET` and `MAVLY_GENERATION_WORKER_ORIGIN` on the
-dedicated **Railway dispatcher service**:
+Also copy the values for every generation-side feature the cohort uses. The
+service must **not** receive `RAILWAY_API_TOKEN`, `RAILWAY_WORKSPACE_ID`,
+`CLOUDFLARE_API_TOKEN`, `NEON_API_KEY`, or any customer credential.
 
-| Variable | Purpose |
-|---|---|
-| `CRON_SECRET` | Authenticates each tick; it must exactly match Vercel Production. |
-| `MAVLY_GENERATION_WORKER_ORIGIN` | HTTPS origin of the Vercel Production app, with no path, query, or fragment. |
-
-The Railway service must **not** receive `SUPABASE_SERVICE_ROLE_KEY`,
-`OPENROUTER_API_KEY`, `RAILWAY_API_TOKEN`, customer credentials, or project
-data. The poller rejects non-HTTPS, path-bearing, local, and IP-literal origins,
-does not follow redirects, and never logs the secret.
+The poller validates its target: `remote` requires a public HTTPS origin and
+rejects local/IP targets; `local` accepts only an exact loopback literal. It never
+follows redirects and never logs the secret.
 
 ### Railway service setup
 
-1. Create a separate Railway service from this repository; keep its root at the
-   repository root.
-2. Set its Config as Code file to `railway.generation-worker.json`.
-3. Configure only `MAVLY_GENERATION_WORKER_ORIGIN` and `CRON_SECRET` in that
-   service's variables. Use one service replica; the bounded queue claim also
-   remains safe during restarts or transient overlapping deployments.
-4. Confirm `/health` is healthy and inspect structured service logs for
-   `generation_worker.started` and `generation_worker.tick_finished`.
-5. In Vercel Production, confirm the four required server-side variables are
-   present and that the deployment reports `VERCEL_ENV=production`.
+1. Create **one** Railway service from this repository with Config-as-Code
+   `railway.generation-worker.json` (Dockerfile `workers/Dockerfile`).
+2. Set the variables above, then deploy. The image builds the app; the supervisor
+   starts it on loopback and exposes only `/health` on `$PORT`.
+3. Confirm `/health` is 200 and logs show `generation_worker.next_ready`,
+   `generation_worker.started` with `mode: runtime`, and
+   `generation_worker.tick_finished`.
+4. Confirm no other dispatcher is running. The Vercel tick route stays deployed
+   but receives no traffic in this mode.
 
-The `/health` endpoint is a process-liveness check, not proof that Supabase or
-generation is healthy. Tick logs report safe status, duration, recovery counts,
-and bounded side-queue status without prompts, credentials, or run content.
-Use the authenticated admin queue view and the Vercel/Railway logs to confirm
-queue progress.
+`/health` is a liveness check: it proves the supervisor is alive and the loopback
+app answered recently. It is **not** proof that Supabase, OpenRouter or the queue
+is healthy. Use the authenticated admin queue view and logs.
 
-## Deployment workflow
+## Cutover and rollback
 
-Keep local `.env` values separate from production dashboard variables. Connect
-the Railway dispatcher service to the same GitHub repository and production
-branch used by Vercel, and enable its automatic deployments. A push therefore
-deploys the Next.js app through Vercel and the dispatcher through Railway as
-separate deployments; a successful Vercel deployment alone does not mean the
-dispatcher was deployed or is healthy. Before relying on automatic generation,
-confirm both deployments are healthy and that the Railway logs show successful
-ticks against the Vercel Production origin.
+Cutover (details in `docs/migration/GENERATION_WORKER_MIGRATION.md`):
+
+1. Deploy with `MAVLY_WORKER_MODE=remote` + `MAVLY_GENERATION_WORKER_ORIGIN` to
+   prove the image and network path without changing execution.
+2. Stop/scaledown any other dispatcher.
+3. Switch to `MAVLY_WORKER_MODE=runtime` and
+   `MAVLY_GENERATION_WORKER_EXECUTION=runtime`; remove the remote origin.
+   Redeploy.
+4. Queue one internal test generation and confirm the run, provider usage,
+   snapshot and credit behaviour are unchanged.
+
+Rollback: set `MAVLY_WORKER_MODE=remote`, restore
+`MAVLY_GENERATION_WORKER_ORIGIN`, remove the execution marker, redeploy (or scale
+the worker down and start the previous dispatcher). Expired leases are recovered;
+checkpoints are preserved. No queue row is edited.
 
 ## Local development and previews
 
-Local development and Vercel Preview deployments continue to execute generation
-inline through the existing `after()` path. They do not need a Railway poller or
-`CRON_SECRET`. The worker tick returns unauthorized outside Vercel Production.
-The checked-in `.env.example` leaves credentials blank; local `.env` values are
-separate from Vercel and Railway service variables.
+Local development and Vercel Preview deployments execute generation inline
+through the existing `after()` path. They need no worker variables. The tick
+route returns unauthorized outside Vercel Production unless
+`MAVLY_GENERATION_WORKER_EXECUTION=runtime` and `NODE_ENV=production` are both
+set, which only the Railway worker service does.
 
-## Bounds, retries, and recovery
+## Bounds, retries and recovery
 
-- The Railway scheduler dispatches once per minute, with at most four tick
-  requests in flight. If all slots are occupied, it logs the capacity limit and
-  tries again on the next interval.
-- One Vercel tick claims at most one generation job. Its generation budget is
-  240 seconds; the route limit is 300 seconds and the dispatcher request
-  timeout is 310 seconds.
-- The worker renews its 420-second fenced lease every 120 seconds. Each batch
-  and its checkpoint are persisted atomically.
-- Retryable provider/network/persistence failures use the existing bounded
-  retry policy and 15–300 second backoff with jitter. Expired leases are
-  recovered; exhaustion dead-letters the run without deleting its checkpoints.
-- Shutdown stops new dispatches and aborts outstanding HTTP requests. If an
-  invocation outlives the dispatcher connection, database fencing and lease
-  recovery prevent stale writes and preserve the accepted run.
-- Each tick may advance verification, Android build, credit settlement, or
-  runtime cleanup only through the existing worker's current queue ordering.
+- Each tick claims at most one job. The generation budget is 240 s and is
+  unchanged by self-hosting; if it ends mid-run the run returns to `retry_wait`
+  with verified checkpoints and the next tick resumes it.
+- The worker renews its 420 s fenced lease every 120 s. Batches and checkpoints
+  are persisted atomically.
+- Retryable failures use the bounded 15–300 s backoff with jitter. Expired leases
+  are recovered; exhaustion dead-letters without deleting checkpoints.
+- Shutdown stops new dispatches, aborts in-flight requests, stops the app
+  (`SIGTERM`, then `SIGKILL` after 15 s) and exits; a 25 s forced exit is a
+  backstop. Database fencing and lease recovery protect any run that outlives the
+  process.
+- The supervisor restarts a crashed app with capped backoff (1 s → 30 s, max 5),
+  then exits non-zero for Railway's `ON_FAILURE` restart policy.
+- One tick may advance verification, an Android build, credit settlement or
+  runtime cleanup only through the existing queue ordering.
 
 ## Pause and drain
 
-- **Pause:** stop the Railway dispatcher service. Do not delete queue rows or
-  unset secrets to pause it. New production runs remain queued.
-- **Drain:** allow active runs to finish, then stop the service. If it is stopped
-  during work, expired leases are recovered when the dispatcher resumes.
-- **Resume:** start the Railway service. It immediately dispatches a tick, then
-  continues on the fixed cadence.
-- Verify that any legacy external Cloudflare Worker/Cron trigger is disabled
-  before enabling Railway. This repository contains no Cloudflare worker
-  configuration, and this runbook does not verify external dashboard state.
+- **Pause:** stop/scale the Railway worker service to zero. Do not delete queue
+  rows or unset secrets. New production runs stay queued.
+- **Drain:** let active runs finish, then stop. Expired leases recover on resume.
+- **Resume:** start the service; it dispatches immediately, then on the cadence.
+- Confirm no legacy external trigger (Cloudflare Worker/Cron, other Railway
+  dispatcher) is enabled. This repository contains none; external dashboard state
+  is not verified here.
 
 ## Troubleshooting
 
 | Symptom | Likely cause | Action |
 |---|---|---|
-| Railway container exits at startup | Missing/weak `CRON_SECRET`, invalid origin, or invalid `PORT` | Fix Railway variables; never copy service-role or provider secrets into Railway. |
-| Tick returns `401` | Secret mismatch or the request reached a non-production Vercel deployment | Set the exact same secret on Railway and Vercel Production; use the production origin. |
-| Tick reports `unavailable` | Vercel lacks the service-role key or Supabase URL, or a required schema marker is missing | Check Vercel Production variables and apply the documented migrations. |
-| Runs stay `queued` | Railway service is stopped/unhealthy, origin is wrong, or the Vercel deployment is unavailable | Check `/health`, dispatcher logs, Vercel logs, and the production origin. |
-| Runs enter `retry_wait` | Retryable provider, timeout, or persistence failure | The worker retries from verified checkpoints; inspect safe run error metadata. |
-| Run is dead-lettered | Durable attempt budget exhausted | Resume through the owner workspace; checkpoints are preserved. |
-| `capacity_reached` appears | Four Vercel ticks are already active | This is bounded backpressure; existing admission limits remain unchanged. |
+| Container exits at startup | Missing/weak `CRON_SECRET`, missing `MAVLY_GENERATION_WORKER_EXECUTION`, invalid `PORT`/internal port, or Next binary missing | Fix variables; never copy control-plane secrets into this service |
+| Healthy process, every tick `401` | Marker or `NODE_ENV` wrong, secret mismatch, or the app started without the marker | Set `MAVLY_GENERATION_WORKER_EXECUTION=runtime`, `NODE_ENV=production`, and one exact `CRON_SECRET` |
+| `/health` 503 | App not ready, stopping, or no activity for 10 min | Check `generation_worker.next_*` logs and the loopback port |
+| Logs show `next_not_ready` | Build output or env missing, or the app failed to bind | Inspect app stderr; confirm the image built and `NEXT_PUBLIC_*` values were present at build |
+| Runs stay `queued` | Worker stopped/unhealthy, or schema preflight `unavailable` | Check `/health`, startup logs and migrations 16/32/49 |
+| Tick `unavailable` | Supabase credentials or schema marker missing | Fix worker variables/migrations |
+| Runs enter `retry_wait` | Retryable provider/timeout/persistence failure | Bounded retries resume from checkpoints; inspect safe run error metadata |
+| Run dead-lettered | Attempt budget exhausted | Owner resumes from the workspace; checkpoints preserved |
+| `capacity_reached` | `MAVLY_WORKER_MAX_IN_FLIGHT` slots busy | Bounded backpressure; admission caps are deliberately unchanged |
+| `next_exited` repeats | App crash loop | Inspect stderr; the supervisor stops after 5 restarts so Railway can replace the container |
 
-No retry or pause deletes an accepted run, checkpoint, or message. No production
-Railway deployment, live tick, queue consumption, or end-to-end generation was
-verified while preparing this runbook.
+No retry, pause or rollback deletes an accepted run, checkpoint or message.
+
+## Verification status
+
+No Railway deployment, container start, `next build`, loopback probe, live tick
+or end-to-end generation was executed while producing this change. Typecheck,
+lint, tests and build are human-run per `AGENTS.md`.

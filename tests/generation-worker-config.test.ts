@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 
 import {
   CRON_SECRET_ENV,
+  WORKER_EXECUTION_ENV,
   dispatchModeForProject,
+  isSelfHostedWorkerExecution,
   parseWorkerConfig,
   type WorkerEnvironment,
 } from "../src/lib/generation/worker-config";
@@ -92,6 +94,44 @@ test("production dispatch never depends on a host-specific flag", () => {
 test("the dispatcher bearer secret stays a server-only variable name", () => {
   assert.equal(CRON_SECRET_ENV, "CRON_SECRET");
   assert.equal(CRON_SECRET_ENV.startsWith("NEXT_PUBLIC_"), false);
+  assert.equal(WORKER_EXECUTION_ENV, "MAVLY_GENERATION_WORKER_EXECUTION");
+  assert.equal(WORKER_EXECUTION_ENV.startsWith("NEXT_PUBLIC_"), false);
+});
+
+test("a self-hosted worker is admitted only by the explicit production marker", () => {
+  assert.equal(
+    isSelfHostedWorkerExecution({
+      NODE_ENV: "production",
+      [WORKER_EXECUTION_ENV]: "runtime",
+    }),
+    true,
+  );
+  // A missing marker, a different value, or a non-production process is refused.
+  assert.equal(isSelfHostedWorkerExecution({ NODE_ENV: "production" }), false);
+  assert.equal(
+    isSelfHostedWorkerExecution({
+      NODE_ENV: "production",
+      [WORKER_EXECUTION_ENV]: "remote",
+    }),
+    false,
+  );
+  assert.equal(
+    isSelfHostedWorkerExecution({
+      NODE_ENV: "development",
+      [WORKER_EXECUTION_ENV]: "runtime",
+    }),
+    false,
+  );
+  // The marker never changes admission dispatch mode or bypasses credentials.
+  const config = parseWorkerConfig({
+    NODE_ENV: "production",
+    [WORKER_EXECUTION_ENV]: "runtime",
+    SUPABASE_SERVICE_ROLE_KEY: "",
+    NEXT_PUBLIC_SUPABASE_URL: "",
+  });
+  assert.equal(config.ready, false);
+  assert.deepEqual(config.problems, ["missing_service_role", "missing_supabase_url"]);
+  assert.equal(dispatchModeForProject("any-project", config), "inline");
 });
 
 test("the worker reports unavailable when Supabase credentials are missing", async () => {

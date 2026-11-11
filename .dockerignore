@@ -1,0 +1,20 @@
+# The worker image is built from the repository root. Keep the context small and
+# never let a local environment file reach the image.
+
+node_modules
+.next
+.git
+.gitignore
+.freebuff
+.perch
+.vscode
+
+# ⚠️ Never bake a filled environment file into an image.
+.env
+.env.*
+!.env.example
+
+tests
+coverage
+*.log
+tsconfig.tsbuildinfo

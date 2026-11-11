@@ -1,12 +1,41 @@
 import { createServer } from "node:http";
 import { isIP } from "node:net";
+import { pathToFileURL } from "node:url";
 
-const TICK_PATH = "/api/internal/generation-worker/tick";
-const POLL_INTERVAL_MS = 60_000;
-const REQUEST_TIMEOUT_MS = 310_000;
-const HEALTH_STALE_MS = 10 * 60_000;
-const MAX_IN_FLIGHT_TICKS = 4;
-const WORKER_STATUSES = new Set([
+/**
+ * ═══ GENERATION WORKER TICK CLIENT ═══════════════════════════════════════════
+ *
+ * This module authenticates and invokes one bounded generation-worker tick and
+ * validates the answer. It owns no generation logic: the pipeline, the durable
+ * claim, the lease fence, checkpoints, retries and credit settlement all stay in
+ * `src/lib/generation/worker.ts`, executed by whichever host serves the route.
+ *
+ * TWO TARGETS, ONE QUEUE, EXACTLY ONE ACTIVE CONSUMER:
+ *
+ *   · `local`  — `http://127.0.0.1:<port>` (default). Used by
+ *                `workers/supervisor.mjs`, which runs this same app on loopback
+ *                on the Railway worker service. Generation executes on Railway.
+ *   · `remote` — an explicit public HTTPS origin. The legacy dispatcher path
+ *                (Railway -> Vercel production tick), preserved unchanged so the
+ *                cutover can be rolled back by changing one variable.
+ *
+ * ⚠️ A LOOPBACK TARGET IS ACCEPTED ONLY IN `local` MODE, and only for an exact
+ * loopback literal. It never becomes a general "fetch any URL" primitive: the
+ * path is fixed, redirects are refused, and the bearer secret is sent nowhere
+ * else.
+ */
+
+export const TICK_PATH = "/api/internal/generation-worker/tick";
+export const POLL_INTERVAL_MS = 60_000;
+export const MIN_POLL_INTERVAL_MS = 5_000;
+export const MAX_POLL_INTERVAL_MS = 300_000;
+export const REQUEST_TIMEOUT_MS = 310_000;
+export const HEALTH_STALE_MS = 10 * 60_000;
+export const MAX_IN_FLIGHT_TICKS = 4;
+export const MAX_IN_FLIGHT_CEILING = 8;
+export const DEFAULT_INTERNAL_ORIGIN = "http://127.0.0.1:3100";
+
+export const WORKER_STATUSES = new Set([
   "completed",
   "failed",
   "retry",
@@ -18,78 +47,180 @@ const WORKER_STATUSES = new Set([
   "error",
 ]);
 
-function log(event, details = {}) {
+const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
+
+/** Structured, secret-free log line. */
+export function log(event, details = {}) {
   process.stdout.write(
     `${JSON.stringify({ timestamp: new Date().toISOString(), event, ...details })}\n`,
   );
 }
 
-export function readWorkerConfiguration(env = process.env) {
-  const rawOrigin = env.MAVLY_GENERATION_WORKER_ORIGIN?.trim() ?? "";
+function parseBoundedInt(raw, fallback, min, max) {
+  const value = (raw ?? "").trim();
+  if (!value) return fallback;
+  if (!/^\d{1,6}$/.test(value)) return fallback;
+  const parsed = Number.parseInt(value, 10);
+  if (parsed < min || parsed > max) return fallback;
+  return parsed;
+}
+
+function assertUrlShape(origin, { allowLoopback }) {
+  const hostname = origin.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
+
+  if (
+    origin.username ||
+    origin.password ||
+    origin.search ||
+    origin.hash ||
+    origin.pathname !== "/"
+  ) {
+    throw new Error("invalid_worker_origin");
+  }
+  if (!hostname || hostname.endsWith(".")) throw new Error("invalid_worker_origin");
+
+  if (allowLoopback) {
+    // Only an exact loopback literal is acceptable; a hostname that merely
+    // resolves to loopback would be a DNS-dependent target.
+    if (!LOOPBACK_HOSTNAMES.has(hostname.toLowerCase())) {
+      throw new Error("invalid_worker_origin");
+    }
+    if (origin.protocol !== "http:" && origin.protocol !== "https:") {
+      throw new Error("invalid_worker_origin");
+    }
+    return origin.origin;
+  }
+
+  if (
+    origin.protocol !== "https:" ||
+    isIP(hostname) ||
+    hostname === "localhost" ||
+    hostname.endsWith(".localhost") ||
+    hostname.endsWith(".local")
+  ) {
+    throw new Error("invalid_worker_origin");
+  }
+  return origin.origin;
+}
+
+/**
+ * Read and validate the tick client configuration. Pure; reads only `env`.
+ *
+ * @param {Record<string, string | undefined>} env
+ * @param {{ mode?: "local" | "remote" }} [options]
+ */
+export function readWorkerConfiguration(env = process.env, options = {}) {
   const secret = env.CRON_SECRET?.trim() ?? "";
-  if (!rawOrigin) throw new Error("missing_worker_origin");
   if (secret.length < 32) throw new Error("missing_or_weak_cron_secret");
 
-  let origin;
+  const explicitMode = (options.mode ?? env.MAVLY_GENERATION_WORKER_MODE ?? "")
+    .trim()
+    .toLowerCase();
+  const mode =
+    explicitMode || (env.MAVLY_GENERATION_WORKER_ORIGIN?.trim() ? "remote" : "local");
+  if (mode !== "local" && mode !== "remote") throw new Error("invalid_worker_mode");
+
+  const internalOrigin =
+    env.MAVLY_WORKER_INTERNAL_ORIGIN?.trim() ||
+    (env.MAVLY_WORKER_INTERNAL_PORT?.trim()
+      ? `http://127.0.0.1:${env.MAVLY_WORKER_INTERNAL_PORT.trim()}`
+      : DEFAULT_INTERNAL_ORIGIN);
+  const rawOrigin =
+    mode === "remote" ? env.MAVLY_GENERATION_WORKER_ORIGIN?.trim() ?? "" : internalOrigin;
+  if (!rawOrigin) throw new Error("missing_worker_origin");
+
+  let parsed;
   try {
-    origin = new URL(rawOrigin);
+    parsed = new URL(rawOrigin);
   } catch {
     throw new Error("invalid_worker_origin");
   }
 
-  const hostname = origin.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
-  if (
-    origin.protocol !== "https:" ||
-    !hostname ||
-    isIP(hostname) ||
-    hostname === "localhost" ||
-    hostname.endsWith(".localhost") ||
-    hostname.endsWith(".local") ||
-    origin.pathname !== "/" ||
-    origin.username ||
-    origin.password ||
-    origin.search ||
-    origin.hash
-  ) {
-    throw new Error("invalid_worker_origin");
-  }
+  const origin = assertUrlShape(parsed, { allowLoopback: mode === "local" });
 
   return {
-    tickUrl: new URL(TICK_PATH, origin.origin).href,
+    mode,
+    origin,
+    tickUrl: new URL(TICK_PATH, origin).href,
     secret,
+    pollIntervalMs: parseBoundedInt(
+      env.MAVLY_WORKER_POLL_INTERVAL_MS,
+      POLL_INTERVAL_MS,
+      MIN_POLL_INTERVAL_MS,
+      MAX_POLL_INTERVAL_MS,
+    ),
+    maxInFlight: parseBoundedInt(
+      env.MAVLY_WORKER_MAX_IN_FLIGHT,
+      MAX_IN_FLIGHT_TICKS,
+      1,
+      MAX_IN_FLIGHT_CEILING,
+    ),
   };
 }
 
-function logHealth(response, state, statusCode) {
-  const healthy =
-    !state.stopping && Date.now() - state.lastActivityAt <= HEALTH_STALE_MS;
+/** Mutable, secret-free worker status shared by the scheduler and health check. */
+export function createWorkerState() {
+  return {
+    inFlight: 0,
+    lastActivityAt: Date.now(),
+    lastTickAt: null,
+    lastTickStatus: "starting",
+    stopping: false,
+    startedAt: Date.now(),
+    ticks: 0,
+    failures: 0,
+    consecutiveFailures: 0,
+    lastDurationMs: null,
+  };
+}
+
+/** Is the worker's activity recent enough for the health endpoint to be 200? */
+export function isWorkerHealthy(state, now = Date.now()) {
+  return !state.stopping && now - state.lastActivityAt <= HEALTH_STALE_MS;
+}
+
+function healthPayload(state) {
+  return {
+    status: isWorkerHealthy(state) ? "healthy" : "unhealthy",
+    inFlight: state.inFlight,
+    lastTickAt: state.lastTickAt,
+    lastTickStatus: state.lastTickStatus,
+    ticks: state.ticks,
+    failures: state.failures,
+    consecutiveFailures: state.consecutiveFailures,
+    lastDurationMs: state.lastDurationMs,
+    uptimeSeconds: Math.max(0, Math.round((Date.now() - state.startedAt) / 1000)),
+  };
+}
+
+function respondHealth(response, state, statusCode, extra) {
   response.writeHead(statusCode, {
     "cache-control": "no-store",
     "content-type": "application/json; charset=utf-8",
   });
-  response.end(
-    JSON.stringify({
-      status: healthy ? "healthy" : "unhealthy",
-      inFlight: state.inFlight,
-      lastTickAt: state.lastTickAt,
-      lastTickStatus: state.lastTickStatus,
-    }),
-  );
+  response.end(JSON.stringify({ ...healthPayload(state), ...(extra ?? {}) }));
 }
 
-function createHealthServer(state) {
+/**
+ * The worker's own health server.
+ *
+ * Liveness only. It never implies that Supabase, the AI provider or the queue is
+ * healthy — the authenticated admin queue view and the tick logs answer that.
+ * `getExtra` may add supervisor facts (for example whether the local Next.js
+ * process is running).
+ */
+export function createHealthServer(state, getExtra, isReady = () => true) {
   return createServer((request, response) => {
-    const healthy =
-      !state.stopping && Date.now() - state.lastActivityAt <= HEALTH_STALE_MS;
+    const healthy = isWorkerHealthy(state) && isReady();
     if (request.method !== "GET" || request.url !== "/health") {
-      logHealth(response, state, 404);
+      respondHealth(response, state, 404, getExtra?.());
       return;
     }
-    logHealth(response, state, healthy ? 200 : 503);
+    respondHealth(response, state, healthy ? 200 : 503, getExtra?.());
   });
 }
 
-function delay(milliseconds, signal) {
+export function delay(milliseconds, signal) {
   if (signal.aborted) return Promise.resolve();
   return new Promise((resolve) => {
     const timer = setTimeout(finish, milliseconds);
@@ -102,7 +233,11 @@ function delay(milliseconds, signal) {
   });
 }
 
-async function invokeTick(configuration, state, shutdownSignal) {
+/**
+ * Invoke exactly one tick and validate its answer.
+ * Returns true when the tick was a healthy, recognized outcome.
+ */
+export async function invokeTick(configuration, state, shutdownSignal) {
   const controller = new AbortController();
   const abortOnShutdown = () => controller.abort();
   shutdownSignal.addEventListener("abort", abortOnShutdown, { once: true });
@@ -125,9 +260,12 @@ async function invokeTick(configuration, state, shutdownSignal) {
 
     if (!response.ok) {
       state.lastTickStatus = "http_error";
-      log("generation_worker.dispatch_failed", {
+      state.failures += 1;
+      state.consecutiveFailures += 1;
+      log("generation_worker.tick_failed", {
         httpStatus: response.status,
         durationMs: Date.now() - startedAt,
+        consecutiveFailures: state.consecutiveFailures,
       });
       return false;
     }
@@ -137,7 +275,9 @@ async function invokeTick(configuration, state, shutdownSignal) {
       payload = await response.json();
     } catch {
       state.lastTickStatus = "invalid_response";
-      log("generation_worker.dispatch_failed", {
+      state.failures += 1;
+      state.consecutiveFailures += 1;
+      log("generation_worker.tick_failed", {
         reason: "invalid_response",
         durationMs: Date.now() - startedAt,
       });
@@ -148,7 +288,9 @@ async function invokeTick(configuration, state, shutdownSignal) {
     const status = typeof data?.status === "string" ? data.status : "";
     if (!WORKER_STATUSES.has(status)) {
       state.lastTickStatus = "invalid_response";
-      log("generation_worker.dispatch_failed", {
+      state.failures += 1;
+      state.consecutiveFailures += 1;
+      log("generation_worker.tick_failed", {
         reason: "invalid_response",
         durationMs: Date.now() - startedAt,
       });
@@ -156,9 +298,20 @@ async function invokeTick(configuration, state, shutdownSignal) {
     }
 
     state.lastTickStatus = status;
+    state.ticks += 1;
+    state.lastDurationMs = Date.now() - startedAt;
+    if (status === "unavailable" || status === "error") {
+      state.failures += 1;
+      state.consecutiveFailures += 1;
+    } else {
+      state.consecutiveFailures = 0;
+    }
+
     log("generation_worker.tick_finished", {
       status,
-      durationMs: Date.now() - startedAt,
+      durationMs: state.lastDurationMs,
+      ticks: state.ticks,
+      failures: state.failures,
       ...(Number.isInteger(data.recovered) ? { recovered: data.recovered } : {}),
       ...(typeof data.verification?.status === "string"
         ? { verificationStatus: data.verification.status }
@@ -172,9 +325,12 @@ async function invokeTick(configuration, state, shutdownSignal) {
     if (!shutdownSignal.aborted) {
       state.lastTickStatus =
         error?.name === "AbortError" ? "request_timeout" : "request_failed";
-      log("generation_worker.dispatch_failed", {
+      state.failures += 1;
+      state.consecutiveFailures += 1;
+      log("generation_worker.tick_failed", {
         reason: state.lastTickStatus,
         durationMs: Date.now() - startedAt,
+        consecutiveFailures: state.consecutiveFailures,
       });
     }
     return false;
@@ -186,14 +342,23 @@ async function invokeTick(configuration, state, shutdownSignal) {
   }
 }
 
-async function runScheduler(configuration, state, shutdownController) {
+/**
+ * The bounded scheduler: one immediate dispatch, then one per interval, with at
+ * most `maxInFlight` concurrent ticks.
+ *
+ * ⚠️ CONCURRENCY IS THE SCALE KNOB, NOT A LOOP INSIDE A TICK. Each tick claims
+ * exactly one fenced job. The database's existing admission caps and
+ * `FOR UPDATE SKIP LOCKED` claim remain the authority on how much runs at once;
+ * this loop only decides how many bounded attempts are in flight.
+ */
+export async function startScheduler(configuration, state, shutdownController) {
   const activeTicks = new Set();
 
   function dispatch() {
     if (shutdownController.signal.aborted) return;
-    if (state.inFlight >= MAX_IN_FLIGHT_TICKS) {
+    if (state.inFlight >= configuration.maxInFlight) {
       log("generation_worker.capacity_reached", {
-        maxInFlight: MAX_IN_FLIGHT_TICKS,
+        maxInFlight: configuration.maxInFlight,
       });
       return;
     }
@@ -206,7 +371,7 @@ async function runScheduler(configuration, state, shutdownController) {
   try {
     dispatch();
     while (!shutdownController.signal.aborted) {
-      await delay(POLL_INTERVAL_MS, shutdownController.signal);
+      await delay(configuration.pollIntervalMs, shutdownController.signal);
       dispatch();
     }
   } finally {
@@ -215,20 +380,21 @@ async function runScheduler(configuration, state, shutdownController) {
   }
 }
 
-async function main() {
-  const configuration = readWorkerConfiguration();
+/**
+ * Standalone legacy dispatcher entrypoint.
+ *
+ * Kept so `node workers/generation-poller.mjs` still runs the pre-Phase-15
+ * Railway -> Vercel dispatcher unchanged. The target architecture uses
+ * `workers/supervisor.mjs` instead.
+ */
+export async function runRemoteDispatcher() {
+  const configuration = readWorkerConfiguration(process.env, { mode: "remote" });
   const port = Number(process.env.PORT ?? "8080");
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
     throw new Error("invalid_health_port");
   }
 
-  const state = {
-    inFlight: 0,
-    lastActivityAt: Date.now(),
-    lastTickAt: null,
-    lastTickStatus: "starting",
-    stopping: false,
-  };
+  const state = createWorkerState();
   const shutdownController = new AbortController();
   const server = createHealthServer(state);
   let closeServerPromise;
@@ -259,10 +425,11 @@ async function main() {
       server.listen(port, "0.0.0.0", resolve);
     });
     log("generation_worker.started", {
-      pollIntervalMs: POLL_INTERVAL_MS,
-      maxInFlightTicks: MAX_IN_FLIGHT_TICKS,
+      mode: "remote",
+      pollIntervalMs: configuration.pollIntervalMs,
+      maxInFlightTicks: configuration.maxInFlight,
     });
-    await runScheduler(configuration, state, shutdownController);
+    await startScheduler(configuration, state, shutdownController);
   } finally {
     state.stopping = true;
     if (!shutdownController.signal.aborted) shutdownController.abort();
@@ -273,9 +440,14 @@ async function main() {
   log("generation_worker.stopped");
 }
 
-main().catch((error) => {
-  log("generation_worker.startup_failed", {
-    reason: error instanceof Error ? error.message : "unknown_error",
+const executedDirectly =
+  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (executedDirectly) {
+  runRemoteDispatcher().catch((error) => {
+    log("generation_worker.startup_failed", {
+      reason: error instanceof Error ? error.message : "unknown_error",
+    });
+    process.exitCode = 1;
   });
-  process.exitCode = 1;
-});
+}
