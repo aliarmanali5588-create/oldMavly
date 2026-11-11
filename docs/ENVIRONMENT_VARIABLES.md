@@ -119,11 +119,6 @@ durable queue remains `project_runs`; its claims use `FOR UPDATE SKIP LOCKED`,
 lease tokens, bounded retries and recovery. See
 `docs/runbooks/generation-worker.md`.
 
-No Supabase `pgmq`/`pg_cron`, AWS, Render or Cloudflare scheduler is used. The
-durable queue remains `project_runs`; its claims use `FOR UPDATE SKIP LOCKED`,
-lease tokens, bounded retries and recovery. See
-`docs/runbooks/generation-worker.md`.
-
 ---
 
 ## Railway control plane (Vercel server only)
@@ -179,14 +174,25 @@ customer application schema in Mavly's Supabase project.
 | Variable | Purpose | Required | Secret |
 |---|---|---|---|
 | `MAVLY_CLOUDFLARE_DNS_ENABLED` | Gate for automated DNS | no (off) | no |
-| `CLOUDFLARE_API_TOKEN` | Zone-scoped `DNS:Edit` token | only when enabled | **yes** |
+| `CLOUDFLARE_API_TOKEN` | Zone-scoped `DNS:Edit`; add `Workers Routes:Edit` only for edge routing | only when enabled | **yes** |
 | `CLOUDFLARE_ZONE_ID` | Zone that owns `mavly.xyz` | only when enabled | no |
 | `CLOUDFLARE_ZONE_NAME` | Zone name, must be allowlisted | only when enabled | no |
 | `MAVLY_CLOUDFLARE_ALLOWED_ZONES` | Explicit zone allowlist | only when enabled | no |
+| `MAVLY_CLOUDFLARE_CUSTOMER_ROUTING_ENABLED` | Opt-in exact-host Cloudflare Worker routing for Railway projects | no (off) | no |
+| `MAVLY_CUSTOMER_ROUTING_RPC_SECRET` | Proof for migration 59 owner-verification and protected-route RPCs; >=32 characters | when verifying a custom domain or enabling edge routes | **yes** |
 
 A zone not named in `MAVLY_CLOUDFLARE_ALLOWED_ZONES` is refused. The DNS writer
 only creates or deletes CNAME records it wrote (comment `mavly-tenant`) and
-refuses to re-point an existing hostname at a different origin.
+refuses to re-point an existing hostname at a different origin. Edge routing
+also requires the token's `Workers Routes:Edit` permission. Owner-verification
+calls can be used with the edge-routing flag off, provided the proof secret and
+migration are configured. The flag attaches an exact
+`<project>.mavly.xyz/*` route; the Worker config has no wildcard route so
+existing shared-hosting and legacy hosts are not intercepted. The flag must
+remain off until migration 59, the route proof, and the Worker deployment are
+ready. Customer-owned domains can be TXT-verified, but remain unrouted until
+Cloudflare custom-hostname ingress is separately configured; the code fails
+closed rather than proxying to a domain-controlled origin.
 
 ---
 

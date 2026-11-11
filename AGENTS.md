@@ -160,6 +160,13 @@ The migration backfills historical terminal runtime rows for idempotent cleanup.
 worker continues cleanup while live previews are disabled, provided the E2B key and
 service-role worker configuration remain present. It is additive and does not change
 generation, credits, verification, or hosting.
+Apply `59_customer_host_routing.sql` after 58 before enabling opt-in exact-host
+Cloudflare-to-Railway routing. It adds an owner-scoped custom-domain registry and
+TXT verification RPCs, protected Railway route mappings, a public exact-host
+resolver, and a deployment-status trigger that deactivates routes on unpublish,
+cancel or provider change. It is additive and non-destructive. The Worker has no
+wildcard route and rejects customer-owned domains until Cloudflare ingress is
+separately configured; see `infra/cloudflare/customer-router/README.md`.
 Apply `37_managed_backend_enrollment.sql` after 35 before enabling automatic managed-backend
 enrollment: it adds `project_managed_backend_enrollments` (one row per project incarnation,
 unique on `(project_id, project_created_at)`), the append-only
@@ -894,10 +901,14 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `src/app/api/internal/generation-worker/tick/route.ts`, `workers/supervisor.mjs`, `workers/generation-poller.mjs`, `railway.generation-worker.json`, `workers/Dockerfile` | The Railway worker runs the app on loopback and drives authenticated, bounded ticks; the existing worker executes one job per tick with lease fencing and a 240 s budget. `remote` mode preserves the Vercel-tick dispatch for rollback. |
 | `src/lib/hosting/railway/` | Server-only Railway control plane (config, bounded GraphQL client, deploy/status/domain calls). Never injected into customer runtime. |
 | `src/lib/cloudflare/` | Server-only Cloudflare DNS writer for tenant CNAMEs, with an explicit zone allowlist. |
+| `infra/cloudflare/customer-router/` | Opt-in Worker for exact Railway tenant hosts; its route list is empty by default and customer-owned hosts fail closed. |
+| `src/lib/customer-routing/` | Server-only route proof/config and caller-scoped RPC wrappers for migration 59. |
+| `src/app/api/customer-domains/route.ts` | Authenticated custom-domain registration, TXT ownership verification and owner-safe removal; it does not claim custom-host ingress readiness. |
 | `src/lib/hosting/customer-hosting/service.ts` | Railway customer publish/status/unpublish/rollback: private GitHub source → immutable commit → Railway service → Cloudflare hostname, with readiness from provider DNS and certificate state. |
 | `src/lib/hosting/customer-hosting/naming.ts` | Pure server-derived repository, service and hostname names; no browser-supplied name is accepted. |
 | `src/lib/integrations/github/service.ts` | `ensureDeploymentRepositorySource`: creates the private per-project repository once, commits the project source, and returns GitHub's exact commit SHA. |
 | `supabase/migrations/56_customer_railway_hosting.sql` | Additive Railway/source/domain metadata on `project_deployments` and the `railway` provider value. |
+| `supabase/migrations/59_customer_host_routing.sql` | Custom-domain registry/verification, protected host-route mappings, proof-gated writes, public active-route lookup and route deactivation on unpublish/provider change. Additive; apply after 58. |
 | `src/lib/supabase/worker.ts` | The confined service-role client factory (scheduled worker, credit accounting, and owner-checked Android artifact download only). |
 | `src/lib/observability/` | Correlation ids, structured generation events, redaction and reported-cost accounting. |
 | `src/lib/runtime/` | Generated-project runtime detection (App Router only), package-manifest validation, the bounded `next build` plan and the fixed loopback runtime start. |

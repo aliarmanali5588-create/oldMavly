@@ -43,12 +43,12 @@ Mavly platform secret.
 | Railway customer publish | **Wired** for the explicit `MAVLY_RAILWAY_PROJECTS` cohort | `src/lib/hosting/customer-hosting/service.ts` |
 | Private deployment source repository | **Wired** — `mavly-app-<hash>` created private in the owner's GitHub account, every publish a normal commit | `src/lib/integrations/github/service.ts` |
 | Immutable deployment | **Wired** — Railway deploys the exact commit SHA returned by GitHub | `deployServiceAtCommit` |
-| Cloudflare hostname | **Wired** — routing CNAME + `_railway-verify` TXT, both Mavly-owned records only | `src/lib/cloudflare/dns.ts` |
+| Cloudflare hostname | **Wired** — Railway-returned CNAME + `_railway-verify` TXT; DNS-only by default. Opt-in exact-host Worker route uses migration 59's trusted mapping | `src/lib/cloudflare/`, `infra/cloudflare/customer-router/` |
 | Readiness | **Wired** — `success` requires Railway deployment `SUCCESS`, all DNS records `VALID` and certificate `ISSUED` | `getRailwayDeploymentStatus` |
 | Customer runtime variables | **Implemented, opt-in** (`MAVLY_RAILWAY_RUNTIME_ENV_ENABLED`) — injects and verifies `NODE_ENV`/`PORT`/`MAVLY_APP_ORIGIN`; no secret read | `src/lib/hosting/customer-hosting/runtime-env*.ts` |
 | Railway PostgreSQL provisioning | **Not implemented** — image services have no volume; the template/volume path is unverified | `docs/migration/RAILWAY_POSTGRESQL_IMPLEMENTATION.md` |
 | Customer worker services | **Not implemented** — no generated-app worker contract exists | `docs/migration/RAILWAY_CUSTOMER_WORKERS.md` |
-| Customer-owned custom domains | **Not implemented** — requires a domain registry and a zone the customer delegates | `docs/migration/RAILWAY_CUSTOMER_DOMAINS.md` |
+| Customer-owned custom domains | Registration and TXT ownership verification implemented; **routing not implemented** until Cloudflare custom-hostname ingress is configured and an origin-preserving design is verified | `src/app/api/customer-domains/route.ts`, `docs/migration/RAILWAY_CUSTOMER_DOMAINS.md` |
 | Rollback | **Wired** — `POST …/deployments/rollback` uses the stored previous deployment id | `rollbackRailwayProject` |
 | Shared tenant hosting | Implemented, cohort-gated, unchanged | `src/lib/hosting/`, migrations 14/15 |
 | Vercel static / Phase 5 full-stack | Preserved, off by default | `src/lib/deployments/`, `src/lib/vercel/` |
@@ -108,6 +108,12 @@ Railway service or the customer's source.
    `MAVLY_RAILWAY_PROJECTS` and `MAVLY_SHARED_HOSTING_PROJECTS` (or the Phase 5
    cohort). Railway is checked first, so an overlap routes to Railway; the other
    configuration is then dead for that project. Keep the lists disjoint.
+7. **Edge routing is separately opt-in.** Migration 59, the route-proof hash,
+   the Worker script and a Cloudflare token with `Workers Routes:Edit` are
+   required before enabling `MAVLY_CLOUDFLARE_CUSTOMER_ROUTING_ENABLED`. The
+   application adds exact per-project Worker routes only. Do not create a
+   wildcard route while shared/legacy hosts remain on the existing Mavly
+   tenant runtime.
 
 ## Known limitations (never presented as working)
 
@@ -124,9 +130,10 @@ Railway service or the customer's source.
   and it is an operator task.
 - **No backup/restore.** Repository history is the source backup; the Railway
   service and the Neon database have no Mavly-managed backup or restore.
-- **No custom customer domains.** Only `<project>.mavly.xyz` in the configured
-  zone is supported; a customer-supplied domain would need its own verification
-  and is not implemented.
+- **Custom customer domains are not routable yet.** The owner API stores a
+  unique domain and verifies a DNS TXT challenge, but returns
+  `awaiting_cloudflare_custom_hostname_ingress`. The Worker refuses non-Mavly
+  hostnames. No Cloudflare for SaaS target or customer-zone setup is assumed.
 
 ## Customer database lifecycle: what exists
 

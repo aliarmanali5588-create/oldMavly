@@ -24,7 +24,8 @@ export type CloudflareFailureCode =
   | "timeout"
   | "network_error"
   | "invalid_response"
-  | "invalid_hostname";
+  | "invalid_hostname"
+  | "route_conflict";
 
 export class CloudflareError extends Error {
   constructor(
@@ -71,6 +72,13 @@ const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
 
 /** Records Mavly wrote carry this comment; anything else is not ours to delete. */
 const MAVLY_RECORD_COMMENT = "mavly-tenant";
+const CUSTOMER_ROUTER_WORKER = "mavly-customer-router";
+
+interface WorkerRoute {
+  id: string;
+  pattern: string;
+  script?: string | null;
+}
 
 /**
  * The only hostname shape this module will write: one routable label directly
@@ -82,6 +90,10 @@ export function tenantRecordName(projectId: string): string {
     throw new CloudflareError("invalid_hostname", "This project id cannot own a Mavly hostname.");
   }
   return `${slug}.${MAVLY_PUBLIC_DOMAIN}`;
+}
+
+function tenantWorkerRoutePattern(projectId: string): string {
+  return `${tenantRecordName(projectId)}/*`;
 }
 
 async function request<T>(
@@ -150,6 +162,61 @@ async function findRecordByName(
   return result[0] ?? null;
 }
 
+export async function upsertTenantWorkerRoute(
+  config: CloudflareConfig,
+  projectId: string,
+): Promise<{ created: boolean }> {
+  const pattern = tenantWorkerRoutePattern(projectId);
+  const routes = await request<WorkerRoute[]>(
+    config,
+    "GET",
+    `/zones/${config.zoneId}/workers/routes`,
+  );
+  const existing = routes.find((route) => route.pattern === pattern);
+  if (existing) {
+    if (existing.script !== CUSTOMER_ROUTER_WORKER) {
+      throw new CloudflareError(
+        "route_conflict",
+        "A different Cloudflare Worker already owns this customer hostname route.",
+      );
+    }
+    return { created: false };
+  }
+  await request<WorkerRoute>(
+    config,
+    "POST",
+    `/zones/${config.zoneId}/workers/routes`,
+    { pattern, script: CUSTOMER_ROUTER_WORKER },
+  );
+  return { created: true };
+}
+
+export async function deleteTenantWorkerRoute(
+  config: CloudflareConfig,
+  projectId: string,
+): Promise<boolean> {
+  const pattern = tenantWorkerRoutePattern(projectId);
+  const routes = await request<WorkerRoute[]>(
+    config,
+    "GET",
+    `/zones/${config.zoneId}/workers/routes`,
+  );
+  const existing = routes.find((route) => route.pattern === pattern);
+  if (!existing) return false;
+  if (existing.script !== CUSTOMER_ROUTER_WORKER) {
+    throw new CloudflareError(
+      "route_conflict",
+      "A different Cloudflare Worker owns this customer hostname route; it was not removed.",
+    );
+  }
+  await request<WorkerRoute>(
+    config,
+    "DELETE",
+    `/zones/${config.zoneId}/workers/routes/${encodeURIComponent(existing.id)}`,
+  );
+  return true;
+}
+
 /** Read the CNAME that currently owns a tenant hostname, if any. */
 export async function findTenantRecord(
   config: CloudflareConfig,
@@ -159,20 +226,22 @@ export async function findTenantRecord(
 }
 
 /**
- * Point a tenant hostname at one Railway origin.
- *
- * Proxying is off on purpose: the origin terminates TLS and a proxied CNAME would
- * require Mavly to own that edge certificate configuration. Re-pointing an
- * existing record to a different target is refused, because silently moving a
- * hostname between deployments is exactly the cross-tenant hazard this module
- * exists to prevent.
+ * Point a tenant hostname at the Railway-returned target. Existing proxy state is
+ * preserved unless the caller explicitly requests a change. Re-pointing an
+ * existing record to a different target is refused.
  */
 export async function upsertTenantCname(
   config: CloudflareConfig,
-  input: { projectId: string; target: string },
+  input: {
+    projectId: string;
+    target: string;
+    /** Set only after the exact-host Worker and its migration are prepared. */
+    proxied?: boolean;
+  },
 ): Promise<{ record: DnsRecord; created: boolean }> {
   const name = tenantRecordName(input.projectId);
   const target = input.target.trim().toLowerCase();
+  const proxied = input.proxied;
   if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(target)) {
     throw new CloudflareError("invalid_hostname", "The deployment origin is not a valid hostname.");
   }
@@ -185,6 +254,21 @@ export async function upsertTenantCname(
         "This hostname already points at a different deployment.",
       );
     }
+    if (proxied !== undefined && existing.proxied !== proxied) {
+      if (existing.comment !== MAVLY_RECORD_COMMENT) {
+        throw new CloudflareError(
+          "record_conflict",
+          "Mavly will not change proxy settings on a DNS record it does not own.",
+        );
+      }
+      const updated = await request<DnsRecord>(
+        config,
+        "PATCH",
+        `/zones/${config.zoneId}/dns_records/${existing.id}`,
+        { type: "CNAME", name, content: target, proxied, ttl: 1, comment: MAVLY_RECORD_COMMENT },
+      );
+      return { record: updated, created: false };
+    }
     return { record: existing, created: false };
   }
 
@@ -196,7 +280,7 @@ export async function upsertTenantCname(
       type: "CNAME",
       name,
       content: target,
-      proxied: false,
+      proxied: proxied ?? false,
       ttl: 1,
       comment: MAVLY_RECORD_COMMENT,
     },

@@ -43,11 +43,18 @@ import {
 } from "@/lib/hosting/railway/client";
 import { readRailwayConfig } from "@/lib/hosting/railway/config";
 import {
+  deleteTenantWorkerRoute,
   deleteTenantRecords,
+  upsertTenantWorkerRoute,
   upsertTenantCname,
   upsertTenantVerificationTxt,
 } from "@/lib/cloudflare/dns";
 import { readCloudflareConfig } from "@/lib/cloudflare/config";
+import {
+  railwayOriginFromTarget,
+  readCustomerRoutingConfig,
+} from "@/lib/customer-routing/config";
+import { syncCustomerHostRoute } from "@/lib/customer-routing/store";
 import {
   beginDeployment,
   claimUnpublish,
@@ -207,6 +214,16 @@ export async function publishRailwayProject(
       503,
       "BACKEND_NOT_CONFIGURED",
       "Cloudflare DNS is required for a Railway hostname and is not configured.",
+    );
+  }
+  if (
+    cloudflare.customerRoutingEnabled &&
+    readCustomerRoutingConfig().problem !== null
+  ) {
+    return failure(
+      503,
+      "CUSTOMER_ROUTING_NOT_CONFIGURED",
+      "Customer routing is enabled but its server-side RPC secret is not configured.",
     );
   }
 
@@ -399,19 +416,24 @@ export async function publishRailwayProject(
         verificationToken = domain.verificationToken;
       }
 
-      if (!verificationToken) {
-        throw new Error("Railway returned no domain verification token.");
-      }
-      if (!dnsTarget) {
-        throw new Error("Railway returned no routing target for this hostname.");
-      }
-
-      await upsertTenantCname(cloudflare, { projectId, target: dnsTarget });
-      await upsertTenantVerificationTxt(cloudflare, {
-        projectId,
-        verificationToken,
-      });
     }
+    if (customDomainId && (!verificationToken || !dnsTarget)) {
+      const domainStatus = await getCustomDomainStatus(railway, {
+        id: customDomainId,
+        projectId: railwayProjectId,
+      });
+      dnsTarget = domainStatus.dns[0]?.requiredValue ?? dnsTarget;
+      verificationToken = domainStatus.verificationToken;
+    }
+    if (!verificationToken) throw new Error("Railway returned no domain verification token.");
+    if (!dnsTarget) throw new Error("Railway returned no routing target for this hostname.");
+
+    await upsertTenantCname(cloudflare, {
+      projectId,
+      target: dnsTarget,
+      ...(cloudflare.customerRoutingEnabled ? { proxied: true } : {}),
+    });
+    await upsertTenantVerificationTxt(cloudflare, { projectId, verificationToken });
 
     const saved = await updateDeploymentRow(projectId, {
       status: "building",
@@ -460,6 +482,7 @@ export async function getRailwayDeploymentStatus(
   if (row.status === "unpublished" || row.status === "unpublishing") {
     return { ok: true, data: wire(row) };
   }
+  const cloudflare = readCloudflareConfig();
 
   const railway = readRailwayConfig();
   if (!railway.enabled || railway.problem !== null) {
@@ -514,6 +537,51 @@ export async function getRailwayDeploymentStatus(
     if (isDeploymentStoreFailure(saved)) {
       return failure(500, "UNKNOWN", "Could not save the deployment status.");
     }
+    if (ready && cloudflare.customerRoutingEnabled) {
+      if (!cloudflare.enabled || cloudflare.problem !== null) {
+        return failure(
+          503,
+          "CUSTOMER_ROUTE_NOT_READY",
+          "Railway is ready, but Cloudflare customer routing is not configured.",
+        );
+      }
+      try {
+        await upsertTenantWorkerRoute(cloudflare, projectId);
+      } catch (error) {
+        console.error("[customer-hosting] Cloudflare Worker route could not be attached", {
+          projectId,
+          code:
+            error && typeof error === "object" && "code" in error
+              ? String(error.code)
+              : "UNKNOWN",
+        });
+        return failure(
+          503,
+          "CUSTOMER_ROUTE_NOT_READY",
+          "Railway is ready, but Cloudflare could not attach the customer route.",
+        );
+      }
+      const origin = railwayOriginFromTarget(domain?.dns[0]?.requiredValue);
+      const route = origin
+        ? await syncCustomerHostRoute({
+            projectId,
+            hostname: row.mavly_hostname ?? customerHostname(projectId),
+            railwayOrigin: origin,
+            active: true,
+          })
+        : { ok: false as const, code: "INVALID_RAILWAY_ORIGIN" };
+      if ("code" in route) {
+        console.error("[customer-hosting] ready Railway route could not be synchronized", {
+          projectId,
+          code: route.code,
+        });
+        return failure(
+          503,
+          "CUSTOMER_ROUTE_NOT_READY",
+          "Railway is ready, but customer hostname routing is not ready yet.",
+        );
+      }
+    }
     return { ok: true, data: wire(saved.data) };
   } catch (error) {
     /**
@@ -557,11 +625,32 @@ export async function unpublishRailwayProject(
     const cloudflare = readCloudflareConfig();
     if (cloudflare.enabled && cloudflare.problem === null) {
       await deleteTenantRecords(cloudflare, projectId);
+      if (cloudflare.customerRoutingEnabled) {
+        await deleteTenantWorkerRoute(cloudflare, projectId);
+      }
     }
 
     const finished = await finishUnpublish(projectId, claimed.data.updated_at);
     if (isDeploymentStoreFailure(finished)) {
       return failure(500, "UNKNOWN", "The hostname was removed but its state could not be saved.");
+    }
+    if (readCloudflareConfig().customerRoutingEnabled) {
+      const route = await syncCustomerHostRoute({
+        projectId,
+        hostname: row.mavly_hostname ?? customerHostname(projectId),
+        active: false,
+      });
+      if ("code" in route) {
+        console.error("[customer-hosting] unpublished route cleanup was incomplete", {
+          projectId,
+          code: route.code,
+        });
+        return failure(
+          503,
+          "CUSTOMER_ROUTE_CLEANUP_INCOMPLETE",
+          "The hostname is unpublished, but its routing metadata cleanup is incomplete.",
+        );
+      }
     }
     return { ok: true, data: wire(finished.data) };
   } catch (error) {

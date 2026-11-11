@@ -1,5 +1,5 @@
 /**
- * Server-only Cloudflare configuration for customer hostname DNS.
+ * Server-only Cloudflare configuration for customer DNS and exact-host routes.
  *
  * Cloudflare manages Mavly's DNS, wildcard customer subdomains and custom
  * domains. The token is a CONTROL-PLANE credential and is never copied into a
@@ -19,6 +19,7 @@ export type CloudflareProblem =
 
 export interface CloudflareConfig {
   enabled: boolean;
+  customerRoutingEnabled: boolean;
   token: string | null;
   /** Zone that owns `MAVLY_PUBLIC_DOMAIN` (for example `mavly.xyz`). */
   zoneId: string | null;
@@ -45,6 +46,9 @@ export function readCloudflareConfig(
   const enabled = ENABLED_VALUES.has(
     (env.MAVLY_CLOUDFLARE_DNS_ENABLED ?? "").trim().toLowerCase(),
   );
+  const customerRoutingEnabled = ENABLED_VALUES.has(
+    (env.MAVLY_CLOUDFLARE_CUSTOMER_ROUTING_ENABLED ?? "").trim().toLowerCase(),
+  );
   const token = (env.CLOUDFLARE_API_TOKEN ?? "").trim() || null;
   const rawZoneId = (env.CLOUDFLARE_ZONE_ID ?? "").trim();
   const zoneId = ZONE_ID.test(rawZoneId) ? rawZoneId : null;
@@ -55,6 +59,7 @@ export function readCloudflareConfig(
   if (!enabled) {
     return {
       enabled: false,
+      customerRoutingEnabled,
       token,
       zoneId,
       zoneName,
@@ -71,7 +76,7 @@ export function readCloudflareConfig(
     problem = "zone_not_allowed";
   }
 
-  return { enabled, token, zoneId, zoneName, allowedZones, problem };
+  return { enabled, customerRoutingEnabled, token, zoneId, zoneName, allowedZones, problem };
 }
 
 export function isCloudflareConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
