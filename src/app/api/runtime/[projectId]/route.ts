@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 import { authorizeProjectRequest } from "../../vcaas/_shared";
 import { getProject, isStoreFailure } from "@/lib/mavly/store";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseRuntimeCleanupClient } from "@/lib/supabase/worker";
 import {
   getRuntimeSandboxStatus,
   refreshRuntimeLogs,
@@ -135,6 +136,11 @@ export async function POST(
     return failure(400, "VALIDATION", "action must be start, restart, stop, sync or build.");
   }
 
+  const cleanupClient =
+    action === "start" || action === "restart" || action === "stop"
+      ? createSupabaseRuntimeCleanupClient()
+      : null;
+
   if ((action === "build" || action === "sync") && projectType === "android") {
     return failure(
       409,
@@ -169,7 +175,12 @@ export async function POST(
   }
 
   if (action === "stop") {
-    const stopped = await stopRuntimeSandbox({ client, projectId });
+    const stopped = await stopRuntimeSandbox({
+      client,
+      projectId,
+      ownerUserId: auth.team.userId,
+      deps: { cleanupClient, ownerUserId: auth.team.userId },
+    });
     if (!stopped.ok) {
       return failure(failureStatus(stopped), stopped.code ?? "RUNTIME_SANDBOX_FAILED", stopped.message ?? "Stop failed.");
     }
@@ -177,7 +188,12 @@ export async function POST(
   }
 
   if (action === "restart") {
-    const stopped = await stopRuntimeSandbox({ client, projectId });
+    const stopped = await stopRuntimeSandbox({
+      client,
+      projectId,
+      ownerUserId: auth.team.userId,
+      deps: { cleanupClient, ownerUserId: auth.team.userId },
+    });
     if (!stopped.ok && stopped.code !== "RUNTIME_SANDBOX_NOT_CONFIGURED") {
       return failure(failureStatus(stopped), stopped.code ?? "RUNTIME_SANDBOX_FAILED", stopped.message ?? "Restart failed.");
     }
@@ -188,6 +204,7 @@ export async function POST(
     projectId,
     projectType,
     runId: null,
+    deps: { cleanupClient, ownerUserId: auth.team.userId },
   });
   if (!started.ok) {
     return failure(

@@ -100,7 +100,12 @@ import {
 } from "@/lib/credits/service";
 import { toAndroidBuildView, type AndroidBuildView } from "@/lib/android/build-state";
 import { createAndroidArtifactStore } from "@/lib/android/artifact-store";
-import { createSupabaseWorkerClient } from "@/lib/supabase/worker";
+import {
+  createSupabaseRuntimeCleanupClient,
+  createSupabaseWorkerClient,
+} from "@/lib/supabase/worker";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { stopRuntimeSandbox } from "@/lib/runtime-sandbox/service";
 import { validateProjectSlug } from "@/lib/project-slug";
 import { resolveStaticPreview } from "@/lib/static-site";
 import {
@@ -246,7 +251,6 @@ import {
 } from "@/lib/sandbox/store";
 import { verificationSandboxConfig } from "@/lib/sandbox/config";
 import type { VerificationResult, VerificationStatus } from "@/lib/sandbox/state";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const NO_STORE = { "cache-control": "private, no-store, max-age=0" } as const;
 const RUN_STALE_MS = 10 * 60_000;
@@ -1302,6 +1306,26 @@ async function deleteProjectResponse(userId: string, projectId: string): Promise
   const deployment = await getDeploymentRow(projectId);
   if (isDeploymentStoreFailure(deployment)) {
     return fail(500, "UNKNOWN", "Could not check the project's hosting state before deletion.");
+  }
+  const client = await createSupabaseServerClient();
+  if (!client) return fail(503, "BACKEND_NOT_CONFIGURED", "Supabase is not configured.");
+
+  const stopped = await stopRuntimeSandbox({
+    client,
+    projectId,
+    ownerUserId: userId,
+    deps: {
+      cleanupClient: createSupabaseRuntimeCleanupClient(),
+      ownerUserId: userId,
+    },
+  });
+  if (!stopped.ok) {
+    const status = stopped.code === "MIGRATION_REQUIRED" ? 503 : 502;
+    return fail(
+      status,
+      stopped.code ?? "RUNTIME_CLEANUP_PENDING",
+      stopped.message ?? "The project's live runtime could not be confirmed terminated. The project was not deleted.",
+    );
   }
   /**
    * A retired `aws` row owns no remote resource any more: the Mavly runtime no

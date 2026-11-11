@@ -151,6 +151,15 @@ runtime: it adds `nextjs`/`expo_web` to the framework constraint and the owner-c
 and expiry, and bumps schema marker 57. It is additive and non-destructive, stores no
 generated source, and does not alter any other table or RPC. Without it the live runtime
 still works for `react_vite` but refuses sync and the new frameworks fail closed.
+Apply `58_runtime_sandbox_cleanup_reliability.sql` after 57 before deploying the
+cleanup-aware runtime code. It adds a cascade-safe E2B cleanup outbox with fenced,
+bounded-per-tick retries and capped backoff; owner Stop stays `stopping` until provider
+termination is confirmed; application deletion refuses while cleanup is pending; and a
+`BEFORE DELETE` trigger preserves provider IDs across direct project/runtime cascades.
+The migration backfills historical terminal runtime rows for idempotent cleanup. The
+worker continues cleanup while live previews are disabled, provided the E2B key and
+service-role worker configuration remain present. It is additive and does not change
+generation, credits, verification, or hosting.
 Apply `37_managed_backend_enrollment.sql` after 35 before enabling automatic managed-backend
 enrollment: it adds `project_managed_backend_enrollments` (one row per project incarnation,
 unique on `(project_id, project_created_at)`), the append-only
@@ -406,8 +415,9 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   Expired leases become retries or dead letters, never duplicates. Cancellation is persisted
   and fences the worker at safe checkpoints; a provider request already sent cannot be
   undone. **The service-role client is confined to `src/lib/supabase/worker.ts`, the worker
-  orchestrator and trusted entrypoints; the managed-backend provisioning service
-  only receives that client from the worker. RLS is unchanged, and the authenticated role's
+  orchestrator and trusted entrypoints, plus owner-verified runtime cleanup RPCs; the
+  managed-backend provisioning service only receives that client from the worker. RLS is
+  unchanged, and the authenticated role's
   UPDATE grant explicitly excludes all worker-owned columns.** Worker operation and pause
   are documented in `docs/runbooks/generation-worker.md`. The Railway dispatcher and
   production tick have not been exercised from this repository. Do not raise the 2/user or 8/global admission caps to claim
@@ -712,8 +722,10 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   lazily behind the typed adapter in `src/lib/runtime-sandbox/`. One durable
   `project_runtime_sandboxes` row per project (partial unique index + advisory lock) makes
   concurrent starts reuse one sandbox; a ready row with the same source hash is reused, an
-  explicit Restart stops and rebuilds, Stop is idempotent, and provider/lifetime expiry is
-  reconciled on read and by the worker's bounded sweep. The sandbox never writes back to
+  explicit Restart stops and rebuilds, Stop is idempotent and reports pending until E2B
+  confirms termination, and provider/lifetime expiry is reconciled on read and by the
+  worker's bounded sweep. Failed-start and cascade cleanup use migration 58's independent
+  outbox, which survives project deletion and retries with capped backoff. The sandbox never writes back to
   `project_files`; only `generateApp` does. Generated lifecycle scripts never run, package
   scripts are never executed, browser input cannot supply a command/path/port/env, log
   output is bounded and redacted, and egress is denied after install. **Live sync:** the
@@ -908,6 +920,7 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `supabase/migrations/36_generation_worker_handoff.sql` | `handoff_generation_job` — owner-checked, claim-fenced, once-only move of a LIVE inline run to `retry_wait`/worker, refused without a persisted manifest and a verified checkpoint. Additive; apply after 16. |
 | `src/lib/verification/static.ts` | Stages A/B of verification: required files, non-empty contents, package manifest, balanced source delimiters, local import resolution and the preview document. Pure; `compiled`/`rendered`/`verified` are always false. |
 | `supabase/migrations/34_runtime_sandboxes.sql` | Runtime sandbox lifecycle table, active-session uniqueness, database transition table, owner-checked begin/update/stop RPCs, service-role expiry sweep, SELECT-only RLS and schema marker 34. Additive; apply after 33. |
+| `supabase/migrations/58_runtime_sandbox_cleanup_reliability.sql` | Cascade-safe E2B cleanup outbox; owner stop and expiry enqueue; service-role fenced claim/retry/complete RPCs; pre-delete provider-ID capture; authenticated direct-stop guard; historical terminal-row reconciliation and schema marker 58. Additive; apply after 57. |
 | `supabase/migrations/57_runtime_multi_framework.sql` | Adds `nextjs`/`expo_web` to the runtime framework check and the owner-checked `sync_runtime_sandbox` RPC for live HMR sync of a `ready` row; schema marker 57. Additive; apply after 34. |
 | `docs/architecture/phase-13-live-runtime-preview.md`, `docs/runbooks/runtime-sandbox.md` | Phase 13 design, authority, security model, residuals and the operator enable/smoke/rollback runbook. |
 | `supabase/migrations/16_durable_generation_worker.sql` | Queue columns/constraints/indexes, claim/lease/retry/recovery/resume RPCs, least-privilege grants and the worker schema marker. |
@@ -1064,8 +1077,8 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
    entered per project, encrypted as project secrets, and decrypted only inside the
    owner test or gateway request. Never commit `.env*` files. The service-role client is
    confined to `src/lib/supabase/worker.ts`, the worker orchestrator and trusted
-   trusted Vercel worker tick, the
-   verification sandbox tick, the Android build worker, the managed-backend provisioning
+   Vercel worker tick, owner-verified runtime cleanup RPCs, the verification sandbox tick,
+   the Android build worker, the managed-backend provisioning
    service that receives it from the worker, and the owner-checked Android
    artifact-download handler that mints a short-lived signed URL (it re-reads the build
    row scoped by project); nothing under `components/` or the

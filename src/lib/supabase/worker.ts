@@ -2,7 +2,8 @@
  * ═══ THE ONE SERVER-ONLY SERVICE-ROLE CLIENT ════════════════════════════════
  *
  * ⚠️ SERVICE-ROLE CLIENTS ARE SERVER-ONLY. The worker client is used by the
- * scheduled generation worker and the owner-checked Android artifact download.
+ * scheduled generation worker, narrow E2B cleanup RPCs reached only after an
+ * owner check, and the owner-checked Android artifact download.
  * The credit client is used only for narrow credit RPCs in `credits/store.ts`.
  * Neither client relaxes any RLS policy:
  *
@@ -68,7 +69,11 @@ function isServiceRoleConfigured(): boolean {
  * new-format API keys (sb_secret_..., sb_publishable_...).
  */
 function createServiceRoleClient(
-  actor: "generation-worker" | "credit-accounting" | "account-administration"
+  actor:
+    | "generation-worker"
+    | "credit-accounting"
+    | "account-administration"
+    | "runtime-cleanup"
 ): SupabaseClient | null {
   if (!isServiceRoleConfigured()) return null;
 
@@ -89,6 +94,15 @@ function createServiceRoleClient(
 
 export function createSupabaseWorkerClient(): SupabaseClient | null {
   return createServiceRoleClient("generation-worker");
+}
+
+/**
+ * Narrow service-role capability for the owner-authenticated E2B runtime
+ * endpoints. The route verifies session and project ownership before handing
+ * this client to runtime cleanup; SQL only exposes the cleanup-specific RPCs.
+ */
+export function createSupabaseRuntimeCleanupClient(): SupabaseClient | null {
+  return createServiceRoleClient("runtime-cleanup");
 }
 
 /** Used only by the server-side credit RPC wrappers; never expose to a client. */

@@ -22,3 +22,19 @@ export async function createRuntimeSandboxProvider(
     template: config.template,
   });
 }
+
+/**
+ * Cleanup remains available while new previews are disabled. This provider
+ * factory is used only for destroy operations, which require the server-side
+ * key but do not create a sandbox or select a template.
+ */
+export async function createRuntimeSandboxCleanupProvider(
+  config: RuntimeSandboxConfig,
+): Promise<RuntimeSandboxProvider | null> {
+  if (!config.apiKey) return null;
+  const { createE2bRuntimeProvider } = await import("./e2b-provider");
+  return createE2bRuntimeProvider({
+    apiKey: config.apiKey,
+    template: config.template,
+  });
+}

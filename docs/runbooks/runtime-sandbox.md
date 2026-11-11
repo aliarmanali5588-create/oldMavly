@@ -8,8 +8,9 @@ to production hosting.
 
 ## 1. Prerequisites
 
-- Migrations `34_runtime_sandboxes.sql` and
-  `57_runtime_multi_framework.sql` applied after 33.
+- Migrations `34_runtime_sandboxes.sql`,
+  `57_runtime_multi_framework.sql` and
+  `58_runtime_sandbox_cleanup_reliability.sql` applied in order after 33.
 - A server-only E2B API key with sandbox-create permission.
 - An explicitly configured E2B template name or ID in
   `MAVLY_RUNTIME_SANDBOX_TEMPLATE` that provides **Node 20+ and npm on `PATH`**.
@@ -26,9 +27,10 @@ to production hosting.
     `app.json`/`app.config.*` and an entry (`app/_layout.*` or root `App.*`).
   Android and other frameworks return `RUNTIME_SANDBOX_UNSUPPORTED` with an exact
   reason.
-- For QA/Security evidence and the worker expiry sweep, the run must be
-  production-dispatched to the durable worker and the deployment must have
-  `SUPABASE_SERVICE_ROLE_KEY`. Production dispatch has no project allowlist.
+- The durable worker must have `SUPABASE_SERVICE_ROLE_KEY` and the server-only
+  E2B API key. It retries pending E2B cleanup even while
+  `MAVLY_RUNTIME_SANDBOX_ENABLED` is off; removing the E2B key pauses retries,
+  but leaves jobs durably pending.
 
 There is **no per-project allowlist**. Ownership/RLS, the deployment flag, the
 framework detector, the per-user sandbox cap and the lifetime/install limits are
@@ -39,6 +41,13 @@ The admin connectivity check can be used before enabling live previews. It still
 requires the server-only key and exact template setting but does not require the
 feature flag or a project session; the endpoint itself requires an active admin
 session.
+
+Migration 58 adds a service-role-only cleanup outbox with no foreign keys to
+projects or runtime rows, so provider IDs survive project deletion cascades.
+It backfills terminal runtime rows for idempotent reconciliation; when the
+worker runs, E2B may receive destroy requests for those old IDs. Provider
+`not found` is treated as already terminated. Apply this migration before the
+application version that uses its cleanup RPCs.
 
 ## 2. Enable
 
@@ -137,8 +146,10 @@ operator must:
    sandbox id is unchanged.
 8. Change viewport, orientation and zoom, and press the frame Reload; confirm
    none of these restarts the sandbox.
-9. Press **Stop**; confirm the provider sandbox is deleted and a second Stop says
-   stopped/already stopped.
+9. Press **Stop**; confirm the API/UI reports stopped only after E2B confirms
+   deletion or reports the sandbox already absent. If the response says cleanup
+   is pending, the session remains stopping and the project must not be deleted
+   until a later retry confirms cleanup.
 10. With `MAVLY_RUNTIME_SANDBOX_QA_BUILD=1`, press **Build** on a ready session;
     confirm the check reports `passed`/`failed` from the actual framework build,
     and that a failed build is not shown as a passing preview.
@@ -159,11 +170,18 @@ Look for `[runtime-sandbox]` lines:
 - `sandbox.ready` — readiness probe answered 2xx/3xx.
 - `sandbox.start_failed` — a specific failure class.
 - `sandbox.expired` — lifetime, idle or sweep expiry.
-- `sandbox.stopped` — owner stop finalized.
+- `sandbox.stopped` — owner stop finalized after provider confirmation.
+- `sandbox.cleanup.pending` / `sandbox.cleanup.completed` — durable cleanup
+  retry outcome (provider errors are classified, not forwarded).
 
 The DB row carries `state`, `failure_code`, `failure_reason`, `install_ms`,
 `startup_ms`, `command_count`, `diagnostics` (including `healthHttpStatus`,
 `devPid`, `egressRestricted`) and bounded `logs`.
+The service-role-only `runtime_sandbox_cleanup_jobs` table is the durable
+cleanup authority. Pending jobs use fenced leases and retry with exponential
+backoff capped at 15 minutes; the worker claims at most five per tick. The queue
+has no project/runtime foreign keys, so direct SQL project deletion cannot
+discard the E2B sandbox ID.
 
 Suggested alerts:
 
@@ -172,15 +190,17 @@ Suggested alerts:
 - `PROVIDER_RATE_LIMITED` or `not_configured` from the provider.
 - `expire_runtime_sandboxes` errors in the worker tick.
 - Active rows older than their lifetime (sweep not running).
+- A growing `runtime_sandbox_cleanup_jobs` pending count (termination retries are not draining).
 
 ## 5. Failure handling
 
 | Symptom | Meaning | Action |
 |---|---|---|
 | `RUNTIME_SANDBOX_NOT_CONFIGURED` | flag/key/Supabase URL missing or invalid | fix configuration; nothing was created |
-| `MIGRATION_REQUIRED` | migration 34 or 57 missing | apply it; start/sync fails before provider work |
+| `MIGRATION_REQUIRED` | migration 34, 57 or 58 is missing | apply the indicated migration before retrying; new sandbox creation fails before provider work |
 | `RUNTIME_SANDBOX_UNSUPPORTED` | not a supported web framework project | keep static preview; do not force-install a framework |
 | `RUNTIME_SANDBOX_BUSY` | a start is already in flight for this project | wait; the route polls the same row |
+| `RUNTIME_CLEANUP_PENDING` | E2B termination is not confirmed or the durable completion could not be recorded | do not delete/restart the project; leave the row and allow the worker retry to finish |
 | `PROVIDER_CREATE_FAILED` / `PROVIDER_RATE_LIMITED` | E2B rejected creation | check key/quota; retry by hand once, no automatic loop |
 | `SYNC_INCOMPLETE` | required files exceeded limits or were excluded | inspect `diagnostics.skippedFiles`; raise limits only deliberately |
 | `SYNC_FAILED` | provider write failed | check provider status; retry |
@@ -195,8 +215,9 @@ Suggested alerts:
 A failed **sync** does not change the run, the files or the sandbox state; a
 framework change is refused with “restart instead of syncing”.
 
-A failure is terminal for that session. It never changes the generation run,
-checkpoints, images, credits or deployment state.
+A runtime failure is terminal for that session, but any E2B termination remains
+independently tracked in the cleanup outbox until provider termination is confirmed.
+It never changes the generation run, checkpoints, images, credits or deployment state.
 
 ## 6. Pause, drain and rollback
 
@@ -204,11 +225,12 @@ checkpoints, images, credits or deployment state.
   explicit restriction list). Existing rows stay readable; the workspace falls
   back to static.
 - **Drain running sandboxes**: press Stop for each project, or let the worker's
-  expiry sweep destroy them. The sweep is safe to run with the flag off only if
-  you call it directly; the worker skips it when the flag is off.
+  expiry/cleanup sweep destroy them. The worker continues cleanup with the
+  feature flag off as long as `E2B_API_KEY` and service-role access remain
+  configured.
 - **Rollback the app**: unset the flag and redeploy the previous build. Migration
-  34 is additive; leaving it applied is safe. Do not drop the table while rows
-  are live.
+  58 is additive; leaving it applied is safe. Do not drop the cleanup table or
+  triggers while any cleanup job is pending.
 - **Rotate the E2B key**: replace `E2B_API_KEY`, redeploy, then stop existing
   sandboxes. A sandbox created with the old key is still reachable only until it
   expires or is stopped.

@@ -22,7 +22,7 @@ sandbox, hosting, images, credits or the seven-agent role mapping.
 | Generation job, lease, checkpoints | `project_runs` / `project_run_batches` |
 | Browser preview | `/api/preview/{id}` (static) — unchanged |
 | Verification (`passed`) | `project_verifications` (Phase 3/4) — unchanged |
-| Live preview lifecycle | `project_runtime_sandboxes` (migration 34) plus live sync (migration 57) |
+| Live preview lifecycle | `project_runtime_sandboxes` (migration 34), live sync (migration 57), cleanup outbox (migration 58) |
 | Provider key | server-only `E2B_API_KEY` |
 | E2B sandbox filesystem | disposable copy, never authoritative |
 
@@ -73,10 +73,15 @@ Production runs are dispatched to the platform-wide durable worker, which is the
 execution context for QA/Security evidence. Local and preview runs remain inline;
 the runtime route itself does not depend on a worker project allowlist.
 
-Migration **34** creates the table, RPCs, RLS and schema marker. Migration
-**57** expands the stored framework check to `react_vite | nextjs | expo_web`
-and adds the owner-checked `sync_runtime_sandbox` RPC. Both are additive and
-safe to apply while the previous application version is live; apply 57 after 34.
+Migration **34** creates the table, lifecycle RPCs, RLS and schema marker.
+Migration **57** expands the stored framework check to
+`react_vite | nextjs | expo_web` and adds the owner-checked
+`sync_runtime_sandbox` RPC. Migration **58** adds a cascade-safe, service-role
+cleanup outbox with fenced leases/retries, queues expiry and stop work, preserves
+provider IDs in a `BEFORE DELETE` trigger, and prevents authenticated direct
+updates from marking a session stopped. All are additive; apply 57 after 34 and
+58 after 57 before deploying the cleanup-aware application code. Migration 58
+backfills historical terminal rows for idempotent E2B cleanup reconciliation.
 
 ## 3. SDK and adapter
 
@@ -304,6 +309,35 @@ live preview URL as a secret. If a private preview is mandatory, leave
 `MAVLY_RUNTIME_SANDBOX_ENABLED` off (or set an explicit
 `MAVLY_RUNTIME_SANDBOX_PROJECTS` restriction); there is no per-project gate by
 default.
+
+## 7.1 Provider cleanup reliability
+
+`stopping` is a durable intent, not proof of termination. Owner Stop enqueues an
+outbox job, then calls the E2B adapter. The session reaches `stopped` only after
+E2B confirms deletion or confirms that the sandbox is already absent, and the
+service-role completion RPC atomically acknowledges the job and finalizes the
+row. A provider failure leaves `stopping` plus a retryable outbox job and returns
+a sanitized `RUNTIME_CLEANUP_PENDING` error.
+
+Failed-start cleanup is tracked in the outbox independently of the terminal
+`failed` session. A bounded worker sweep claims at most five jobs under a fenced
+lease, retries provider failures with exponential backoff capped at 15 minutes,
+and clears `cleanupIncomplete` only after provider confirmation. The sweep runs
+while preview creation is disabled; it still requires the server-side E2B key
+and service-role worker access.
+
+The outbox deliberately has no foreign keys to projects or runtime sessions.
+Its `BEFORE DELETE` trigger copies provider IDs before a direct project/session
+cascade, allowing the worker to terminate orphaned sandboxes after deletion.
+The authenticated application delete path additionally stops and confirms the
+project's active runtime before deleting the project; if cleanup is pending, the
+delete is refused. Generation, credits and hosting do not depend on cleanup
+success.
+
+If Supabase is unavailable at the same time that a newly created E2B sandbox
+cannot be terminated, no database can durably accept its ID. The server attempts
+a service-role record-and-enqueue path for this race and reports/logs persistence
+failure; E2B's configured maximum lifetime remains the final provider-side bound.
 
 ## 8. Agent integration
 

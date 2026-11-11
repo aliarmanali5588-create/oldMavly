@@ -110,6 +110,8 @@ export const RUNTIME_SANDBOX_EVENTS = [
   "sandbox.expired",
   "sandbox.stopped",
   "sandbox.unavailable",
+  "sandbox.cleanup.pending",
+  "sandbox.cleanup.completed",
 ] as const;
 
 export type RuntimeSandboxEventName = (typeof RUNTIME_SANDBOX_EVENTS)[number];

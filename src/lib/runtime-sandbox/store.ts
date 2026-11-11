@@ -163,10 +163,12 @@ function isMissingFunction(error: { message?: string; code?: string } | null): b
 function mapRpcFailure(scope: string, error: { message?: string; code?: string }): RuntimeStoreFailure {
   const message = error.message ?? `${scope} failed`;
   if (isMissingFunction(error)) {
+    const cleanupMigration = scope.includes("runtime sandbox cleanup");
     return {
       ok: false,
-      error:
-        "Live runtime previews need database migration 34. Apply supabase/migrations/34_runtime_sandboxes.sql.",
+      error: cleanupMigration
+        ? "Reliable runtime cleanup needs supabase/migrations/58_runtime_sandbox_cleanup_reliability.sql."
+        : "Live runtime previews need database migration 34. Apply supabase/migrations/34_runtime_sandboxes.sql.",
       code: "MIGRATION_REQUIRED",
     };
   }
@@ -402,6 +404,135 @@ export async function expireRuntimeSandboxes(
   };
 }
 
+export interface RuntimeSandboxCleanupJob {
+  id: string;
+  sandboxId: string;
+  projectId: string;
+  runtimeSandboxId: string | null;
+  claimToken: string;
+}
+
+export async function enqueueRuntimeSandboxCleanup(
+  client: SupabaseClient,
+  runtimeSandboxId: string,
+): Promise<RuntimeStoreResult<{ id: string; sandboxId: string } | null>> {
+  const { data, error } = await client.rpc("enqueue_runtime_sandbox_cleanup", {
+    p_runtime_sandbox_id: runtimeSandboxId,
+  });
+  if (error) return mapRpcFailure("enqueue runtime sandbox cleanup", error);
+  if (data === null) return { ok: true, data: null };
+  const row = recordOf(data);
+  if (!row || typeof row.id !== "string" || typeof row.sandboxId !== "string") {
+    return {
+      ok: false,
+      error: "The runtime cleanup store returned an unexpected record.",
+      code: "UNKNOWN",
+    };
+  }
+  return { ok: true, data: { id: row.id, sandboxId: row.sandboxId } };
+}
+
+export async function recordRuntimeSandboxCleanup(
+  client: SupabaseClient,
+  input: {
+    runtimeSandboxId: string;
+    sandboxId: string;
+    projectId: string;
+    ownerUserId: string;
+    reason: "start_failed" | "owner_stop";
+  },
+): Promise<RuntimeStoreResult<{ id: string; sandboxId: string }>> {
+  const { data, error } = await client.rpc("record_runtime_sandbox_cleanup", {
+    p_runtime_sandbox_id: input.runtimeSandboxId,
+    p_sandbox_id: input.sandboxId,
+    p_project_id: input.projectId,
+    p_owner_user_id: input.ownerUserId,
+    p_reason: input.reason,
+  });
+  if (error) return mapRpcFailure("record runtime sandbox cleanup", error);
+  const row = recordOf(data);
+  if (!row || typeof row.id !== "string" || typeof row.sandboxId !== "string") {
+    return {
+      ok: false,
+      error: "The runtime cleanup store returned an unexpected record.",
+      code: "UNKNOWN",
+    };
+  }
+  return { ok: true, data: { id: row.id, sandboxId: row.sandboxId } };
+}
+
+export async function claimRuntimeSandboxCleanupJobs(
+  client: SupabaseClient,
+  limit = 5,
+): Promise<RuntimeStoreResult<RuntimeSandboxCleanupJob[]>> {
+  const { data, error } = await client.rpc("claim_runtime_sandbox_cleanup_jobs", {
+    p_limit: limit,
+  });
+  if (error) return mapRpcFailure("claim runtime sandbox cleanup jobs", error);
+  if (!Array.isArray(data)) {
+    return {
+      ok: false,
+      error: "The runtime cleanup store returned an unexpected job list.",
+      code: "UNKNOWN",
+    };
+  }
+
+  const jobs: RuntimeSandboxCleanupJob[] = [];
+  for (const entry of data) {
+    const row = recordOf(entry);
+    if (
+      !row ||
+      typeof row.id !== "string" ||
+      typeof row.sandboxId !== "string" ||
+      typeof row.projectId !== "string" ||
+      typeof row.claimToken !== "string"
+    ) {
+      continue;
+    }
+    jobs.push({
+      id: row.id,
+      sandboxId: row.sandboxId,
+      projectId: row.projectId,
+      runtimeSandboxId:
+        typeof row.runtimeSandboxId === "string" ? row.runtimeSandboxId : null,
+      claimToken: row.claimToken,
+    });
+  }
+  return { ok: true, data: jobs };
+}
+
+export async function retryRuntimeSandboxCleanupJob(
+  client: SupabaseClient,
+  id: string,
+  claimToken: string,
+  errorCode: string,
+): Promise<RuntimeStoreResult<boolean>> {
+  const { data, error } = await client.rpc("retry_runtime_sandbox_cleanup_job", {
+    p_id: id,
+    p_claim_token: claimToken,
+    p_error_code: errorCode,
+  });
+  if (error) return mapRpcFailure("retry runtime sandbox cleanup job", error);
+  return { ok: true, data: data === true };
+}
+
+export async function completeRuntimeSandboxCleanupJob(
+  client: SupabaseClient,
+  input: {
+    id: string;
+    claimToken?: string | null;
+    ownerUserId?: string | null;
+  },
+): Promise<RuntimeStoreResult<boolean>> {
+  const { data, error } = await client.rpc("complete_runtime_sandbox_cleanup_job", {
+    p_id: input.id,
+    p_claim_token: input.claimToken ?? null,
+    p_owner_user_id: input.ownerUserId ?? null,
+  });
+  if (error) return mapRpcFailure("complete runtime sandbox cleanup job", error);
+  return { ok: true, data: data === true };
+}
+
 /**
  * The interface the service depends on. Production builds it from one client;
  * tests supply an in-memory implementation so no Supabase or provider call is
@@ -414,6 +545,9 @@ export interface RuntimeSandboxStore {
   update(input: UpdateRuntimeSandboxInput): Promise<RuntimeStoreResult<RuntimeSandboxRecord>>;
   sync(input: SyncRuntimeSandboxInput): Promise<RuntimeStoreResult<RuntimeSandboxRecord>>;
   stop(projectId: string, id: string): Promise<RuntimeStoreResult<RuntimeSandboxRecord | null>>;
+  enqueueCleanup?(
+    runtimeSandboxId: string,
+  ): Promise<RuntimeStoreResult<{ id: string; sandboxId: string } | null>>;
 }
 
 export function createSupabaseRuntimeStore(client: SupabaseClient): RuntimeSandboxStore {
@@ -424,5 +558,6 @@ export function createSupabaseRuntimeStore(client: SupabaseClient): RuntimeSandb
     update: (input) => updateRuntimeSandbox(client, input),
     sync: (input) => syncRuntimeSandbox(client, input),
     stop: (projectId, id) => stopRuntimeSandbox(client, projectId, id),
+    enqueueCleanup: (id) => enqueueRuntimeSandboxCleanup(client, id),
   };
 }

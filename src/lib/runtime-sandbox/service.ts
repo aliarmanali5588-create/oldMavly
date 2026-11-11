@@ -70,10 +70,18 @@ function fileHashesFromDiagnostics(
   }
   return hashes;
 }
-import { createRuntimeSandboxProvider } from "./provider";
 import {
+  createRuntimeSandboxCleanupProvider,
+  createRuntimeSandboxProvider,
+} from "./provider";
+import {
+  claimRuntimeSandboxCleanupJobs,
+  completeRuntimeSandboxCleanupJob,
   createSupabaseRuntimeStore,
+  enqueueRuntimeSandboxCleanup,
   isRuntimeStoreFailure,
+  recordRuntimeSandboxCleanup,
+  retryRuntimeSandboxCleanupJob,
   type RuntimeSandboxStore,
   type RuntimeStoreResult,
 } from "./store";
@@ -108,6 +116,8 @@ export interface RuntimeServiceDeps {
   config?: RuntimeSandboxConfig;
   store?: RuntimeSandboxStore;
   provider?: RuntimeSandboxProvider | null;
+  cleanupClient?: SupabaseClient | null;
+  ownerUserId?: string | null;
   loader?: RuntimeFileLoader;
   probe?: ReadinessProbe;
   now?: () => number;
@@ -120,6 +130,7 @@ export type RuntimeFailureCode =
   | "RUNTIME_SANDBOX_UNSUPPORTED"
   | "RUNTIME_SANDBOX_BUSY"
   | "RUNTIME_SANDBOX_FAILED"
+  | "RUNTIME_CLEANUP_PENDING"
   | "MIGRATION_REQUIRED"
   | "FORBIDDEN";
 
@@ -214,7 +225,9 @@ function capabilityOf(input: {
   if (!isProjectInRuntimeCohort(input.projectId, input.config)) {
     return unavailable("project_not_enabled", "e2b");
   }
-  if (input.schemaVersion === null) return unavailable("migration_required", "e2b");
+  if (input.schemaVersion === null || input.schemaVersion < 58) {
+    return unavailable("migration_required", "e2b");
+  }
   return {
     available: true,
     reason: null,
@@ -230,6 +243,8 @@ interface ServiceContext {
   config: RuntimeSandboxConfig;
   store: RuntimeSandboxStore;
   provider: RuntimeSandboxProvider | null;
+  cleanupClient: SupabaseClient | null;
+  ownerUserId: string | null;
   loadFiles: RuntimeFileLoader;
   probe: ReadinessProbe;
   now: () => number;
@@ -251,6 +266,8 @@ async function contextFor(
     config,
     store: deps.store ?? createSupabaseRuntimeStore(input.client),
     provider,
+    cleanupClient: deps.cleanupClient ?? null,
+    ownerUserId: deps.ownerUserId ?? null,
     loadFiles: deps.loader ?? defaultFileLoader,
     probe: deps.probe ?? defaultProbe,
     now: deps.now ?? (() => Date.now()),
@@ -281,21 +298,36 @@ async function persistFailure(
     failureCode,
     failureReason: reason.slice(0, 300),
     logs: sanitizeTerminalOutput(logs),
-    diagnostics: { ...record.diagnostics, ...diagnostics, failedAt: new Date(ctx.now()).toISOString() },
+    diagnostics: {
+      ...record.diagnostics,
+      ...diagnostics,
+      ...(record.sandboxId ? { cleanupIncomplete: true } : {}),
+      failedAt: new Date(ctx.now()).toISOString(),
+    },
   });
 
-  /**
-   * Cleanup is bounded and never overwrites the outcome: a provider that will
-   * not delete the sandbox leaves a `cleanup_incomplete` diagnostic, and the
-   * expiry sweep is the fallback.
-   */
+  let cleanupJobId: string | null = null;
   if (record.sandboxId && ctx.provider) {
-    const killed = await ctx.provider.destroy(record.sandboxId);
-    if (!isRuntimeProviderOk(killed)) {
-      await ctx.store.update({
-        id: record.id,
-        diagnostics: { ...diagnostics, cleanupIncomplete: true },
+    const queued = await (ctx.store.enqueueCleanup
+      ? ctx.store.enqueueCleanup(record.id)
+      : enqueueRuntimeSandboxCleanup(ctx.client, record.id));
+    if (isRuntimeStoreFailure(queued)) {
+      console.warn("[runtime-sandbox] failed-start cleanup enqueue failed");
+    } else {
+      cleanupJobId = queued.data?.id ?? null;
+    }
+
+    const destroyed = await ctx.provider.destroy(record.sandboxId);
+    if (isRuntimeProviderOk(destroyed) && cleanupJobId && ctx.cleanupClient) {
+      const completed = await completeRuntimeSandboxCleanupJob(ctx.cleanupClient, {
+        id: cleanupJobId,
+        ownerUserId: ctx.ownerUserId,
       });
+      if (isRuntimeStoreFailure(completed) || !completed.data) {
+        console.warn("[runtime-sandbox] confirmed cleanup could not be finalized");
+      }
+    } else if (!isRuntimeProviderOk(destroyed)) {
+      console.warn("[runtime-sandbox] failed-start provider cleanup remains pending");
     }
   }
 
@@ -466,10 +498,23 @@ export async function getRuntimeSandboxStatus(input: {
         state: "expired",
         failureCode: record.failureCode ?? "EXPIRED",
         failureReason: record.failureReason ?? "The sandbox reached its lifetime limit.",
+        ...(record.sandboxId
+          ? {
+              diagnostics: {
+                ...record.diagnostics,
+                cleanupIncomplete: true,
+              },
+            }
+          : {}),
       });
       if (!isRuntimeStoreFailure(finalized)) record = finalized.data;
-      if (record.sandboxId && ctx.provider) {
-        await ctx.provider.destroy(record.sandboxId);
+      if (record.sandboxId) {
+        const queued = await (ctx.store.enqueueCleanup
+          ? ctx.store.enqueueCleanup(record.id)
+          : enqueueRuntimeSandboxCleanup(ctx.client, record.id));
+        if (isRuntimeStoreFailure(queued)) {
+          console.warn("[runtime-sandbox] expired sandbox cleanup enqueue failed");
+        }
       }
       emitRuntimeSandboxEvent("sandbox.expired", {
         projectId: ctx.projectId,
@@ -630,15 +675,13 @@ export async function startRuntimeSandbox(input: {
       );
     }
     // A stuck start is abandoned explicitly, never silently duplicated.
-    if (activeRecord.sandboxId) {
-      await ctx.provider.destroy(activeRecord.sandboxId);
-    }
-    await ctx.store.update({
-      id: activeRecord.id,
-      state: "failed",
-      failureCode: "STALE_START",
-      failureReason: "The previous sandbox start did not complete and was abandoned.",
-    });
+    await persistFailure(
+      ctx,
+      activeRecord,
+      "STALE_START",
+      "The previous sandbox start did not complete and was abandoned.",
+      "",
+    );
   }
 
   const begun = await ctx.store.begin({
@@ -720,7 +763,36 @@ export async function startRuntimeSandbox(input: {
     extendSeconds: 60,
   });
   if (isRuntimeStoreFailure(bridged)) {
-    await ctx.provider.destroy(record.sandboxId as string);
+    const cleanup = ctx.cleanupClient && ctx.ownerUserId
+      ? await recordRuntimeSandboxCleanup(ctx.cleanupClient, {
+          runtimeSandboxId: record.id,
+          sandboxId: record.sandboxId,
+          projectId: ctx.projectId,
+          ownerUserId: ctx.ownerUserId,
+          reason: "start_failed",
+        })
+      : null;
+    if (cleanup && isRuntimeStoreFailure(cleanup)) {
+      console.warn("[runtime-sandbox] could not persist cleanup after sandbox creation");
+    }
+    const destroyed = await ctx.provider.destroy(record.sandboxId);
+    if (
+      isRuntimeProviderOk(destroyed) &&
+      cleanup &&
+      cleanup.ok === true &&
+      ctx.cleanupClient &&
+      ctx.ownerUserId
+    ) {
+      const completed = await completeRuntimeSandboxCleanupJob(ctx.cleanupClient, {
+        id: cleanup.data.id,
+        ownerUserId: ctx.ownerUserId,
+      });
+      if (isRuntimeStoreFailure(completed) || !completed.data) {
+        console.warn("[runtime-sandbox] created sandbox cleanup remains pending");
+      }
+    } else if (!isRuntimeProviderOk(destroyed)) {
+      console.warn("[runtime-sandbox] created sandbox cleanup remains pending");
+    }
     return failure("RUNTIME_SANDBOX_FAILED", bridged.error, status);
   }
 
@@ -1198,12 +1270,16 @@ export async function syncRuntimeSandbox(input: {
 export async function stopRuntimeSandbox(input: {
   client: SupabaseClient;
   projectId: string;
+  ownerUserId?: string | null;
   deps?: RuntimeServiceDeps;
 }): Promise<RuntimeStartOutcome> {
   const ctx = await contextFor(input, input.deps ?? {});
   const latest = await ctx.store.latest(input.projectId);
   if (latest.ok === false) {
-    return failure("RUNTIME_SANDBOX_FAILED", latest.error);
+    return failure(
+      latest.code === "MIGRATION_REQUIRED" ? "MIGRATION_REQUIRED" : "RUNTIME_SANDBOX_FAILED",
+      latest.error,
+    );
   }
   const record = latest.data;
   if (!record) {
@@ -1215,7 +1291,7 @@ export async function stopRuntimeSandbox(input: {
       status: null,
     };
   }
-  if (!isActiveRuntimeState(record.state)) {
+  if (!isActiveRuntimeState(record.state) && !record.sandboxId) {
     return {
       ok: true,
       code: null,
@@ -1225,26 +1301,166 @@ export async function stopRuntimeSandbox(input: {
     };
   }
 
-  const stopping = await ctx.store.stop(input.projectId, record.id);
-  const current = stopping.ok === true && stopping.data ? stopping.data : record;
-
-  if (current.sandboxId && ctx.provider) {
-    const devPid = devPidOf(current);
-    if (devPid) {
-      await ctx.provider.killProcess(current.sandboxId, devPid);
-    }
-    await ctx.provider.destroy(current.sandboxId);
+  const prequeued = await (ctx.store.enqueueCleanup
+    ? ctx.store.enqueueCleanup(record.id)
+    : enqueueRuntimeSandboxCleanup(input.client, record.id));
+  if (isRuntimeStoreFailure(prequeued)) {
+    return failure(
+      prequeued.code === "MIGRATION_REQUIRED" ? "MIGRATION_REQUIRED" : "RUNTIME_CLEANUP_PENDING",
+      prequeued.code === "MIGRATION_REQUIRED"
+        ? prequeued.error
+        : "Sandbox termination could not be durably queued. The runtime was not marked stopped.",
+    );
   }
 
-  const finalized = await ctx.store.update({
-    id: current.id,
-    state: "stopped",
+  const stopping = await ctx.store.stop(input.projectId, record.id);
+  if (isRuntimeStoreFailure(stopping) || !stopping.data) {
+    return failure(
+      stopping.ok === false && stopping.code === "MIGRATION_REQUIRED"
+        ? "MIGRATION_REQUIRED"
+        : stopping.ok === false
+          ? "RUNTIME_SANDBOX_FAILED"
+          : "RUNTIME_CLEANUP_PENDING",
+      "The runtime stop could not be recorded. The project was not deleted.",
+    );
+  }
+  const current = stopping.data;
+
+  if (!current.sandboxId) {
+    return failure(
+      "RUNTIME_CLEANUP_PENDING",
+      "The runtime is still being created. Stop remains pending until provider cleanup is confirmed.",
+      {
+        capability: {
+          available: ctx.config.ready,
+          reason: ctx.config.ready ? null : "disabled",
+          message: ctx.config.ready ? null : runtimeProblemSummary(ctx.config),
+          provider: current.provider,
+          framework: current.framework,
+        },
+        support: { supported: true, reason: null, detail: null },
+        session: runtimeSessionView(current),
+        pending: true,
+      },
+    );
+  }
+
+  const queued = await (ctx.store.enqueueCleanup
+    ? ctx.store.enqueueCleanup(current.id)
+    : enqueueRuntimeSandboxCleanup(input.client, current.id));
+  if (isRuntimeStoreFailure(queued) || !queued.data) {
+    return failure(
+      "RUNTIME_CLEANUP_PENDING",
+      "Sandbox termination is not yet durably queued. The runtime remains available for retry.",
+      { capability: {
+        available: ctx.config.ready,
+        reason: ctx.config.ready ? null : "disabled",
+        message: ctx.config.ready ? null : runtimeProblemSummary(ctx.config),
+        provider: current.provider,
+        framework: current.framework,
+      }, support: { supported: true, reason: null, detail: null }, session: runtimeSessionView(current), pending: true },
+    );
+  }
+
+  const provider = ctx.provider ?? (await createRuntimeSandboxCleanupProvider(ctx.config));
+  if (!provider) {
+    return failure(
+      "RUNTIME_CLEANUP_PENDING",
+      "E2B termination could not be attempted because server-side cleanup credentials are unavailable. Cleanup is queued for retry.",
+      { capability: {
+        available: ctx.config.ready,
+        reason: ctx.config.ready ? null : "disabled",
+        message: ctx.config.ready ? null : runtimeProblemSummary(ctx.config),
+        provider: current.provider,
+        framework: current.framework,
+      }, support: { supported: true, reason: null, detail: null }, session: runtimeSessionView(current), pending: true },
+    );
+  }
+
+  const devPid = devPidOf(current);
+  if (devPid) await provider.killProcess(current.sandboxId, devPid);
+
+  const destroyed = await provider.destroy(current.sandboxId);
+  if (!isRuntimeProviderOk(destroyed)) {
+    emitRuntimeSandboxEvent("sandbox.cleanup.pending", {
+      projectId: ctx.projectId,
+      runtimeSandboxId: current.id,
+      status: "pending",
+      errorClass: destroyed.error.code,
+    });
+    return failure(
+      "RUNTIME_CLEANUP_PENDING",
+      "E2B did not confirm sandbox termination. Cleanup is queued for retry; the runtime was not marked stopped.",
+      {
+        capability: {
+          available: ctx.config.ready,
+          reason: ctx.config.ready ? null : "disabled",
+          message: ctx.config.ready ? null : runtimeProblemSummary(ctx.config),
+          provider: current.provider,
+          framework: current.framework,
+        },
+        support: { supported: true, reason: null, detail: null },
+        session: runtimeSessionView(current),
+        pending: true,
+      },
+    );
+  }
+
+  const ownerUserId = input.ownerUserId ?? ctx.ownerUserId;
+  if (!ctx.cleanupClient || !ownerUserId) {
+    return failure(
+      "RUNTIME_CLEANUP_PENDING",
+      "E2B confirmed termination, but Mavly could not finalize the durable cleanup record. The cleanup worker will reconcile it.",
+      {
+        capability: {
+          available: ctx.config.ready,
+          reason: ctx.config.ready ? null : "disabled",
+          message: ctx.config.ready ? null : runtimeProblemSummary(ctx.config),
+          provider: current.provider,
+          framework: current.framework,
+        },
+        support: { supported: true, reason: null, detail: null },
+        session: runtimeSessionView(current),
+        pending: true,
+      },
+    );
+  }
+
+  const completed = await completeRuntimeSandboxCleanupJob(ctx.cleanupClient, {
+    id: queued.data.id,
+    ownerUserId,
+  });
+  if (isRuntimeStoreFailure(completed) || !completed.data) {
+    return failure(
+      "RUNTIME_CLEANUP_PENDING",
+      "E2B confirmed termination, but Mavly could not finalize the durable cleanup record. The cleanup worker will reconcile it.",
+      {
+        capability: {
+          available: ctx.config.ready,
+          reason: ctx.config.ready ? null : "disabled",
+          message: ctx.config.ready ? null : runtimeProblemSummary(ctx.config),
+          provider: current.provider,
+          framework: current.framework,
+        },
+        support: { supported: true, reason: null, detail: null },
+        session: runtimeSessionView(current),
+        pending: true,
+      },
+    );
+  }
+
+  const finalizedRecord: RuntimeSandboxRecord = {
+    ...current,
+    state: current.state === "stopping" ? "stopped" : current.state,
     diagnostics: {
       ...current.diagnostics,
-      stoppedBy: "owner",
-      stoppedAt: new Date(ctx.now()).toISOString(),
+      cleanupIncomplete: false,
+      cleanupConfirmedAt: new Date(ctx.now()).toISOString(),
     },
-  });
+    updatedAt: new Date(ctx.now()).toISOString(),
+    lastActivityAt: new Date(ctx.now()).toISOString(),
+    stoppedAt: current.state === "stopping" ? new Date(ctx.now()).toISOString() : current.stoppedAt,
+  };
 
   emitRuntimeSandboxEvent("sandbox.stopped", {
     projectId: ctx.projectId,
@@ -1266,7 +1482,7 @@ export async function stopRuntimeSandbox(input: {
         framework: current.framework,
       },
       support: { supported: true, reason: null, detail: null },
-      session: runtimeSessionView(finalized.ok === true ? finalized.data : current),
+      session: runtimeSessionView(finalizedRecord),
       pending: false,
     },
   };
@@ -1384,23 +1600,19 @@ export async function sweepExpiredRuntimeSandboxes(input: {
   client: SupabaseClient;
   deps?: RuntimeServiceDeps;
   limit?: number;
-}): Promise<{ expired: number; destroyed: number; error: string | null }> {
+}): Promise<{ expired: number; attempted: number; destroyed: number; pending: number; error: string | null }> {
   const config = input.deps?.config ?? runtimeSandboxConfig();
   const provider =
     input.deps?.provider !== undefined
       ? input.deps.provider
-      : await createRuntimeSandboxProvider(config);
+      : await createRuntimeSandboxCleanupProvider(config);
 
   const { expireRuntimeSandboxes } = await import("./store");
   const expired = await expireRuntimeSandboxes(input.client, input.limit ?? 10);
   if (expired.ok === false) {
-    return { expired: 0, destroyed: 0, error: expired.error };
+    return { expired: 0, attempted: 0, destroyed: 0, pending: 0, error: expired.error };
   }
-  let destroyed = 0;
   for (const row of expired.data) {
-    if (!row.sandboxId || !provider) continue;
-    const killed = await provider.destroy(row.sandboxId);
-    if (isRuntimeProviderOk(killed)) destroyed += 1;
     emitRuntimeSandboxEvent("sandbox.expired", {
       projectId: row.projectId,
       runtimeSandboxId: row.id,
@@ -1408,7 +1620,77 @@ export async function sweepExpiredRuntimeSandboxes(input: {
       reason: "sweep",
     });
   }
-  return { expired: expired.data.length, destroyed, error: null };
+  if (!provider) {
+    return {
+      expired: expired.data.length,
+      attempted: 0,
+      destroyed: 0,
+      pending: 0,
+      error: "E2B cleanup credentials are unavailable.",
+    };
+  }
+
+  const claimed = await claimRuntimeSandboxCleanupJobs(input.client, input.limit ?? 5);
+  if (isRuntimeStoreFailure(claimed)) {
+    return {
+      expired: expired.data.length,
+      attempted: 0,
+      destroyed: 0,
+      pending: 0,
+      error: claimed.error,
+    };
+  }
+
+  let destroyed = 0;
+  let pending = 0;
+  let error: string | null = null;
+  for (const job of claimed.data) {
+    const result = await provider.destroy(job.sandboxId);
+    if (isRuntimeProviderOk(result)) {
+      const completed = await completeRuntimeSandboxCleanupJob(input.client, {
+        id: job.id,
+        claimToken: job.claimToken,
+      });
+      if (completed.ok === true && completed.data) {
+        destroyed += 1;
+        emitRuntimeSandboxEvent("sandbox.cleanup.completed", {
+          projectId: job.projectId,
+          runtimeSandboxId: job.runtimeSandboxId ?? undefined,
+          status: "completed",
+        });
+      } else {
+        pending += 1;
+        error ??= "A confirmed sandbox cleanup could not be finalized.";
+        console.warn("[runtime-sandbox] cleanup completion could not be recorded");
+      }
+      continue;
+    }
+
+    pending += 1;
+    const retried = await retryRuntimeSandboxCleanupJob(
+      input.client,
+      job.id,
+      job.claimToken,
+      result.error.code,
+    );
+    if (isRuntimeStoreFailure(retried) || !retried.data) {
+      error ??= "A failed sandbox cleanup could not be scheduled for retry.";
+      console.warn("[runtime-sandbox] cleanup retry scheduling failed");
+    }
+    emitRuntimeSandboxEvent("sandbox.cleanup.pending", {
+      projectId: job.projectId,
+      runtimeSandboxId: job.runtimeSandboxId ?? undefined,
+      status: "pending",
+      errorClass: result.error.code,
+    });
+  }
+  return {
+    expired: expired.data.length,
+    attempted: claimed.data.length,
+    destroyed,
+    pending,
+    error,
+  };
 }
 
 /** Read one project's stored runtime record for orchestration evidence. */
@@ -1422,4 +1704,3 @@ export async function readRuntimeSandboxRecord(
   if (isRuntimeStoreFailure(latest)) return null;
   return latest.data;
 }
-

@@ -59,6 +59,8 @@ export type VcaasErrorCode =
     | "RUNTIME_SANDBOX_BUSY"
     /** The isolated runtime failed install, start or readiness. */
     | "RUNTIME_SANDBOX_FAILED"
+    /** E2B termination is not confirmed; a durable cleanup retry is pending. */
+    | "RUNTIME_CLEANUP_PENDING"
     /** A required database migration is missing; nothing was attempted. */
     | "MIGRATION_REQUIRED"
     | "UNKNOWN";
@@ -222,6 +224,7 @@ const STATUS_FOR: Record<VcaasErrorCode, number> = {
     RUNTIME_SANDBOX_NOT_CONFIGURED: 503,
     RUNTIME_SANDBOX_UNSUPPORTED: 422,
     RUNTIME_SANDBOX_FAILED: 500,
+    RUNTIME_CLEANUP_PENDING: 502,
 };
 
 function classify(upstreamCode: string | undefined, httpStatus: number): VcaasErrorCode {

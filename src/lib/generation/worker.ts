@@ -303,15 +303,16 @@ export async function runGenerationWorkerOnce(
 }
 
 /**
- * Expire live-preview sandboxes, if the runtime is configured at all. A sweep
- * failure is never a generation failure, never affects a credit settlement and
- * never changes this tick's status.
+ * Persist/retry live-preview cleanup independently of the preview feature flag.
+ * A sweep failure is never a generation failure, never affects a credit
+ * settlement and never changes this tick's status.
  */
 async function sweepRuntimeSandboxesSafely(client: SupabaseClient): Promise<void> {
   try {
     const { runtimeSandboxConfig } = await import("@/lib/runtime-sandbox/config");
     const config = runtimeSandboxConfig();
-    if (!config.requested || !config.ready) return;
+    // Cleanup continues while preview creation is disabled. Without an E2B key
+    // the sweep still persists expired work and reports that it cannot destroy.
     const { sweepExpiredRuntimeSandboxes } = await import("@/lib/runtime-sandbox/service");
     const sweep = await sweepExpiredRuntimeSandboxes({ client, deps: { config }, limit: 5 });
     if (sweep.error) {
