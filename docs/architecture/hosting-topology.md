@@ -40,12 +40,14 @@ Mavly platform secret.
 |---|---|---|
 | Publish / republish / status / unpublish UI | Wired to the real handlers | `src/app/project/[projectId]/page.tsx`, `DeployControl.tsx` |
 | Publish / status / unpublish API | Provider-neutral dispatch; truthful `503 BACKEND_NOT_CONFIGURED` when nothing is configured | `src/lib/mavly/api.ts`, `src/lib/deployments/service.ts` |
-| Railway customer publish | **Wired** for the explicit `MAVLY_RAILWAY_PROJECTS` cohort | `src/lib/hosting/customer-hosting/service.ts` |
+| Railway customer publish | **Wired, not live-verified** for the explicit `MAVLY_RAILWAY_PROJECTS` cohort | `src/lib/hosting/customer-hosting/service.ts` |
+| Customer source profiles | **Implemented in source; provider behavior unverified** — Next App Router, Vite, Expo Web; generated Dockerfile/static server; rejects ambiguous or custom build configurations | `src/lib/hosting/customer-hosting/profile.ts` |
 | Private deployment source repository | **Wired** — `mavly-app-<hash>` created private in the owner's GitHub account, every publish a normal commit | `src/lib/integrations/github/service.ts` |
 | Immutable deployment | **Wired** — Railway deploys the exact commit SHA returned by GitHub | `deployServiceAtCommit` |
 | Cloudflare hostname | **Wired** — Railway-returned CNAME + `_railway-verify` TXT; DNS-only by default. Opt-in exact-host Worker route uses migration 59's trusted mapping | `src/lib/cloudflare/`, `infra/cloudflare/customer-router/` |
 | Readiness | **Wired** — `success` requires Railway deployment `SUCCESS`, all DNS records `VALID` and certificate `ISSUED` | `getRailwayDeploymentStatus` |
-| Customer runtime variables | **Implemented, opt-in** (`MAVLY_RAILWAY_RUNTIME_ENV_ENABLED`) — injects and verifies `NODE_ENV`/`PORT`/`MAVLY_APP_ORIGIN`; no secret read | `src/lib/hosting/customer-hosting/runtime-env*.ts` |
+| Customer runtime variables | **Implemented, opt-in** (`MAVLY_RAILWAY_RUNTIME_ENV_ENABLED`) — injects and verifies `NODE_ENV`/`PORT`/`MAVLY_APP_ORIGIN` | `src/lib/hosting/customer-hosting/runtime-env*.ts` |
+| Customer secret write-through | **Implemented in source, requires migration 60; not live-verified** — owner save request pushes to the current Railway service, stores metadata only, blocks deploy on unsynced production secrets | `src/lib/hosting/customer-hosting/secret-sync.ts`, `supabase/migrations/60_railway_secret_sync.sql` |
 | Railway PostgreSQL provisioning | **Not implemented** — image services have no volume; the template/volume path is unverified | `docs/migration/RAILWAY_POSTGRESQL_IMPLEMENTATION.md` |
 | Customer worker services | **Not implemented** — no generated-app worker contract exists | `docs/migration/RAILWAY_CUSTOMER_WORKERS.md` |
 | Customer-owned custom domains | Registration and TXT ownership verification implemented; **routing not implemented** until Cloudflare custom-hostname ingress is configured and an origin-preserving design is verified | `src/app/api/customer-domains/route.ts`, `docs/migration/RAILWAY_CUSTOMER_DOMAINS.md` |
@@ -66,7 +68,9 @@ POST …/deployments/deploy
   → push project_files as ONE commit  → GitHub returns commit sha
   → claim project_deployments row (provider = railway)
   → create Railway project + environment + service (repo, branch main)
-  → fixed build/start/health settings
+  → validate source and add the Mavly-owned Dockerfile/runtime helper
+  → clear generic build/start overrides and set health/restart policy
+  → verify every saved production secret has a synced metadata row
   → serviceInstanceDeployV2(commitSha)
   → customDomainAvailable + customDomainCreate
   → Cloudflare CNAME → Railway routing target
@@ -119,11 +123,14 @@ Railway service or the customer's source.
 
 - **Runtime configuration injection is partial and opt-in.** `NODE_ENV`, `PORT`
   and `MAVLY_APP_ORIGIN` can be injected and verified when
-  `MAVLY_RAILWAY_RUNTIME_ENV_ENABLED` is on. `DATABASE_URL`, the data-gateway
-  origin/project id/proof, and customer project secrets are **not** injected: a
-  generated app with a managed database is not end-to-end reachable on Railway.
-- **No external secret manager or env editor.** Per-service variables are not
-  managed through the Railway API.
+  `MAVLY_RAILWAY_RUNTIME_ENV_ENABLED` is on. Customer project secrets are
+  write-through from their authenticated save requests and are not read back.
+  `DATABASE_URL` and Railway PostgreSQL provisioning remain **unimplemented**;
+  generated apps that depend on the existing Mavly data gateway are not
+  end-to-end Railway database deployments.
+- **Secret write-through is not live-verified.** Apply migration 60, re-save
+  secrets after the Railway service exists, and verify rotation/removal in a
+  disposable Railway project before enabling it for customers.
 - **No automatic provider cleanup on project deletion.** Deleting a Mavly project
   does not delete its Railway project, its Railway service or its GitHub
   repository. That is deliberate (no destructive provider call from a request),

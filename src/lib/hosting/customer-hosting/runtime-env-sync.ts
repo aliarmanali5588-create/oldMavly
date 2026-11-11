@@ -2,9 +2,9 @@
  * Apply the planned runtime configuration to ONE Railway customer service.
  *
  * ⚠️ PROVIDER BOOLEAN IS NOT PROOF. `variableCollectionUpsert` returning true
- * only means Railway accepted the request; this module re-reads the service's
- * variable NAMES and reports success only when every planned name is present.
- * A partial sync is reported as a failure, never as configured.
+ * only means Railway accepted the request; this module compares every planned
+ * value with the service's stored values and reports success only on an exact
+ * match. A partial sync is reported as a failure, never as configured.
  *
  * ⚠️ VALUES NEVER LEAVE THIS MODULE. The upsert body carries them once; errors
  * name only the missing variable names and the provider failure code. Nothing is
@@ -14,15 +14,14 @@
 import type { RailwayConfig } from "@/lib/hosting/railway/config";
 import {
   RailwayError,
-  listServiceVariableNames,
   upsertServiceVariables,
+  verifyServiceVariables,
 } from "@/lib/hosting/railway/client";
-import { missingInjectedNames } from "./runtime-env";
 
 export type RuntimeEnvSyncResult =
   | {
       ok: true;
-      /** Names written by this call. Empty when everything was already present. */
+      /** Names written by this call. Empty when all values already matched. */
       injected: string[];
       /** Names the provider reported after the sync. */
       verified: string[];
@@ -62,45 +61,49 @@ export async function syncRailwayRuntimeEnvironment(
   const planned = Object.keys(input.variables).sort();
   if (planned.length === 0) return { ok: true, injected: [], verified: [] };
 
-  let present: string[];
+  let unverified: string[];
   try {
-    present = await listServiceVariableNames(config, input);
+    unverified = await verifyServiceVariables(config, input);
   } catch (error) {
     return providerFailure(error);
   }
 
-  const missing = planned.filter((name) => !present.includes(name));
   const injected: string[] = [];
 
-  if (missing.length > 0) {
+  if (unverified.length > 0) {
     const subset: Record<string, string> = {};
-    for (const name of missing) subset[name] = input.variables[name];
+    for (const name of unverified) subset[name] = input.variables[name];
 
     try {
       const accepted = await upsertServiceVariables(config, { ...input, variables: subset });
       if (!accepted) {
-        return { ok: false, reason: "provider_rejected", failureCode: "rejected", missing };
+        return {
+          ok: false,
+          reason: "provider_rejected",
+          failureCode: "rejected",
+          missing: unverified,
+        };
       }
     } catch (error) {
       return providerFailure(error);
     }
-    injected.push(...missing);
+    injected.push(...unverified);
   }
 
   /**
    * Verification is a separate read. It also catches a provider that accepted the
-   * request but stored nothing (for example a service/environment mismatch).
+   * request or retained a different value (for example a service/environment
+   * mismatch or a rotation that was not applied).
    */
-  let after: string[];
+  let remainingUnverified: string[];
   try {
-    after = await listServiceVariableNames(config, input);
+    remainingUnverified = await verifyServiceVariables(config, input);
   } catch (error) {
     return providerFailure(error);
   }
 
-  const stillMissing = missingInjectedNames(planned, after);
-  if (stillMissing.length > 0) {
-    return { ok: false, reason: "not_verified", missing: stillMissing };
+  if (remainingUnverified.length > 0) {
+    return { ok: false, reason: "not_verified", missing: remainingUnverified };
   }
 
   return { ok: true, injected, verified: planned };

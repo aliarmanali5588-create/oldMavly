@@ -211,6 +211,14 @@ source repository and commit SHA, the custom-domain/DNS/certificate state and th
 it also drops the legacy `vercel_project_name` NOT NULL so a Railway row can exist
 without pretending to be a Vercel project. It stores no credential and no customer
 data. Without it, a Railway publish fails to persist and is never reported as live.
+Apply `60_railway_secret_sync.sql` after 59 before syncing project secrets to
+Railway customer services. It adds owner-readable metadata only and an
+owner-checked sync-state RPC; secret values and ciphertext are never stored in
+the new table. The value fingerprint is HMAC-SHA-256 keyed by the existing
+project-secret encryption key and scoped to project, name and environment. With
+existing production secrets, Railway publishing fails closed until each is
+re-saved and provider presence is confirmed by exact value comparison. This
+does not provision Railway PostgreSQL or customer worker services.
 Project-secret encryption also
 requires the server-only `MAVLY_PROJECT_SECRETS_ENCRYPTION_KEY` (32 random bytes,
 base64-encoded); without it create/update fail closed. `npm test` covers the pure
@@ -905,6 +913,8 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `src/lib/customer-routing/` | Server-only route proof/config and caller-scoped RPC wrappers for migration 59. |
 | `src/app/api/customer-domains/route.ts` | Authenticated custom-domain registration, TXT ownership verification and owner-safe removal; it does not claim custom-host ingress readiness. |
 | `src/lib/hosting/customer-hosting/service.ts` | Railway customer publish/status/unpublish/rollback: private GitHub source → immutable commit → Railway service → Cloudflare hostname, with readiness from provider DNS and certificate state. |
+| `src/lib/hosting/customer-hosting/profile.ts` | Bounded Next.js App Router, Vite and Expo Web source-profile selection plus Mavly-owned Dockerfile/static SPA runtime generation; rejects ambiguous build configurations. |
+| `src/lib/hosting/customer-hosting/secret-sync.ts`, `supabase/migrations/60_railway_secret_sync.sql` | Save-time write-through of project secrets to the owned Railway service, keyed metadata-only fingerprints, service-bound deploy readiness and migration preflight. |
 | `src/lib/hosting/customer-hosting/naming.ts` | Pure server-derived repository, service and hostname names; no browser-supplied name is accepted. |
 | `src/lib/integrations/github/service.ts` | `ensureDeploymentRepositorySource`: creates the private per-project repository once, commits the project source, and returns GitHub's exact commit SHA. |
 | `supabase/migrations/56_customer_railway_hosting.sql` | Additive Railway/source/domain metadata on `project_deployments` and the `railway` provider value. |

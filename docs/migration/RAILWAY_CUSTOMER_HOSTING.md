@@ -11,7 +11,7 @@ exist yet. The authoritative implementation map is
 |---|---|
 | Mavly frontend, dashboard, admin, platform APIs | **Vercel** |
 | Customer frontend, backend/API, workers, scheduled jobs | **Railway** |
-| Customer PostgreSQL | **Railway PostgreSQL** (target; Neon is still wired) |
+| Customer PostgreSQL | Railway PostgreSQL is the target; provisioning and data-plane support are not implemented; legacy managed databases remain Neon |
 | Customer domains and DNS | **Cloudflare → Railway custom domain** |
 | Mavly platform data, auth, queue | **Supabase** |
 | Mavly generation worker execution | **Railway** |
@@ -25,14 +25,16 @@ Mavly platform credential.
 |---|---|---|
 | Create Railway project/environment/service from the owner's private repo | Yes | `src/lib/hosting/customer-hosting/service.ts`, `src/lib/hosting/railway/client.ts` |
 | Immutable deploy of an exact commit SHA | Yes | `deployServiceAtCommit` |
-| Fixed build/start/health settings | Yes | `updateServiceInstance` |
+| Validated build/runtime profile generation | Partial; source profile and Dockerfile generated | `src/lib/hosting/customer-hosting/profile.ts` |
+| Fixed build/start/health settings | Partial; Railway command-clearing behavior requires provider acceptance | `updateServiceInstance` |
 | Attach `<project>.mavly.xyz` custom domain | Yes | `createCustomDomain` |
 | Cloudflare routing CNAME + `_railway-verify` TXT | Yes | `src/lib/cloudflare/dns.ts` |
 | Readiness requires deployment SUCCESS + every DNS record VALID + certificate ISSUED | Yes | `getCustomDomainStatus` |
 | Rollback to the stored previous deployment | Yes | `rollbackDeployment` |
 | Unpublish removes hostname + Mavly-owned DNS only | Yes | `service.ts` / `dns.ts` |
 | Publish admission limit and per-owner authorization | Yes | `src/lib/hosting/publish-limits.ts`, RLS |
-| **Per-service runtime env injection through the Railway API** | **No** | — |
+| **Mavly-owned runtime values** | **Opt-in** (`MAVLY_RAILWAY_RUNTIME_ENV_ENABLED`) | `runtime-env*.ts` |
+| **Saved customer secrets** | **Write-through implemented; migration 60 required; not live-verified** | `customer-hosting/secret-sync.ts` |
 | **Customer-supplied custom domain** | **No** | — |
 | **Railway PostgreSQL provisioning** | **No** | — |
 | **Customer worker service lifecycle** | **No** | — |
@@ -42,6 +44,22 @@ Mavly platform credential.
 The absent rows are not "in progress"; they are unimplemented. Nothing in the UI
 may claim them.
 
+## Validated runtime profiles
+
+Before any GitHub repository write, the server inspects persisted source and
+accepts only Next.js App Router, Vite, or Expo Web projects with their required
+manifest and entry files. Mavly commits a generated Dockerfile using fixed
+executable paths rather than customer `build`/`start` scripts and disables
+package installation lifecycle scripts. Vite/Expo bundles use a Mavly-owned
+static server with path/realpath containment, GET/HEAD-only handling, and SPA
+fallback. Custom Docker/Railway configuration, workspaces, ambiguous profiles,
+and conflicting reserved generated files fail before source publication.
+
+This is not provider acceptance: command override clearing, Dockerfile selection,
+build logs, runtime readiness, and Node image behavior must be confirmed on an
+isolated Railway test project. The current status API still does not perform an
+independent HTTP health probe.
+
 ## Service architecture per generated app
 
 Do not create services that the application cannot use. Mavly's generated
@@ -50,14 +68,20 @@ generated long-running worker runtime. The rule is therefore:
 
 1. **Default:** one Railway project, one service, one replica. A static site or a
    single Next.js app does not need a separate API service.
+   A validated Next.js App Router deployment runs its authored route handlers in
+   that same Railway service. Vite and Expo Web profiles are static-only; their
+   SPA fallback is not a backend and does not create an API service.
 2. **Only if the persisted source actually contains a separate server process**
    (its own start command and health route) may a second service be created.
-   Never infer one from the prompt.
+   This is a future capability: the current publisher rejects custom runtime
+   commands and does not provision separate API services.
 3. **Worker service:** only when the project includes a worker entrypoint and its
    own queue configuration. Mavly's `project_runs` queue is **not** a customer
    queue and must never be shared.
 4. **Database:** one Railway PostgreSQL database per customer project, never
-   shared, when the Railway provider lands.
+   shared, when the Railway provider lands. Today the publisher does not create
+   PostgreSQL or inject a `DATABASE_URL`; existing Neon-backed projects remain
+   on the legacy Mavly data gateway until a separately reviewed migration exists.
 
 Service names, hostnames and repository names are server-derived from the owned
 project id (`src/lib/hosting/customer-hosting/naming.ts`); a browser supplies
@@ -71,9 +95,9 @@ Each customer service may receive **only** its own values:
 |---|---|---|
 | `PORT` | Mavly, fixed | Provider-assigned port; the app must listen on it |
 | `NODE_ENV` | Fixed `production` | |
-| `DATABASE_URL` | That project's Railway PostgreSQL | Encrypted at rest in Mavly; never returned to a browser |
+| `DATABASE_URL` | Not currently provisioned | Railway PostgreSQL provisioning and safe delivery are not implemented |
 | `MAVLY_APP_ORIGIN` | Derived hostname | The customer app's own origin |
-| Customer app secrets | `project_secrets` | Write-only, decrypted only for injection |
+| Customer app secrets | `project_secrets` | Write-only; plaintext reaches Railway only in the authenticated save request |
 | Customer queue config | Per project | Only if the app has its own worker |
 
 **Denylist, enforced in review:** `RAILWAY_API_TOKEN`, `RAILWAY_WORKSPACE_ID`,
@@ -81,11 +105,17 @@ Each customer service may receive **only** its own values:
 `CRON_SECRET`, `NEON_API_KEY`, any `MAVLY_*` control-plane flag, and any other
 project's secret.
 
-Injection is not implemented. Adding it requires: a Railway
-`variableCollectionUpsert` call with a **service-scoped** token or the workspace
-token, an allowlist enforced in code, a write-only path from encrypted storage,
-and an audit record that stores variable **names** only. That work must not ship
-without a live smoke test.
+Saved production/both project secrets are pushed to the owned Railway service
+only during the authenticated save request; values are never read back. Rename
+and deletion attempt provider revocation. Migration 60 stores metadata only
+(name, environment, sync status, a keyed fingerprint, and a bounded error code); deployment is
+blocked while a saved production secret is not marked synced. Secrets saved
+before a Railway service exists must be re-saved afterward. The sync path
+compares the provider's current value in memory and returns only a mismatch
+classification; secret values are never returned or logged. Development secrets
+are not sent to production. This path is not live-verified and does not provide
+Railway PostgreSQL `DATABASE_URL`, because database provisioning is not
+implemented.
 
 ## Customer worker lifecycle (target design, unimplemented)
 
@@ -111,10 +141,12 @@ POST …/deployments/deploy
   → session + ownership (RLS)
   → Railway cohort check (explicit ids; '*' refused)
   → GitHub App user token
-  → ensure private repo + commit project_files → GitHub commit SHA
+  → validate persisted source profile before creating a repository
+  → ensure private repo + commit project_files + generated Dockerfile → GitHub SHA
   → claim project_deployments (provider = railway)
   → create/reuse project + environment + service
-  → fixed build/start/health settings
+  → clear generic command overrides; set health/restart policy
+  → verify every saved production secret is synced (if any)
   → deploy the exact commit
   → attach custom domain + Cloudflare CNAME/TXT
   → row = building, url = null
@@ -167,3 +199,25 @@ No live Railway, Cloudflare or GitHub call was made from this repository, no
 customer was migrated, and no generated app was built end-to-end. TypeScript,
 lint, tests and build are human-run per `AGENTS.md` and were not executed while
 producing this page.
+
+## Human-run verification
+
+```bash
+node --import ./tests/register.mjs --test tests/customer-railway-profile.test.ts
+node --import ./tests/register.mjs --test tests/railway-secret-sync-migration.test.ts
+node --import ./tests/register.mjs --test tests/railway-client.test.ts
+npx tsc --noEmit
+npm run lint
+npm run build
+```
+
+Run provider acceptance only in a staging Railway workspace and a
+non-production Cloudflare zone. Do not add a production project to a cohort or
+modify production DNS for the test. Verify that Railway clears the existing
+command overrides, selects the committed Dockerfile, serves the expected build,
+and that a removed/rotated project secret is not present at runtime. Exercise
+each profile separately: a Next.js route handler must return its expected
+response from the Railway service, while Vite/Expo must serve a deep-link
+refresh and static assets without claiming API support. Apply migration 60 only
+to the test database before testing secret sync. Do not use a customer database
+or production project as a test target.

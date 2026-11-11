@@ -37,8 +37,11 @@ on redeploy. That is unacceptable, so no provisioning code was written.
    - Validate the URL: `postgresql://`, host, database, user, password.
    - Wait for readiness by connecting, not by a deployment status alone.
 2. **Registry**
-   - Migration 59: allow `provider = 'railway'`, add a provider-neutral resource
-     id and provider region, and keep every historical Neon row readable.
+   - Add a new additive migration after the current latest migration (60): allow
+     `provider = 'railway'`, add a provider-neutral resource id and provider
+     region, and keep every historical Neon row readable. Migration 59 is the
+     customer-host-routing migration and migration 60 is Railway secret-sync
+     metadata; neither changes the managed-database provider.
    - New owner/service RPCs that accept a provider; do **not** reinterpret an
      existing `neon_project_id` row as Railway.
    - A durable migration-state row per project (state, backup reference, source

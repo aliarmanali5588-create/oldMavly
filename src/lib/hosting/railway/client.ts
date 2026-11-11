@@ -337,6 +337,39 @@ export async function listServiceVariableNames(
 }
 
 /**
+ * Compare the exact provider values without returning or logging them.
+ *
+ * Railway's variables query includes plaintext values; only names that failed
+ * comparison leave this function. Callers must never persist the response body.
+ */
+export async function verifyServiceVariables(
+  config: RailwayConfig,
+  input: {
+    projectId: string;
+    environmentId: string;
+    serviceId: string;
+    variables: Record<string, string>;
+  },
+): Promise<string[]> {
+  const data = await post<{ variables: Record<string, string> | null }>(
+    config,
+    `query variables($projectId: String!, $environmentId: String!, $serviceId: String) {
+      variables(projectId: $projectId, environmentId: $environmentId, serviceId: $serviceId)
+    }`,
+    {
+      projectId: input.projectId,
+      environmentId: input.environmentId,
+      serviceId: input.serviceId,
+    },
+  );
+  const actual = data.variables ?? {};
+  return Object.entries(input.variables)
+    .filter(([name, expected]) => actual[name] !== expected)
+    .map(([name]) => name)
+    .sort();
+}
+
+/**
  * Create or update a set of service variables.
  *
  * `replace` is never sent: merging is the safe default, so a configuration sync

@@ -15,7 +15,7 @@ No value is recorded here. A secret is named, never printed.
 | **Railway control plane** | Mavly server → Railway API | Control-plane credential, server-only |
 | **Railway customer runtime** | One customer's frontend/backend/API/worker service | Never receives a Mavly platform secret |
 | **Cloudflare** | DNS, wildcard tenant hosts, custom domains | Zone-scoped DNS token |
-| **Neon (legacy)** | One database per customer application created before the migration | Org-scoped provisioning key. Railway PostgreSQL is the approved target but is not implemented yet |
+| **Neon (legacy)** | Managed customer databases | Org-scoped provisioning key. Railway PostgreSQL provisioning is not implemented |
 | **Supabase** | Auth, platform Postgres, RLS, storage, migrations | Platform data only |
 
 ---
@@ -146,8 +146,9 @@ or `OPENROUTER_API_KEY`.
 |---|---|---|
 | `PORT` | Port the customer process listens on | no |
 | `NODE_ENV` | `production` | no |
-| `DATABASE_URL` | That customer's own PostgreSQL connection string (Railway PostgreSQL is the approved target; pre-migration rows may still be Neon) | **yes** |
+| `DATABASE_URL` | Not currently provisioned/injected for Railway customer services; managed generated-app data still uses the Mavly gateway to Neon | **not currently available** |
 | `MAVLY_APP_ORIGIN` | Public origin of the customer's own app | no |
+| Customer `project_secrets` | Save-time write-through to the current Railway service after migration 60 | **yes** |
 
 Customer worker queues and credentials are per customer. Mavly's `project_runs`
 queue is not a customer queue, and the platform Supabase service-role key is
@@ -164,8 +165,10 @@ never injected into a customer service.
 | `SUPABASE_SERVICE_ROLE_KEY` | Queue/credit/verification mutations | Vercel server + worker only |
 | `MAVLY_MANAGED_BACKENDS_RPC_SECRET` | Server-only proof for the data gateway RPCs | Vercel server |
 
-Migrations are applied in numeric order; see the list in `AGENTS.md`. There is no
-customer application schema in Mavly's Supabase project.
+Migrations are applied in numeric order; see the list in `AGENTS.md`.
+Migration 60 stores Railway secret-sync metadata only; it does not provision a
+Railway database or add a customer application schema to Mavly's Supabase
+project.
 
 ---
 

@@ -1,7 +1,10 @@
 # Customer database migration report — Neon → Railway PostgreSQL
 
 **Status: NOT STARTED. No customer database was migrated, inventoried or
-touched.** Neon remains the only wired customer-database provider.
+touched.** Neon remains the only wired customer-database provider. The current
+Railway infrastructure source work adds validated web runtime profiles and
+write-through secret metadata (migration 60), but does not provision Railway
+PostgreSQL or change the managed-backend provider.
 
 This is a data-migration procedure plus an honest status page. It is not a claim
 that Railway PostgreSQL provisioning exists.
@@ -21,6 +24,16 @@ that Railway PostgreSQL provisioning exists.
 3. **No verification is permitted to this agent.** `AGENTS.md` forbids running
    tests, builds, typecheck, or live checks, so a provider rewrite could not be
    validated here.
+4. **The existing generated-app data plane is Mavly-hosted.** The current data
+   API runs on the Mavly platform and resolves a managed database through
+   `data_gateway_context`. A Railway-private hostname is not reachable from the
+   Vercel platform runtime. Making a Railway database reachable from that data
+   plane would require either a deliberate, security-reviewed public database
+   ingress design or moving the generated-app data API into each customer's
+   Railway app. Neither architecture is implemented here.
+5. **Customer source has no Railway PostgreSQL contract.** The validated
+   Next/Vite/Expo build profile does not provision a database, apply schemas, or
+   rewrite generated applications to use a direct PostgreSQL connection.
 
 ## What a correct provider change requires (not done)
 
@@ -38,17 +51,23 @@ migration:
    - validates it is a `postgresql://` URL with `sslmode=require` before storing;
    - is idempotent by server-derived project name and never blindly retries an
      ambiguous create.
-3. **Config + store.** Provider selection in `config.ts`; provider-neutral RPC
-   parameters in a new migration (keep existing RPC signatures working).
-4. **Encryption unchanged.** The URI stays AES-256-GCM ciphertext bound to
-   `(user, project, registry)`. No customer reads it; the gateway never receives
-   a credential.
-5. **Error codes.** Report `MANAGED_BACKEND_*` (provider-neutral) rather than
+3. **Data-plane decision first.** Choose how Railway-hosted apps reach their
+   database without exposing a control-plane credential or assuming that Vercel
+   can resolve a Railway private hostname. Document auth, tenant scoping,
+   pooling, SSL, rate limits and connection limits before implementing it.
+4. **Config + store.** Provider selection in `config.ts`; provider-neutral RPC
+   parameters in a new additive migration (keep existing RPC signatures and
+   Neon rows working).
+5. **Encryption unchanged.** The URI stays AES-256-GCM ciphertext bound to
+   `(user, project, registry)`. No customer reads it; only the selected runtime
+   path may receive it.
+6. **Error codes.** Report `MANAGED_BACKEND_*` (provider-neutral) rather than
    `NEON_*` for a Railway resource; keep the Neon codes for existing rows.
-6. **Verification.** Provision one test project, apply the compiled schema, read
-   the schema back, connect, and run the data API — with a live test.
+7. **Verification.** Provision one test project, attach durable storage, apply
+   the compiled schema, read the schema back, connect, and run the data API —
+   with a live test.
 
-Until all six exist and pass, **new customer databases must not be described as
+Until all seven exist and pass, **new customer databases must not be described as
 Railway-hosted.**
 
 ## Per-database preflight
@@ -137,4 +156,6 @@ deployment, start the service, verify health. The Railway database is retained
 
 No database was enumerated, dumped, restored or compared. No Railway PostgreSQL
 instance exists. The provider change described above is **not implemented**, and
-`MAVLY_MANAGED_BACKENDS_ENABLED` still means Neon.
+`MAVLY_MANAGED_BACKENDS_ENABLED` still means Neon. The secret-sync migration is
+not a database-provider migration and must not be interpreted as a Railway
+PostgreSQL rollout.

@@ -463,6 +463,7 @@ export async function ensureDeploymentRepositorySource(
     userId: string;
     projectId: string;
     commitMessage: string;
+    additionalFiles?: readonly { path: string; content: string }[];
   },
   config: GithubIntegrationConfig,
 ): Promise<GithubServiceResult<DeploymentRepositorySource>> {
@@ -474,6 +475,32 @@ export async function ensureDeploymentRepositorySource(
   const viewer = await getViewer(token.data);
   if (isGithubFailure(viewer)) return { ok: false, code: viewer.code };
   const owner = viewer.data.login;
+
+  const files = await listFiles(input.projectId);
+  if (isStoreFailure(files)) return { ok: false, code: "store_unavailable" };
+
+  const projectFiles = files.data.map((file) => ({ path: file.path, content: file.content }));
+  const projectPaths = new Set(projectFiles.map((file) => file.path));
+  if (input.additionalFiles?.some((file) => projectPaths.has(file.path))) {
+    return { ok: false, code: "github_policy_blocked" };
+  }
+  const policy = applyFilePolicy(
+    [...projectFiles, ...(input.additionalFiles ?? [])],
+  );
+  if (
+    policy.excluded.some((file) => file.reason === TOO_MANY_FILES_REASON) ||
+    input.additionalFiles?.some(
+      (file) => !policy.included.some((included) => included.path === file.path),
+    )
+  ) {
+    return {
+      ok: false,
+      code: policy.excluded.some((file) => file.reason === TOO_MANY_FILES_REASON)
+        ? "github_too_many_files"
+        : "github_policy_blocked",
+    };
+  }
+  if (policy.included.length === 0) return { ok: false, code: "github_failed" };
 
   const repo = deploymentRepositoryName(input.projectId);
   let empty = false;
@@ -499,17 +526,6 @@ export async function ensureDeploymentRepositorySource(
   } else {
     empty = state.data.empty;
   }
-
-  const files = await listFiles(input.projectId);
-  if (isStoreFailure(files)) return { ok: false, code: "store_unavailable" };
-
-  const policy = applyFilePolicy(
-    files.data.map((file) => ({ path: file.path, content: file.content })),
-  );
-  if (policy.excluded.some((file) => file.reason === TOO_MANY_FILES_REASON)) {
-    return { ok: false, code: "github_too_many_files" };
-  }
-  if (policy.included.length === 0) return { ok: false, code: "github_failed" };
 
   /**
    * Mirror the repository: paths Mavly pushed in an earlier commit and no longer

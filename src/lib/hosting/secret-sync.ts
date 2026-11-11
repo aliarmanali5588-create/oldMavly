@@ -49,6 +49,10 @@ import {
   upsertVercelEnv,
   vercelProjectName,
 } from "@/lib/vercel/provider";
+import {
+  syncRailwayProjectSecretRemoved,
+  syncRailwayProjectSecretSaved,
+} from "@/lib/hosting/customer-hosting/secret-sync";
 
 export interface SecretSavedInput {
   projectId: string;
@@ -154,6 +158,7 @@ async function removeProviderValue(
 /** Called AFTER a secret was persisted. Never throws. */
 export async function syncProjectSecretSaved(input: SecretSavedInput): Promise<void> {
   try {
+    await syncRailwayProjectSecretSaved(input);
     if (!shouldSyncSecretToHosting(input.projectId)) return;
     const hosting = readFullstackHostingConfig();
     if (hosting.ok === false) return;
@@ -323,6 +328,7 @@ export async function syncProjectSecretSaved(input: SecretSavedInput): Promise<v
 /** Called AFTER a secret row was deleted. Never throws. */
 export async function syncProjectSecretRemoved(input: SecretRemovedInput): Promise<void> {
   try {
+    await syncRailwayProjectSecretRemoved(input);
     if (!shouldSyncSecretToHosting(input.projectId)) return;
     const hosting = readFullstackHostingConfig();
     if (hosting.ok === false) return;

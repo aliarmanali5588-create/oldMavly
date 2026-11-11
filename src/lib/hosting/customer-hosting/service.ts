@@ -65,8 +65,13 @@ import {
   updateDeploymentRow,
   type DeploymentRow,
 } from "@/lib/deployments/store";
-import { getProject, isStoreFailure } from "@/lib/mavly/store";
+import { getProject, isStoreFailure, listFiles } from "@/lib/mavly/store";
 import { customerHostname, railwayServiceName } from "./naming";
+import { planCustomerRuntime } from "./profile";
+import {
+  checkRailwayProjectSecrets,
+  preflightRailwaySecretSync,
+} from "./secret-sync";
 import {
   isRuntimeEnvPlanFailure,
   planRuntimeEnvironment,
@@ -208,6 +213,29 @@ export async function publishRailwayProject(
     return failure(403, "FORBIDDEN", "Project not found.");
   }
 
+  const projectFiles = await listFiles(projectId);
+  if (isStoreFailure(projectFiles)) {
+    return failure(500, "UNKNOWN", "Could not read the project source.");
+  }
+  const runtime = planCustomerRuntime(
+    projectFiles.data.map((file) => ({ path: file.path, content: file.content })),
+  );
+  if (runtime.ok === false) {
+    return failure(422, runtime.code, runtime.error);
+  }
+  const secretPreflight = await preflightRailwaySecretSync({ projectId, userId });
+  if (secretPreflight.ok === false) {
+    return failure(
+      503,
+      secretPreflight.reason === "migration_required"
+        ? "RAILWAY_SECRET_SCHEMA_REQUIRED"
+        : "RAILWAY_SECRET_SYNC_UNAVAILABLE",
+      secretPreflight.reason === "migration_required"
+        ? "Apply the Railway secret-sync migration before deploying a project with saved production secrets."
+        : "Project secret storage could not be verified.",
+    );
+  }
+
   const cloudflare = readCloudflareConfig();
   if (!cloudflare.enabled || cloudflare.problem !== null) {
     return failure(
@@ -251,6 +279,7 @@ export async function publishRailwayProject(
       userId,
       projectId,
       commitMessage: `Mavly deploy ${new Date().toISOString()}`,
+      additionalFiles: runtime.files,
     },
     github.config,
   );
@@ -321,19 +350,36 @@ export async function publishRailwayProject(
       });
       railwayServiceId = service.id;
 
-      /**
-       * Railway builds a Next.js project from the repository. The start command
-       * and health path are fixed here, not taken from generated scripts.
-       */
-      await updateServiceInstance(railway, {
-        serviceId: railwayServiceId,
-        environmentId: railwayEnvironmentId,
-        buildCommand: "npm run build",
-        startCommand: "npm run start",
-        healthcheckPath: "/",
-        restartPolicyType: "ON_FAILURE",
-        numReplicas: 1,
-      });
+    }
+
+    /**
+     * The committed, Mavly-generated Dockerfile owns dependency installation,
+     * build and startup. Clear Railway's old command overrides so a prior
+     * generic `npm run start` setting cannot bypass the validated profile.
+     */
+    const configured = await updateServiceInstance(railway, {
+      serviceId: railwayServiceId,
+      environmentId: railwayEnvironmentId,
+      buildCommand: "",
+      startCommand: "",
+      healthcheckPath: "/",
+      restartPolicyType: "ON_FAILURE",
+      numReplicas: 1,
+    });
+    if (!configured) {
+      throw new Error("Railway did not accept the validated customer runtime configuration.");
+    }
+
+    const savedTarget = await updateDeploymentRow(projectId, {
+      railway_project_id: railwayProjectId,
+      railway_service_id: railwayServiceId,
+      railway_environment_id: railwayEnvironmentId,
+      source_repository: source.data.fullName,
+      source_branch: source.data.branch,
+      source_commit_sha: source.data.commitSha,
+    });
+    if (isDeploymentStoreFailure(savedTarget)) {
+      throw new Error("Railway resource identifiers could not be saved.");
     }
 
     /**
@@ -366,6 +412,27 @@ export async function publishRailwayProject(
             : "Railway rejected the customer runtime configuration.",
         );
       }
+    }
+
+    const secretState = await checkRailwayProjectSecrets({
+      projectId,
+      userId,
+      railwayServiceId,
+    });
+    if (secretState.ok === false) {
+      const code =
+        secretState.reason === "migration_required"
+          ? "RAILWAY_SECRET_SCHEMA_REQUIRED"
+          : secretState.reason === "unsynced"
+            ? "RAILWAY_SECRETS_UNSYNCED"
+            : "RAILWAY_SECRET_SYNC_UNAVAILABLE";
+      const message =
+        secretState.reason === "migration_required"
+          ? "Apply the Railway secret-sync migration before deploying a project with saved secrets."
+          : secretState.reason === "unsynced"
+            ? "Re-save every production project secret after the Railway service is created."
+            : "Project secret sync status could not be verified.";
+      return recordFailure(projectId, code, message, 503);
     }
 
     const deployment = await deployServiceAtCommit(railway, {
