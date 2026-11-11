@@ -18,10 +18,20 @@ Railway publish path. It has no Vercel, AWS, shared-hosting, or other fallback.
   `resolve_customer_host_route` RPC. The RPC returns only an active Railway
   mapping. Unknown, inactive, unpublished, deleted and lookup-failure cases do
   not fall through to another provider.
-- The Worker forwards the original host and path. Railway's actual target comes
-  from its provider response and is only accepted under the Railway domain
-  suffix; client input never selects an origin. Forwarding headers are replaced
-  with edge-derived values and caching is disabled.
+- The Worker builds the upstream URL from the protected route's Railway origin,
+  never from request input. The upstream URL hostname is the Railway
+  `*.up.railway.app` host, so the subrequest bypasses the tenant's proxied
+  hostname and cannot re-enter this Worker route. The HTTP `Host` header and
+  `x-forwarded-host` are set from the validated original tenant hostname so
+  Railway and the application can select the right tenant. TLS validates the
+  Railway origin host; the tenant host is not used as the upstream TLS SNI.
+  Path, query, method and body are preserved. Forwarding headers are replaced
+  with edge-derived values.
+- Upstream redirects are fetched manually, never followed with customer
+  cookies or authorization headers. Redirects back to this project's Railway
+  origin are rewritten to the public tenant hostname; redirects to a different
+  Railway origin are refused. Upstream and downstream responses are marked
+  `no-store`.
 - Customer-owned domains can be registered and TXT-verified through
   `POST /api/customer-domains`, but are deliberately not routed. Cloudflare
   custom-hostname/SaaS ingress and a safe origin-preserving path must be
@@ -84,3 +94,20 @@ and the Cloudflare token can manage both DNS and Worker routes. Then:
 
 No live Worker deployment, DNS mutation, route creation, domain probe, or
 customer acceptance has been performed as part of this implementation.
+
+## Human-run Worker tests
+
+The repository's `AGENTS.md` prohibits agents from running automated tests.
+The human developer should run the focused test before deploying:
+
+```sh
+node --import ./tests/register.mjs --test tests/customer-router.test.ts
+```
+
+This Node test suite stubs `fetch`; it checks request construction and failure
+handling but is not a Cloudflare runtime test. Before production rollout, use a
+disposable Railway service and exact Worker route to verify in Cloudflare that
+the outbound TLS connection validates the Railway origin certificate while
+Railway receives the original project hostname in the HTTP `Host` header. Keep
+the existing `routes: []` configuration and attach only the disposable
+`<project>.mavly.xyz/*` route for this acceptance.

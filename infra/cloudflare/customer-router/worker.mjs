@@ -97,10 +97,63 @@ export function forwardedHeaders(request, originalHost) {
   return headers;
 }
 
-export function createForwardRequest(request, originalHost) {
+export function createForwardRequest(request, origin, originalHost) {
+  const trustedOrigin = railwayOrigin(origin);
+  if (!trustedOrigin) throw new TypeError("Invalid trusted Railway origin.");
+
+  const upstreamUrl = new URL(request.url);
+  const railwayUrl = new URL(trustedOrigin);
+  upstreamUrl.protocol = "https:";
+  upstreamUrl.hostname = railwayUrl.hostname;
+  upstreamUrl.port = railwayUrl.port;
+
   const headers = forwardedHeaders(request, originalHost);
-  headers.delete("host");
-  return new Request(request, { headers, redirect: "manual" });
+  const requestWithSafeHeaders = new Request(request, {
+    headers,
+    redirect: "manual",
+  });
+  const upstreamRequest = new Request(upstreamUrl, requestWithSafeHeaders);
+  // The URL controls Railway DNS/TLS; Host selects the attached tenant domain.
+  upstreamRequest.headers.set("host", originalHost);
+  return upstreamRequest;
+}
+
+function rewriteRedirectLocation(location, origin, originalHost) {
+  if (!location) return { ok: true, location: null };
+
+  const trustedOrigin = new URL(origin);
+  let destination;
+  try {
+    destination = new URL(location, trustedOrigin);
+  } catch {
+    return { ok: false };
+  }
+  if (destination.username || destination.password) return { ok: false };
+
+  if (destination.hostname === trustedOrigin.hostname) {
+    if (
+      destination.protocol !== "https:" &&
+      destination.protocol !== "http:"
+    ) {
+      return { ok: false };
+    }
+    if (destination.port && destination.port !== "443" && destination.port !== "80") {
+      return { ok: false };
+    }
+    destination.protocol = "https:";
+    destination.hostname = originalHost;
+    destination.port = "";
+    return { ok: true, location: destination.href };
+  }
+
+  if (
+    destination.hostname === "railway.app" ||
+    destination.hostname.endsWith(RAILWAY_SUFFIX)
+  ) {
+    return { ok: false };
+  }
+
+  return { ok: true, location };
 }
 
 async function lookupRoute(hostname, env) {
@@ -140,11 +193,16 @@ export async function handleRequest(request, env) {
   const startedAt = Date.now();
   const requestUrl = new URL(request.url);
   const hostname = canonicalHost(requestUrl.hostname);
+  const hostHeader = request.headers.get("host")?.trim() ?? "";
+  const canonicalHeaderHost = canonicalHost(
+    hostHeader.replace(/:443$/, ""),
+  );
   if (
     !hostname ||
     !hostname.endsWith(".mavly.xyz") ||
     hostname.split(".").length !== 3 ||
-    canonicalHost(request.headers.get("host")?.split(":")[0]) !== hostname
+    canonicalHeaderHost !== hostname ||
+    (hostHeader.includes(":") && !hostHeader.endsWith(":443"))
   ) {
     return errorResponse(404, "HOST_NOT_ALLOWED");
   }
@@ -188,9 +246,7 @@ export async function handleRequest(request, env) {
 
   let response;
   try {
-    const upstreamRequest = createForwardRequest(request, hostname);
-    // The per-host CNAME points at Railway. Keep the requested hostname in
-    // both HTTP Host and TLS SNI so Railway selects the attached customer domain.
+    const upstreamRequest = createForwardRequest(request, origin, hostname);
     response = await fetch(upstreamRequest, { redirect: "manual", cache: "no-store" });
   } catch {
     console.log(JSON.stringify({
@@ -202,22 +258,21 @@ export async function handleRequest(request, env) {
     return errorResponse(502, "UPSTREAM_UNAVAILABLE");
   }
 
+  const redirect = rewriteRedirectLocation(
+    response.headers.get("location"),
+    origin,
+    hostname,
+  );
+  if (!redirect.ok) {
+    return errorResponse(502, "UPSTREAM_REDIRECT_REJECTED");
+  }
+
   const headers = new Headers(response.headers);
   headers.delete("set-cookie2");
-  headers.set("cache-control", "private, no-store");
-  const location = headers.get("location");
-  if (location) {
-    try {
-      const redirectUrl = new URL(location, origin);
-      if (redirectUrl.origin === origin) {
-        redirectUrl.protocol = "https:";
-        redirectUrl.host = hostname;
-        headers.set("location", redirectUrl.href);
-      }
-    } catch {
-      headers.delete("location");
-    }
-  }
+  headers.set("cache-control", "private, no-store, max-age=0");
+  headers.set("cdn-cache-control", "no-store");
+  headers.set("cloudflare-cdn-cache-control", "no-store");
+  if (redirect.location) headers.set("location", redirect.location);
 
   console.log(JSON.stringify({
     event: "customer_route.forwarded",
