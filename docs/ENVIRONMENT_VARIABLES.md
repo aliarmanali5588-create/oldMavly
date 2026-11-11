@@ -43,7 +43,7 @@ No value is recorded here. A secret is named, never printed.
 | `VERCEL_OIDC_TOKEN` | Verification sandbox auth (preferred) | only for the sandbox | **yes** |
 | `VERCEL_TOKEN` | Verification sandbox access-token auth | only if OIDC absent | **yes** |
 | `VERCEL_PROJECT_ID` | Verification sandbox project | only for the sandbox | no |
-| `E2B_API_KEY` | E2B runtime and admin connection check | when either is used | **yes** |
+| `E2B_API_KEY` | E2B runtime, admin connection check, and operator-run template build | when any is used | **yes** |
 | `MAVLY_RUNTIME_SANDBOX_TEMPLATE` | Exact E2B template name or ID; required, no fallback | when E2B is used | no |
 | `GITHUB_APP_CLIENT_ID` / `_SECRET` / `GITHUB_OAUTH_REDIRECT_URI` | GitHub App connect/push/import | no; absent ⇒ truthful 503 | client id no; **secret yes** |
 | `SUPABASE_OAUTH_*` | Retired customer-Supabase surface | no | **yes** |
@@ -52,11 +52,16 @@ No value is recorded here. A secret is named, never printed.
 interchangeable: the first drives deployment API calls, the second authenticates
 Sandbox execution. Neither may be renamed with a `NEXT_PUBLIC_` prefix.
 
-The canonical E2B template setting is `MAVLY_RUNTIME_SANDBOX_TEMPLATE`; Mavly
+The canonical E2B runtime setting is `MAVLY_RUNTIME_SANDBOX_TEMPLATE`; Mavly
 does not read `E2B_TEMPLATE_ID` and does not default to the provider's `base`
-template. Set both E2B variables in the server-side Vercel Environment Variables
-for the deployment that will run the check or runtime. Never add `E2B_API_KEY` to
-a `NEXT_PUBLIC_*` variable or expose it in browser code.
+template. Set `E2B_API_KEY` and the explicitly approved template value in the
+server-side Vercel Environment Variables for the deployment that will run the
+check or runtime. The template build script in `infra/e2b/` also reads
+`E2B_API_KEY` from the operator's environment; building a template does not
+change Vercel configuration. Never add `E2B_API_KEY` to a `NEXT_PUBLIC_*`
+variable or expose it in browser code. See
+[`infra/e2b/README.md`](../infra/e2b/README.md) for the pinned template and build
+procedure.
 
 ### Optional feature flags (Vercel)
 

@@ -67,6 +67,56 @@ Mavly admin can send `POST /api/adminsh/e2b/connection-check`. The route uses
 the configured key/template, runs the harmless marker command and reports
 whether cleanup succeeded. It does not expose the sandbox ID or credential.
 
+## Custom E2B template
+
+The reusable `mavly-base-runtime` definition is in [`infra/e2b/`](../../infra/e2b/).
+It uses E2B Build System 2.0 and pins a Node.js 24.22.2 LTS base image by digest,
+with npm 11.19.1, Bun 1.4.4 and pnpm 12.18.0. The template build checks required
+tool versions and installs only common system utilities; it contains no project
+source, framework dependencies or secrets.
+
+An authorized operator can build it from the repository root with Node.js
+22.19.0 or newer:
+
+```bash
+node --env-file-if-exists=.env.local infra/e2b/build.mjs
+```
+
+`E2B_API_KEY` must be available to the operator process and is never added to
+the image or printed. The script prints the actual E2B template ID. Building
+does not update production settings. Before changing
+`MAVLY_RUNTIME_SANDBOX_TEMPLATE`, create a sandbox from that exact ID and
+complete this acceptance check without changing Mavly's production template
+setting:
+
+1. Create a sandbox from the exact returned template ID in the E2B console.
+2. In its terminal, run `node --version`, `npm --version`, `bun --version`,
+   `pnpm --version`, `git --version`, `curl --version` and `wget --version`.
+   Confirm Node/npm/Bun/pnpm report the pinned versions in
+   [`infra/e2b/README.md`](../../infra/e2b/README.md).
+3. Run this local-only HTTP check in the sandbox terminal. It binds only to
+   loopback and stops the server on shell exit:
+
+   ```bash
+   mkdir -p /tmp/mavly-e2b-smoke
+   server_pid=
+   cleanup() {
+     if [ -n "$server_pid" ]; then kill "$server_pid" 2>/dev/null || true; fi
+   }
+   trap cleanup EXIT
+   node -e 'require("node:http").createServer((_, response) => response.end("MAVLY_E2B_HTTP_OK")).listen(8765, "127.0.0.1")' \
+     >/tmp/mavly-e2b-smoke/server.log 2>&1 &
+   server_pid=$!
+   sleep 1
+   curl --fail --silent http://127.0.0.1:8765/
+   ```
+
+4. Confirm the response is `MAVLY_E2B_HTTP_OK`, exit the terminal and terminate
+   the sandbox in E2B. Only after successful cleanup should the operator set
+   `MAVLY_RUNTIME_SANDBOX_TEMPLATE` to the returned ID. Keep the existing
+   template configuration unchanged until then; an explicit `base` value
+   remains available for temporary testing.
+
 ## 3. Human-run smoke test
 
 The repository's policy forbids the coding agent from running these. A human
