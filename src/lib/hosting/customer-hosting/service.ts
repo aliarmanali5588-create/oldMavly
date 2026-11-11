@@ -81,6 +81,7 @@ import {
   isRuntimeEnvSyncFailure,
   syncRailwayRuntimeEnvironment,
 } from "./runtime-env-sync";
+import { orchestrateCustomerProjectInfrastructure } from "@/lib/hosting/customer-lifecycle";
 
 export interface CustomerHostingFailure {
   status: number;
@@ -223,6 +224,18 @@ export async function publishRailwayProject(
   if (runtime.ok === false) {
     return failure(422, runtime.code, runtime.error);
   }
+
+  const infrastructure = await orchestrateCustomerProjectInfrastructure({
+    projectId,
+    projectName: project.data.label ?? projectId,
+    requiresDatabase: false,
+    requiresWorker: false,
+    env: process.env,
+  });
+  if (infrastructure.ok === false) {
+    return failure(503, infrastructure.code, infrastructure.message);
+  }
+
   const secretPreflight = await preflightRailwaySecretSync({ projectId, userId });
   if (secretPreflight.ok === false) {
     return failure(

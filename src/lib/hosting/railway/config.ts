@@ -13,6 +13,10 @@
  * exact problem instead of pretending a deployment is possible.
  */
 
+export const RAILWAY_POSTGRES_ENABLED_ENV = "MAVLY_RAILWAY_POSTGRES_ENABLED";
+export const RAILWAY_POSTGRES_REGION_ENV = "MAVLY_RAILWAY_POSTGRES_REGION";
+export const RAILWAY_POSTGRES_BACKUPS_ENV = "MAVLY_RAILWAY_POSTGRES_BACKUPS";
+
 export type RailwayProblem =
   | "disabled"
   | "missing_token"

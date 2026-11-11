@@ -128,6 +128,30 @@ export interface RailwayProjectRef {
   name: string;
 }
 
+export async function listProjects(
+  config: RailwayConfig,
+  first = 25,
+): Promise<RailwayProjectRef[]> {
+  const data = await post<{ projects: { edges: Array<{ node: RailwayProjectRef }> } | null }>(
+    config,
+    `query projects($first: Int) {
+      projects(first: $first) {
+        edges { node { id name } }
+      }
+    }`,
+    { first: Math.max(1, Math.min(first, 100)) },
+  );
+  return (data.projects?.edges ?? []).map((edge) => edge.node);
+}
+
+export async function findProjectByName(
+  config: RailwayConfig,
+  name: string,
+): Promise<RailwayProjectRef | null> {
+  const projects = await listProjects(config, 100);
+  return projects.find((project) => project.name === name) ?? null;
+}
+
 /**
  * Create the empty project that will hold one customer service.
  *
