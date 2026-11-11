@@ -60,6 +60,15 @@ import {
 } from "@/lib/deployments/store";
 import { getProject, isStoreFailure } from "@/lib/mavly/store";
 import { customerHostname, railwayServiceName } from "./naming";
+import {
+  isRuntimeEnvPlanFailure,
+  planRuntimeEnvironment,
+  railwayRuntimeEnvEnabled,
+} from "./runtime-env";
+import {
+  isRuntimeEnvSyncFailure,
+  syncRailwayRuntimeEnvironment,
+} from "./runtime-env-sync";
 
 export interface CustomerHostingFailure {
   status: number;
@@ -308,6 +317,38 @@ export async function publishRailwayProject(
         restartPolicyType: "ON_FAILURE",
         numReplicas: 1,
       });
+    }
+
+    /**
+     * ═══ CUSTOMER RUNTIME CONFIGURATION (opt-in) ═══════════════════════════
+     *
+     * Only non-secret values are planned here: `NODE_ENV`, `PORT` and the
+     * customer's own origin. `DATABASE_URL` is injected only when a server-only
+     * caller already holds it, and project secret values are write-only by
+     * design, so they are not read here. Off unless the operator opts in, so an
+     * existing publish behaves exactly as before.
+     *
+     * ⚠️ FAIL CLOSED WHEN ENABLED. A service that cannot be verified as
+     * configured must not be presented as deployed; the catch below records the
+     * attempt as an error and keeps the previous deployment authoritative.
+     */
+    if (railwayRuntimeEnvEnabled()) {
+      const plan = planRuntimeEnvironment({ appOrigin: `https://${hostname}` });
+      if (isRuntimeEnvPlanFailure(plan)) throw new Error(plan.message);
+
+      const synced = await syncRailwayRuntimeEnvironment(railway, {
+        projectId: railwayProjectId,
+        environmentId: railwayEnvironmentId,
+        serviceId: railwayServiceId,
+        variables: plan.data.variables,
+      });
+      if (isRuntimeEnvSyncFailure(synced)) {
+        throw new Error(
+          synced.reason === "not_verified"
+            ? "Railway did not retain the customer runtime configuration."
+            : "Railway rejected the customer runtime configuration.",
+        );
+      }
     }
 
     const deployment = await deployServiceAtCommit(railway, {

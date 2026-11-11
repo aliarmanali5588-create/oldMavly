@@ -311,6 +311,119 @@ export async function verifyRailwayAccess(config: RailwayConfig): Promise<{ work
 }
 
 /**
+ * ═══ SERVICE VARIABLES ══════════════════════════════════════════════════════
+ *
+ * Operations below follow Railway's published "Manage Variables with the Public
+ * API" documentation: `variables`, `variableCollectionUpsert` and
+ * `variableDelete`. No mutation is invented.
+ *
+ * ⚠️ `listServiceVariableNames` RETURNS NAMES ONLY. The provider returns every
+ * variable's value, including the customer's database credential; this wrapper
+ * discards the values before returning so no caller can log, store or return
+ * one. Use it to verify presence, never to read a secret.
+ */
+export async function listServiceVariableNames(
+  config: RailwayConfig,
+  input: { projectId: string; environmentId: string; serviceId: string },
+): Promise<string[]> {
+  const data = await post<{ variables: Record<string, string> | null }>(
+    config,
+    `query variables($projectId: String!, $environmentId: String!, $serviceId: String) {
+      variables(projectId: $projectId, environmentId: $environmentId, serviceId: $serviceId)
+    }`,
+    input,
+  );
+  return Object.keys(data.variables ?? {}).sort();
+}
+
+/**
+ * Create or update a set of service variables.
+ *
+ * `replace` is never sent: merging is the safe default, so a configuration sync
+ * cannot delete an unrelated customer variable. Deleting is a separate,
+ * explicit call.
+ */
+export async function upsertServiceVariables(
+  config: RailwayConfig,
+  input: {
+    projectId: string;
+    environmentId: string;
+    serviceId: string;
+    variables: Record<string, string>;
+  },
+): Promise<boolean> {
+  if (Object.keys(input.variables).length === 0) return true;
+  const data = await post<{ variableCollectionUpsert: boolean }>(
+    config,
+    `mutation variableCollectionUpsert($input: VariableCollectionUpsertInput!) {
+      variableCollectionUpsert(input: $input)
+    }`,
+    {
+      input: {
+        projectId: input.projectId,
+        environmentId: input.environmentId,
+        serviceId: input.serviceId,
+        variables: input.variables,
+      },
+    },
+  );
+  return data.variableCollectionUpsert === true;
+}
+
+/** Delete one service variable by name. Never deletes by value. */
+export async function deleteServiceVariable(
+  config: RailwayConfig,
+  input: { projectId: string; environmentId: string; serviceId: string; name: string },
+): Promise<boolean> {
+  const data = await post<{ variableDelete: boolean }>(
+    config,
+    `mutation variableDelete($projectId: String!, $environmentId: String!, $serviceId: String!, $name: String!) {
+      variableDelete(projectId: $projectId, environmentId: $environmentId, serviceId: $serviceId, name: $name)
+    }`,
+    input,
+  );
+  return data.variableDelete === true;
+}
+
+/**
+ * Create a service from a public image. Documented, but NOT sufficient for a
+ * customer database: an image service has no Railway volume, so its data would
+ * not persist. Do not use this to provision PostgreSQL.
+ */
+export async function createServiceFromImage(
+  config: RailwayConfig,
+  input: { projectId: string; name: string; image: string },
+): Promise<{ id: string; name: string }> {
+  const data = await post<{ serviceCreate: { id: string; name: string } }>(
+    config,
+    `mutation serviceCreate($input: ServiceCreateInput!) {
+      serviceCreate(input: $input) { id name }
+    }`,
+    {
+      input: {
+        projectId: input.projectId,
+        name: input.name,
+        source: { image: input.image },
+      },
+    },
+  );
+  return data.serviceCreate;
+}
+
+/** Delete one customer service and all its deployments. */
+export async function deleteService(
+  config: RailwayConfig,
+  serviceId: string,
+): Promise<boolean> {
+  const data = await post<{ serviceDelete: boolean }>(
+    config,
+    `mutation serviceDelete($id: String!) { serviceDelete(id: $id) }`,
+    { id: serviceId },
+  );
+  return data.serviceDelete === true;
+}
+
+/**
  * Deploy the service's current source. Railway's documented mutation takes the
  * service and environment ids and returns a boolean.
  */

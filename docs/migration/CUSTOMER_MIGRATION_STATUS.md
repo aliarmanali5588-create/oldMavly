@@ -3,6 +3,19 @@
 **Overall: 0 customers migrated. 0 verified. 0 blocked per customer because no
 customer could be inventoried.**
 
+Capability status since the last revision:
+
+| Capability | Status |
+|---|---|
+| Generation worker executes on Railway | code complete, **not deployed** |
+| Customer runtime env injection (`NODE_ENV`/`PORT`/`MAVLY_APP_ORIGIN`) | **implemented, opt-in, not live-verified** |
+| Railway PostgreSQL provisioning | **not implemented** — provider capability unverified |
+| Neon → Railway data migration | **not started** |
+| Customer worker services | **not implemented** — no generated-app worker contract |
+| Customer-owned custom domains | **not implemented** |
+| `<project>.mavly.xyz` domains | implemented, not live-verified |
+| Legacy provider retirement | **not started** — requires Gate 5 |
+
 This page is the single source of truth for migration progress. It must not claim
 a customer is migrated until that customer's row is backed by provider evidence
 and a completed acceptance checklist.
@@ -13,7 +26,7 @@ and a completed acceptance checklist.
 |---|---|---|
 | 1 | Complete production inventory (`PRODUCTION_INFRASTRUCTURE_INVENTORY.md`) | **BLOCKED** — no provider credentials |
 | 2 | Backups, Railway capacity, credentials, database readiness verified | **BLOCKED** — no provider access; Railway PostgreSQL unimplemented |
-| 3 | Railway hosting + database infrastructure implemented and tested | **PARTIAL** — Railway customer publishing exists; PostgreSQL provisioning and env injection do not; nothing live-tested |
+| 3 | Railway hosting + database infrastructure implemented and tested | **PARTIAL** — publishing and opt-in runtime env injection exist; PostgreSQL provisioning, worker services and custom domains do not; nothing live-tested |
 | 4 | Generation worker migrated with single-consumer guarantees | **IMPLEMENTED, NOT DEPLOYED** — code + runbook complete; no Railway deploy or live tick |
 | 5 | Customers migrated individually before DNS cutover | **NOT STARTED** |
 | 6 | Legacy Vercel customer hosting / Neon dependencies retired | **NOT STARTED** — must not begin before Gate 5 |

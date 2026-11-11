@@ -45,6 +45,10 @@ Mavly platform secret.
 | Immutable deployment | **Wired** — Railway deploys the exact commit SHA returned by GitHub | `deployServiceAtCommit` |
 | Cloudflare hostname | **Wired** — routing CNAME + `_railway-verify` TXT, both Mavly-owned records only | `src/lib/cloudflare/dns.ts` |
 | Readiness | **Wired** — `success` requires Railway deployment `SUCCESS`, all DNS records `VALID` and certificate `ISSUED` | `getRailwayDeploymentStatus` |
+| Customer runtime variables | **Implemented, opt-in** (`MAVLY_RAILWAY_RUNTIME_ENV_ENABLED`) — injects and verifies `NODE_ENV`/`PORT`/`MAVLY_APP_ORIGIN`; no secret read | `src/lib/hosting/customer-hosting/runtime-env*.ts` |
+| Railway PostgreSQL provisioning | **Not implemented** — image services have no volume; the template/volume path is unverified | `docs/migration/RAILWAY_POSTGRESQL_IMPLEMENTATION.md` |
+| Customer worker services | **Not implemented** — no generated-app worker contract exists | `docs/migration/RAILWAY_CUSTOMER_WORKERS.md` |
+| Customer-owned custom domains | **Not implemented** — requires a domain registry and a zone the customer delegates | `docs/migration/RAILWAY_CUSTOMER_DOMAINS.md` |
 | Rollback | **Wired** — `POST …/deployments/rollback` uses the stored previous deployment id | `rollbackRailwayProject` |
 | Shared tenant hosting | Implemented, cohort-gated, unchanged | `src/lib/hosting/`, migrations 14/15 |
 | Vercel static / Phase 5 full-stack | Preserved, off by default | `src/lib/deployments/`, `src/lib/vercel/` |
@@ -107,9 +111,10 @@ Railway service or the customer's source.
 
 ## Known limitations (never presented as working)
 
-- **Runtime configuration is not injected into the Railway service.** A generated
-  app that calls Mavly's data gateway needs the gateway origin, project id and
-  gateway proof. Mavly does not write those into the Railway service yet, so a
+- **Runtime configuration injection is partial and opt-in.** `NODE_ENV`, `PORT`
+  and `MAVLY_APP_ORIGIN` can be injected and verified when
+  `MAVLY_RAILWAY_RUNTIME_ENV_ENABLED` is on. `DATABASE_URL`, the data-gateway
+  origin/project id/proof, and customer project secrets are **not** injected: a
   generated app with a managed database is not end-to-end reachable on Railway.
 - **No external secret manager or env editor.** Per-service variables are not
   managed through the Railway API.
