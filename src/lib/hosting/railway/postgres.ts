@@ -31,7 +31,7 @@ import {
   readCustomerInfraConfig,
   type IngressMode,
 } from "@/lib/customer-infra/config";
-import { encryptSecret, proofHash, redactConnectionString, safeInfraError } from "@/lib/customer-infra/crypto";
+import { encryptSecret, redactConnectionString, safeInfraError } from "@/lib/customer-infra/crypto";
 import { readPostgresReference, writeResource, markResourceVerified } from "@/lib/customer-infra/store";
 import type { ResourceStatus } from "@/lib/customer-infra/types";
 import {
@@ -575,10 +575,6 @@ export async function provisionCustomerPostgres(
         ),
       };
     }
-
-    const gatewaySecret = proofHash(
-      (env.MAVLY_MANAGED_BACKENDS_RPC_SECRET ?? "").trim(),
-    );
 
     const written = await writeResource({
       projectId: plan.projectId,

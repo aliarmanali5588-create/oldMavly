@@ -1,15 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
-  Sparkles,
   ArrowRight,
   Heart,
   Target,
   Compass,
-  Users,
-  Code2,
-  ShieldCheck,
-  CheckCircle2,
 } from "lucide-react";
 import { MarketingPageShell } from "@/components/common/MarketingPageShell";
 

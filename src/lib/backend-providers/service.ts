@@ -29,7 +29,6 @@ import {
   readBackendProviders,
   readBackendProviderSecret,
   type BackendProviderStoreFailureCode,
-  type BackendProviderStoreResult,
 } from "./store";
 import {
   supabaseProviderConfig,

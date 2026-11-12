@@ -1,14 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
-  Sparkles,
   ArrowRight,
   GitCommit,
   CheckCircle2,
-  Calendar,
-  Layers,
-  ShieldCheck,
-  Zap,
 } from "lucide-react";
 import { MarketingPageShell } from "@/components/common/MarketingPageShell";
 

@@ -1,15 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
-import Link from "next/link";
+import { useState } from "react";
+
 import {
   Briefcase,
-  Sparkles,
-  ArrowRight,
   Heart,
   Code2,
   Compass,
-  Users,
   Copy,
   Check,
   ExternalLink,

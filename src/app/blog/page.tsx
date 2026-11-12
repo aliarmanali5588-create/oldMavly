@@ -1,16 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
-import Link from "next/link";
+import { useState } from "react";
+
 import {
-  Sparkles,
-  ArrowRight,
-  Calendar,
   X,
   BookOpen,
-  Layers,
   ChevronRight,
-  Code2,
 } from "lucide-react";
 import { MarketingPageShell } from "@/components/common/MarketingPageShell";
 

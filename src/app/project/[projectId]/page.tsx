@@ -6,10 +6,10 @@ import { vcaasApi } from "@/lib/vcaas";
 import { githubApi } from "@/lib/github-client";
 import { Button } from "@/components/ui/button";
 import {
-  Rocket, Loader2, Eye, LayoutGrid, Key, Globe,
+  Rocket, Loader2, Eye, LayoutGrid,
   RefreshCw, Server, PanelLeftClose, PanelLeft, Monitor, Smartphone,
   ExternalLink, Sparkles, ChevronDown, FolderOpen, Plus,
-  Clock, Github, Code2, ArrowLeft, Figma, Copy, MoreVertical, MessageSquare,
+  Clock, Code2, ArrowLeft, Figma, Copy, MoreVertical, MessageSquare,
 } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
@@ -35,10 +35,7 @@ import { ConfirmDialog } from "@/components/primitives";
 import { ImportOverlay } from "@/components/workspace/ImportOverlay";
 import { PathPicker } from "@/components/workspace/PathPicker";
 import { looksLikePlaceholder } from "@/lib/preview-health";
-import {
-  importWatchVerdict,
-  IMPORT_IDLE_POLLS_BEFORE_READINESS,
-} from "@/lib/import-watch";
+import { importWatchVerdict } from "@/lib/import-watch";
 import type { VcaasProject, ConversationMessage, ProjectVersion, AgentRunOptions, AgentInputFile, DeploymentStatus } from "@/lib/vcaas-types";
 import { loadAttachments, saveAttachments } from "@/lib/composer-attachments";
 import { useServerWake } from "@/components/workspace/use-server-wake";
@@ -465,7 +462,7 @@ export default function WorkspacePage() {
   const [mobileTab, setMobileTab] = useState<"chat" | "panel">("panel");
   const [mobilePreview, setMobilePreview] = useState(false);
   const [iframePath, setIframePath] = useState("/");
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkMode] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   /** The mobile three-dot sheet. Desktop never opens it. */
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -1581,9 +1578,7 @@ export default function WorkspacePage() {
    * nothing — the server re-derives the source, checks the approval and consumes
    * it atomically, so a stale or reused approval is refused.
    */
-  const handleDeployWithApproval = async (approvalId: string) => {
-    await handleDeploy({ approvalId });
-  };
+
   /**
    * ═══ UNPUBLISH — THE REAL TAKEDOWN, NOT A HIDDEN URL ═══════════════════════
    *

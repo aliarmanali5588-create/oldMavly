@@ -13,7 +13,6 @@ import {
   normalizeAndroidBuildStage,
   normalizeAndroidBuildStatus,
   type AndroidArtifactClaim,
-  type AndroidArtifactState,
   type AndroidBuildRecord,
   type AndroidBuildStatus,
   type AndroidBuildView,

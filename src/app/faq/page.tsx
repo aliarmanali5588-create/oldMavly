@@ -1,14 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import {
   HelpCircle,
-  Sparkles,
   ChevronDown,
   ArrowRight,
   Search,
-  BookOpen,
 } from "lucide-react";
 import { MarketingPageShell } from "@/components/common/MarketingPageShell";
 

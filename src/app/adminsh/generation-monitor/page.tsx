@@ -7,7 +7,6 @@ import {
   Ban,
   CheckCircle2,
   Clock,
-  Copy,
   Layers,
   RefreshCw,
   RotateCcw,

@@ -1,28 +1,15 @@
 "use client";
 
 import {
-  Cpu,
   Sparkles,
-  FolderGit2,
-  Zap,
-  Megaphone,
-  Server,
   ShieldAlert,
   Settings,
-  ShieldCheck,
-  CheckCircle,
   Clock,
-  Filter,
   Save,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AdminNavSection } from "./types";
-import {
-  MOCK_AUDIT_LOGS,
-  MOCK_GENERATIONS,
-  MOCK_AI_MODEL_USAGE,
-  MOCK_SYSTEM_HEALTH,
-} from "./mockData";
+import { MOCK_AUDIT_LOGS } from "./mockData";
 
 interface MockDataViewProps {
   section: AdminNavSection;

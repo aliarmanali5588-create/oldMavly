@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -18,9 +19,6 @@ import {
   LogOut,
   X,
   ChevronRight,
-  ShieldCheck,
-  Activity,
-  Layers,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AdminNavSection } from "./types";

@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+
 import {
   Activity,
   AlertTriangle,
@@ -17,7 +18,6 @@ import {
   formatAge,
   overallServiceState,
   serviceStateLabel,
-  type AdminHealthPayload,
   type AdminServiceCheck,
   type AdminServiceState,
 } from "@/lib/admin/console";

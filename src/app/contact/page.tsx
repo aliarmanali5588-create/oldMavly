@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
-import Link from "next/link";
+import React from "react";
+import { useState } from "react";
+
 import {
   Mail,
   LifeBuoy,
@@ -10,9 +11,7 @@ import {
   Copy,
   Check,
   ExternalLink,
-  ArrowRight,
   Clock,
-  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import { MarketingPageShell } from "@/components/common/MarketingPageShell";

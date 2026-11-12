@@ -598,7 +598,7 @@ test("the rendered schema block is bounded and says it is a snapshot", async () 
     "../src/lib/integrations/supabase/agent-context"
   );
   const tables = Array.from({ length: 200 }, (_, index) => ({
-    name: `table_${index}`,
+    name: `table_${index}_${"x".repeat(80)}`,
     columns: [{ name: "id", type: "bigint", required: true }],
   }));
   const rendered = renderSchemaContext(tables, "abcdefghij");

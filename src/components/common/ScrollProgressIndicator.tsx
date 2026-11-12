@@ -25,11 +25,6 @@ export function ScrollProgressIndicator() {
     const glowHead = glowHeadRef.current;
     if (!bar) return;
 
-    // Detect prefers-reduced-motion
-    const prefersReducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
     const calculateProgress = (): number => {
       const doc = document.documentElement;
       const body = document.body;

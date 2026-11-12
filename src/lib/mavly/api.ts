@@ -22,7 +22,6 @@ import type {
   AgentStatus,
   ConversationHistory,
   ConversationMessage,
-  DeploymentStatus,
   FileContent,
   FileTree,
   FileTreeEntry,

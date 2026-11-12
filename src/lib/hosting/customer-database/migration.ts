@@ -171,7 +171,6 @@ export function planNeonToRailwayMigration(input: {
   }
 
   const completed = new Set(input.completedStages);
-  const missing = STEPS.filter((step) => !completed.has(step.stage));
   const lastCompleted = [...STEPS].reverse().find((step) => completed.has(step.stage));
 
   if (completed.has("failed")) {

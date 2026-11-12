@@ -67,7 +67,6 @@ import {
   type RunBudget,
 } from "@/lib/ai/budget";
 import {
-  EMPTY_USAGE,
   addUsage,
   persistedAttempts,
   seededUsage,

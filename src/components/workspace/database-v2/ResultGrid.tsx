@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+
 import { DownloadIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n";

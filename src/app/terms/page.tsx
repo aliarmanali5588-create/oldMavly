@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { ShieldCheck, Mail, ArrowRight, FileText } from "lucide-react";
+
+import { FileText } from "lucide-react";
 import { MarketingPageShell } from "@/components/common/MarketingPageShell";
 
 export const metadata: Metadata = {

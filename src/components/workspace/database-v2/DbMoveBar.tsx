@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+
 import { useT } from "@/i18n";
 import { dbMovePercent, formatBytes } from "@/lib/db-move";
 import type { DbMoveProgress } from "@/lib/vcaas-types";

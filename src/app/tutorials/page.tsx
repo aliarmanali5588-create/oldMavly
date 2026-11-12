@@ -1,20 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import {
   GraduationCap,
-  Sparkles,
   ArrowRight,
   ChevronDown,
   CheckCircle2,
   AlertCircle,
-  Code2,
-  GitBranch,
-  Globe,
-  Layers,
-  Wand2,
-  Terminal,
 } from "lucide-react";
 import { MarketingPageShell } from "@/components/common/MarketingPageShell";
 

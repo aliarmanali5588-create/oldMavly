@@ -2,16 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import {
   GitBranch,
-  Globe,
   Cpu,
   ArrowRight,
-  ShieldCheck,
   CheckCircle2,
   AlertCircle,
-  Key,
-  ExternalLink,
   Layers,
-  Sparkles,
 } from "lucide-react";
 import { MarketingPageShell } from "@/components/common/MarketingPageShell";
 

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+
 import {
   Sparkles,
   ArrowRight,
@@ -12,9 +13,6 @@ import {
   Terminal,
   ShieldCheck,
   CheckCircle2,
-  ChevronRight,
-  FileCode,
-  Laptop,
 } from "lucide-react";
 import { MarketingPageShell } from "@/components/common/MarketingPageShell";
 

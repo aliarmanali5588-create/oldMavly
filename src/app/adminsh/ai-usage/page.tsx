@@ -1,20 +1,12 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Activity,
-  AlertTriangle,
-  ArrowDownLeft,
-  ArrowUpRight,
-  BarChart3,
   CheckCircle2,
-  Clock,
   Cpu,
   DollarSign,
-  Gauge,
   RefreshCw,
-  Search,
-  XCircle,
 } from "lucide-react";
 
 import {
@@ -114,7 +106,6 @@ export default function AiUsageAdminPage() {
     );
   }, [attempts, debouncedAttemptSearch]);
 
-  const attemptPageCount = Math.max(1, Math.ceil(visibleAttempts.length / ATTEMPT_PAGE_SIZE));
   const attemptSlice = visibleAttempts.slice(
     attemptPage * ATTEMPT_PAGE_SIZE,
     (attemptPage + 1) * ATTEMPT_PAGE_SIZE

@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 
 import packageJson from "../../../../../package.json";
-import { adminError, adminJson, requireAdmin, withTimeout } from "@/lib/admin/http";
+import { adminJson, requireAdmin, withTimeout } from "@/lib/admin/http";
 import type {
   AdminHealthPayload,
   AdminServiceCheck,

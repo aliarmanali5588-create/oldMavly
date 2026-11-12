@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Activity, ArrowUpRight, Info } from "lucide-react";
 
 import { adminPeriodLabel } from "@/lib/admin/overview";

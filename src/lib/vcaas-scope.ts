@@ -11,7 +11,7 @@
  *
  *   · which roots are ACCOUNT-level and explicitly allowlisted;
  *   · how a project id is read from `/projects/{id}/...` (and the few dedicated
- *     project roots: `upload`, `source-code`);
+ *     project roots: `upload`, `source-code`, `env`);
  *   · whether a body/query `projectId` conflicts with the path, or names a
  *     project that still needs an ownership check (domain attach/purchase).
  *
@@ -105,7 +105,8 @@ export function classifyVcaasRequest(method: string, segments: readonly string[]
      * same way rather than leaving a second, unguarded door.
      */
     case "upload":
-    case "source-code": {
+    case "source-code":
+    case "env": {
       if (segments.length !== 2 || !isRoutableProjectSlug(second)) {
         return deny(404, "NOT_FOUND", "Not found");
       }

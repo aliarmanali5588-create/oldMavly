@@ -150,7 +150,7 @@ function baseRecord(overrides: Partial<RuntimeSandboxRecord> = {}): RuntimeSandb
 }
 
 class MemoryStore implements RuntimeSandboxStore {
-  version: number | null = 34;
+  version: number | null = 58;
   rows: RuntimeSandboxRecord[] = [];
   beginOverride: RuntimeStoreResult<BeginRuntimeSandboxAnswer> | null = null;
   updateCalls: UpdateRuntimeSandboxInput[] = [];

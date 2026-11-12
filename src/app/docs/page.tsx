@@ -2,19 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import {
   BookOpen,
-  ArrowRight,
   Terminal,
-  Layers,
-  GitBranch,
-  CreditCard,
   AlertTriangle,
-  HelpCircle,
-  CheckCircle2,
-  Code2,
   Eye,
   RotateCcw,
-  ShieldCheck,
-  Globe,
+  Code2,
 } from "lucide-react";
 import { MarketingPageShell } from "@/components/common/MarketingPageShell";
 

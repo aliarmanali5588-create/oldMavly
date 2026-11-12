@@ -15,7 +15,7 @@
 
 import { sanitizeProjectPath } from "@/lib/ai/agent";
 import { hashSource } from "@/lib/mavly/source-hash";
-import { isAgentControlPath } from "@/lib/project-rules/rules";
+import { isAgentControlFile } from "@/lib/project-rules/rules";
 import { planNextAppRouter } from "@/lib/runtime/next-app-router";
 import type { RuntimePlan } from "@/lib/runtime/profile";
 
@@ -170,7 +170,7 @@ export function prepareVerification(
      * integrity check and restore stay consistent) but are Mavly's notes, not
      * build input.
      */
-    const controlFile = isAgentControlPath(safe);
+    const controlFile = isAgentControlFile(safe);
     if (
       !controlFile &&
       segments.some((segment) => segment.toLowerCase() === MARKER_DIRECTORY)

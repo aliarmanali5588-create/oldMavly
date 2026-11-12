@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+
 import { CheckCircle2Icon, GlobeIcon, InfoIcon } from "lucide-react";
 import { Modal, StatusPill } from "@/components/primitives";
 import { useT } from "@/i18n";

@@ -1,4 +1,4 @@
-import React from "react";
+
 import { ScrollProgressIndicator } from "@/components/common/ScrollProgressIndicator";
 import { HomeNavigation } from "@/components/home/HomeNavigation";
 import { HeroSection } from "@/components/home/HeroSection";

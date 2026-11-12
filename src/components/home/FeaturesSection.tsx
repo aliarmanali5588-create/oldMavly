@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+
 import { Layout, Sliders, Database, Globe, ArrowRight, Check } from "lucide-react";
 import Link from "next/link";
 
