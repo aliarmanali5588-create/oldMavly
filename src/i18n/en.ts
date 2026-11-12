@@ -3786,18 +3786,6 @@ const base = {
       buildSteps: "{count} build steps",
       buildingSteps: "Building… ({count})",
 
-      /* ── The run progress bar ─────────────────────────────────────────────
-         ⚠️ "~" AND "usually" ARE LOAD-BEARING. There is no real percentage to
-         report (the agent says `init` or `done`), so the estimate must read as an
-         estimate everywhere it appears. */
-      /* ⚠️ "4 to 10 minutes" — the RANGE is what makes it read as an estimate, so
-         the old "~" is gone: it was there when this quoted a single generous number
-         ("~25 min") that every real run then contradicted. Both numbers come from
-         `RUN_ESTIMATE_MIN_MS` / `RUN_ESTIMATE_MS`; never hard-code them here. */
-      progressEstimate: "{from} to {minutes} minutes",
-      progressLabel: "Generation in progress",
-      progressOverrun: "Longer than usual",
-
       /* ── The stalled-run notice ───────────────────────────────────────── */
       stuckTitle: "The agent looks stuck",
       stuckBody:

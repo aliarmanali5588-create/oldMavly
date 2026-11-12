@@ -81,7 +81,16 @@ import {
   isRuntimeEnvSyncFailure,
   syncRailwayRuntimeEnvironment,
 } from "./runtime-env-sync";
-import { orchestrateCustomerProjectInfrastructure } from "@/lib/hosting/customer-lifecycle";
+import {
+  orchestrateCustomerProjectInfrastructure,
+  readCustomerDatabaseUrl,
+} from "@/lib/hosting/customer-lifecycle";
+import {
+  detectInfrastructureRequirement,
+  workerEntryExists,
+} from "@/lib/hosting/customer-infra/requirements";
+import { deployCustomerWorker } from "@/lib/hosting/customer-worker/service";
+import { checkCustomerInfraSchema } from "@/lib/customer-infra/schema";
 
 export interface CustomerHostingFailure {
   status: number;
@@ -225,16 +234,36 @@ export async function publishRailwayProject(
     return failure(422, runtime.code, runtime.error);
   }
 
+  /**
+   * ═══ INFRASTRUCTURE REQUIREMENT IS DETECTED, NOT HARDCODED ═════════════════
+   *
+   * The previous publish always passed `requiresDatabase: false,
+   * requiresWorker: false`, so orchestration was a no-op that still reported
+   * `ok`. The requirement now comes from the saved source: a server file that uses
+   * `DATABASE_URL`, and an explicit `mavly.worker.json` declaration.
+   */
+  const sourceFiles = projectFiles.data.map((file) => ({
+    path: file.path,
+    content: file.content,
+  }));
+  const requirement = detectInfrastructureRequirement(sourceFiles);
+
   const infrastructure = await orchestrateCustomerProjectInfrastructure({
     projectId,
+    userId,
     projectName: project.data.label ?? projectId,
-    requiresDatabase: false,
+    requiresDatabase: requirement.database,
+    /** A worker needs provider ids that do not exist yet; deployed after the service. */
     requiresWorker: false,
     env: process.env,
   });
   if (infrastructure.ok === false) {
     return failure(503, infrastructure.code, infrastructure.message);
   }
+
+  const databaseUrl =
+    infrastructure.data.database.connectionUrl ??
+    (requirement.database ? await readCustomerDatabaseUrl(projectId) : null);
 
   const secretPreflight = await preflightRailwaySecretSync({ projectId, userId });
   if (secretPreflight.ok === false) {
@@ -409,7 +438,10 @@ export async function publishRailwayProject(
      * attempt as an error and keeps the previous deployment authoritative.
      */
     if (railwayRuntimeEnvEnabled()) {
-      const plan = planRuntimeEnvironment({ appOrigin: `https://${hostname}` });
+      const plan = planRuntimeEnvironment({
+        appOrigin: `https://${hostname}`,
+        ...(databaseUrl ? { databaseUrl } : {}),
+      });
       if (isRuntimeEnvPlanFailure(plan)) throw new Error(plan.message);
 
       const synced = await syncRailwayRuntimeEnvironment(railway, {
@@ -536,6 +568,76 @@ export async function publishRailwayProject(
     if (isDeploymentStoreFailure(saved)) {
       return failure(500, "UNKNOWN", "The deployment was started but its state could not be saved.");
     }
+
+    /**
+     * ═══ CUSTOMER WORKER (only when the source declares one) ═════════════════
+     *
+     * It uses the provider ids persisted above — never the Mavly project id — and
+     * becomes `healthy` only after its own health endpoint answers. A declared
+     * worker that cannot deploy fails the publish instead of quietly shipping an
+     * app whose background work never runs.
+     */
+    if (requirement.worker) {
+      const declaration = requirement.workerDeclaration;
+      if (!declaration) {
+        return recordFailure(
+          projectId,
+          "RAILWAY_WORKER_DECLARATION_INVALID",
+          "The saved worker declaration is not valid.",
+          422,
+        );
+      }
+      if (!workerEntryExists(requirement, sourceFiles)) {
+        return recordFailure(
+          projectId,
+          "RAILWAY_WORKER_ENTRY_MISSING",
+          "The declared worker entry file does not exist in the saved source.",
+          422,
+        );
+      }
+      const schema = await checkCustomerInfraSchema();
+      if (schema.state !== "SCHEMA_READY") {
+        return recordFailure(projectId, schema.state, schema.detail, 503);
+      }
+      /**
+       * The provider ids are narrowed here: a worker cannot be deployed against a
+       * project or environment that was not persisted.
+       */
+      const workerProjectId = railwayProjectId;
+      const workerEnvironmentId = railwayEnvironmentId;
+      if (!workerProjectId || !workerEnvironmentId) {
+        return recordFailure(
+          projectId,
+          "RAILWAY_WORKER_ENVIRONMENT_MISSING",
+          "The Railway project and environment ids were not available for the worker.",
+          502,
+        );
+      }
+
+      const worker = await deployCustomerWorker({
+        projectId,
+        userId,
+        railwayProjectId: workerProjectId,
+        railwayEnvironmentId: workerEnvironmentId,
+        workerName: `${railwayServiceName(projectId)}-worker`.slice(0, 63),
+        repository: source.data.fullName,
+        branch: source.data.branch,
+        commitSha: source.data.commitSha,
+        startCommand: declaration.startCommand,
+        buildCommand: null,
+        healthCheckPath: declaration.healthCheckPath,
+        env: process.env,
+      });
+      if (worker.ok === false) {
+        return recordFailure(
+          projectId,
+          "RAILWAY_WORKER_FAILED",
+          worker.message.slice(0, 300),
+          502,
+        );
+      }
+    }
+
     return { ok: true, data: wire(saved.data) };
   } catch (error) {
     const message = safeMessage(error, "Railway did not accept the deployment.");

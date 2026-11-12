@@ -11,6 +11,12 @@ import { generationWorkerConfig } from "@/lib/generation/worker-config";
 import { readRailwayConfig } from "@/lib/hosting/railway/config";
 import { readCloudflareConfig } from "@/lib/cloudflare/config";
 import { githubIntegrationConfig } from "@/lib/integrations/github/config";
+import {
+  customerInfraProblemMessage,
+  readCustomerInfraConfig,
+} from "@/lib/customer-infra/config";
+import { checkCustomerInfraSchema } from "@/lib/customer-infra/schema";
+import { createSupabaseCustomerInfraClient } from "@/lib/supabase/worker";
 
 export const dynamic = "force-dynamic";
 
@@ -338,6 +344,116 @@ export async function GET(_request: NextRequest) {
       github.ok === false
         ? `The GitHub App is not configured (${github.reason}), so a deployment source cannot be created.`
         : "The GitHub App is configured. Repository creation permission and the Railway GitHub App installation are verified only by a real publish.",
+    latencyMs: null,
+    measured: false,
+  });
+
+  /**
+   * ═══ CUSTOMER INFRASTRUCTURE (PHASE 15) ═══════════════════════════════════
+   *
+   * Three real facts, each labelled with how it was obtained: the migration-62
+   * schema marker (measured by an RPC), the local configuration state, and a
+   * bounded count of ready resources / healthy workers / queued jobs. No
+   * credential is read and no provider call is made by this page.
+   */
+  const customerInfra = readCustomerInfraConfig();
+  const customerSchema = await checkCustomerInfraSchema();
+  const infraClient = createSupabaseCustomerInfraClient();
+
+  let readyDatabases: number | null = null;
+  let healthyWorkers: number | null = null;
+  let queuedCustomerJobs: number | null = null;
+  let deadLetterJobs: number | null = null;
+
+  if (infraClient && customerSchema.state === "SCHEMA_READY") {
+    const [databases, workers, queued, dead] = await Promise.all([
+      infraClient
+        .from("project_railway_resources")
+        .select("id", { count: "exact", head: true })
+        .eq("resource_kind", "postgres")
+        .eq("status", "ready"),
+      infraClient
+        .from("project_customer_workers")
+        .select("id", { count: "exact", head: true })
+        .eq("health_status", "healthy"),
+      infraClient
+        .from("project_customer_jobs")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "queued"),
+      infraClient
+        .from("project_customer_jobs")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "dead_letter"),
+    ]);
+    readyDatabases = databases.error ? null : databases.count ?? 0;
+    healthyWorkers = workers.error ? null : workers.count ?? 0;
+    queuedCustomerJobs = queued.error ? null : queued.count ?? 0;
+    deadLetterJobs = dead.error ? null : dead.count ?? 0;
+  }
+
+  services.push({
+    id: "customer_infra_schema",
+    label: "Customer Infrastructure Schema",
+    description: "Migration 62 marker for customer databases, workers, queue and backups.",
+    state:
+      customerSchema.state === "SCHEMA_READY"
+        ? "operational"
+        : customerSchema.state === "MIGRATION_REQUIRED"
+          ? "degraded"
+          : "down",
+    detail: customerSchema.detail,
+    latencyMs: null,
+    measured: true,
+  });
+
+  services.push({
+    id: "customer_postgres",
+    label: "Customer PostgreSQL (Railway)",
+    description: "Per-project Railway PostgreSQL with a durable volume.",
+    state:
+      !customerInfra.postgres.enabled
+        ? "not_configured"
+        : customerInfra.postgres.problem !== null
+          ? "degraded"
+          : "unknown",
+    detail: !customerInfra.postgres.enabled
+      ? "Railway PostgreSQL provisioning is disabled on this deployment."
+      : customerInfra.postgres.problem !== null
+        ? customerInfraProblemMessage(customerInfra.postgres.problem)
+        : `Provisioning is configured (region ${customerInfra.postgres.region}, ${customerInfra.postgres.ingressMode} ingress). ${readyDatabases === null ? "No readiness count is available." : `${readyDatabases} database(s) are READY.`}`,
+    latencyMs: null,
+    measured: readyDatabases !== null,
+  });
+
+  services.push({
+    id: "customer_workers",
+    label: "Customer Workers + Queue",
+    description: "Dedicated per-project worker services and their job queue.",
+    state:
+      !customerInfra.workers.enabled
+        ? "not_configured"
+        : customerSchema.state !== "SCHEMA_READY"
+          ? "degraded"
+          : "unknown",
+    detail: !customerInfra.workers.enabled
+      ? "Customer workers are disabled on this deployment."
+      : customerSchema.state !== "SCHEMA_READY"
+        ? customerSchema.detail
+        : healthyWorkers === null
+          ? "Worker counts are unavailable."
+          : `${healthyWorkers} healthy worker(s), ${queuedCustomerJobs ?? 0} queued job(s), ${deadLetterJobs ?? 0} dead-lettered job(s).`,
+    latencyMs: null,
+    measured: healthyWorkers !== null,
+  });
+
+  services.push({
+    id: "customer_backups",
+    label: "Customer Database Backups",
+    description: "Private durable storage for migration and pre-restore archives.",
+    state: customerInfra.backups.ok ? "unknown" : "not_configured",
+    detail: customerInfra.backups.ok
+      ? `Backups are stored in a private bucket with a ${customerInfra.backups.retentionDays}-day retention window. No backup is created by this check.`
+      : customerInfraProblemMessage(customerInfra.backups.problem ?? "missing_backup_bucket"),
     latencyMs: null,
     measured: false,
   });

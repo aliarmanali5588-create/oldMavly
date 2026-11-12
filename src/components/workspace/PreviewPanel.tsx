@@ -4,8 +4,8 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import type { RefObject } from "react";
 import { Monitor, Archive, AlertTriangle } from "lucide-react";
-import { BuildingLoader } from "@/components/workspace/BuildingLoader";
-import type { RunStage } from "@/lib/run-progress";
+import { GenerationCanvas } from "@/components/workspace/generation/GenerationCanvas";
+import type { RunProgressView, RunStage } from "@/lib/run-progress";
 import type { VcaasPreviewState } from "@/lib/vcaas-types";
 
 interface PreviewPanelProps {
@@ -31,10 +31,17 @@ interface PreviewPanelProps {
   proxiedSrc?: string | null;
   /** The editor needs the element to `postMessage` to its injected agent. */
   frameRef?: RefObject<HTMLIFrameElement | null>;
-  /** The run's stage in words (new engine), shown under the building loader. */
+  /** The run's stage in words (new engine), shown on the generation canvas. */
   buildStage?: RunStage | null;
   buildRetrying?: boolean;
   previewReady?: boolean;
+  /**
+   * The live run projection, for the canvas's ambient code rain. Optional: the canvas
+   * renders without it and simply has no waterfall.
+   */
+  runProgress?: RunProgressView | null;
+  /** The project whose generated source the canvas may read. */
+  projectId?: string;
   /** Why a source that exists cannot be previewed (for example, it needs a build). */
   emptyMessage?: string | null;
   /**
@@ -49,7 +56,7 @@ interface PreviewPanelProps {
   resumingGeneration?: boolean;
 }
 
-export function PreviewPanel({ previewUrl, onRefresh, loading, mobilePreview = false, iframePath = "/", cached = false, proxiedSrc, frameRef, buildStage, buildRetrying, previewReady, emptyMessage, previewState, onResumeGeneration, resumingGeneration = false }: PreviewPanelProps) {
+export function PreviewPanel({ previewUrl, onRefresh, loading, mobilePreview = false, iframePath = "/", cached = false, proxiedSrc, frameRef, buildStage, buildRetrying, previewReady, runProgress, projectId, emptyMessage, previewState, onResumeGeneration, resumingGeneration = false }: PreviewPanelProps) {
   const [iframeLoading, setIframeLoading] = useState(true);
   const [canvasSessionActive, setCanvasSessionActive] = useState(
     () => Boolean(loading && !previewUrl),
@@ -145,12 +152,14 @@ export function PreviewPanel({ previewUrl, onRefresh, loading, mobilePreview = f
         )}
         {!previewUrl ? (
           showCanvas ? (
-            <BuildingLoader
+            <GenerationCanvas
+              progress={runProgress}
               stage={buildStage}
               retrying={buildRetrying}
               previewReady={previewReady}
               motionActive={canvasMotionActive}
               motionPaused={!pageVisible}
+              projectId={projectId ?? ""}
             />
           ) : (
             <div className="flex flex-col items-center justify-center text-center px-8">
@@ -229,12 +238,14 @@ export function PreviewPanel({ previewUrl, onRefresh, loading, mobilePreview = f
                     setCanvasRevealing(false);
                   }}
                 >
-                  <BuildingLoader
+                  <GenerationCanvas
+                    progress={runProgress}
                     stage={buildStage}
                     retrying={buildRetrying}
                     previewReady={previewReady}
                     motionActive={canvasMotionActive}
                     motionPaused={!pageVisible}
+                    projectId={projectId ?? ""}
                   />
                 </div>
               )}

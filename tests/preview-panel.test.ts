@@ -2,13 +2,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { isRunOver } from "../src/lib/run-progress";
+import {
+  buildFileStream,
+  countSettled,
+  fileTypeLabel,
+} from "../src/components/workspace/generation/file-stream";
 
 const panel = readFileSync(
   new URL("../src/components/workspace/PreviewPanel.tsx", import.meta.url),
   "utf8",
 );
-const loader = readFileSync(
-  new URL("../src/components/workspace/BuildingLoader.tsx", import.meta.url),
+const canvas = readFileSync(
+  new URL("../src/components/workspace/generation/GenerationCanvas.tsx", import.meta.url),
   "utf8",
 );
 const page = readFileSync(
@@ -20,7 +25,7 @@ const css = readFileSync(
   "utf8",
 );
 
-test("the living canvas is limited to an initial generation with no preview URL", () => {
+test("the generation canvas is limited to an initial generation with no preview URL", () => {
   assert.match(panel, /showCanvas \? \(/);
   assert.match(panel, /motionActive=\{canvasMotionActive\}/);
   assert.match(panel, /: \(\s*<div className="flex flex-col items-center justify-center text-center px-8">/);
@@ -48,7 +53,6 @@ test("an existing website remains usable during a follow-up generation", () => {
 
 test("terminal generation states leave the loader gate and preserve actionable labels", () => {
   assert.match(page, /const isBuilding = project\?\.agentProcessStatus === "init";/);
-  assert.match(page, /"Retrying a generation step"/);
   assert.match(panel, /showCanvas \? \(/);
   assert.match(panel, /"No preview yet"/);
   assert.equal(isRunOver("failed"), true);
@@ -57,22 +61,114 @@ test("terminal generation states leave the loader gate and preserve actionable l
   assert.equal(isRunOver("writing-files"), false);
 });
 
-test("canvas entrances are finite, mount-driven, and reduced-motion aware", () => {
-  assert.match(loader, /className="living-canvas" aria-hidden="true"/);
-  assert.doesNotMatch(loader, /data-stage=/);
-  assert.doesNotMatch(loader, /useEffect|useState|key=/);
-  assert.match(panel, /setCanvasSessionActive\(true\)/);
-  assert.match(panel, /document\.addEventListener\("visibilitychange", updateVisibility\)/);
-  assert.match(panel, /setPageVisible\(!document\.hidden\)/);
-  const motionStart = css.lastIndexOf("@media (prefers-reduced-motion: no-preference)");
-  const canvasAnimation = css.indexOf('.preview-loader[data-motion="active"] .living-browser {');
-  const reducedMotionStart = css.lastIndexOf("@media (prefers-reduced-motion: reduce)");
+test("the ambient canvas replaced the wireframe and is reduced-motion aware", () => {
+  // The wireframe and its step timeline are gone, not merely hidden.
+  assert.doesNotMatch(canvas, /living-canvas|living-browser|preview-loader/);
+  assert.doesNotMatch(css, /living-canvas|living-browser|preview-loader-step/);
+  assert.doesNotMatch(css, /\.preview-loader\b/);
 
-  assert.equal(motionStart >= 0 && motionStart < canvasAnimation, true);
-  assert.equal(canvasAnimation < reducedMotionStart, true);
-  assert.match(css, /living-canvas-shimmer/);
-  assert.match(css, /living-canvas-drift/);
-  assert.match(css, /animation-play-state: paused/);
+  // The ambient field: a dot matrix and three blurred pastel blobs.
+  assert.match(canvas, /generation-dot-grid/);
+  assert.match(css, /\.generation-dot-grid \{/);
+  assert.match(css, /#c084fc/);
+  assert.match(css, /#fb7185/);
+  assert.match(css, /#38bdf8/);
+  assert.match(css, /filter: blur\(80px\)/);
+
+  // The frosted card and its rotating micro-copy.
+  assert.match(canvas, /generation-glass/);
+  assert.match(canvas, /backdrop-blur-xl/);
+  assert.match(css, /\.generation-glass \{/);
+  assert.match(canvas, /MICRO_COPY_MS = 3_000/);
+  assert.match(canvas, /Designing coffee shop aesthetic/);
+
+  // The code rain is real source at very low opacity, and it is optional.
+  assert.match(canvas, /opacity-\[0\.05\]/);
+  assert.match(canvas, /useCodeRainLines/);
+
+  // Every infinite animation sits inside a no-preference block: find the block that
+  // precedes each keyframe and prove no reduce block intervenes.
+  const insideNoPreference = (needle: string) => {
+    const at = css.indexOf(needle);
+    if (at < 0) return false;
+    const block = css.lastIndexOf("@media (prefers-reduced-motion: no-preference)", at);
+    const reduce = css.indexOf("@media (prefers-reduced-motion: reduce)", block);
+    return block >= 0 && at > block && (reduce === -1 || at < reduce);
+  };
+  assert.equal(insideNoPreference("@keyframes generation-drift-a"), true);
+  assert.equal(insideNoPreference("@keyframes code-rain-fall"), true);
+  assert.equal(insideNoPreference("@keyframes stream-shimmer-sweep"), true);
+  assert.equal(insideNoPreference("@keyframes stream-dot-ping"), true);
+  assert.match(css, /prefers-reduced-motion: reduce[\s\S]*?\.code-rain-a/);
   assert.match(css, /prefers-reduced-motion: reduce[\s\S]*?\.preview-frame-content/);
   assert.match(css, /prefers-reduced-motion: reduce[\s\S]*?\.preview-canvas-reveal/);
+});
+
+test("the canvas dissolves into the preview with a blur, not a hard cut", () => {
+  assert.match(css, /\.preview-canvas-revealing \{[^}]*filter: blur\(12px\)/);
+  assert.match(css, /\.preview-canvas-reveal \{[^}]*filter 400ms/);
+});
+
+test("the file feed is folded from real backend steps, one row per path", () => {
+  const steps = [
+    { at: 1, kind: "create" as const, file: "src/App.tsx", ok: true, added: 40 },
+    { at: 2, kind: "create" as const, file: "src/styles.css", ok: true, added: 12 },
+    { at: 3, kind: "edit" as const, file: "src/App.tsx", ok: true, added: 6, removed: 1 },
+    { at: 4, kind: "command" as const, task: "build" as const, ok: true },
+  ];
+  const feed = buildFileStream(steps);
+
+  // Two files, not four steps — and the edited file keeps its original position.
+  assert.deepEqual(feed.map((entry) => entry.path), ["src/App.tsx", "src/styles.css"]);
+  // The step's own numbers win over the cumulative list, so nothing double-counts.
+  assert.equal(feed[0].added, 6);
+  assert.equal(feed[0].removed, 1);
+  assert.equal(countSettled(feed), 2);
+});
+
+test("the cumulative file list fills in paths whose steps scrolled away", () => {
+  // `files` is cumulative for the whole run; `steps` is only a recent window.
+  const feed = buildFileStream(
+    [{ at: 9, kind: "edit", file: "src/App.tsx", ok: true, added: 6, removed: 1 }],
+    [
+      { path: "src/App.tsx", change: "create", added: 40, removed: 0 },
+      { path: "src/legacy/Old.tsx", change: "create", added: 18, removed: 0 },
+    ],
+  );
+
+  assert.deepEqual(feed.map((entry) => entry.path), ["src/App.tsx", "src/legacy/Old.tsx"]);
+  // The step reported lines, so its numbers win — not 40 + 6.
+  assert.equal(feed[0].added, 6);
+  // The scrolled-away path keeps the cumulative totals it was seeded with.
+  assert.equal(feed[1].added, 18);
+  assert.equal(countSettled(feed), 2);
+});
+
+test("a step that reports no line counts never erases known totals", () => {
+  const feed = buildFileStream(
+    [{ at: 9, kind: "edit", file: "src/App.tsx", ok: true }],
+    [{ path: "src/App.tsx", change: "create", added: 40, removed: 2 }],
+  );
+  assert.equal(feed[0].added, 40);
+  assert.equal(feed[0].removed, 2);
+});
+
+test("a file is only confirmed when the backend reported an outcome", () => {
+  const pending = buildFileStream([{ at: 1, kind: "create", file: "src/Hero.tsx" }]);
+  assert.equal(pending[0].state, "writing");
+
+  const failed = buildFileStream([{ at: 1, kind: "create", file: "src/Hero.tsx", ok: false }]);
+  assert.equal(failed[0].state, "failed");
+
+  const done = buildFileStream([{ at: 1, kind: "create", file: "src/Hero.tsx", ok: true }]);
+  assert.equal(done[0].state, "done");
+});
+
+test("file pills label their type from the path", () => {
+  assert.equal(fileTypeLabel("src/App.tsx"), "TSX");
+  assert.equal(fileTypeLabel("src/styles.css"), "CSS");
+  assert.equal(fileTypeLabel("package.json"), "JSON");
+  assert.equal(fileTypeLabel("src/lib/agent.ts"), "TS");
+  assert.equal(fileTypeLabel("README.md"), "MD");
+  assert.equal(fileTypeLabel("no-extension"), "FILE");
 });

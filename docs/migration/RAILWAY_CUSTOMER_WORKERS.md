@@ -1,7 +1,17 @@
 # Railway customer workers
 
-**Status: NOT IMPLEMENTED.** No generated application declares a background
-worker, and Mavly must not invent a runtime contract to look complete.
+**Status: IMPLEMENTED IN CODE — NOT PROVIDER-VERIFIED.** A generated application
+declares a worker explicitly with `mavly.worker.json`
+(`{ entry, healthCheckPath, jobTypes }`); the start command is built by Mavly as
+`node <validated entry>`. Nothing is provisioned on a guess: without the
+descriptor a project gets no worker.
+
+Implementation: `src/lib/hosting/customer-worker/service.ts` (correct Railway
+project/environment ids, bounded deployment wait, real HTTP health probe),
+`src/lib/hosting/customer-queue/service.ts` (dedicated `project_customer_jobs`
+queue), `src/app/api/app/v1/apps/[projectId]/jobs/route.ts` (worker endpoint,
+project API key + server-only proof hash). The contract requirements listed
+below are now satisfied by that design; the historical rationale is kept.
 
 ## Why there is nothing to provision yet
 

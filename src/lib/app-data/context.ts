@@ -24,7 +24,13 @@ import {
   type AppDataModel,
 } from "@/lib/managed-backend/model";
 
+import { readCustomerInfraConfig } from "@/lib/customer-infra/config";
+
 import { appDataGatewayConfig } from "./config";
+import {
+  consumeRailwayGatewayRate,
+  resolveRailwayGatewayProject,
+} from "./railway-context";
 import {
   consumeGatewayRate,
   mapError,
@@ -82,6 +88,15 @@ export interface ResolvedApp {
   model: AppDataModel;
   /** Server-only. */
   connectionUri: string;
+  /**
+   * Which provider served this request. The admission RPC and the error copy
+   * differ per provider, and an operator needs to know which one answered.
+   */
+  backend: "managed_neon" | "railway_postgres";
+  /** Server-only proof used for durable admission. Never returned. */
+  rpcHash: string;
+  /** Ingress the resolved connection uses. `private` never reaches Vercel. */
+  ingress: "private" | "public_proxy";
 }
 
 export type AppResolution =
@@ -182,6 +197,60 @@ export async function resolveApp(projectId: unknown): Promise<AppResolution> {
     };
   }
 
+  /**
+   * ═══ RAILWAY-BACKED PROJECTS ARE RESOLVED FIRST ═════════════════════════════
+   *
+   * A project whose database lives on Railway resolves through migration 62's
+   * proof-gated RPC. A `private` ingress is refused here on purpose: the platform
+   * runtime cannot resolve `*.railway.internal`, so opening a connection would
+   * only hang. The refusal names the real reason and never a provider URL.
+   */
+  const railway = await resolveRailwayGatewayProject(
+    projectId,
+    config.rpcHash,
+    readCustomerInfraConfig(),
+  );
+  if (railway.kind === "unreachable") {
+    return {
+      ok: false,
+      response: gatewayFail(
+        503,
+        "data_plane_unreachable",
+        "This application's database is not reachable from the Mavly platform runtime.",
+      ),
+    };
+  }
+  if (railway.kind === "misconfigured") {
+    console.error(`[app-data] Railway connection reference could not be decrypted for ${projectId}`);
+    return {
+      ok: false,
+      response: gatewayFail(503, "backend_misconfigured", "The application database is not available."),
+    };
+  }
+  if (railway.kind === "ready") {
+    const parsedModel = parseAppDataModel(railway.dataModel);
+    if (!parsedModel.ok) {
+      console.error(`[app-data] stored Railway data model is invalid for ${projectId}`);
+      return {
+        ok: false,
+        response: gatewayFail(503, "backend_misconfigured", "The application database is not available."),
+      };
+    }
+    return {
+      ok: true,
+      app: {
+        projectId,
+        ownerUserId: railway.ownerUserId,
+        registryId: `railway:${projectId}`,
+        model: parsedModel.model,
+        connectionUri: railway.connectionUri,
+        backend: "railway_postgres",
+        rpcHash: config.rpcHash,
+        ingress: "public_proxy",
+      },
+    };
+  }
+
   const resolved = await resolveGatewayProject({
     projectId,
     rpcHash: config.rpcHash,
@@ -237,6 +306,9 @@ export async function resolveApp(projectId: unknown): Promise<AppResolution> {
       registryId: row.registry_id,
       model: parsed.model,
       connectionUri,
+      backend: "managed_neon",
+      rpcHash: config.rpcHash,
+      ingress: "public_proxy",
     },
   };
 }
@@ -245,11 +317,32 @@ export async function resolveApp(projectId: unknown): Promise<AppResolution> {
 export async function admit(
   projectId: string,
   action: "read" | "write" | "auth",
+  app?: Pick<ResolvedApp, "backend" | "rpcHash">,
 ): Promise<GatewayResponse | null> {
   const config = appDataGatewayConfig();
   if (!config.ready || !config.rpcHash) {
     return gatewayFail(404, "not_found", "Not found.");
   }
+
+  /**
+   * A Railway-backed project is admitted against its own durable window. A
+   * refusal (null) means the RPC is unavailable, and the request fails closed
+   * rather than skipping the limit.
+   */
+  if (app?.backend === "railway_postgres") {
+    const admitted = await consumeRailwayGatewayRate(projectId, action, app.rpcHash);
+    if (admitted === null) {
+      return gatewayFail(
+        503,
+        "rate_limit_unavailable",
+        "The application database is unavailable.",
+      );
+    }
+    return admitted
+      ? null
+      : gatewayFail(429, "rate_limited", "Too many requests. Try again in a minute.");
+  }
+
   const result = await consumeGatewayRate({
     projectId,
     action,

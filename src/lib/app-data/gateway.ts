@@ -86,7 +86,7 @@ async function loadAccess(input: {
   const table = appDataTableByName(app.model, resource.table);
   if (!table) return { ok: false, response: NOT_FOUND };
 
-  const limited = await admit(app.projectId, input.limitAction);
+  const limited = await admit(app.projectId, input.limitAction, app);
   if (limited) return { ok: false, response: limited };
 
   const user = table.userOwned

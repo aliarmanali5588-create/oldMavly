@@ -255,3 +255,33 @@ generated app's own build config. It is intentionally absent from `.env.example`
 - [ ] Neon: approval recorded before `MAVLY_NEON_AGENT_PLAN_APPROVED` is set.
 - [ ] None of the values above appear in a committed file, a log, or a
       `NEXT_PUBLIC_` name.
+
+## Customer infrastructure (Railway PostgreSQL, workers, queue, backups)
+
+Server-only, owned by the Vercel platform runtime. Migration 62 is required for
+every row here; without it the API returns `MIGRATION_REQUIRED`.
+
+| Variable | Purpose | Required | Secret |
+|---|---|---|---|
+| `MAVLY_RAILWAY_POSTGRES_ENABLED` | Create real Railway PostgreSQL services | no (off) | no |
+| `MAVLY_RAILWAY_POSTGRES_REGION` | The only allowed Railway region for customer databases | when enabled | no |
+| `MAVLY_RAILWAY_POSTGRES_IMAGE` | Pinned `postgres:<tag>` image; `latest` refused | when enabled | no |
+| `MAVLY_RAILWAY_POSTGRES_VOLUME_PATH` | Absolute data-volume mount path | when enabled | no |
+| `MAVLY_RAILWAY_POSTGRES_INGRESS` | `private` (default) or `public_proxy` | no | no |
+| `MAVLY_RAILWAY_POSTGRES_PUBLIC_INGRESS_ACK` | Explicit acknowledgement before public ingress | for public_proxy | **yes** |
+| `MAVLY_RAILWAY_POSTGRES_PRIMITIVE_VERIFIED` | Confirms the volume primitive on the live account | before provisioning | **yes** |
+| `MAVLY_RAILWAY_POSTGRES_BACKUPS` | Require a verified backup before cutover | no | no |
+| `MAVLY_CUSTOMER_INFRA_ENCRYPTION_KEY` | AES-256-GCM key for every database reference | when enabled | **yes** |
+| `MAVLY_CUSTOMER_INFRA_ENCRYPTION_KEY_VERSION` | Version written on new references | no (1) | no |
+| `MAVLY_CUSTOMER_INFRA_ENCRYPTION_PREVIOUS_KEYS` | `version:key` rotation map (decrypt only) | during rotation | **yes** |
+| `MAVLY_CUSTOMER_BACKUP_BUCKET` | Private Storage bucket for database archives | for migrations/backups | no |
+| `MAVLY_CUSTOMER_BACKUP_RETENTION_DAYS` | Backup retention window | no (14) | no |
+| `MAVLY_CUSTOMER_WORKERS_ENABLED` | Enable customer worker deployment | no (off) | no |
+| `MAVLY_CUSTOMER_WORKER_HEALTH_TIMEOUT_MS` | Bounded health probe timeout | no (8000) | no |
+| `MAVLY_CUSTOMER_QUEUE_CONCURRENCY` | Jobs a customer worker may run at once | no (1) | no |
+| `MAVLY_CUSTOMER_WORKER_RPC_SECRET` | Server-only proof for the worker queue endpoint | for workers | **yes** |
+| `MAVLY_CUSTOMER_DATA_PLANE_INGRESS` | `private` refuses unreachable private hosts from Vercel | no (private) | no |
+
+**Neon is a migration SOURCE only.** `NEON_API_KEY`, `NEON_ORG_ID` and
+`NEON_REGION_ID` remain required for source discovery; Neon is never the
+destination for a new customer application.

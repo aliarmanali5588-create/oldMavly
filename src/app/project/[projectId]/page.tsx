@@ -18,7 +18,7 @@ import { ChatPanel } from "@/components/workspace/ChatPanel";
 import { AndroidWorkspace } from "@/components/workspace/AndroidWorkspace";
 import { PreviewPanel } from "@/components/workspace/PreviewPanel";
 import { LiveRuntimePreview } from "@/components/workspace/LiveRuntimePreview";
-import { useRunProgress } from "@/components/workspace/RunActivity";
+import { useRunProgress } from "@/components/workspace/generation/useRunProgress";
 import { isRunOver } from "@/lib/run-progress";
 import { WorkspaceMore } from "@/components/workspace/v2/WorkspaceMore";
 import { V2Banner } from "@/components/workspace/v2/V2Banner";
@@ -471,27 +471,12 @@ export default function WorkspacePage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [diffSource, setDiffSource] = useState<DiffSource | null>(null);
   /**
-   * ⭐ THE RUN PROGRESS BAR'S INPUTS, from `agent/status` — see `RunProgress`.
-   * `expectedMinutes` is persisted per project so a reload resumes the bar on the
-   * engine's estimate at once, instead of the generic ten minutes until the first poll.
-   * (The start time needs no copy here: `useRunClock` keeps its own stamp.)
+   * ⭐ THE RUN CLOCK'S INPUT, from `agent/status` — see `useRunClock`.
+   * (The engine's `expectedMinutes` estimate was retired with the progress bar it
+   * fed: the generation UI now reports elapsed time and real file events, never a
+   * predicted duration.)
    */
   const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
-  const [expectedMinutes, setExpectedMinutesState] = useState<number | null>(null);
-  const expectedMinutesKey = `totalum:run-expected:${projectId}`;
-  const setExpectedMinutes = useCallback((value: number | null) => {
-    setExpectedMinutesState(value);
-    try {
-      if (value) localStorage.setItem(expectedMinutesKey, String(value));
-      else localStorage.removeItem(expectedMinutesKey);
-    } catch { /* storage unavailable — the next poll brings it back */ }
-  }, [expectedMinutesKey]);
-  useEffect(() => {
-    try {
-      const stored = Number(localStorage.getItem(expectedMinutesKey));
-      if (stored > 0) setExpectedMinutesState(stored);
-    } catch { /* storage unavailable */ }
-  }, [expectedMinutesKey]);
 
   const mountedRef = useRef(true);
   /** When the project was last read successfully — the "stale tab" effect's clock. */
@@ -737,8 +722,6 @@ export default function WorkspacePage() {
         // The progress bar's inputs — only from a RUNNING status, never the previous run's.
         const started = res.data.startedAt ? Date.parse(res.data.startedAt) : NaN;
         setRunStartedAt(Number.isNaN(started) ? null : started);
-        const expected = res.data.expectedMinutes;
-        setExpectedMinutes(typeof expected === "number" && expected > 0 ? expected : null);
       }
       const terminal = res.data.status === "done" || res.data.status === "idle";
       // A run we just started may still show the previous run's terminal status.
@@ -750,7 +733,7 @@ export default function WorkspacePage() {
         pendingRunRef.current = false; // extremely fast/edge run — stop waiting and conclude
       }
       if (terminal) {
-        setRunStartedAt(null); setExpectedMinutes(null);
+        setRunStartedAt(null);
         const proj = await fetchProject({ preservePreviewOnUnsuccessfulRun: true });
         await fetchConversation();
         if (
@@ -1081,7 +1064,7 @@ export default function WorkspacePage() {
       setProject((prev) => prev ? { ...prev, agentProcessStatus: "init" } : prev);
       pendingRunRef.current = true; runWaitPollsRef.current = 0;
       // A new run: the previous run's estimate must not show while the first poll is out.
-      setRunStartedAt(null); setExpectedMinutes(null);
+      setRunStartedAt(null);
       startAgentPolling();
     } else {
       /**
@@ -1994,7 +1977,7 @@ export default function WorkspacePage() {
           >
             <ChatPanel
               messages={messages} isBuilding={isBuilding} prompt={prompt} setPrompt={setPrompt} onSend={handleSendPrompt} onRetryPrompt={(text, files) => { void sendPromptText(text, files); }} onStop={handleStopAgent} sending={sending} projectId={projectId} projectSecrets={project?.secrets}
-              runStartedAt={runStartedAt} expectedMinutes={expectedMinutes}
+              runStartedAt={runStartedAt}
               {...composerProps}
               visualEditAvailable
               visualEditActive={visualEditorOpen}
@@ -2205,7 +2188,7 @@ export default function WorkspacePage() {
           {mobileTab === "chat" ? (
             <div className="flex flex-col h-full min-h-0">
               {/* ⚠️ No pencil here: the visual editor is a desktop surface (see the frame-ref note). */}
-              <ChatPanel messages={messages} isBuilding={isBuilding} prompt={prompt} setPrompt={setPrompt} onSend={handleSendPrompt} onRetryPrompt={(text, files) => { void sendPromptText(text, files); }} onStop={handleStopAgent} sending={sending} projectId={projectId} projectSecrets={project?.secrets} runStartedAt={runStartedAt} expectedMinutes={expectedMinutes} {...composerProps} />
+              <ChatPanel messages={messages} isBuilding={isBuilding} prompt={prompt} setPrompt={setPrompt} onSend={handleSendPrompt} onRetryPrompt={(text, files) => { void sendPromptText(text, files); }} onStop={handleStopAgent} sending={sending} projectId={projectId} projectSecrets={project?.secrets} runStartedAt={runStartedAt} {...composerProps} />
             </div>
           ) : (
             <div className="h-full min-h-0 overflow-hidden">

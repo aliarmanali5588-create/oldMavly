@@ -19,9 +19,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ConfirmDialog } from "@/components/primitives";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { RunProgress } from "@/components/workspace/RunProgress";
-import { RunActivity } from "@/components/workspace/RunActivity";
-import { PremiumAiActivity } from "@/components/workspace/GenerationProgressVisuals";
+import { ThinkingStream, GenerationReceipt } from "@/components/workspace/generation/ThinkingStream";
+import { buildFileStream } from "@/components/workspace/generation/file-stream";
+import { useFinishedRun } from "@/components/workspace/generation/useFinishedRun";
 import { RestoreCodeAction } from "@/components/workspace/RestoreCodeAction";
 import type { RunProgressView } from "@/lib/run-progress";
 import { useRunClock } from "@/components/workspace/use-run-clock";
@@ -47,8 +47,6 @@ interface ChatPanelProps {
   projectSecrets?: VcaasSecret[];
   /** When the in-flight run started, per `agent/status.startedAt` — the reload-proof run clock. */
   runStartedAt?: number | null;
-  /** The engine's estimate for the in-flight run (`agent/status.expectedMinutes`); the bar fills against it. */
-  expectedMinutes?: number | null;
   /** A new-engine project: the run options are the agent tier (Auto / Cheap / Normal / Expensive). */
   v2?: boolean;
   /** New engine: the live run timeline, polled by the page (`useRunProgress`). */
@@ -583,7 +581,7 @@ function BuildGroup({ group, projectId, onTellAi, projectSecrets, onRestored }: 
 
 export function ChatPanel({
   messages, isBuilding, prompt, setPrompt, onSend, onRetryPrompt, onStop, sending, projectId, projectSecrets,
-  runStartedAt = null, expectedMinutes = null, v2 = false, runProgress = null, onClearContext,
+  runStartedAt = null, v2 = false, runProgress = null, onClearContext,
   attachedFiles, setAttachedFiles,
   onOpenFigma, figmaConnected = false, onDisconnectFigma,
   onOpenGithub, onGithubStatusChange, onGithubPull, githubPulling = false,
@@ -596,6 +594,11 @@ export function ChatPanel({
    * stamp per project, so the bar resumes at the right time after a reload.
    */
   const { elapsedMs } = useRunClock({ projectId, isRunning: isBuilding, startedAtFromStream: runStartedAt });
+  /**
+   * ⭐ The run this session watched finish, for the chat's receipt. Only a run that
+   * was live while the panel was open produces one — see `useFinishedRun`.
+   */
+  const finishedRun = useFinishedRun({ projectId, progress: runProgress, isRunning: isBuilding, elapsedMs });
   /** Per-project, per-tab memory of the picker — the platform's hook, copied. */
   const [runOptions, setRunOptions] = useRunOptions(projectId);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -799,12 +802,29 @@ export function ChatPanel({
 
         {isBuilding && (
           <div className="py-2">
-            {/* The platform's run progress bar, copied verbatim — see `RunProgress`. */}
-            <RunProgress elapsedMs={elapsedMs} expectedMinutes={expectedMinutes} />
-            {v2
-              ? <RunActivity progress={runProgress} />
-              : <PremiumAiActivity title="Generating" />}
+            {/*
+              ⭐ THE LIVE STREAM, NOT A CHECKLIST. Every word and every pill is folded
+              from the engine's own `agent/progress` projection — see `ThinkingStream`.
+              The old static box advanced on a timer and could claim work the engine had
+              not done; this one cannot say anything the backend has not reported.
+            */}
+            <ThinkingStream progress={runProgress} isRunning={isBuilding} elapsedMs={elapsedMs} />
           </div>
+        )}
+
+        {/*
+          ⭐ THE RECEIPT. Once the run is over the stream collapses into one line —
+          "Worked for 18s • 6 files updated" — which reopens the same pills. It is
+          shown only for a run this session watched finish, so a conversation loaded
+          from history does not sprout a duration it never measured.
+        */}
+        {!isBuilding && finishedRun && (
+          <GenerationReceipt
+            entries={buildFileStream(finishedRun.run.steps, finishedRun.run.files)}
+            elapsedMs={finishedRun.elapsedMs}
+            failed={finishedRun.run.stage === "failed" || finishedRun.run.stage === "cancelled" || finishedRun.run.stage === "incomplete"}
+            className="px-1"
+          />
         )}
       </div>
 

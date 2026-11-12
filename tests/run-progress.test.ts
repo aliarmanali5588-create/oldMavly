@@ -185,44 +185,50 @@ test("progress sanitization remains compatible with responses predating preview 
   assert.equal(progress?.previewReady, false);
 });
 
-test("progress visuals stay indeterminate, accessible, and reduced-motion aware", () => {
+test("the generation UI reports real events, never a predicted duration", () => {
   const css = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
-  const loader = readFileSync(
-    new URL("../src/components/workspace/BuildingLoader.tsx", import.meta.url),
+  const stream = readFileSync(
+    new URL("../src/components/workspace/generation/ThinkingStream.tsx", import.meta.url),
     "utf8",
   );
-  const visuals = readFileSync(
-    new URL("../src/components/workspace/GenerationProgressVisuals.tsx", import.meta.url),
+  const canvas = readFileSync(
+    new URL("../src/components/workspace/generation/GenerationCanvas.tsx", import.meta.url),
     "utf8",
   );
-  const activity = readFileSync(
-    new URL("../src/components/workspace/RunActivity.tsx", import.meta.url),
+  const chat = readFileSync(
+    new URL("../src/components/workspace/ChatPanel.tsx", import.meta.url),
     "utf8",
   );
   const androidWorkspace = readFileSync(
     new URL("../src/components/workspace/AndroidWorkspace.tsx", import.meta.url),
     "utf8",
   );
-  const runProgress = readFileSync(
-    new URL("../src/components/workspace/RunProgress.tsx", import.meta.url),
-    "utf8",
-  );
+  const en = readFileSync(new URL("../src/i18n/en.ts", import.meta.url), "utf8");
 
+  // ⚠️ THE FAKE CHECKLIST AND THE ESTIMATE COPY ARE GONE, NOT HIDDEN.
+  assert.equal(css.includes("preview-loader-step"), false);
+  assert.equal(en.includes("progressEstimate"), false);
+  assert.equal(en.includes("to {minutes} minutes"), false);
+  assert.equal(chat.includes("PremiumAiActivity"), false);
+  assert.equal(androidWorkspace.includes("PremiumAiActivity"), false);
+  assert.equal(chat.includes("expectedMinutes"), false);
+
+  // The stream is fed by the engine's projection and says so accessibly.
+  assert.equal(stream.includes("aria-live=\"polite\""), true);
+  assert.equal(stream.includes("aria-busy={isRunning}"), true);
+  assert.equal(stream.includes("buildFileStream"), true);
+  assert.equal(stream.includes("Worked for"), true);
+  assert.equal(stream.includes("files") && stream.includes("updated"), true);
+
+  // The canvas never claims progress; its copy is ambient. (A percentage here would
+  // be a fabricated measurement, so the surface carries no progressbar at all.)
+  assert.equal(canvas.includes("aria-busy={motionActive}"), true);
+  assert.equal(canvas.includes("aria-valuenow"), false);
+  assert.equal(canvas.includes('role="progressbar"'), false);
+  assert.equal(/MICRO_COPY[\s\S]{0,400}?\d+%/.test(canvas), false);
+
+  // Motion is opt-in and the shimmer is a real keyframe.
   assert.equal(css.includes("@media (prefers-reduced-motion: no-preference)"), true);
-  assert.equal(css.includes(".run-progress-indeterminate"), true);
-  assert.equal(loader.includes('role="progressbar"'), true);
-  assert.equal(loader.includes('aria-live="polite"'), true);
-  assert.equal(activity.includes("PremiumAiActivity"), true);
-  assert.equal(visuals.includes("aria-busy={active}"), true);
-  assert.equal(visuals.includes('aria-live="polite"'), true);
-  assert.equal(androidWorkspace.includes("PremiumAiActivity"), true);
-  assert.equal(androidWorkspace.includes("showEstimate={typeof status?.expectedMinutes === \"number\""), true);
-  assert.equal(runProgress.includes("showEstimate = true"), true);
-  assert.equal(css.includes('.generation-indicator-orbit[data-active="true"]'), true);
-  assert.equal(visuals.includes('aria-current={current ? "step" : undefined}'), true);
-  assert.equal(visuals.includes('className="sr-only"'), true);
-  assert.equal(visuals.includes("motion-reduce:transition-none"), true);
-  assert.equal(loader.includes("aria-valuenow"), false);
-  assert.equal(visuals.includes("aria-valuenow"), false);
-  assert.equal(runProgress.includes("aria-valuenow"), false);
+  assert.equal(css.includes("stream-shimmer-sweep"), true);
+  assert.equal(css.includes(".stream-shimmer"), true);
 });

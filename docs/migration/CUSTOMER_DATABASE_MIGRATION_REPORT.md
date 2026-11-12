@@ -1,10 +1,14 @@
 # Customer database migration report — Neon → Railway PostgreSQL
 
-**Status: NOT STARTED. No customer database was migrated, inventoried or
-touched.** Neon remains the only wired customer-database provider. The current
-Railway infrastructure source work adds validated web runtime profiles and
-write-through secret metadata (migration 60), but does not provision Railway
-PostgreSQL or change the managed-backend provider.
+**Status: PROCEDURE IMPLEMENTED IN CODE — NO CUSTOMER DATABASE WAS MIGRATED.**
+New customer databases are Railway PostgreSQL. The Neon → Railway migration is
+implemented as a durable, resumable job
+(`src/lib/hosting/customer-database/{service,engine,exec,neon,backup}.ts`,
+migration 62) and has never been executed against a real customer database.
+
+The blockers below were accurate when this page was first written and are kept
+for history; each is now addressed in code, with the live-verification caveat
+stated in the final report.
 
 This is a data-migration procedure plus an honest status page. It is not a claim
 that Railway PostgreSQL provisioning exists.
@@ -24,7 +28,10 @@ that Railway PostgreSQL provisioning exists.
 3. **No verification is permitted to this agent.** `AGENTS.md` forbids running
    tests, builds, typecheck, or live checks, so a provider rewrite could not be
    validated here.
-4. **The existing generated-app data plane is Mavly-hosted.** The current data
+4. **The existing generated-app data plane is Mavly-hosted.** (Now documented and
+   enforced: a `private` Railway database is never opened from Vercel; the
+   platform gateway refuses with `data_plane_unreachable`. See
+   `docs/architecture/customer-data-plane.md`.) The current data
    API runs on the Mavly platform and resolves a managed database through
    `data_gateway_context`. A Railway-private hostname is not reachable from the
    Vercel platform runtime. Making a Railway database reachable from that data

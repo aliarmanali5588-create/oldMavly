@@ -74,6 +74,7 @@ function createServiceRoleClient(
     | "credit-accounting"
     | "account-administration"
     | "runtime-cleanup"
+    | "customer-infrastructure"
 ): SupabaseClient | null {
   if (!isServiceRoleConfigured()) return null;
 
@@ -108,6 +109,22 @@ export function createSupabaseRuntimeCleanupClient(): SupabaseClient | null {
 /** Used only by the server-side credit RPC wrappers; never expose to a client. */
 export function createSupabaseCreditClient(): SupabaseClient | null {
   return createServiceRoleClient("credit-accounting");
+}
+
+/**
+ * ═══ CUSTOMER INFRASTRUCTURE ═════════════════════════════════════════════════
+ *
+ * Used only by the trusted customer-infrastructure service layer
+ * (`src/lib/customer-infra/store.ts`) for the migration-62 RPCs that create and
+ * advance a customer database, worker, migration job, backup or queued job.
+ *
+ * ⚠️ The route/service must prove ownership from the caller's session BEFORE it
+ * calls one of those RPCs; every RPC re-verifies `(project_id, user_id)` and is
+ * executable only by `service_role`.
+ * ⚠️ NEVER import this from a client component, a page or the browser catalog.
+ */
+export function createSupabaseCustomerInfraClient(): SupabaseClient | null {
+  return createServiceRoleClient("customer-infrastructure");
 }
 
 /**

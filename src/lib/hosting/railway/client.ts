@@ -768,3 +768,191 @@ export async function deleteServiceDomain(
   );
   return data.serviceDomainDelete === true;
 }
+
+/**
+ * ═══ VOLUMES, ENVIRONMENTS, TCP PROXIES, PROJECT LIFECYCLE ═══════════════════
+ *
+ * These wrap Railway's published operations only. Every wrapper returns the
+ * provider's own identifiers and no credential.
+ *
+ * ⚠️ `createVolume` AND `createTcpProxy` ARE NOT EXERCISED BY ANY TEST OR LIVE
+ * CALL IN THIS REPOSITORY. Their input shapes follow Railway's documented
+ * `VolumeCreateInput` / `tcpProxyCreate` contracts, and the provisioning service
+ * refuses to run them unless an operator has confirmed them on the live account
+ * (`MAVLY_RAILWAY_POSTGRES_PRIMITIVE_VERIFIED`). See
+ * `docs/migration/RAILWAY_POSTGRESQL_IMPLEMENTATION.md`.
+ */
+
+export interface RailwayVolumeRef {
+  id: string;
+  name: string | null;
+  mountPath: string | null;
+}
+
+/** Create a volume and mount it into one service instance. */
+export async function createVolume(
+  config: RailwayConfig,
+  input: {
+    projectId: string;
+    environmentId: string;
+    serviceId: string;
+    mountPath: string;
+    name?: string;
+  },
+): Promise<RailwayVolumeRef> {
+  const data = await post<{
+    volumeCreate: { id: string; name?: string | null; mountPath?: string | null } | null;
+  }>(
+    config,
+    `mutation volumeCreate($input: VolumeCreateInput!) {
+      volumeCreate(input: $input) { id name mountPath }
+    }`,
+    {
+      input: {
+        projectId: input.projectId,
+        environmentId: input.environmentId,
+        serviceId: input.serviceId,
+        mountPath: input.mountPath,
+        ...(input.name ? { name: input.name } : {}),
+      },
+    },
+  );
+  if (!data.volumeCreate?.id) {
+    throw new RailwayError("invalid_response", "Railway did not return a volume id.");
+  }
+  return {
+    id: data.volumeCreate.id,
+    name: data.volumeCreate.name ?? null,
+    mountPath: data.volumeCreate.mountPath ?? input.mountPath,
+  };
+}
+
+/** List the volumes attached to one project, so a retry reuses one. */
+export async function listVolumes(
+  config: RailwayConfig,
+  projectId: string,
+): Promise<RailwayVolumeRef[]> {
+  const data = await post<{
+    volumes: {
+      edges: Array<{
+        node: { id: string; name?: string | null; volumeInstances?: { edges: Array<{ node: { mountPath: string | null } }> } | null };
+      }>;
+    } | null;
+  }>(
+    config,
+    `query volumes($projectId: String!) {
+      volumes(projectId: $projectId) {
+        edges {
+          node {
+            id
+            name
+            volumeInstances { edges { node { mountPath } } }
+          }
+        }
+      }
+    }`,
+    { projectId },
+  );
+  return (data.volumes?.edges ?? []).map((edge) => ({
+    id: edge.node.id,
+    name: edge.node.name ?? null,
+    mountPath: edge.node.volumeInstances?.edges[0]?.node.mountPath ?? null,
+  }));
+}
+
+/** Delete a volume. Used only by an explicit, ownership-checked teardown. */
+export async function deleteVolume(
+  config: RailwayConfig,
+  volumeId: string,
+): Promise<boolean> {
+  const data = await post<{ volumeDelete: boolean }>(
+    config,
+    `mutation volumeDelete($volumeId: String!) { volumeDelete(volumeId: $volumeId) }`,
+    { volumeId },
+  );
+  return data.volumeDelete === true;
+}
+
+/** Create a named environment (for example a per-project `production`). */
+export async function createEnvironment(
+  config: RailwayConfig,
+  input: { projectId: string; name: string },
+): Promise<{ id: string; name: string }> {
+  const data = await post<{ environmentCreate: { id: string; name: string } }>(
+    config,
+    `mutation environmentCreate($input: EnvironmentCreateInput!) {
+      environmentCreate(input: $input) { id name }
+    }`,
+    { input: { projectId: input.projectId, name: input.name } },
+  );
+  return data.environmentCreate;
+}
+
+export interface RailwayTcpProxyRef {
+  id: string;
+  domain: string;
+  proxyPort: number;
+}
+
+/**
+ * Create a TCP proxy for a database service. The provider reports the external
+ * host and port; Mavly never invents one.
+ */
+export async function createTcpProxy(
+  config: RailwayConfig,
+  input: { serviceId: string; environmentId: string },
+): Promise<RailwayTcpProxyRef> {
+  const data = await post<{
+    tcpProxyCreate:
+      | { id: string; domain: string; proxyPort: number }
+      | null;
+  }>(
+    config,
+    `mutation tcpProxyCreate($input: TcpProxyCreateInput!) {
+      tcpProxyCreate(input: $input) { id domain proxyPort }
+    }`,
+    {
+      input: {
+        serviceId: input.serviceId,
+        environmentId: input.environmentId,
+        applicationPort: 5432,
+      },
+    },
+  );
+  if (!data.tcpProxyCreate?.id || !data.tcpProxyCreate.domain) {
+    throw new RailwayError("invalid_response", "Railway did not return a TCP proxy endpoint.");
+  }
+  return data.tcpProxyCreate;
+}
+
+export async function deleteTcpProxy(
+  config: RailwayConfig,
+  id: string,
+): Promise<boolean> {
+  const data = await post<{ tcpProxyDelete: boolean }>(
+    config,
+    `mutation tcpProxyDelete($id: String!) { tcpProxyDelete(id: $id) }`,
+    { id },
+  );
+  return data.tcpProxyDelete === true;
+}
+
+/** Delete a whole customer project. Only an explicit, ownership-checked teardown. */
+export async function deleteProject(
+  config: RailwayConfig,
+  projectId: string,
+): Promise<boolean> {
+  const data = await post<{ projectDelete: boolean }>(
+    config,
+    `mutation projectDelete($id: String!) { projectDelete(id: $id) }`,
+    { id: projectId },
+  );
+  return data.projectDelete === true;
+}
+
+/**
+ * Alias kept for callers that must be explicit that the update MERGES settings:
+ * `serviceInstanceUpdate` never sends a `replace` flag and `upsertServiceVariables`
+ * never deletes an unrelated variable.
+ */
+export const serviceInstanceUpdateSafe = updateServiceInstance;

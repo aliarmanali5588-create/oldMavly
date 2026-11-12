@@ -1,128 +1,69 @@
 "use client";
 
 import * as React from "react";
-import {
-  AppWindowIcon, FileMinusIcon, FilePenIcon, FilePlusIcon, FileTextIcon, GlobeIcon, HourglassIcon,
-  ListChecksIcon, PlugIcon, SearchIcon, SquareTerminalIcon, UsersIcon,
-} from "lucide-react";
-import { vcaasApi } from "@/lib/vcaas";
-import {
-  GENERATION_STAGE_LABELS,
-  generationStepStatuses,
-  isRunOver,
-  sanitizeRunProgress,
-  stepText,
-  type RunProgressView,
-  type StepKind,
-} from "@/lib/run-progress";
-import { cn } from "@/lib/utils";
-import { PremiumAiActivity, generationStatusText } from "@/components/workspace/GenerationProgressVisuals";
-
-const POLL_MS = 3_000;
-const MAX_POLL_MS = 30_000;
-const RECENT_STEPS = 6;
+import { isRunOver, type RunProgressView } from "@/lib/run-progress";
 
 /**
- * Polls `GET …/agent/progress` every 3 s while a new-engine run is in flight. Owned by
- * the workspace page (both ChatPanels are mounted, so one poller, not two). Paused while
- * the tab is hidden.
- */
-export function useRunProgress(projectId: string, isRunning: boolean, enabled: boolean): RunProgressView | null {
-  const [result, setResult] = React.useState<{
-    projectId: string;
-    progress: RunProgressView | null;
-  } | null>(null);
-  React.useEffect(() => {
-    if (enabled && isRunning) return;
-    setResult(null);
-  }, [projectId, isRunning, enabled]);
-  React.useEffect(() => {
-    if (!enabled || !isRunning) return;
-    let cancelled = false;
-    let failures = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const loop = async () => {
-      if (!document.hidden) {
-        const res = await vcaasApi.v2.agentProgress(projectId).catch(() => null);
-        if (cancelled) return;
-        if (res?.ok) {
-          failures = 0;
-          setResult({ projectId, progress: sanitizeRunProgress(res.data) });
-        } else {
-          failures = Math.min(failures + 1, 4);
-        }
-      }
-      if (!cancelled) {
-        const delay = failures > 0 ? Math.min(POLL_MS * 2 ** (failures - 1), MAX_POLL_MS) : POLL_MS;
-        timer = setTimeout(() => void loop(), delay);
-      }
-    };
-    void loop();
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [projectId, isRunning, enabled]);
-  return enabled && isRunning && result?.projectId === projectId ? result.progress : null;
-}
-
-const STEP_ICON: Record<StepKind, React.ComponentType<{ className?: string }>> = {
-  read: FileTextIcon, search: SearchIcon, create: FilePlusIcon, edit: FilePenIcon, delete: FileMinusIcon,
-  command: SquareTerminalIcon, web: GlobeIcon, browser: AppWindowIcon, integration: PlugIcon,
-  helper: UsersIcon, plan: ListChecksIcon, waiting: HourglassIcon,
-};
-
-/**
- * ═══ WHAT THE AGENT IS DOING, LIVE (new-engine projects) ════════════════════
+ * ═══ THE NON-FILE WORK, IN WORDS ════════════════════════════════════════════
  *
- * The stage in words, then the latest steps (files read/created/edited, builds,
- * tests) and a count of files changed — the closest equivalent of totalum-platform's
- * `RunTimeline`. `progress` may still be the PREVIOUS run for one poll after a prompt
- * starts; terminal state is never presented as active generation.
+ * A short list of what the agent did that was *not* a file write: searches, commands,
+ * helper agents, browser checks. The chat's `ThinkingStream` already reports the
+ * status and one pill per file, so repeating file writes here would put the same
+ * work on screen twice in two different shapes.
+ *
+ * ⚠️ IT RENDERS NOTHING WHEN THERE IS NOTHING TO SAY. A run that has only written
+ * files so far gets no second list — the stream is already the whole story, and an
+ * empty container with a heading would be noise.
  */
 export function RunActivity({ progress }: { progress: RunProgressView | null }) {
   const live = progress && !isRunOver(progress.stage) ? progress : null;
-  const stage = live?.stage ?? null;
-  const recent = (live?.steps ?? []).slice(-RECENT_STEPS).reverse();
-  const files = live?.files.length ?? 0;
-  const stages = GENERATION_STAGE_LABELS.map((label, index) => ({
-    label,
-    status: generationStepStatuses(stage, live?.previewReady)[index] ?? "pending",
-  }));
-  const activityMeta = live && live.turns > 0
-    ? (
-      <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-        {files > 0 ? `${files} file${files === 1 ? "" : "s"} · ` : ""}{live.totalSteps} step{live.totalSteps === 1 ? "" : "s"}
-      </span>
-    )
-    : null;
+
+  const recent = React.useMemo(() => {
+    const steps = live?.steps ?? [];
+    return steps
+      .filter((step) => step.kind !== "create" && step.kind !== "edit" && step.kind !== "delete")
+      .slice(-5)
+      .reverse();
+  }, [live?.steps]);
+
+  if (!live || recent.length === 0) return null;
 
   return (
-    <PremiumAiActivity title={generationStatusText(stage, live?.retrying)} stages={stages} active={!!live} meta={activityMeta}>
-      {recent.length > 0 && (
-        <ol className="mt-2.5 space-y-1.5">
-          {recent.map((s, i) => {
-            const Icon = STEP_ICON[s.kind];
-            const failed = s.ok === false;
-            return (
-              <li
-                key={`${s.at}-${s.kind}-${i}`}
-                className={cn("flex items-start gap-2 text-xs leading-snug", i === 0 ? "text-foreground" : "text-muted-foreground", "motion-safe:animate-in motion-safe:fade-in")}
-              >
-                <Icon className={cn("mt-px size-3.5 shrink-0", failed ? "text-destructive" : "text-muted-foreground")} aria-hidden />
-                <span className="min-w-0 flex-1 truncate" title={stepText(s)}>
-                  {stepText(s)}
-                  {failed && <span className="text-destructive"> · failed</span>}
-                </span>
-                {(s.added || s.removed) ? (
-                  <span className="shrink-0 text-[11px] tabular-nums">
-                    {s.added ? <span className="text-success">+{s.added}</span> : null}
-                    {s.added && s.removed ? " " : null}
-                    {s.removed ? <span className="text-destructive">−{s.removed}</span> : null}
-                  </span>
-                ) : null}
-              </li>
-            );
-          })}
-        </ol>
-      )}
-    </PremiumAiActivity>
+    <ol aria-label="Recent agent steps" className="mt-2 space-y-1.5">
+      {recent.map((step, index) => {
+        const failed = step.ok === false;
+        return (
+          <li
+            key={`${step.at}-${step.kind}-${index}`}
+            className="flex items-start gap-2 text-[11px] leading-snug text-muted-foreground"
+          >
+            <span
+              aria-hidden
+              className={`mt-1 size-1 shrink-0 rounded-full ${failed ? "bg-destructive" : "bg-muted-foreground/50"}`}
+            />
+            <span className="min-w-0 flex-1 truncate" title={stepLabel(step)}>
+              {stepLabel(step)}
+              {failed && <span className="text-destructive"> · failed</span>}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
   );
+}
+
+/** A step in plain words. File names are the only engine-supplied text, already sanitised. */
+function stepLabel(step: RunProgressView["steps"][number]): string {
+  switch (step.kind) {
+    case "read": return step.file ? `Read ${step.file}` : "Read a file";
+    case "search": return "Searched the code";
+    case "command": return "Ran a command";
+    case "web": return "Looked something up on the web";
+    case "browser": return "Checked the app in a browser";
+    case "integration": return "Used an integration";
+    case "helper": return "Asked a helper agent";
+    case "plan": return "Planned the work";
+    case "waiting": return "Waiting";
+    default: return "Worked on a file";
+  }
 }

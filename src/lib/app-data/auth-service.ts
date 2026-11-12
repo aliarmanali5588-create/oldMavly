@@ -167,7 +167,7 @@ export async function handleAuth(input: {
   }
 
   /** A session read is a read; only credential attempts use the auth budget. */
-  const limited = await admit(app.projectId, action === "session" ? "read" : "auth");
+  const limited = await admit(app.projectId, action === "session" ? "read" : "auth", app);
   if (limited) return limited;
 
   if (action === "signup") {

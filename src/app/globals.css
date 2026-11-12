@@ -305,431 +305,248 @@ button {
     }
   }
 }
-/* Preview-only canvas treatment; shared chat progress visuals stay separate. */
-.preview-loader {
-  background: var(--background);
-}
+/* ══════════════════════════════════════════════════════════════════════════
+   GENERATION SURFACES — the ambient canvas and the live file stream.
 
-.preview-loader-content {
-  display: flex;
-  width: min(100%, 900px);
-  min-height: 100%;
-  margin-inline: auto;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: clamp(14px, 2.8vh, 24px);
-  padding-block: 18px;
-  container-type: inline-size;
-}
+   These replace the old static wireframe loader and its step timeline. What is
+   left here is only what Tailwind cannot express: infinite keyframes, the dot
+   matrix, and the shimmer's moving highlight. Layout, colour and radius live in
+   the components as utility classes.
 
-.preview-loader-eyebrow {
-  margin: 0;
-  color: var(--muted-foreground);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-}
+   ⚠️ EVERY ANIMATION IS INSIDE `prefers-reduced-motion: no-preference`. The
+   reduced-motion reader gets the same layout, still.
+   ══════════════════════════════════════════════════════════════════════════ */
 
-.living-canvas {
-  width: min(100%, 760px);
-  aspect-ratio: 1.72;
-  container-type: inline-size;
-}
-
-.living-browser {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  border: 1px solid color-mix(in oklab, var(--foreground) 12%, var(--border));
-  border-radius: 12px;
-  background: var(--background);
-  box-shadow:
-    0 20px 55px -36px color-mix(in oklab, var(--foreground) 28%, transparent),
-    0 2px 8px -5px color-mix(in oklab, var(--foreground) 20%, transparent);
-}
-
-.living-browser::after {
-  position: absolute;
-  z-index: 4;
-  inset: 0;
-  border: 1px solid color-mix(in oklab, var(--primary) 26%, var(--border));
-  border-radius: inherit;
-  content: "";
-  opacity: 0;
-  pointer-events: none;
-}
-
-.living-browser::before {
-  position: absolute;
-  z-index: 3;
-  inset: 0;
-  width: 48%;
-  background: linear-gradient(
-    105deg,
-    transparent 18%,
-    color-mix(in oklab, #8098b8 13%, transparent) 50%,
-    transparent 82%
+/* ── The dot matrix ──────────────────────────────────────────────────────
+   A radial dot grid, faded at the edges so it never fights the card. */
+.generation-dot-grid {
+  background-image: radial-gradient(
+    color-mix(in oklab, var(--foreground) 20%, transparent) 1px,
+    transparent 1px
   );
-  content: "";
-  opacity: 0;
-  pointer-events: none;
+  background-size: 20px 20px;
+  background-position: center;
+  -webkit-mask-image: radial-gradient(ellipse 78% 68% at 50% 46%, #000 32%, transparent 100%);
+  mask-image: radial-gradient(ellipse 78% 68% at 50% 46%, #000 32%, transparent 100%);
 }
 
-.living-browser-chrome {
-  display: grid;
-  height: 8%;
-  min-height: 22px;
-  max-height: 34px;
-  grid-template-columns: 1fr 2fr 1fr;
-  align-items: center;
-  gap: 3%;
-  border-bottom: 1px solid color-mix(in oklab, var(--foreground) 8%, var(--border));
-  background: color-mix(in oklab, var(--background) 96%, var(--foreground));
-  padding-inline: 2.3%;
-}
-
-.living-browser-dots {
-  display: flex;
-  gap: 4px;
-}
-
-.living-browser-dots i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: color-mix(in oklab, var(--muted-foreground) 28%, var(--border));
-}
-
-.living-browser-address {
-  width: 100%;
-  height: 8px;
-  border: 1px solid color-mix(in oklab, var(--foreground) 6%, var(--border));
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--background) 90%, var(--foreground));
-}
-
-.living-browser-control {
-  width: 13px;
-  height: 7px;
-  justify-self: end;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--foreground) 9%, var(--border));
-}
-
-.living-site {
-  height: 92%;
-  padding: 0 7% 5%;
-}
-
-.living-nav {
-  display: flex;
-  height: 15%;
-  align-items: center;
-  gap: 1.5%;
-}
-
-.living-brand-mark {
-  width: 12px;
-  height: 12px;
-  border-radius: 4px;
-  background: color-mix(in oklab, var(--foreground) 78%, var(--border));
-}
-
-.living-brand-name {
-  width: 7%;
-  height: 5px;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--foreground) 66%, var(--border));
-}
-
-.living-nav-links {
-  display: flex;
-  margin-left: auto;
-  gap: 10px;
-}
-
-.living-nav-links i {
-  width: 19px;
-  height: 4px;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--muted-foreground) 23%, var(--border));
-}
-
-.living-nav-action {
-  width: 10%;
-  height: 13px;
-  margin-left: 2%;
-  border: 1px solid color-mix(in oklab, var(--foreground) 22%, var(--border));
-  border-radius: 4px;
-}
-
-.living-hero {
-  display: grid;
-  height: 54%;
-  grid-template-columns: 1fr 0.9fr;
-  align-items: center;
-  gap: 8%;
-}
-
-.living-hero-copy {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-}
-
-.living-eyebrow {
-  width: 22%;
-  height: 4px;
-  margin-bottom: 7%;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--primary) 46%, var(--border));
-}
-
-.living-heading {
-  display: grid;
-  width: 100%;
-  gap: 6px;
-}
-
-.living-heading i {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-  width: 92%;
-  height: clamp(5px, 1.2cqw, 9px);
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--foreground) 75%, var(--border));
-}
-
-.living-heading i + i {
-  width: 68%;
-}
-
-.living-supporting {
-  display: grid;
-  width: 86%;
-  gap: 5px;
-  margin-top: 7%;
-}
-
-.living-supporting i {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-  width: 100%;
-  height: 3px;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--muted-foreground) 23%, var(--border));
-}
-
-.living-supporting i + i {
-  width: 72%;
-}
-
-.living-cta {
-  width: 22%;
-  height: 14px;
-  margin-top: 8%;
-  border-radius: 4px;
-  background: color-mix(in oklab, var(--primary) 89%, var(--border));
-}
-
-.living-artwork {
-  position: relative;
-  height: 82%;
-  overflow: hidden;
-  border: 1px solid color-mix(in oklab, var(--primary) 12%, var(--border));
-  border-radius: 8px;
-  background:
-    linear-gradient(145deg,
-      color-mix(in oklab, var(--primary) 5%, var(--background)),
-      color-mix(in oklab, var(--foreground) 3%, var(--background)));
-}
-
-.living-artwork::after {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  width: 52%;
-  background: linear-gradient(
-    105deg,
-    transparent 15%,
-    color-mix(in oklab, #8098b8 12%, transparent) 50%,
-    transparent 85%
+.dark .generation-dot-grid {
+  background-image: radial-gradient(
+    color-mix(in oklab, white 22%, transparent) 1px,
+    transparent 1px
   );
-  content: "";
-  pointer-events: none;
 }
 
-.living-artwork-sun {
+/* ── The aurora ──────────────────────────────────────────────────────────
+   Three soft blobs, heavily blurred, drifting on long, prime-ish periods so the
+   pattern never visibly repeats. Colour is fixed (not themed) because the point
+   is a pastel field; opacity is what adapts to light and dark. */
+.generation-blob {
   position: absolute;
-  top: 17%;
-  right: 21%;
-  width: 15%;
-  aspect-ratio: 1;
+  display: block;
   border-radius: 50%;
-  background: color-mix(in oklab, var(--primary) 18%, var(--background));
-}
-
-.living-artwork-card {
+  filter: blur(80px);
+  opacity: 0.5;
   will-change: transform;
 }
 
-.living-artwork-hill {
-  position: absolute;
-  right: -8%;
-  bottom: -20%;
-  left: -8%;
-  height: 58%;
-  border: 1px solid color-mix(in oklab, var(--foreground) 7%, var(--border));
-  border-radius: 50% 50% 0 0;
+.dark .generation-blob {
+  opacity: 0.38;
 }
 
-.living-artwork-hill-back {
-  bottom: -31%;
-  left: -18%;
-  background: color-mix(in oklab, var(--primary) 7%, var(--background));
-  transform: rotate(-9deg);
+.generation-blob-a {
+  top: 6%;
+  left: 12%;
+  width: 46%;
+  height: 46%;
+  background: #c084fc;
 }
 
-.living-artwork-hill-front {
-  right: -22%;
-  background: color-mix(in oklab, var(--primary) 12%, var(--background));
-  transform: rotate(8deg);
+.generation-blob-b {
+  right: 8%;
+  bottom: 10%;
+  width: 42%;
+  height: 42%;
+  background: #fb7185;
 }
 
-.living-artwork-card {
-  position: absolute;
-  right: 12%;
-  bottom: 13%;
-  width: 23%;
-  height: 27%;
-  border: 1px solid color-mix(in oklab, var(--foreground) 8%, var(--border));
-  border-radius: 5px;
-  background: color-mix(in oklab, var(--background) 89%, transparent);
-  box-shadow: 0 5px 12px -9px var(--foreground);
+.generation-blob-c {
+  top: 32%;
+  right: 24%;
+  width: 36%;
+  height: 36%;
+  background: #38bdf8;
 }
 
-.living-cards {
-  display: grid;
-  height: 25%;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 2.5%;
-  padding-top: 2%;
+/* ── The frosted card ────────────────────────────────────────────────────
+   Real glass needs a light edge and a shadow to sit above the aurora; a flat
+   `bg-white/7` alone reads as a grey rectangle. The blur is what makes the
+   blobs behind it soft instead of banded. */
+.generation-glass {
+  border: 1px solid rgb(255 255 255 / 0.5);
+  background: rgb(255 255 255 / 0.55);
+  box-shadow:
+    0 24px 60px -24px rgb(15 23 42 / 0.22),
+    0 2px 8px -4px rgb(15 23 42 / 0.08),
+    inset 0 1px 0 rgb(255 255 255 / 0.7);
 }
 
-.living-card {
-  display: grid;
-  grid-template-columns: 14% 1fr;
-  grid-template-rows: 35% 1fr;
-  align-content: center;
-  align-items: center;
-  gap: 8% 6%;
-  border: 1px solid color-mix(in oklab, var(--foreground) 9%, var(--border));
-  border-radius: 6px;
-  padding: 7%;
+.dark .generation-glass {
+  border-color: rgb(255 255 255 / 0.12);
+  background: rgb(23 23 23 / 0.5);
+  box-shadow:
+    0 24px 60px -24px rgb(0 0 0 / 0.6),
+    inset 0 1px 0 rgb(255 255 255 / 0.08);
 }
 
-.living-card i {
-  grid-row: span 2;
-  width: 100%;
-  aspect-ratio: 1;
-  border-radius: 4px;
-  background: color-mix(in oklab, var(--primary) 13%, var(--border));
+/* ── The stream's shimmer ────────────────────────────────────────────────
+   A silver-white highlight crossing the status text. The text keeps its own
+   colour; the highlight is a clipped gradient laid over it. */
+.stream-shimmer {
+  /* ⚠️ NOT `currentColor`. This element sets `color: transparent` so the clipped
+     gradient shows through, and `currentColor` would resolve to that transparent —
+     the text would vanish. The palette variable is independent of the element's own
+     colour, so the gradient stays visible in both themes. */
+  background-image: linear-gradient(
+    100deg,
+    var(--foreground) 0%,
+    var(--foreground) 38%,
+    color-mix(in oklab, white 92%, var(--foreground)) 50%,
+    var(--foreground) 62%,
+    var(--foreground) 100%
+  );
+  background-size: 220% 100%;
+  background-position: 140% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
 }
 
-.living-card span,
-.living-card b {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-  height: 4px;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--foreground) 43%, var(--border));
+.dark .stream-shimmer {
+  background-image: linear-gradient(
+    100deg,
+    var(--foreground) 0%,
+    var(--foreground) 38%,
+    #ffffff 50%,
+    var(--foreground) 62%,
+    var(--foreground) 100%
+  );
 }
 
-.living-card b {
-  width: 72%;
-  height: 3px;
-  background: color-mix(in oklab, var(--muted-foreground) 20%, var(--border));
+/* A settled line (run over) keeps its colour but stops sweeping. */
+.stream-shimmer-idle {
+  background-position: 50% 0;
 }
 
-.preview-loader-progress {
-  width: min(100%, 430px);
+/* ── Small moving parts ──────────────────────────────────────────────── */
+.stream-pill-spinner {
+  animation: stream-spin 720ms linear infinite;
 }
 
-.preview-loader-status {
-  display: flex;
-  min-height: 38px;
-  align-items: center;
-  gap: 11px;
-  text-align: left;
+.stream-spin {
+  animation: stream-spin 1.05s linear infinite;
 }
 
-.preview-loader-status-mark {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 auto;
-  place-items: center;
-  border: 1px solid color-mix(in oklab, var(--primary) 13%, var(--border));
-  border-radius: 9px;
-  background: var(--card);
+
+@media (prefers-reduced-motion: no-preference) {
+  .stream-shimmer {
+    animation: stream-shimmer-sweep 2.6s var(--ease-in-out-soft) infinite;
+  }
+
+  .stream-shimmer-idle {
+    animation: none;
+  }
+
+  .stream-dot-ping {
+    animation: stream-dot-ping 1.9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+
+  .generation-blob-a {
+    animation: generation-drift-a 19s ease-in-out infinite;
+  }
+
+  .generation-blob-b {
+    animation: generation-drift-b 23s ease-in-out infinite;
+  }
+
+  .generation-blob-c {
+    animation: generation-drift-c 29s ease-in-out infinite;
+  }
+
+  .code-rain-a {
+    animation: code-rain-fall 46s linear infinite;
+  }
+
+  .code-rain-b {
+    animation: code-rain-fall 61s linear infinite;
+    animation-delay: -12s;
+  }
+
+  @keyframes stream-shimmer-sweep {
+    0% { background-position: 140% 0; }
+    55%, 100% { background-position: -60% 0; }
+  }
+
+  @keyframes stream-spin {
+    to { transform: rotate(360deg); }
+  }
+
+  @keyframes stream-dot-ping {
+    0% { transform: scale(1); opacity: 0.55; }
+    70%, 100% { transform: scale(2.6); opacity: 0; }
+  }
+
+  @keyframes generation-drift-a {
+    0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+    50% { transform: translate3d(6%, 8%, 0) scale(1.12); }
+  }
+
+  @keyframes generation-drift-b {
+    0%, 100% { transform: translate3d(0, 0, 0) scale(1.05); }
+    50% { transform: translate3d(-7%, -6%, 0) scale(0.94); }
+  }
+
+  @keyframes generation-drift-c {
+    0%, 100% { transform: translate3d(0, 0, 0) scale(0.96); }
+    50% { transform: translate3d(5%, -9%, 0) scale(1.1); }
+  }
+
+  /* The waterfall: the column is duplicated, so -50% is one seamless pass. */
+  @keyframes code-rain-fall {
+    from { transform: translate3d(0, -50%, 0); }
+    to { transform: translate3d(0, 0, 0); }
+  }
 }
 
-.preview-loader-status-mark span {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: color-mix(in oklab, var(--primary) 76%, var(--border));
+/* ── The preview's own reveal ────────────────────────────────────────────
+   The 400ms blur dissolve from the canvas into the real iframe. Kept as a
+   transition on the frame so the reveal costs no extra element. */
+.preview-frame-content {
+  transition:
+    opacity 320ms ease,
+    filter 400ms ease;
 }
 
-.preview-loader-timeline {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
-  width: min(100%, 220px);
-  margin: 17px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.preview-loader-step {
-  min-width: 0;
-}
-
-.preview-loader-step-track {
-  display: block;
-  width: 100%;
-  height: 2px;
-  border-radius: 2px;
-  background: color-mix(in oklab, var(--border) 88%, transparent);
-  transition: background-color 500ms ease, transform 500ms ease;
-}
-
-.preview-loader-step-completed .preview-loader-step-track {
-  background: color-mix(in oklab, var(--foreground) 42%, var(--border));
-}
-
-.preview-loader-step-active .preview-loader-step-track {
-  background: var(--foreground);
-  transform: scaleY(1.5);
-}
-
-.preview-frame-loading {
-  transition: opacity 240ms ease;
+.preview-frame-content[data-revealing="true"] {
+  filter: blur(12px);
 }
 
 .preview-canvas-reveal {
   opacity: 1;
-  transition: opacity 280ms ease;
+  transition:
+    opacity 400ms ease,
+    filter 400ms ease;
 }
 
 .preview-canvas-revealing {
   opacity: 0;
+  filter: blur(12px);
   pointer-events: none;
+}
+
+.preview-frame-loading {
+  transition: opacity 240ms ease;
 }
 
 .preview-frame-loading-mark {
@@ -744,145 +561,17 @@ button {
   padding: 5px;
 }
 
-.run-progress-indeterminate {
-  width: 32%;
-  will-change: transform;
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .run-progress-indeterminate {
-    animation: run-progress-sweep 1.8s var(--ease-in-out-soft) infinite;
-  }
-  .generation-indicator-orbit[data-active="true"] {
+    .generation-indicator-orbit[data-active="true"] {
     animation: generation-orbit 2.2s linear infinite;
     will-change: transform;
   }
   .preview-panel-enter {
     animation: preview-panel-enter 220ms ease-out both;
   }
-  .preview-loader[data-motion="active"] .living-browser {
-    animation: living-canvas-frame-in 440ms var(--ease-in-out-soft) both;
-  }
-  .preview-loader[data-motion="active"] .living-browser::before {
-    animation: living-canvas-sweep 1.2s 1.15s ease-out both;
-  }
-  .preview-loader[data-motion="active"] .living-browser::after {
-    animation: living-canvas-refine 620ms 1.05s ease-out forwards;
-  }
-  .preview-loader[data-motion="active"] .living-nav {
-    animation: living-canvas-piece-in 380ms 140ms var(--ease-in-out-soft) both;
-  }
-  .preview-loader[data-motion="active"] .living-hero-copy .living-eyebrow {
-    animation: living-canvas-piece-in 360ms 250ms var(--ease-in-out-soft) both;
-  }
-  .preview-loader[data-motion="active"] .living-heading {
-    animation: living-canvas-piece-in 380ms 330ms var(--ease-in-out-soft) both;
-  }
-  .preview-loader[data-motion="active"] .living-supporting {
-    animation: living-canvas-piece-in 380ms 410ms var(--ease-in-out-soft) both;
-  }
-  .preview-loader[data-motion="active"] .living-cta {
-    animation: living-canvas-piece-in 380ms 480ms var(--ease-in-out-soft) both;
-  }
-  .preview-loader[data-motion="active"] .living-artwork {
-    animation: living-canvas-piece-in 460ms 360ms var(--ease-in-out-soft) both;
-  }
-  .preview-loader[data-motion="active"] .living-cards {
-    animation: living-canvas-piece-in 440ms 570ms var(--ease-in-out-soft) both;
-  }
-  .preview-loader[data-motion="active"] .living-card:nth-child(1) {
-    animation: living-canvas-piece-in 360ms 680ms var(--ease-in-out-soft) both;
-  }
-  .preview-loader[data-motion="active"] .living-card:nth-child(2) {
-    animation: living-canvas-piece-in 360ms 770ms var(--ease-in-out-soft) both;
-  }
-  .preview-loader[data-motion="active"] .living-card:nth-child(3) {
-    animation: living-canvas-piece-in 360ms 860ms var(--ease-in-out-soft) both;
-  }
-  .preview-loader[data-motion="active"] .living-heading i::after {
-    animation: living-canvas-shimmer 3.4s 1.05s ease-in-out infinite;
-  }
-  .preview-loader[data-motion="active"] .living-supporting i::after {
-    animation: living-canvas-shimmer 3.8s 1.3s ease-in-out infinite;
-  }
-  .preview-loader[data-motion="active"] .living-supporting i:nth-child(2)::after {
-    animation-delay: 1.65s;
-  }
-  .preview-loader[data-motion="active"] .living-artwork::after {
-    animation: living-canvas-shimmer 4.4s 1.25s ease-in-out infinite;
-  }
-  .preview-loader[data-motion="active"] .living-card span::after,
-  .preview-loader[data-motion="active"] .living-card b::after {
-    animation: living-canvas-shimmer 3.6s 1.6s ease-in-out infinite;
-  }
-  .preview-loader[data-motion="active"] .living-card:nth-child(2) span::after,
-  .preview-loader[data-motion="active"] .living-card:nth-child(2) b::after {
-    animation-delay: 2s;
-  }
-  .preview-loader[data-motion="active"] .living-card:nth-child(3) span::after,
-  .preview-loader[data-motion="active"] .living-card:nth-child(3) b::after {
-    animation-delay: 2.4s;
-  }
-  .preview-loader[data-motion="active"] .living-artwork-sun {
-    animation: living-canvas-drift 5.8s 700ms ease-in-out infinite;
-  }
-  .preview-loader[data-motion="active"] .living-artwork-card {
-    animation: living-canvas-drift 6.4s 1.1s ease-in-out infinite;
-  }
-  .preview-loader[data-motion-paused="true"] .living-canvas *,
-  .preview-loader[data-motion-paused="true"] .living-browser::before,
-  .preview-loader[data-motion-paused="true"] .living-browser::after {
-    animation-play-state: paused;
-  }
-  .living-heading i::after,
-  .living-supporting i::after,
-  .living-card span::after,
-  .living-card b::after {
-    position: absolute;
-    inset: 0;
-    width: 70%;
-    background: linear-gradient(
-      100deg,
-      transparent 12%,
-      color-mix(in oklab, #8098b8 17%, transparent) 50%,
-      transparent 88%
-    );
-    content: "";
-    pointer-events: none;
-    transform: translateX(-130%);
-  }
   @keyframes preview-panel-enter {
     from { opacity: 0.72; transform: translateY(3px); }
     to { opacity: 1; transform: translateY(0); }
-  }
-  @keyframes living-canvas-frame-in {
-    from { opacity: 0; transform: translateY(7px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-  @keyframes living-canvas-piece-in {
-    from { opacity: 0; transform: translateY(5px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-  @keyframes living-canvas-refine {
-    from { opacity: 0.72; }
-    to { opacity: 0; }
-  }
-  @keyframes living-canvas-sweep {
-    0% { opacity: 0; transform: translateX(-125%) skewX(-12deg); }
-    25% { opacity: 1; }
-    100% { opacity: 0; transform: translateX(220%) skewX(-12deg); }
-  }
-  @keyframes living-canvas-shimmer {
-    0%, 22% { transform: translateX(-130%); }
-    72%, 100% { transform: translateX(190%); }
-  }
-  @keyframes living-canvas-drift {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-2px); }
-  }
-  @keyframes run-progress-sweep {
-    from { transform: translateX(-110%); }
-    to { transform: translateX(420%); }
   }
   @keyframes generation-orbit {
     to { transform: rotate(360deg); }
@@ -890,35 +579,41 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .preview-loader-step-track,
+  .stream-shimmer,
+  .stream-pill-spinner,
+  .stream-spin,
+  .generation-blob,
+  .code-rain-a,
+  .code-rain-b {
+    animation: none !important;
+  }
+
+  .stream-shimmer {
+    /* ⚠️ THE TEXT MUST COME BACK. The shimmer paints its text through a clipped
+       gradient with `-webkit-text-fill-color: transparent`; cancelling the animation
+       alone would leave the status line invisible. Restoring the fill is the whole
+       point of this rule. */
+    animation: none !important;
+    background-image: none;
+    -webkit-text-fill-color: var(--foreground);
+    color: var(--foreground);
+  }
+
   .preview-frame-loading,
   .preview-canvas-reveal,
   .preview-frame-content {
     transition: none !important;
   }
+
+  .preview-frame-content[data-revealing="true"],
+  .preview-canvas-revealing {
+    filter: none !important;
+  }
 }
 
 @media (max-width: 540px) {
-  .preview-loader-content {
-    gap: 16px;
-  }
-}
-
-@container (max-width: 480px) {
-  .living-canvas { aspect-ratio: 1.35; }
-  .living-nav-links { display: none; }
-  .living-hero { grid-template-columns: 1fr 0.82fr; gap: 5%; }
-  .living-artwork { height: 75%; }
-}
-
-@media (max-height: 560px) {
-  .preview-loader-content {
-    gap: 10px;
-    padding-block: 8px;
-  }
-
-  .preview-loader-timeline {
-    margin-top: 14px;
+  .generation-blob {
+    filter: blur(60px);
   }
 }
 

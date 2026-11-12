@@ -219,6 +219,18 @@ project-secret encryption key and scoped to project, name and environment. With
 existing production secrets, Railway publishing fails closed until each is
 re-saved and provider presence is confirmed by exact value comparison. This
 does not provision Railway PostgreSQL or customer worker services.
+Apply `62_customer_infrastructure_corrections.sql` after 61 before enabling
+Railway PostgreSQL provisioning, customer workers, the customer job queue or
+durable database backups. Migration 61 is **already applied in production** and
+must never be edited or re-run; 62 is additive and data-preserving, moves the raw
+`project_neon_migration_jobs.source_url`/`target_url` values into a service-role-
+only quarantine table, replaces the single-row resource key with a surrogate key,
+adds the schema marker `customer_infra_schema_state`, and adds the service-role
+RPCs for resources, workers, migration jobs, backups and `project_customer_jobs`.
+The application fails closed with `MIGRATION_REQUIRED` without it.
+Customer databases are encrypted with the server-only
+`MAVLY_CUSTOMER_INFRA_ENCRYPTION_KEY` (32 base64-encoded bytes) and key version;
+without it provisioning and migration refuse to store a reference.
 Project-secret encryption also
 requires the server-only `MAVLY_PROJECT_SECRETS_ENCRYPTION_KEY` (32 random bytes,
 base64-encoded); without it create/update fail closed. `npm test` covers the pure
@@ -691,6 +703,58 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   failure stays `uncertain`, never zero. **Unverified:** migrations 31/32, their RLS/RPCs,
   live settlement and the workspace balance indicator. See
   `docs/architecture/phase-11-credit-foundation.md` and `docs/runbooks/credits.md`.
+- **Customer infrastructure (Railway PostgreSQL, workers, queue, backups) is
+  implemented server-side and OFF BY DEFAULT.** New customer application
+  databases are Railway PostgreSQL (Neon is a migration source only). The full
+  lifecycle lives in `src/lib/hosting/railway/postgres.ts`:
+  `planRailwayPostgres` (pure validation), `provisionCustomerPostgres` (provider
+  project/environment/service + durable volume + generated role/password +
+  bounded deploy wait), `getCustomerPostgresStatus`,
+  `rotateCustomerPostgresCredential`, `deleteCustomerPostgres` (confirmation
+  required, provider project preserved) and `confirmCustomerPostgresReachability`.
+  ⚠️ **The volume primitive is gated:** provisioning refuses with
+  `provider_unverified` until an operator sets
+  `MAVLY_RAILWAY_POSTGRES_PRIMITIVE_VERIFIED` after confirming `volumeCreate`,
+  `volumeDelete` and the mount path on the live account. No hostname is invented:
+  a private connection uses `<service>.railway.internal`, a public one uses the
+  host+port Railway returned. `ready` requires provider ids **and** an encrypted
+  reference in SQL, plus real connectivity evidence (a `select 1` for public
+  ingress, or the customer application's report for private ingress). Credentials
+  are AES-256-GCM references with a key version (`MAVLY_CUSTOMER_INFRA_ENCRYPTION_KEY`,
+  `..._KEY_VERSION`, `..._PREVIOUS_KEYS` for rotation); the password is written
+  to the provider once and never read back. Migration 62 is required.
+  **Customer workers** are deployed only when the saved source contains
+  `mavly.worker.json` (`{ entry, healthCheckPath, jobTypes }`); the start command
+  is built by Mavly as `node <validated entry>`, the provider ids come from the
+  persisted deployment row (never the Mavly project id), and `healthy` requires a
+  real HTTPS probe returning `{ ok: true }`. A `SUCCESS` deployment is not
+  health. **The customer queue is separate from `project_runs`:**
+  `project_customer_jobs` is lease-claimed, retried with backoff, dead-lettered,
+  idempotent per key and audited. A customer worker authenticates with a project
+  API key carrying `worker:claim` **and** the server-only
+  `MAVLY_CUSTOMER_WORKER_RPC_SECRET` hashing to the worker's stored proof, so an
+  API key alone cannot drain a queue. **Publishing detects requirements**
+  (`src/lib/hosting/customer-infra/requirements.ts`) instead of passing
+  `requiresDatabase: false`, provisions or reuses the database, injects
+  `DATABASE_URL` only when the runtime-env sync is enabled, and deploys the
+  declared worker with the provider ids it just persisted. **Backups** go to a
+  private Storage bucket (`MAVLY_CUSTOMER_BACKUP_BUCKET`), are read back and
+  checksum-verified before any row says `verified`, and never live only in `/tmp`.
+  **The Neon → Railway migration** is a durable job with encrypted source/target
+  references, a safe argument-array tool runner (a `PGPASSFILE`, no shell, no
+  credential in argv), a refusal to restore into a non-empty target, exact
+  per-table row counts, schema comparison across eight dimensions, cutover that
+  swaps the encrypted reference and records the previous one for rollback, and a
+  rollback that restores it. A caller-supplied boolean can no longer mark a
+  migration ready. **Data plane:** the platform runtime never opens a
+  `*.railway.internal` host — such a project is refused with
+  `data_plane_unreachable` and served by its own Railway application; only an
+  explicitly enabled public proxy may be used by `/api/app/v1/apps/{id}/data`
+  (migration 62's `railway_data_gateway_context` + `consume_customer_gateway_rate`).
+  **Unverified:** no Railway PostgreSQL service, volume, TCP proxy, worker,
+  queue claim, backup or migration has been executed; migration 62 has not been
+  applied. See `docs/architecture/customer-infrastructure.md` and
+  `docs/architecture/customer-data-plane.md`.
 - **Restore points are implemented.** Every completed AI execution that changes the
   project's source leaves a durable snapshot (`project_snapshots` +
   `project_snapshot_files`). The chat renders a **Restore Code** action on that execution,
@@ -1173,7 +1237,10 @@ different contracts: `/payments/*` requires a hashed project API key carrying
     re-checks that the key belongs to the payment order's project; `/apps/{id}/*` (the
     generated-app data API) resolves one `ready` managed backend through the server-only
     managed-backend RPC hash, then authorizes rows by the end user's own session and never
-    by a client-supplied user or owner id; `/api/integrations/webhooks/` resolves an
+    by a client-supplied user or owner id; `/apps/{id}/jobs/*` (the customer worker queue)
+    requires a project API key carrying `worker:claim` AND the server-only
+    `MAVLY_CUSTOMER_WORKER_RPC_SECRET` hashing to the worker resource's stored proof, and
+    the path project must equal the key's project; `/api/integrations/webhooks/` resolves an
    unguessable per-integration token, requires the server-only
    `MAVLY_BUSINESS_INTEGRATIONS_RPC_SECRET` hash on its write RPCs, and verifies the
    provider HMAC-SHA256 over the **exact raw body before parsing**. Never add a route under either prefix that trusts

@@ -15,8 +15,7 @@ import { CreditsIndicator } from "@/components/workspace/CreditsIndicator";
 import { BackendCenter } from "@/components/workspace/v2/BackendCenter";
 import { GithubModal } from "@/components/workspace/GithubModal";
 import { silenceMonacoDiagnostics } from "@/lib/monaco-diagnostics";
-import { PremiumAiActivity, type ActivityChecklistStage } from "@/components/workspace/GenerationProgressVisuals";
-import { RunProgress } from "@/components/workspace/RunProgress";
+import { ThinkingStream } from "@/components/workspace/generation/ThinkingStream";
 import { useRunClock } from "@/components/workspace/use-run-clock";
 import type {
   AgentStatus, ConversationMessage, FileContent, FileTreeEntry, MobileBuild, VcaasProject,
@@ -500,28 +499,6 @@ export function AndroidWorkspace({ project }: { project: VcaasProject }) {
 
   const projectName = project.label?.trim() || project.projectId;
   const generationFailed = status?.stage === "failed";
-  const activityStages: ActivityChecklistStage[] = [
-    {
-      label: "Understanding prompt",
-      status: status?.stage === "queued"
-        ? "active"
-        : status?.stage === "validating" || status?.stage === "generating"
-          ? "completed"
-          : "pending",
-    },
-    {
-      label: "Validating Android source",
-      status: status?.stage === "validating"
-        ? "active"
-        : status?.stage === "generating"
-          ? "completed"
-          : "pending",
-    },
-    {
-      label: "Generating Kotlin and Compose",
-      status: status?.stage === "generating" ? "active" : "pending",
-    },
-  ];
   const activityTitle = status?.stage === "queued"
     ? "Understanding prompt"
     : status?.stage === "validating"
@@ -730,12 +707,19 @@ export function AndroidWorkspace({ project }: { project: VcaasProject }) {
                   <li className="flex items-start gap-2.5 text-sm text-muted-foreground">
                     <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-muted"><Bot className="size-3.5" aria-hidden="true" /></span>
                     <div className="min-w-0 flex-1">
-                      <RunProgress
+                      {/*
+                        ⭐ THE SAME LIVE STREAM AS THE WEBSITE WORKSPACE. Android's
+                        status API is older and reports no per-file steps, so the feed
+                        is empty here and the stream shows its status line and clock —
+                        which is exactly what this surface knows. It never invents
+                        pills for files it was not told about.
+                      */}
+                      <ThinkingStream
+                        progress={null}
+                        isRunning={inFlight && !stageIsTerminal}
                         elapsedMs={elapsedMs}
-                        expectedMinutes={status?.expectedMinutes}
-                        showEstimate={typeof status?.expectedMinutes === "number" && status.expectedMinutes > 0}
+                        statusOverride={activityTitle}
                       />
-                      <PremiumAiActivity title={activityTitle} stages={activityStages} active={inFlight && !stageIsTerminal} />
                     </div>
                   </li>
                 ) : null}
