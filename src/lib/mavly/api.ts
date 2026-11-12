@@ -1236,8 +1236,8 @@ function rateLimited(scope: "user" | "global", retryAfterSeconds: number): NextR
     429,
     "RATE_LIMITED",
     scope === "user"
-      ? "You already have the maximum number of generations running. Wait for one to finish and try again."
-      : "Mavly is at capacity right now. Your request was not started; try again shortly.",
+      ? "You already have the maximum number of generations queued or running. Wait for one to finish, or resume an existing generation, and try again."
+      : "Mavly's generation queue is at capacity right now. Your request was not accepted; try again shortly.",
     { "retry-after": String(retry) },
   );
 }

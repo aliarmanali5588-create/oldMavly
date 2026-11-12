@@ -8,6 +8,7 @@ import type {
   AdminServiceState,
 } from "@/lib/admin/console";
 import { generationWorkerConfig } from "@/lib/generation/worker-config";
+import { readOpenRouterCredential } from "@/lib/ai/credentials";
 import { readRailwayConfig } from "@/lib/hosting/railway/config";
 import { readCloudflareConfig } from "@/lib/cloudflare/config";
 import { githubIntegrationConfig } from "@/lib/integrations/github/config";
@@ -208,15 +209,31 @@ export async function GET(_request: NextRequest) {
   }
 
   // ── 4. AI provider ────────────────────────────────────────────────────────
-  const providerConfigured = configured("OPENROUTER_API_KEY");
+  /**
+   * ⚠️ "PRESENT" IS NOT "USABLE". Paste artifacts are normalized before
+   * transport, and a value that still cannot be sent is refused locally before a
+   * paid request, so this row reports the parsed credential state instead of
+   * treating any non-empty value as configured. It still makes no provider call:
+   * `POST /api/adminsh/provider-check` is the explicit, non-billable
+   * authentication probe.
+   */
+  const credential = readOpenRouterCredential();
   services.push({
     id: "ai_provider",
     label: "AI Provider (OpenRouter)",
     description: "Server-only text and image generation provider.",
-    state: providerConfigured ? "unknown" : "not_configured",
-    detail: providerConfigured
-      ? "API key configured. No live provider probe is performed: a paid generation request is not a health check."
-      : "OPENROUTER_API_KEY is not configured.",
+    state:
+      credential.state === "configured"
+        ? "unknown"
+        : credential.state === "malformed"
+          ? "degraded"
+          : "not_configured",
+    detail:
+      credential.state === "configured"
+        ? `API key configured (${credential.fingerprint}). Authentication and balance are not verified here; run the explicit provider key check.`
+        : credential.state === "malformed"
+          ? `OPENROUTER_API_KEY ${credential.problem}. Generation fails closed until the server-only secret is corrected in every runtime.`
+          : "OPENROUTER_API_KEY is not configured.",
     latencyMs: null,
     measured: false,
   });

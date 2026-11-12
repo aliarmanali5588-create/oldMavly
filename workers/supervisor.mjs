@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
@@ -181,7 +182,31 @@ async function run() {
     throw new Error("missing_worker_execution_marker");
   }
 
-  const configuration = readWorkerConfiguration(process.env, { mode: supervisor.mode });
+  /**
+   * ⚠️ MODE VOCABULARY MISMATCH. The supervisor thinks in `runtime`/`remote`,
+   * but the tick client (`readWorkerConfiguration`) accepts `local`/`remote` and
+   * throws `invalid_worker_mode` for anything else. Passing `runtime` straight
+   * through aborted startup before the health server listened, so the service
+   * could neither tick nor serve `/health` or `/provider-check`. `runtime` means
+   * "tick the loopback app", which is exactly the client's `local` mode.
+   */
+  const configuration = readWorkerConfiguration(process.env, {
+    mode: supervisor.mode === "remote" ? "remote" : "local",
+  });
+
+  /**
+   * ⚠️ ONE PORT, ONE TRUTH. In runtime mode the child listens on
+   * `supervisor.internalPort`, but `readWorkerConfiguration` prefers
+   * `MAVLY_WORKER_INTERNAL_ORIGIN` when it is set. If the two disagree the
+   * scheduler would tick a port nothing listens on and every tick would look
+   * like an outage. Fail at startup instead of looping.
+   */
+  if (supervisor.mode === "runtime" && process.env.MAVLY_WORKER_INTERNAL_ORIGIN?.trim()) {
+    const declaredPort = Number(new URL(configuration.origin).port || "80");
+    if (declaredPort !== supervisor.internalPort) {
+      throw new Error("internal_origin_port_mismatch");
+    }
+  }
 
   let currentChild = null;
   let childRestarts = 0;
@@ -194,12 +219,120 @@ async function run() {
       supervisor.mode === "remote" ? "not_applicable" : childReady ? "up" : "down",
   });
 
+  /**
+   * ═══ EXPLICIT PROVIDER DIAGNOSTIC REGISTRATION ═══════════════════════════
+   *
+   * The Next.js route under `src/app/api/internal/generation-worker/provider-check`
+   * is served by the loopback app on the internal port, NOT by this health server.
+   * Relying on "the operator can shell into the container and curl 3100" is not a
+   * registered diagnostic, so this exposes an exact `/provider-check` path on the
+   * worker's own HTTP server and proxies it to that route.
+   *
+   * Why proxy: the credential-check helper lives in TypeScript (Next), and the
+   * child process inherits this process's environment (spawnNext only overrides
+   * NODE_ENV/PORT/HOSTNAME). Proxying therefore verifies the real Railway worker
+   * environment without duplicating credential parsing in JavaScript.
+   *
+   * ⚠️ SECRET-AUTHENTICATED. The worker health port may be reachable on the
+   * Railway network. This path requires the same server-only `CRON_SECRET` as the
+   * tick, compared in constant time, and the secret is never echoed or logged.
+   * The proxied request uses that env secret, never a caller-supplied header.
+   *
+   * ⚠️ EXACT PATH, GET ONLY. It cannot be used to reach any other URL; only the
+   * optional `expectFingerprint` query value is forwarded (bounded).
+   */
+  const providerCheckHandler = async (request, response) => {
+    const secret = configuration.secret;
+    const header = request.headers.authorization ?? "";
+    const expected = Buffer.from(`Bearer ${secret}`, "utf8");
+    const actual = Buffer.from(header, "utf8");
+    const authorized =
+      actual.length === expected.length && timingSafeEqual(actual, expected);
+    if (!authorized) {
+      response.writeHead(401, {
+        "cache-control": "no-store",
+        "content-type": "application/json; charset=utf-8",
+      });
+      response.end(
+        JSON.stringify({ ok: false, code: "UNAUTHORIZED", error: "Not authorized." }),
+      );
+      return;
+    }
+    if (supervisor.mode !== "runtime" || !childReady) {
+      response.writeHead(503, {
+        "cache-control": "no-store",
+        "content-type": "application/json; charset=utf-8",
+      });
+      response.end(
+        JSON.stringify({
+          ok: false,
+          code: supervisor.mode !== "runtime" ? "REMOTE_MODE" : "NEXT_NOT_READY",
+          error:
+            supervisor.mode !== "runtime"
+              ? "This dispatcher runs in remote mode; diagnose the remote runtime instead."
+              : "The loopback app is not ready yet.",
+        }),
+      );
+      return;
+    }
+
+    let target;
+    try {
+      const incoming = new URL(request.url ?? "/provider-check", "http://worker.local");
+      const expect = incoming.searchParams.get("expectFingerprint");
+      target = new URL(
+        "/api/internal/generation-worker/provider-check",
+        nextOrigin(supervisor.internalPort),
+      );
+      if (expect) target.searchParams.set("expectFingerprint", expect.slice(0, 64));
+    } catch {
+      response.writeHead(400, {
+        "cache-control": "no-store",
+        "content-type": "application/json; charset=utf-8",
+      });
+      response.end(JSON.stringify({ ok: false, code: "INVALID_DIAGNOSTIC_REQUEST" }));
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12_000);
+    try {
+      const result = await fetch(target, {
+        method: "GET",
+        headers: {
+          authorization: `Bearer ${secret}`,
+          accept: "application/json",
+        },
+        redirect: "error",
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      const body = (await result.text()).slice(0, 64 * 1024);
+      response.writeHead(result.status, {
+        "cache-control": "no-store",
+        "content-type": "application/json; charset=utf-8",
+      });
+      response.end(body);
+    } catch {
+      response.writeHead(502, {
+        "cache-control": "no-store",
+        "content-type": "application/json; charset=utf-8",
+      });
+      response.end(
+        JSON.stringify({ ok: false, code: "PROVIDER_CHECK_UNREACHABLE" }),
+      );
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
   // In runtime mode the process is not "healthy" until the loopback app has
   // actually answered; in remote mode there is no app to wait for.
   const server = createHealthServer(
     state,
     healthExtra,
     () => supervisor.mode === "remote" || childReady,
+    { "/provider-check": providerCheckHandler },
   );
   let closeServerPromise;
   const closeServer = () => {

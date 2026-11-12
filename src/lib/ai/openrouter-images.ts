@@ -42,6 +42,7 @@
  */
 
 import type { AiImageModel } from "./image-models";
+import { openRouterCredentialError, readOpenRouterCredential } from "./credentials";
 import { parseRetryAfterMs, retryWithBackoff, type RetryPolicy } from "./retry";
 import type { ImageOutputFormat } from "@/lib/image-generation-options";
 
@@ -160,7 +161,7 @@ export function isImageGenerationFailure(
 }
 
 export function isImageProviderConfigured(): boolean {
-  return !!process.env.OPENROUTER_API_KEY?.trim();
+  return readOpenRouterCredential().state === "configured";
 }
 
 /**
@@ -233,15 +234,16 @@ async function attemptImage(
   timeoutMs: number,
 ): Promise<ImageGenerationResult> {
   const { model } = input;
-  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
-  if (!apiKey) {
+  const credential = readOpenRouterCredential();
+  if (credential.state !== "configured" || !credential.key) {
     return failureResult({
       code: "CONFIGURATION",
       retryable: false,
-      error: "OPENROUTER_API_KEY is not configured.",
+      error: openRouterCredentialError(credential),
       metadata: baseMetadata(model, null),
     });
   }
+  const apiKey = credential.key;
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
   const headers: Record<string, string> = {

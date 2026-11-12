@@ -114,6 +114,14 @@ encryption keys the enabled phases need; a missing key makes that stage fail
 truthfully. Vercel keeps the platform API and admission path, so it retains its
 own platform variables.
 
+`OPENROUTER_API_KEY` must be the exact same value in Vercel and the Railway
+worker service. Whitespace, one pair of surrounding quotes and a `Bearer ` prefix
+are removed as paste artifacts; anything else that cannot be transported as a
+bearer token is refused locally with a named configuration error instead of
+becoming a misleading provider 401. A well-formed value is **not** proof of
+authentication: use the admin-only `POST /api/adminsh/provider-check` (a
+non-billable `GET /api/v1/key`) after any rotation.
+
 ⚠️ No Supabase `pgmq`/`pg_cron`, AWS, Render or Cloudflare scheduler is used. The
 durable queue remains `project_runs`; its claims use `FOR UPDATE SKIP LOCKED`,
 lease tokens, bounded retries and recovery. See

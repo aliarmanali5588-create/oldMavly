@@ -168,6 +168,13 @@ export function createWorkerState() {
     stopping: false,
     startedAt: Date.now(),
     ticks: 0,
+    /**
+     * Ticks that actually advanced a job (as opposed to an empty queue or an
+     * unavailable worker). The scheduler compares this counter to decide whether
+     * a freed slot should be refilled immediately instead of waiting a full poll
+     * interval. See `shouldDispatchImmediately`.
+     */
+    workTicks: 0,
     failures: 0,
     consecutiveFailures: 0,
     lastDurationMs: null,
@@ -208,9 +215,45 @@ function respondHealth(response, state, statusCode, extra) {
  * healthy — the authenticated admin queue view and the tick logs answer that.
  * `getExtra` may add supervisor facts (for example whether the local Next.js
  * process is running).
+ *
+ * `extraRoutes` exists for one explicit, secret-authenticated diagnostic
+ * (`/provider-check`). It is not a general router: exact paths only, and the
+ * handler owns its own authentication. Without it the server answers only
+ * `/health`, exactly as before.
  */
-export function createHealthServer(state, getExtra, isReady = () => true) {
+export function createHealthServer(
+  state,
+  getExtra,
+  isReady = () => true,
+  extraRoutes = null,
+) {
   return createServer((request, response) => {
+    if (extraRoutes && request.method === "GET") {
+      let pathname = "/";
+      try {
+        pathname = new URL(request.url ?? "/", "http://worker.local").pathname;
+      } catch {
+        pathname = "/";
+      }
+      const handler = Object.prototype.hasOwnProperty.call(extraRoutes, pathname)
+        ? extraRoutes[pathname]
+        : null;
+      if (handler) {
+        Promise.resolve(handler(request, response)).catch(() => {
+          if (response.headersSent) {
+            response.end();
+            return;
+          }
+          response.writeHead(502, {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+          });
+          response.end(JSON.stringify({ ok: false, code: "DIAGNOSTIC_FAILED" }));
+        });
+        return;
+      }
+    }
+
     const healthy = isWorkerHealthy(state) && isReady();
     if (request.method !== "GET" || request.url !== "/health") {
       respondHealth(response, state, 404, getExtra?.());
@@ -300,6 +343,14 @@ export async function invokeTick(configuration, state, shutdownSignal) {
     state.lastTickStatus = status;
     state.ticks += 1;
     state.lastDurationMs = Date.now() - startedAt;
+    /**
+     * A job was claimed and executed. This is the work-conserving signal: the
+     * slot that this tick occupied is free again, and a queued job should use it
+     * now rather than waiting for the next poll.
+     */
+    if (status !== "empty" && status !== "unavailable" && status !== "error") {
+      state.workTicks += 1;
+    }
     if (status === "unavailable" || status === "error") {
       state.failures += 1;
       state.consecutiveFailures += 1;
@@ -343,13 +394,41 @@ export async function invokeTick(configuration, state, shutdownSignal) {
 }
 
 /**
+ * ═══ WORK-CONSERVING REFILL (PURE) ═══════════════════════════════════════════
+ *
+ * The original scheduler dispatched exactly one tick per poll interval, so with
+ * four allowed in-flight ticks and 60 s polling the worker could accept at most
+ * one new job per minute no matter how fast jobs finished. A 1,000-job backlog
+ * then sat idle behind a free worker.
+ *
+ * The queue is the durable buffer, so the scheduler should keep every allowed
+ * slot busy while work exists. This predicate answers exactly one question:
+ * after a tick finished and released its slot, should another tick start
+ * immediately?
+ *
+ *   · a tick that processed a job   → yes (there may be more ready work);
+ *   · an empty queue                → no  (wait for the poll interval);
+ *   · unavailable / errored worker  → no  (do not hot-loop a broken deployment);
+ *   · stopping or at the cap        → no.
+ *
+ * The database claim (`FOR UPDATE SKIP LOCKED` + execution caps) remains the
+ * authority; a refill only asks whether to look for more work now.
+ */
+export function shouldDispatchImmediately(input) {
+  if (input.stopping) return false;
+  if (input.inFlight >= input.maxInFlight) return false;
+  return input.workCompleted === true;
+}
+
+/**
  * The bounded scheduler: one immediate dispatch, then one per interval, with at
- * most `maxInFlight` concurrent ticks.
+ * most `maxInFlight` concurrent ticks, refilling a slot immediately after a tick
+ * that processed a job.
  *
  * ⚠️ CONCURRENCY IS THE SCALE KNOB, NOT A LOOP INSIDE A TICK. Each tick claims
- * exactly one fenced job. The database's existing admission caps and
+ * exactly one fenced job. The database's execution caps and
  * `FOR UPDATE SKIP LOCKED` claim remain the authority on how much runs at once;
- * this loop only decides how many bounded attempts are in flight.
+ * this loop only decides when to fill an available slot.
  */
 export async function startScheduler(configuration, state, shutdownController) {
   const activeTicks = new Set();
@@ -363,9 +442,26 @@ export async function startScheduler(configuration, state, shutdownController) {
       return;
     }
 
-    const tick = invokeTick(configuration, state, shutdownController.signal);
+    const workBefore = state.workTicks;
+    const tick = invokeTick(configuration, state, shutdownController.signal).then(() => {
+      activeTicks.delete(tick);
+      /**
+       * A finished tick freed a slot. If it actually processed a job, look for
+       * the next ready job now. `setImmediate` keeps the recursion off the call
+       * stack and lets the event loop deliver shutdown signals between ticks.
+       */
+      if (
+        shouldDispatchImmediately({
+          stopping: shutdownController.signal.aborted,
+          inFlight: state.inFlight,
+          maxInFlight: configuration.maxInFlight,
+          workCompleted: state.workTicks > workBefore,
+        })
+      ) {
+        setImmediate(dispatch);
+      }
+    });
     activeTicks.add(tick);
-    void tick.then(() => activeTicks.delete(tick));
   }
 
   try {

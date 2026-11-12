@@ -58,7 +58,9 @@ test("no AWS, Render or Cloudflare scheduler is introduced", () => {
 
 test("only the authenticated dispatcher tick is public; other worker paths stay protected", () => {
   assert.equal(PUBLIC_API_PATHS.includes("/api/internal/generation-worker/tick"), true);
+  assert.equal(PUBLIC_API_PATHS.includes("/api/internal/generation-worker/provider-check"), true);
   assert.equal(apiSessionDecision("/api/internal/generation-worker/tick", false), "allow");
+  assert.equal(apiSessionDecision("/api/internal/generation-worker/provider-check", false), "allow");
   assert.equal(apiSessionDecision("/api/generation/worker", false), "unauthenticated");
   assert.equal(apiSessionDecision("/api/internal/generation-worker/run", false), "unauthenticated");
 });

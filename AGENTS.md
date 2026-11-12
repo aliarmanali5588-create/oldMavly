@@ -228,6 +228,13 @@ only quarantine table, replaces the single-row resource key with a surrogate key
 adds the schema marker `customer_infra_schema_state`, and adds the service-role
 RPCs for resources, workers, migration jobs, backups and `project_customer_jobs`.
 The application fails closed with `MIGRATION_REQUIRED` without it.
+Apply `63_generation_queue_capacity.sql` after 62 (and after 16/32) before relying
+on backlog admission: it makes `create_generation_job` bound accepted work (10 per
+user, 2,000 globally) while `claim_generation_job` enforces the unchanged execution
+caps (2 per user, 8 globally). Its `generation_queue_schema_version()` marker is a
+capability report, not a worker preflight; without it the old, smaller admission
+window applies and generation still runs. It does not imply 1,000 concurrent
+provider calls, and the provider quota remains binding.
 Customer databases are encrypted with the server-only
 `MAVLY_CUSTOMER_INFRA_ENCRYPTION_KEY` (32 base64-encoded bytes) and key version;
 without it provisioning and migration refuse to store a reference.

@@ -5,6 +5,7 @@
  */
 
 import * as openrouterProvider from "./openrouter";
+import { openRouterCredentialError, readOpenRouterCredential } from "./credentials";
 import type { AiModel } from "./models";
 import type {
   ChatCompletionOptions,
@@ -31,7 +32,7 @@ export function isAiConfigured(): boolean {
 
 /** The actionable, secret-free configuration error for text generation. */
 export function generationConfigurationError(): string {
-  return "OpenRouter is not configured. Add OPENROUTER_API_KEY to the server runtime.";
+  return openRouterCredentialError(readOpenRouterCredential());
 }
 
 /** One completion from OpenRouter; the adapter enforces its model catalog. */

@@ -20,11 +20,13 @@ test("public exact API paths stay narrowly allowlisted", () => {
     "/api/config",
     "/api/public/announcement",
     "/api/internal/generation-worker/tick",
+    "/api/internal/generation-worker/provider-check",
   ]);
   assert.equal(isPublicApiPath("/api/config"), true);
   assert.equal(isPublicApiPath("/api/public/announcement"), true);
   // The Railway dispatcher cannot carry a session; the route verifies CRON_SECRET itself.
   assert.equal(isPublicApiPath("/api/internal/generation-worker/tick"), true);
+  assert.equal(isPublicApiPath("/api/internal/generation-worker/provider-check"), true);
 });
 
 test("the exceptions are exact matches, not prefixes", () => {

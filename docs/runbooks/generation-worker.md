@@ -52,6 +52,13 @@ The poller validates its target: `remote` requires a public HTTPS origin and
 rejects local/IP targets; `local` accepts only an exact loopback literal. It never
 follows redirects and never logs the secret.
 
+The scheduler is work-conserving: after a tick that actually processed a job, it
+refills the freed slot immediately instead of waiting for the next poll. An empty
+queue or an unavailable/errored worker still waits the full interval, so a broken
+deployment never hot-loops. The database claim (`FOR UPDATE SKIP LOCKED`, plus the
+per-user and global execution caps from migration `63`) remains the concurrency
+authority; the poller only decides when to look for the next ready job.
+
 ### Railway service setup
 
 1. Create **one** Railway service from this repository with Config-as-Code
@@ -122,6 +129,51 @@ set, which only the Railway worker service does.
   dispatcher) is enabled. This repository contains none; external dashboard state
   is not verified here.
 
+## Host-side provider key verification
+
+The admin health page checks whichever server answered the admin request (usually
+Vercel). It cannot prove the Railway worker's copy is valid. Diagnose each host
+separately; the diagnostic reports the credential state, a non-reversible SHA-256
+fingerprint and the result of a bounded, non-billable `GET /api/v1/key`, and it
+never returns the key.
+
+**Railway worker — registered endpoint on the worker's own HTTP server.** The
+supervisor registers the exact `GET /provider-check` path next to `/health` and
+proxies it to the loopback Next.js route with the worker's own environment:
+
+```bash
+curl -sS -H "Authorization: Bearer $CRON_SECRET" \
+  "https://<railway-worker-host>/provider-check"
+# or, from inside the service:
+curl -sS -H "Authorization: Bearer $CRON_SECRET" \
+  "http://127.0.0.1:${PORT:-8080}/provider-check"
+```
+
+The same diagnostic is also reachable directly on the loopback app (which is what
+the health endpoint proxies):
+
+```bash
+curl -sS -H "Authorization: Bearer $CRON_SECRET" \
+  "http://127.0.0.1:${MAVLY_WORKER_INTERNAL_PORT:-3100}/api/internal/generation-worker/provider-check"
+```
+
+**Vercel production:**
+
+```bash
+curl -sS -H "Authorization: Bearer $CRON_SECRET" \
+  "https://<mavly-production-host>/api/internal/generation-worker/provider-check"
+```
+
+Compare `data.credential.fingerprint` on the Railway and Vercel answers. They
+must match. You can also pass the first value as
+`?expectFingerprint=sha256:…` and read `data.fingerprintMatches`. A matching
+fingerprint proves *the same value is deployed*, not that the key is valid — read
+`data.check.status` for that. A non-production Vercel deployment is refused, so
+preview keys cannot be compared this way.
+
+In `remote` worker mode there is no loopback app, so `/provider-check` returns
+`503 REMOTE_MODE`; diagnose the remote runtime directly.
+
 ## Troubleshooting
 
 | Symptom | Likely cause | Action |
@@ -134,7 +186,8 @@ set, which only the Railway worker service does.
 | Tick `unavailable` | Supabase credentials or schema marker missing | Fix worker variables/migrations |
 | Runs enter `retry_wait` | Retryable provider/timeout/persistence failure | Bounded retries resume from checkpoints; inspect safe run error metadata |
 | Run dead-lettered | Attempt budget exhausted | Owner resumes from the workspace; checkpoints preserved |
-| `capacity_reached` | `MAVLY_WORKER_MAX_IN_FLIGHT` slots busy | Bounded backpressure; admission caps are deliberately unchanged |
+| `capacity_reached` | `MAVLY_WORKER_MAX_IN_FLIGHT` slots busy | Bounded backpressure. This is worker-slot saturation, not admission: the database backlog and the 2/user · 8-global execution caps remain authoritative |
+| Runs stay `queued` behind a large backlog | Worker slots are all executing | Expected bounded drain; raise `MAVLY_WORKER_MAX_IN_FLIGHT` (≤ 8) only with provider quota headroom. Migration `63` is what allows the backlog to exist |
 | `next_exited` repeats | App crash loop | Inspect stderr; the supervisor stops after 5 restarts so Railway can replace the container |
 
 No retry, pause or rollback deletes an accepted run, checkpoint or message.

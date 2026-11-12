@@ -37,6 +37,9 @@ export const PUBLIC_API_PATHS: readonly string[] = [
   "/api/config",
   "/api/public/announcement",
   "/api/internal/generation-worker/tick",
+  // Server-only credential diagnostic. Like the tick, it verifies the
+  // server-only CRON_SECRET itself and returns no key material.
+  "/api/internal/generation-worker/provider-check",
 ];
 
 /**

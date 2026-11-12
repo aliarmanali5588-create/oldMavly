@@ -42,6 +42,10 @@
 
 import type { AiModel } from "./models";
 import { OPENROUTER_MODEL_CATALOG } from "./models";
+import {
+  openRouterCredentialError,
+  readOpenRouterCredential,
+} from "./credentials";
 import { idleTimeoutFor } from "./budget";
 import { parseRetryAfterMs } from "./retry";
 import {
@@ -98,8 +102,14 @@ const OPENROUTER_REQUEST_ID_HEADERS = [
   "openrouter-processing-id",
 ] as const;
 
+/**
+ * True only when the environment holds a USABLE key. Presence alone is not
+ * enough: paste artifacts are normalized, and a value that still cannot be sent
+ * is refused locally before a paid request, so a capability report never claims
+ * "configured" for an unusable secret.
+ */
 export function isAiConfigured(): boolean {
-  return !!process.env.OPENROUTER_API_KEY?.trim();
+  return readOpenRouterCredential().state === "configured";
 }
 
 /** Why a request was aborted locally, as opposed to failing upstream. */
@@ -160,17 +170,21 @@ export async function chatCompletion(
     typeof options === "number" ? { timeoutMs: options } : options;
   const timeoutMs = Math.max(1_000, Math.floor(opts.timeoutMs ?? 240_000));
 
-  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
-  if (!apiKey) {
+  const credential = readOpenRouterCredential();
+  if (credential.state !== "configured" || !credential.key) {
     return failure({
-      // A missing credential is a configuration failure, not a provider one:
-      // the request was refused locally and nothing was billed.
+      /**
+       * A missing OR malformed credential is a configuration failure, not a
+       * provider one: the request was refused locally and nothing was billed.
+       * The message names the variable and the paste problem, never the value.
+       */
       code: "CONFIGURATION",
       retryable: false,
-      error: "OPENROUTER_API_KEY is not configured.",
+      error: openRouterCredentialError(credential),
       metadata: baseMetadata(model, null),
     });
   }
+  const apiKey = credential.key;
 
   /**
    * ⚠️ CATALOG MEMBERSHIP IS CHECKED BEFORE ANY NETWORK CALL. This is the last

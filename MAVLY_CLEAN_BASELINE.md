@@ -102,8 +102,10 @@ address can be published again. Shared `mavly.xyz` DNS/wildcard records are neve
 - one unfinished run per project (`project_runs_one_active_per_project`) and a
   project-scoped idempotency index;
 - `create_generation_job`, the SECURITY DEFINER admission gate (ownership, stale recovery,
-  idempotency, one active run per project, 2 per user, 8 global, serialized by a Postgres
-  advisory lock).
+  idempotency, one active run per project, serialized by a Postgres advisory lock). Since
+  migration `63`, admission bounds the **accepted backlog** (10 per user, 2,000 globally)
+  and execution capacity (2 per user, 8 globally) is enforced at claim time, so a queued
+  request is stored instead of rejected.
 
 Apply migration `10` before deploying code that reads these columns. By default the inline
 `after()` path starts the run opportunistically; the user-authenticated `agent/resume`
@@ -126,6 +128,18 @@ endpoint reopens a failed/interrupted run from its verified checkpoints.
 The admission RPC gains a `p_dispatch_mode` argument, so a run is either inline or worker
 before it exists and the two mechanisms never compete. Apply migration `16` after `10`
 (and after `14`/`15` when shared hosting is used) and before enabling the worker.
+
+`supabase/migrations/63_generation_queue_capacity.sql` separates the two limits migration
+`16` conflated. Admission now counts every unfinished row against a 10-per-user /
+2,000-global **backlog** ceiling, while `claim_generation_job` enforces the unchanged
+2-per-user / 8-global **execution** caps under its own advisory lock. Every unfinished
+`queued` or `retry_wait` row is durable accepted work, so the queue can hold a backlog that
+far exceeds the worker's concurrency. The function signatures, return shapes and grants are
+unchanged, and `generation_queue_schema_version()` (returns 63) is a capability marker the
+worker does not require — a database without `63` keeps the old, smaller admission window
+instead of failing closed. Apply it after `62` (and `16`/`32`) before relying on backlog
+admission. It does not create 1,000 concurrent provider calls; the 8-global execution cap and
+the provider's quota remain binding.
 
 `supabase/migrations/17_verification_sandbox.sql` adds the opt-in verification sandbox:
 

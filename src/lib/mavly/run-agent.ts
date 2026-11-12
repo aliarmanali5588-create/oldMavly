@@ -160,6 +160,7 @@ import {
   type FailureSignals,
 } from "@/lib/generation/state-machine";
 import { retryDelaySeconds, WORKER_LEASE_SECONDS } from "@/lib/generation/leases";
+import { userFacingGenerationError } from "@/lib/generation/user-errors";
 import { reportedCostOf } from "@/lib/observability/cost";
 import {
   creditsConfig,
@@ -2970,6 +2971,15 @@ async function fail(
   });
 
   /**
+   * ⚠️ TWO AUDIENCES, TWO STRINGS. `classification.summary` stays the technical,
+   * bounded, redacted text persisted on the run and emitted in structured logs.
+   * The chat message is the user-facing sentence: a raw provider body such as
+   * "OpenRouter request failed (401): User not found." is not actionable and
+   * reads as if the user's own account were missing.
+   */
+  const userMessage = userFacingGenerationError(classification, message);
+
+  /**
    * ⚠️ CUMULATIVE, AND COMPUTED ONCE. `guard.prior*` is what the run had before
    * this invocation; `failure` is what THIS invocation spent. The sum is what
    * the terminal write and the retry hand-off must carry. It is derived here
@@ -3166,7 +3176,7 @@ async function fail(
       await insertMessage(
         input.projectId,
         "agent",
-        `${message}${note}`,
+        `${userMessage}${note}`,
         "error",
         restoreTarget,
         guard.client,
@@ -3205,7 +3215,7 @@ async function fail(
   const finished = await finishRun(
     input.runId,
     "error",
-    message,
+    userMessage,
     {
       /**
        * ⚠️ EVERY TERMINAL FAILURE CARRIES THE PROVIDER ATTEMPTS IT ACTUALLY MADE.
@@ -3253,7 +3263,7 @@ async function fail(
   await insertMessage(
     input.projectId,
     "agent",
-    message,
+    userMessage,
     "error",
     restoreTarget,
     guard.client,
