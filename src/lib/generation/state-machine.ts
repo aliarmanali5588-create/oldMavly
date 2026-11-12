@@ -215,6 +215,16 @@ const PERMANENT_PATTERNS =
 
 const CANCELLED_PATTERNS = /(cancel(?:led|ed)? by the user|RUN_CANCELLED)/i;
 const LEASE_PATTERNS = /(lease[_ ]lost|run was superseded|superseded by a newer)/i;
+/**
+ * ⚠️ A PROVIDER AUTHENTICATION FAILURE MUST BE RECOGNIZED FROM ITS TEXT TOO.
+ * The attempt record carries the transport classification, but an attempt
+ * without a provider id (or a run written by an older build) has no
+ * `errorCode`. Without this, OpenRouter's `401 {"error":{"message":"User not
+ * found"}}` matched neither the permanent nor the transient patterns, became
+ * `unknown`, and the user-facing mapper fell back to the raw provider body.
+ */
+const AUTH_PATTERNS =
+  /(invalid api key|incorrect api key|unauthori[sz]ed|authentication (?:failed|required)|user not found|\(401\)|\b401\b|invalid bearer|bearer token)/i;
 
 /**
  * Conservative by design: an unrecognised failure is NOT retried. Retrying is
@@ -235,6 +245,9 @@ export function classifyGenerationFailure(signals: FailureSignals): FailureClass
   }
   if (LEASE_PATTERNS.test(code) || LEASE_PATTERNS.test(summary)) {
     return { retryable: false, errorClass: "lease_lost", summary };
+  }
+  if (AUTH_PATTERNS.test(summary)) {
+    return { retryable: false, errorClass: "provider_auth", summary };
   }
 
   switch (code) {
@@ -328,6 +341,9 @@ function classifyProviderAttempt(
       break;
   }
 
+  if (AUTH_PATTERNS.test(summary)) {
+    return { retryable: false, errorClass: "provider_auth", summary };
+  }
   if (PERMANENT_PATTERNS.test(summary)) {
     return { retryable: false, errorClass: "provider_rejected", summary };
   }

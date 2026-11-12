@@ -349,6 +349,14 @@ export async function chatCompletion(
         OPENROUTER_REQUEST_ID_HEADERS,
       );
       const classified = classifyHttpFailure(response.status);
+      /**
+       * ⚠️ THE CLASSIFICATION MUST SURVIVE INTO THE ATTEMPT RECORD. The run
+       * classifier (`state-machine.ts`) reads the persisted provider attempt's
+       * `errorCode`; leaving it null made a 401 look like an unclassifiable
+       * "unknown" failure, so the user-facing error mapper fell back to the raw
+       * provider body. This records the same class the transport already decided.
+       */
+      metadata.errorCode = classified.code;
       const detail = redactSecret(providerErrorDetail(payload) || text.slice(0, 500), apiKey);
       return failure({
         code: classified.code,
@@ -574,6 +582,7 @@ function interpretJsonCompletion(
   // completion just because the HTTP status is green.
   const providerError = providerErrorDetail(payload);
   if (providerError) {
+    metadata.errorCode = "PROVIDER_ERROR";
     return failure({
       code: "PROVIDER_ERROR",
       retryable: false,
@@ -588,6 +597,7 @@ function interpretJsonCompletion(
   metadata.finishReason = finishReason;
 
   if (finishReason === "length") {
+    metadata.errorCode = "OUTPUT_LIMIT";
     return failure({
       code: "OUTPUT_LIMIT",
       retryable: false,
@@ -599,6 +609,7 @@ function interpretJsonCompletion(
     });
   }
   if (finishReason === "content_filter") {
+    metadata.errorCode = "CONTENT_FILTER";
     return failure({
       code: "CONTENT_FILTER",
       retryable: false,
@@ -609,6 +620,7 @@ function interpretJsonCompletion(
     });
   }
   if (finishReason === "error") {
+    metadata.errorCode = "PROVIDER_ERROR";
     return failure({
       code: "PROVIDER_ERROR",
       retryable: false,
@@ -620,6 +632,7 @@ function interpretJsonCompletion(
   }
   // Same strictness as the streamed path: an unrecognised reason is not success.
   if (finishReason && finishReason !== "stop") {
+    metadata.errorCode = "PROVIDER_ERROR";
     return failure({
       code: "PROVIDER_ERROR",
       retryable: false,
@@ -633,6 +646,7 @@ function interpretJsonCompletion(
   const content = completionContent(payload);
   if (!content) {
     const detail = emptyCompletionDetail(payload);
+    metadata.errorCode = "EMPTY_COMPLETION";
     return failure({
       code: "EMPTY_COMPLETION",
       retryable: false,
