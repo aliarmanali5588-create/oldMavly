@@ -14,11 +14,10 @@ Vercel                                  Railway
   workspace, builder, preview,            customer workers / scheduled jobs
   admin, pricing, platform APIs           customer runtime and builds
   generation admission (queue write)      Mavly generation worker EXECUTION
-Supabase                                Railway PostgreSQL (target)
-  auth, RLS, projects/files/runs,           one database per customer
-  credits, payments, queue, migrations      application schema
-                                          (Neon remains only for databases
-                                           created before the migration)
+Supabase                                Neon
+  auth, RLS, projects/files/runs,           managed customer databases,
+  credits, payments, queue, migrations      accessed only through Mavly's
+                                            authenticated data gateway
 Cloudflare
   mavly.xyz DNS, tenant CNAME,
   Railway ownership TXT
@@ -45,10 +44,11 @@ Mavly platform secret.
 | Private deployment source repository | **Wired** — `mavly-app-<hash>` created private in the owner's GitHub account, every publish a normal commit | `src/lib/integrations/github/service.ts` |
 | Immutable deployment | **Wired** — Railway deploys the exact commit SHA returned by GitHub | `deployServiceAtCommit` |
 | Cloudflare hostname | **Wired** — Railway-returned CNAME + `_railway-verify` TXT; DNS-only by default. Opt-in exact-host Worker route uses migration 59's trusted mapping | `src/lib/cloudflare/`, `infra/cloudflare/customer-router/` |
-| Readiness | **Wired** — `success` requires Railway deployment `SUCCESS`, all DNS records `VALID` and certificate `ISSUED` | `getRailwayDeploymentStatus` |
+| Readiness | **Wired, not live-verified** — Railway deployment `SUCCESS`, all DNS records `VALID`, certificate `ISSUED`, and a bounded HTTPS check of the derived project hostname | `getRailwayDeploymentStatus`, `site-health.ts` |
+| Managed data API preflight | **Wired, not live-verified** — data-API source requires a ready backend, verified schema/connection, and matching gateway origin; cross-project API references are refused | `managed-backend-readiness.ts` |
 | Customer runtime variables | **Implemented, opt-in** (`MAVLY_RAILWAY_RUNTIME_ENV_ENABLED`) — injects and verifies `NODE_ENV`/`PORT`/`MAVLY_APP_ORIGIN` | `src/lib/hosting/customer-hosting/runtime-env*.ts` |
 | Customer secret write-through | **Implemented in source, requires migration 60; not live-verified** — owner save request pushes to the current Railway service, stores metadata only, blocks deploy on unsynced production secrets | `src/lib/hosting/customer-hosting/secret-sync.ts`, `supabase/migrations/60_railway_secret_sync.sql` |
-| Railway PostgreSQL provisioning | **Not implemented** — image services have no volume; the template/volume path is unverified | `docs/migration/RAILWAY_POSTGRESQL_IMPLEMENTATION.md` |
+| Railway PostgreSQL provisioning | **Separate opt-in infrastructure capability; not used by the standard customer publisher** | `src/lib/hosting/railway/postgres.ts` |
 | Customer worker services | **Not implemented** — no generated-app worker contract exists | `docs/migration/RAILWAY_CUSTOMER_WORKERS.md` |
 | Customer-owned custom domains | Registration and TXT ownership verification implemented; **routing not implemented** until Cloudflare custom-hostname ingress is configured and an origin-preserving design is verified | `src/app/api/customer-domains/route.ts`, `docs/migration/RAILWAY_CUSTOMER_DOMAINS.md` |
 | Rollback | **Wired** — `POST …/deployments/rollback` uses the stored previous deployment id | `rollbackRailwayProject` |
@@ -82,6 +82,7 @@ POST …/deployments/deploy
 
 ```text
 Railway deployment SUCCESS + dnsRecords all VALID + certificate ISSUED
+  + bounded HTTPS response from the derived project hostname
   → ready, url = https://<project>.mavly.xyz
 anything else
   → building (provider state recorded, still no url)
@@ -125,9 +126,12 @@ Railway service or the customer's source.
   and `MAVLY_APP_ORIGIN` can be injected and verified when
   `MAVLY_RAILWAY_RUNTIME_ENV_ENABLED` is on. Customer project secrets are
   write-through from their authenticated save requests and are not read back.
-  `DATABASE_URL` and Railway PostgreSQL provisioning remain **unimplemented**;
-  generated apps that depend on the existing Mavly data gateway are not
-  end-to-end Railway database deployments.
+  The standard publisher never injects `DATABASE_URL` and refuses source that
+  requires direct database credentials. Data-backed applications must use the
+  existing Mavly data gateway and cannot publish until the project's managed
+  database, schema and gateway are verified ready. The HTTPS probe proves
+  public app reachability only; it does not prove a generated API or database
+  operation works.
 - **Secret write-through is not live-verified.** Apply migration 60, re-save
   secrets after the Railway service exists, and verify rotation/removal in a
   disposable Railway project before enabling it for customers.
@@ -144,13 +148,11 @@ Railway service or the customer's source.
 
 ## Customer database lifecycle: what exists
 
-⚠️ **The only wired customer-database provider is Neon.** Railway PostgreSQL is
-the approved target but is not implemented: migration 30 constrains
-`provider = 'neon'`, and `src/lib/managed-backend/config.ts` requires the Neon
-API key, org and region. Do not describe a new customer database as
-Railway-hosted until the provider change in
-`docs/migration/CUSTOMER_DATABASE_MIGRATION_REPORT.md` is implemented and
-live-verified.
+⚠️ Customer database access for this deployment flow uses the managed Neon
+backend and Mavly's data gateway. Railway customer services never receive a
+Neon connection URI or direct database URL. The publisher checks the backend's
+ready state, schema/connection evidence, and stored gateway origin before it
+creates or updates a Railway deployment.
 
 - Provisioning is idempotent and reconciled by the server-derived project name;
   an ambiguous create is not blindly retried.

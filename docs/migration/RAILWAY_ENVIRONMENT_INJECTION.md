@@ -13,7 +13,7 @@
 | Inject `NODE_ENV`, `PORT`, `MAVLY_APP_ORIGIN` at publish | Yes, behind the flag | `service.ts` → `runtime-env-sync.ts` |
 | Verify the provider retained every planned name | Yes — a second read, not the mutation boolean | `runtime-env-sync.ts` |
 | Refuse platform credentials as customer variables | Yes (reserved names + prefixes) | `runtime-env.ts` |
-| `DATABASE_URL` injection | Only when a server-only caller already holds a valid PostgreSQL URL | `planRuntimeEnvironment` |
+| `DATABASE_URL` injection | Not used by the standard customer publisher; direct database source is refused in favor of the Mavly data gateway | `service.ts` |
 | Customer project-secret values | **Not read** — write-only by design | see below |
 | Per-service configuration version history | **Not implemented** | — |
 
@@ -32,11 +32,10 @@ Injected by default:
 | `PORT` | `3000` | The port the generated app must listen on |
 | `MAVLY_APP_ORIGIN` | `https://<project>.mavly.xyz` | The app's own public origin |
 
-Injected only when supplied explicitly:
-
-| Name | Condition |
-|---|---|
-| `DATABASE_URL` | A caller with a verified customer PostgreSQL URL |
+The low-level planner still validates a database URL for isolated callers, but
+the standard customer publish path never supplies one. A project that requires
+direct `DATABASE_URL` access is refused; customer application data must use the
+managed backend through Mavly's authenticated data gateway.
 
 Never injected (refused even if supplied):
 
@@ -92,8 +91,10 @@ treated as proof.
   platform variable is covered without editing the list.
 - The planner accepts an https origin only; query strings, paths, credentials and
   whitespace are refused.
-- A database URL must be `postgres://`/`postgresql://` with host, database,
-  username and password, and cannot contain control characters.
+- Any database URL accepted by the low-level planner must be
+  `postgres://`/`postgresql://` with host, database, username and password, and
+  cannot contain control characters. This does not make direct database access a
+  supported customer publishing path.
 
 ## Verification status
 

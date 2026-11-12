@@ -10,10 +10,10 @@
  * Railway is asked to deploy that exact SHA (`serviceInstanceDeployV2` with
  * `commitSha`). A later push cannot change what a recorded deployment means.
  *
- * ⚠️ A HOSTNAME IS NEVER CALLED LIVE WITHOUT THE PROVIDER SAYING SO. Readiness
- * requires all of: Railway deployment status `SUCCESS`, every routing DNS
- * record `VALID`, and the TLS certificate `ISSUED`. Anything less stays
- * `deploying` with the provider's own state recorded, never a fabricated URL.
+ * ⚠️ A HOSTNAME IS NEVER CALLED LIVE WITHOUT PROVIDER AND NETWORK PROOF.
+ * Readiness requires Railway deployment `SUCCESS`, every routing DNS record
+ * `VALID`, the TLS certificate `ISSUED`, and an HTTPS response from the
+ * project-derived public hostname.
  *
  * ⚠️ TWO EXTERNAL PREREQUISITES MAVLY CANNOT SATISFY ITSELF:
  *   1. the Railway GitHub App must be installed on the repository owner;
@@ -50,6 +50,9 @@ import {
   upsertTenantVerificationTxt,
 } from "@/lib/cloudflare/dns";
 import { readCloudflareConfig } from "@/lib/cloudflare/config";
+import { appDataGatewayConfig } from "@/lib/app-data/config";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { managedBackendStatus } from "@/lib/managed-backend/store";
 import {
   railwayOriginFromTarget,
   readCustomerRoutingConfig,
@@ -69,6 +72,11 @@ import { getProject, isStoreFailure, listFiles } from "@/lib/mavly/store";
 import { customerHostname, railwayServiceName } from "./naming";
 import { planCustomerRuntime } from "./profile";
 import {
+  checkManagedBackendPublishReadiness,
+  hasDirectDatabaseReference,
+} from "./managed-backend-readiness";
+import { probeCustomerSite } from "./site-health";
+import {
   checkRailwayProjectSecrets,
   preflightRailwaySecretSync,
 } from "./secret-sync";
@@ -81,10 +89,6 @@ import {
   isRuntimeEnvSyncFailure,
   syncRailwayRuntimeEnvironment,
 } from "./runtime-env-sync";
-import {
-  orchestrateCustomerProjectInfrastructure,
-  readCustomerDatabaseUrl,
-} from "@/lib/hosting/customer-lifecycle";
 import {
   detectInfrastructureRequirement,
   workerEntryExists,
@@ -161,7 +165,7 @@ function wire(
     ...(status === "error" && row.error_message
       ? {
           errorDetails: {
-            stage: "build",
+            stage: row.error_code === "RAILWAY_APP_HEALTH_FAILED" ? "probe" : "build",
             title: "Deployment failed",
             message: row.error_message,
             ...(row.error_code ? { fixSummary: row.error_code } : {}),
@@ -180,6 +184,7 @@ async function recordFailure(
 ): Promise<CustomerHostingResult<never>> {
   await updateDeploymentRow(projectId, {
     status: "error",
+    url: null,
     error_code: code,
     error_message: message.slice(0, 500),
   });
@@ -188,7 +193,8 @@ async function recordFailure(
 
 /**
  * One publish. Returns `deploying` while Railway builds or DNS/TLS is pending;
- * the status read advances the row to `success` only on real provider proof.
+ * the status read advances the row to `success` only after provider, DNS/TLS,
+ * and public HTTPS checks.
  */
 export async function publishRailwayProject(
   userId: string,
@@ -234,36 +240,81 @@ export async function publishRailwayProject(
     return failure(422, runtime.code, runtime.error);
   }
 
-  /**
-   * ═══ INFRASTRUCTURE REQUIREMENT IS DETECTED, NOT HARDCODED ═════════════════
-   *
-   * The previous publish always passed `requiresDatabase: false,
-   * requiresWorker: false`, so orchestration was a no-op that still reported
-   * `ok`. The requirement now comes from the saved source: a server file that uses
-   * `DATABASE_URL`, and an explicit `mavly.worker.json` declaration.
-   */
+  /** Requirements come from persisted source, not a browser-supplied claim. */
   const sourceFiles = projectFiles.data.map((file) => ({
     path: file.path,
     content: file.content,
   }));
   const requirement = detectInfrastructureRequirement(sourceFiles);
-
-  const infrastructure = await orchestrateCustomerProjectInfrastructure({
-    projectId,
-    userId,
-    projectName: project.data.label ?? projectId,
-    requiresDatabase: requirement.database,
-    /** A worker needs provider ids that do not exist yet; deployed after the service. */
-    requiresWorker: false,
-    env: process.env,
-  });
-  if (infrastructure.ok === false) {
-    return failure(503, infrastructure.code, infrastructure.message);
+  if (requirement.database || hasDirectDatabaseReference(sourceFiles)) {
+    return failure(
+      422,
+      "DIRECT_DATABASE_UNSUPPORTED",
+      "This deployment must use Mavly's managed data API; direct DATABASE_URL access is not supported.",
+    );
   }
 
-  const databaseUrl =
-    infrastructure.data.database.connectionUrl ??
-    (requirement.database ? await readCustomerDatabaseUrl(projectId) : null);
+  const projectUsesDataApi = sourceFiles.some(
+    (file) =>
+      !/\.mdx?$/i.test(file.path) &&
+      file.content.includes("/api/app/v1/apps/"),
+  );
+  if (projectUsesDataApi) {
+    const client = await createSupabaseServerClient();
+    if (!client) {
+      return failure(
+        503,
+        "MANAGED_BACKEND_UNAVAILABLE",
+        "The project's managed database could not be verified for deployment.",
+      );
+    }
+
+    const backend = await managedBackendStatus({ client, projectId });
+    if (backend.ok === false) {
+      return failure(
+        503,
+        "MANAGED_BACKEND_UNAVAILABLE",
+        "The project's managed database could not be verified for deployment.",
+      );
+    }
+
+    const gateway = appDataGatewayConfig();
+    const gate = checkManagedBackendPublishReadiness({
+      projectId,
+      files: sourceFiles,
+      backend: backend.data,
+      configuredGatewayReady: gateway.ready,
+      configuredGatewayOrigin: gateway.origin,
+    });
+    if (gate.required && gate.ok === false) {
+      if (gate.reason === "cross_project_reference") {
+        return failure(
+          422,
+          "DATA_API_PROJECT_MISMATCH",
+          "The project source references another project's data API.",
+        );
+      }
+      if (gate.reason === "gateway_origin_mismatch") {
+        return failure(
+          503,
+          "DATA_GATEWAY_CONFIGURATION_MISMATCH",
+          "The managed data gateway configuration changed; regenerate or reconnect the project before publishing.",
+        );
+      }
+      if (gate.reason === "gateway_configuration_unavailable") {
+        return failure(
+          503,
+          "DATA_GATEWAY_NOT_CONFIGURED",
+          "The server-side data gateway is not fully configured for this deployment.",
+        );
+      }
+      return failure(
+        409,
+        "MANAGED_BACKEND_NOT_READY",
+        "The project's managed database, schema, and data gateway must be ready before publishing.",
+      );
+    }
+  }
 
   const secretPreflight = await preflightRailwaySecretSync({ projectId, userId });
   if (secretPreflight.ok === false) {
@@ -428,10 +479,9 @@ export async function publishRailwayProject(
      * ═══ CUSTOMER RUNTIME CONFIGURATION (opt-in) ═══════════════════════════
      *
      * Only non-secret values are planned here: `NODE_ENV`, `PORT` and the
-     * customer's own origin. `DATABASE_URL` is injected only when a server-only
-     * caller already holds it, and project secret values are write-only by
-     * design, so they are not read here. Off unless the operator opts in, so an
-     * existing publish behaves exactly as before.
+     * customer's own origin. Customer database credentials are never injected;
+     * generated apps use the Mavly data gateway. Project secret values are
+     * write-only by design, so they are not read here.
      *
      * ⚠️ FAIL CLOSED WHEN ENABLED. A service that cannot be verified as
      * configured must not be presented as deployed; the catch below records the
@@ -440,7 +490,6 @@ export async function publishRailwayProject(
     if (railwayRuntimeEnvEnabled()) {
       const plan = planRuntimeEnvironment({
         appOrigin: `https://${hostname}`,
-        ...(databaseUrl ? { databaseUrl } : {}),
       });
       if (isRuntimeEnvPlanFailure(plan)) throw new Error(plan.message);
 
@@ -672,6 +721,16 @@ export async function getRailwayDeploymentStatus(
   }
 
   try {
+    const hostname = customerHostname(projectId);
+    if (row.mavly_hostname && row.mavly_hostname !== hostname) {
+      return recordFailure(
+        projectId,
+        "RAILWAY_HOSTNAME_MISMATCH",
+        "The saved deployment hostname does not match the project-owned hostname.",
+        409,
+      );
+    }
+
     const deployment = row.railway_deployment_id
       ? await getDeployment(railway, row.railway_deployment_id)
       : null;
@@ -705,20 +764,6 @@ export async function getRailwayDeploymentStatus(
       domain?.dnsValid === true &&
       domain.certificateIssued === true;
 
-    const saved = await updateDeploymentRow(projectId, {
-      status: ready ? "ready" : "building",
-      url: ready ? `https://${row.mavly_hostname ?? customerHostname(projectId)}` : null,
-      mavly_domain_status: ready ? "verified" : "pending",
-      mavly_domain_checked_at: new Date().toISOString(),
-      dns_status: dnsStatus,
-      certificate_status: certificateStatus,
-      ...(ready && row.last_published_at === null
-        ? { last_published_at: new Date().toISOString() }
-        : {}),
-    });
-    if (isDeploymentStoreFailure(saved)) {
-      return failure(500, "UNKNOWN", "Could not save the deployment status.");
-    }
     if (ready && cloudflare.customerRoutingEnabled) {
       if (!cloudflare.enabled || cloudflare.problem !== null) {
         return failure(
@@ -747,7 +792,7 @@ export async function getRailwayDeploymentStatus(
       const route = origin
         ? await syncCustomerHostRoute({
             projectId,
-            hostname: row.mavly_hostname ?? customerHostname(projectId),
+            hostname,
             railwayOrigin: origin,
             active: true,
           })
@@ -764,6 +809,35 @@ export async function getRailwayDeploymentStatus(
         );
       }
     }
+
+    if (ready) {
+      const health = await probeCustomerSite(projectId);
+      if (health.ok === false) {
+        return recordFailure(
+          projectId,
+          "RAILWAY_APP_HEALTH_FAILED",
+          health.message,
+          502,
+        );
+      }
+    }
+
+    const saved = await updateDeploymentRow(projectId, {
+      status: ready ? "ready" : "building",
+      url: ready ? `https://${hostname}` : null,
+      mavly_domain_status: ready ? "verified" : "pending",
+      mavly_domain_checked_at: new Date().toISOString(),
+      dns_status: dnsStatus,
+      certificate_status: certificateStatus,
+      ...(ready ? { error_code: null, error_message: null } : {}),
+      ...(ready && row.last_published_at === null
+        ? { last_published_at: new Date().toISOString() }
+        : {}),
+    });
+    if (isDeploymentStoreFailure(saved)) {
+      return failure(500, "UNKNOWN", "Could not save the deployment status.");
+    }
+
     return { ok: true, data: wire(saved.data) };
   } catch (error) {
     /**

@@ -15,7 +15,7 @@ No value is recorded here. A secret is named, never printed.
 | **Railway control plane** | Mavly server → Railway API | Control-plane credential, server-only |
 | **Railway customer runtime** | One customer's frontend/backend/API/worker service | Never receives a Mavly platform secret |
 | **Cloudflare** | DNS, wildcard tenant hosts, custom domains | Zone-scoped DNS token |
-| **Neon (legacy)** | Managed customer databases | Org-scoped provisioning key. Railway PostgreSQL provisioning is not implemented |
+| **Neon** | Managed customer databases used through Mavly's data gateway | Org-scoped provisioning key; connection URIs remain server-side |
 | **Supabase** | Auth, platform Postgres, RLS, storage, migrations | Platform data only |
 
 ---
@@ -199,11 +199,12 @@ closed rather than proxying to a domain-controlled origin.
 
 ---
 
-## Neon (legacy customer databases)
+## Neon managed customer databases
 
-⚠️ Neon is **not** the target provider. It remains wired only for databases
-created before the Railway PostgreSQL migration. See
-`docs/migration/CUSTOMER_DATABASE_MIGRATION_REPORT.md`.
+Neon is the customer database for this deployment path. Customer applications
+call Mavly's data gateway; they never receive a Neon connection URI or a
+`DATABASE_URL`. The gateway requires a ready backend, verified schema, and
+matching `MAVLY_APP_GATEWAY_ORIGIN`.
 
 | Variable | Purpose | Required | Secret |
 |---|---|---|---|
@@ -211,10 +212,17 @@ created before the Railway PostgreSQL migration. See
 | `MAVLY_NEON_AGENT_PLAN_APPROVED` | Operator confirmation of Neon approval | only when enabled | no |
 | `NEON_API_KEY` | Org-scoped provisioning key | only when enabled | **yes** |
 | `NEON_ORG_ID` / `NEON_REGION_ID` | Target org and region | only when enabled | no |
+| `MAVLY_MANAGED_BACKENDS_PROJECTS` | Explicit project cohort (legacy allowlist or allowlisted enrollment cohort) | only when enabled | no |
 | `MAVLY_MANAGED_BACKENDS_ENCRYPTION_KEY` | AES-256-GCM for connection URIs | only when enabled | **yes** |
 | `MAVLY_APP_GATEWAY_ORIGIN` | Absolute origin of the data gateway | only when enabled | no |
 | `MAVLY_MANAGED_BACKENDS_RPC_SECRET` | Server-only gateway proof (≥32 chars) | only when enabled | **yes** |
 | `MAVLY_MANAGED_BACKENDS_ENROLLMENT_MODE` + cohort/rollout values | Who may auto-enroll | no | no |
+
+Apply migrations 30 and 35 before enabling managed backends. Provisioning is
+worker-owned and also requires the production worker credentials and the
+operator-approved Neon plan. The Railway customer publisher refuses source
+that requires a direct `DATABASE_URL`; only the existing Mavly data API path is
+supported for customer application data.
 
 ---
 
@@ -252,7 +260,9 @@ generated app's own build config. It is intentionally absent from `.env.example`
       Railway GitHub App installed on the repository owner.
 - [ ] Cloudflare: DNS token limited to `DNS:Edit` on one allowlisted zone
       (`Zone:DNS:Edit`, and the zone is allowlisted).
-- [ ] Neon: approval recorded before `MAVLY_NEON_AGENT_PLAN_APPROVED` is set.
+- [ ] Neon: approval recorded before `MAVLY_NEON_AGENT_PLAN_APPROVED` is set;
+      the database, schema, and gateway all report ready before a data-backed
+      project is published.
 - [ ] None of the values above appear in a committed file, a log, or a
       `NEXT_PUBLIC_` name.
 
@@ -282,6 +292,7 @@ every row here; without it the API returns `MIGRATION_REQUIRED`.
 | `MAVLY_CUSTOMER_WORKER_RPC_SECRET` | Server-only proof for the worker queue endpoint | for workers | **yes** |
 | `MAVLY_CUSTOMER_DATA_PLANE_INGRESS` | `private` refuses unreachable private hosts from Vercel | no (private) | no |
 
-**Neon is a migration SOURCE only.** `NEON_API_KEY`, `NEON_ORG_ID` and
-`NEON_REGION_ID` remain required for source discovery; Neon is never the
-destination for a new customer application.
+The Railway customer-infrastructure API is a separate, opt-in capability and
+is not called by the standard customer publisher. Standard customer application
+data stays on the managed Neon path above and is accessed only through Mavly's
+data gateway.

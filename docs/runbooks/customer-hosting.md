@@ -31,7 +31,22 @@ rows are untouched.
 
 The Railway token must never be copied into a customer service.
 
-## 3. Outside GitHub / Railway / Cloudflare
+## 3. Configure the managed database path (Vercel only)
+
+For a project whose source uses `/api/app/v1/apps/{projectId}/...`, configure
+the managed-backend variables in `docs/ENVIRONMENT_VARIABLES.md`, including the
+explicit project cohort, gateway origin, server-only RPC proof, and encryption
+key. Apply migrations 30 and 35 before enabling provisioning. Provisioning is
+worker-owned and requires the approved Neon plan and configured production
+generation worker.
+
+The database, schema, connection, and gateway must all be `ready` before
+publishing. The publisher rejects source that references another project's
+data API, a mismatched gateway origin, or direct `DATABASE_URL` access. Do not
+copy a Neon URI, `DATABASE_URL`, or any platform secret into Railway. The
+customer app uses Mavly's HTTPS data API; the Neon credential stays server-side.
+
+## 4. Outside GitHub / Railway / Cloudflare
 
 1. **Railway GitHub App.** Install it on the account that owns the deployment
    repositories and grant it the repositories Mavly creates. Without this,
@@ -43,37 +58,53 @@ The Railway token must never be copied into a customer service.
    Railway publishing needs `Zone:DNS:Edit`; the opt-in edge router additionally
    needs `Workers Routes:Edit`.
 
-## 4. Smoke test one project
+## 5. Smoke test one disposable project
 
-1. Connect the test owner's GitHub account in Mavly.
-2. Add the project id to `MAVLY_RAILWAY_PROJECTS`.
-3. Publish from the workspace.
-4. Expect `deploying` with no live URL. Check:
+1. Use a disposable project and isolated provider resources. Do not add a
+   production customer project to a cohort or use its database.
+2. Connect the test owner's GitHub account in Mavly.
+3. If the project uses persistent data, confirm its managed backend reports
+   `ready` and its data model is present before deploying.
+4. Add only the disposable project id to `MAVLY_RAILWAY_PROJECTS`.
+5. Publish from the workspace.
+6. Expect `deploying` with no live URL. Check:
    - GitHub: a **private** `mavly-app-<hash>` repository exists;
    - `project_deployments.source_commit_sha` equals the repository's HEAD commit;
    - Railway: a project/service exists and the deployment is for that commit;
    - Cloudflare: a CNAME to the Railway target **and** `_railway-verify.<host>`
      TXT exist, both with comment `mavly-tenant`, both unproxied.
-5. Poll status until Railway reports `SUCCESS`, all DNS records `VALID` and
-   `certificateStatus = ISSUED`. Only then should the row be `ready` and the URL
-   appear.
+7. Poll status until Railway reports `SUCCESS`, all DNS records `VALID`, the
+   certificate is `ISSUED`, and an external HTTPS request to the derived
+   hostname succeeds (or redirects only within that same HTTPS hostname). Only
+   then should the row be `ready` and the URL appear.
+8. Open the public application over HTTPS and exercise a real generated
+   read/write flow. Confirm the write is visible on a subsequent read through
+   the application; do not infer database readiness from a successful Railway
+   deployment or root-page response alone.
+9. With two disposable test users/projects, verify that Customer A cannot read
+   or mutate Customer B's records or credentials.
 
-If any step fails, the row records the provider message in `error_message` and
-`error_code`. Do not hand-edit the row to `ready`.
+If any step fails, the request or deployment status records a sanitized error
+code and message. Do not hand-edit the row to `ready`.
 
-## 5. Rollback
+The public health probe checks reachability only. It does not claim that a
+generated API or database write works; those require the real application-level
+checks above. The default hostname is derived as `<project-id>.mavly.xyz`; use a
+disposable project id and do not point production customer traffic at staging.
+
+## 6. Rollback
 
 `POST /api/vcaas/projects/{projectId}/deployments/rollback` (the existing
 authenticated route) rolls the Railway service back to the stored previous
 deployment and keeps the hostname.
 
-## 6. Takedown
+## 7. Takedown
 
 Unpublish removes the Railway custom domain and the two Cloudflare records, and
 marks the mapping unpublished. It does **not** delete the repository, the
 Railway service or any source. Delete those manually only if the owner asks.
 
-## 7. Do not
+## 8. Do not
 
 - Do not publish from a repository that is not private.
 - Do not point a hostname at an origin that is not the recorded deployment.
@@ -81,7 +112,7 @@ Railway service or any source. Delete those manually only if the owner asks.
 - Do not remove a project from the cohort to "fix" a failure; an existing
   Railway row keeps the Railway contract by design.
 
-## 8. Opt-in exact-host Cloudflare routing
+## 9. Opt-in exact-host Cloudflare routing
 
 This step is separate from the initial Railway publish and is **off by default**.
 Read [the Worker runbook](../../infra/cloudflare/customer-router/README.md)
