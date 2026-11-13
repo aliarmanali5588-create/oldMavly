@@ -1339,8 +1339,9 @@ export async function generationWorkerSchemaVersion(
     if (isMissingFunction(error)) return null;
     return null;
   }
+  if (data === null || data === undefined || data === "") return null;
   const version = typeof data === "number" ? data : Number(data);
-  return Number.isInteger(version) ? version : 0;
+  return Number.isInteger(version) ? version : null;
 }
 
 /** Migration 49 is required before workers can safely run account-owned work. */

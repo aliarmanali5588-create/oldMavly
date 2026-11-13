@@ -16,6 +16,10 @@ const route = readFileSync(
   ),
   "utf8",
 );
+const supervisor = readFileSync(
+  new URL("../workers/supervisor.mjs", import.meta.url),
+  "utf8",
+);
 
 const baseDependencies = {
   isAuthorized: () => true,
@@ -90,7 +94,7 @@ test("RPC failures return sanitized Postgres/PostgREST error details", async () 
     rpc: {
       success: false,
       errorCode: "42501",
-      errorMessage: "permission denied; Bearer [redacted] and [redacted]",
+      errorMessage: "PostgreSQL denied execution of the schema marker RPC.",
     },
   });
 });
@@ -131,14 +135,25 @@ test("proxy session exception is exact and the route still authenticates itself"
   );
 });
 
-test("diagnostic error sanitizer removes credentials and bounds provider text", () => {
+test("the diagnostic remains reachable only through the loopback Next child", () => {
+  assert.match(supervisor, /"-H", "127\.0\.0\.1", "-p", String\(config\.internalPort\)/);
+  assert.match(supervisor, /rawInternalPort \|\| new URL\(DEFAULT_INTERNAL_ORIGIN\)\.port \|\| "3100"/);
+  assert.match(supervisor, /\{ "\/provider-check": providerCheckHandler \}/);
+  assert.doesNotMatch(supervisor, /schema-check/);
+});
+
+test("diagnostic error mapping never returns provider message or secret-like text", () => {
   const safe = safeWorkerSchemaError({
     code: "42501",
     message: `Authorization: Bearer abcdef SUPABASE_SERVICE_ROLE_KEY=opaque sha256:123456789abc ${"x".repeat(400)}`,
   });
   assert.equal(safe.code, "42501");
+  assert.equal(safe.message, "PostgreSQL denied execution of the schema marker RPC.");
   assert.equal(safe.message.includes("abcdef"), false);
   assert.equal(safe.message.includes("opaque"), false);
   assert.equal(safe.message.includes("123456789abc"), false);
-  assert.equal(safe.message.length <= 240, true);
+  assert.equal(
+    safeWorkerSchemaError({ code: "token", message: "private value" }).code,
+    "UNKNOWN",
+  );
 });

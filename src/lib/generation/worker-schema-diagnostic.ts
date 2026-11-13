@@ -39,34 +39,24 @@ export interface WorkerSchemaDiagnosticDependencies<Client> {
 }
 
 const NO_STORE = { "cache-control": "private, no-store, max-age=0" } as const;
-const ERROR_CODE = /^(?:[A-Z0-9]{5}|PGRST[0-9]{3})$/i;
+const SAFE_ERROR_CODES = new Set(["42501", "42883", "PGRST202"]);
 
 function safeErrorCode(code: string | null): string {
-  return code && ERROR_CODE.test(code) ? code.toUpperCase() : "UNKNOWN";
+  const normalized = code?.toUpperCase();
+  return normalized && SAFE_ERROR_CODES.has(normalized) ? normalized : "UNKNOWN";
 }
 
 export function safeWorkerSchemaError(error: WorkerSchemaRpcError): WorkerSchemaRpcError {
-  const message = error.message
-    .replace(/[\u0000-\u001f\u007f]+/g, " ")
-    .replace(/\s+/g, " ")
-    .replace(/\bBearer\s+\S+/gi, "Bearer [redacted]")
-    .replace(/\bsb_(?:secret|publishable)_[A-Za-z0-9_-]+/gi, "[redacted]")
-    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, "[redacted]")
-    .replace(
-      /\b(?:OPENROUTER_API_KEY|SUPABASE_SERVICE_ROLE_KEY|CRON_SECRET)\s*[:=]\s*\S+/gi,
-      "[redacted]",
-    )
-    .replace(/\bsha256:[0-9a-f]{12,64}\b/gi, "[redacted]")
-    .replace(
-      /\b(?:api[_ -]?key|access[_ -]?token|authorization|credential|secret)\s*[:=]\s*[^ ,;]+/gi,
-      "[redacted]",
-    )
-    .trim()
-    .slice(0, 240);
+  const code = safeErrorCode(error.code);
+  const messages: Record<string, string> = {
+    "42501": "PostgreSQL denied execution of the schema marker RPC.",
+    "42883": "PostgreSQL could not resolve the schema marker function.",
+    PGRST202: "PostgREST could not resolve the schema marker RPC.",
+  };
 
   return {
-    code: safeErrorCode(error.code),
-    message: message || "The schema marker RPC failed.",
+    code,
+    message: messages[code] ?? "The schema marker RPC failed.",
   };
 }
 
