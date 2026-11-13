@@ -3,7 +3,11 @@ import {
   providerErrorDetail,
   redactSecret,
 } from "./chat-contract";
-import { redactSensitiveText } from "../observability/correlation";
+import {
+  isTraceId,
+  isUuid,
+  redactSensitiveText,
+} from "../observability/correlation";
 
 export interface OpenRouterResponseOriginHeaders {
   server: string | null;
@@ -12,6 +16,12 @@ export interface OpenRouterResponseOriginHeaders {
   "x-openrouter-request-id": string | null;
   "openrouter-processing-id": string | null;
 }
+
+type HeaderReader = Pick<Headers, "get">;
+type RequestIdHeader =
+  | "x-request-id"
+  | "x-openrouter-request-id"
+  | "openrouter-processing-id";
 
 const SAFE_PROVIDER_ERROR_CODES = new Set([
   "user_not_found",
@@ -44,17 +54,9 @@ const SAFE_PROVIDER_ERROR_MESSAGES: ReadonlyArray<[RegExp, string]> = [
   ],
 ];
 
-const HEADER_RULES = {
-  "x-request-id": {
-    pattern: /^(?=.{8,160}$)(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9._:-]+$/,
-  },
-  "x-openrouter-request-id": {
-    pattern: /^(?=.{8,160}$)(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9._:-]+$/,
-  },
-  "openrouter-processing-id": {
-    pattern: /^(?=.{8,160}$)(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9._:-]+$/,
-  },
-} as const;
+const MAX_REQUEST_ID_LENGTH = 128;
+const OPENROUTER_GENERATION_ID =
+  /^gen-(?:[0-9]{10}|[A-Za-z0-9]{14}|[A-Za-z0-9]{28})$/;
 
 const SAFE_SERVER_PATTERNS: ReadonlyArray<[RegExp, string]> = [
   [/^openrouter$/i, "openrouter"],
@@ -87,7 +89,7 @@ const SAFE_VIA_HOPS = new Map([
 ]);
 
 function cleanedHeaderValue(
-  headers: Headers,
+  headers: HeaderReader,
   name: string,
   apiKey: string,
 ): string | null {
@@ -99,22 +101,29 @@ function cleanedHeaderValue(
 }
 
 function safeRequestId(
-  headers: Headers,
-  name: keyof typeof HEADER_RULES,
+  headers: HeaderReader,
+  name: RequestIdHeader,
   apiKey: string,
 ): string | null {
-  const redacted = cleanedHeaderValue(headers, name, apiKey);
-  if (!redacted) return null;
-  return HEADER_RULES[name].pattern.test(redacted) ? redacted : null;
+  const raw = headers.get(name);
+  if (raw === null || raw.length === 0) return null;
+  if (raw.length > MAX_REQUEST_ID_LENGTH || raw !== raw.trim()) return "unrecognized";
+
+  const knownCorrelationId = isUuid(raw) || isTraceId(raw);
+  const knownOpenRouterId = OPENROUTER_GENERATION_ID.test(raw);
+  if (!knownCorrelationId && !knownOpenRouterId) return "unrecognized";
+
+  const redacted = redactSensitiveText(redactSecret(raw, apiKey), MAX_REQUEST_ID_LENGTH);
+  return redacted === raw ? redacted : "unrecognized";
 }
 
-function safeServer(headers: Headers, apiKey: string): string | null {
+function safeServer(headers: HeaderReader, apiKey: string): string | null {
   const value = cleanedHeaderValue(headers, "server", apiKey);
   if (!value) return null;
   return SAFE_SERVER_PATTERNS.find(([pattern]) => pattern.test(value))?.[1] ?? "unrecognized";
 }
 
-function safeVia(headers: Headers, apiKey: string): string | null {
+function safeVia(headers: HeaderReader, apiKey: string): string | null {
   const value = cleanedHeaderValue(headers, "via", apiKey);
   if (!value) return null;
 
@@ -128,7 +137,7 @@ function safeVia(headers: Headers, apiKey: string): string | null {
 }
 
 export function openRouterResponseOriginHeaders(
-  headers: Headers,
+  headers: HeaderReader,
   apiKey: string,
 ): OpenRouterResponseOriginHeaders {
   return {

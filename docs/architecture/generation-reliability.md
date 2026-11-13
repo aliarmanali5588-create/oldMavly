@@ -411,7 +411,10 @@ provider error text and unrecognized origin-header values are omitted. An
 `openrouter-processing-id` or `x-openrouter-request-id` is useful for provider-side
 correlation, but response headers are not cryptographic proof of origin: gateways can
 forward or forge them, and a missing ID is inconclusive. This diagnostic is log-only and
-does not change the provider-attempt row or return metadata to the caller.
+does not change the provider-attempt row or return metadata to the caller. Request IDs are
+retained only when they match the repository's canonical UUID/32-hex trace format or the
+bounded OpenRouter `gen-` examples (10 decimal digits, or 14/28 alphanumeric characters);
+other present values are logged as `unrecognized`, and absent values as `missing`.
 
 `runGenerationWorkerOnce()` remains one generation claim per tick. The Railway worker
 invokes the tick once a minute with at most four concurrent bounded ticks. Migration 16's atomic

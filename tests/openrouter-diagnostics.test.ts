@@ -16,9 +16,9 @@ test("response-origin diagnostics retain only the allowlisted, safe headers", ()
   const headers = new Headers({
     server: "cloudflare",
     via: "1.1 varnish, 1.1 google",
-    "x-request-id": "edge-id-17",
-    "x-openrouter-request-id": "or-id-22",
-    "openrouter-processing-id": "or-proc-13",
+    "x-request-id": "00112233445566778899aabbccddeeff",
+    "x-openrouter-request-id": "gen-3bhGkxlo4XFrqi",
+    "openrouter-processing-id": "gen-3bhGkxlo4XFrqiabUM7NDtwDzWwG",
     authorization: `Bearer ${API_KEY}`,
     "x-api-key": API_KEY,
     "x-customer-data": "build a private dashboard",
@@ -28,29 +28,54 @@ test("response-origin diagnostics retain only the allowlisted, safe headers", ()
   assert.deepEqual(result, {
     server: "cloudflare",
     via: "1.1 varnish, 1.1 google",
-    "x-request-id": "edge-id-17",
-    "x-openrouter-request-id": "or-id-22",
-    "openrouter-processing-id": "or-proc-13",
+    "x-request-id": "00112233445566778899aabbccddeeff",
+    "x-openrouter-request-id": "gen-3bhGkxlo4XFrqi",
+    "openrouter-processing-id": "gen-3bhGkxlo4XFrqiabUM7NDtwDzWwG",
   });
   assert.equal(JSON.stringify(result).includes(API_KEY), false);
   assert.equal(JSON.stringify(result).includes("private dashboard"), false);
+
+  const uuid = "123e4567-e89b-12d3-a456-426614174000";
+  assert.equal(
+    openRouterResponseOriginHeaders(new Headers({ "x-request-id": uuid }), API_KEY)["x-request-id"],
+    uuid,
+  );
 });
 
-test("unsafe or malformed origin-header values are omitted", () => {
+test("arbitrary text and reflected prompt fragments are marked unrecognized", () => {
   const headers = new Headers({
-    server: "cloudflare internal",
-    via: "https://internal.example/private",
-    "x-request-id": `Bearer ${API_KEY}`,
-    "x-openrouter-request-id": "request id with spaces",
+    "x-request-id": "build-a-dashboard-2026",
+    "x-openrouter-request-id": "please build me an app",
+    "openrouter-processing-id": "gen-build-dashboard-2026",
   });
 
-  assert.deepEqual(openRouterResponseOriginHeaders(headers, API_KEY), {
-    server: "unrecognized",
-    via: null,
-    "x-request-id": null,
-    "x-openrouter-request-id": null,
-    "openrouter-processing-id": null,
-  });
+  const result = openRouterResponseOriginHeaders(headers, API_KEY);
+  assert.equal(result["x-request-id"], "unrecognized");
+  assert.equal(result["x-openrouter-request-id"], "unrecognized");
+  assert.equal(result["openrouter-processing-id"], "unrecognized");
+  assert.equal(JSON.stringify(result).includes("build-a-dashboard"), false);
+  assert.equal(JSON.stringify(result).includes("please build me an app"), false);
+});
+
+test("oversized request IDs are rejected without logging their contents", () => {
+  const oversized = `gen-${"a".repeat(200)}`;
+  const headers = new Headers({ "x-openrouter-request-id": oversized });
+  const result = openRouterResponseOriginHeaders(headers, API_KEY);
+
+  assert.equal(result["x-openrouter-request-id"], "unrecognized");
+  assert.equal(JSON.stringify(result).includes(oversized), false);
+});
+
+test("control characters and unsupported formats are rejected", () => {
+  const headers: Pick<Headers, "get"> = {
+    get(name) {
+      return name === "x-request-id" ? "gen-1234567890\u0001" : null;
+    },
+  };
+  const result = openRouterResponseOriginHeaders(headers, API_KEY);
+
+  assert.equal(result["x-request-id"], "unrecognized");
+  assert.equal(result["x-openrouter-request-id"], null);
 });
 
 test("missing request IDs remain explicitly missing", () => {
@@ -101,9 +126,9 @@ test("HTTP failures emit only the sanitized response diagnostic and do not alter
           "content-type": "application/json",
           server: "cloudflare",
           via: "1.1 varnish",
-          "x-request-id": "edge-id-17",
-          "x-openrouter-request-id": "or-id-22",
-          "openrouter-processing-id": "or-proc-13",
+          "x-request-id": "00112233445566778899aabbccddeeff",
+          "x-openrouter-request-id": "build-a-dashboard-2026",
+          "openrouter-processing-id": "gen-3bhGkxlo4XFrqiabUM7NDtwDzWwG",
           "x-api-key": API_KEY,
         },
       },
@@ -123,9 +148,9 @@ test("HTTP failures emit only the sanitized response diagnostic and do not alter
     assert.equal(typeof event.endedAt, "string");
     assert.equal(event.server, "cloudflare");
     assert.equal(event.via, "1.1 varnish");
-    assert.equal(event["x-request-id"], "edge-id-17");
-    assert.equal(event["x-openrouter-request-id"], "or-id-22");
-    assert.equal(event["openrouter-processing-id"], "or-proc-13");
+    assert.equal(event["x-request-id"], "00112233445566778899aabbccddeeff");
+    assert.equal(event["x-openrouter-request-id"], "unrecognized");
+    assert.equal(event["openrouter-processing-id"], "gen-3bhGkxlo4XFrqiabUM7NDtwDzWwG");
     assert.equal(event.providerErrorCode, "user_not_found");
     assert.equal(event.providerErrorMessage, "User not found.");
     assert.deepEqual(Object.keys(event).sort(), [
@@ -145,6 +170,7 @@ test("HTTP failures emit only the sanitized response diagnostic and do not alter
     ]);
     assert.equal(lines[0].includes(API_KEY), false);
     assert.equal(lines[0].includes(USER[0].content), false);
+    assert.equal(lines[0].includes("build-a-dashboard-2026"), false);
     assert.equal(lines[0].includes("echoed prompt"), false);
     assert.equal(lines[0].includes("x-api-key"), false);
     if (!result.ok) {
