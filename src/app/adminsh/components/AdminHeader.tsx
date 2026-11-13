@@ -162,8 +162,27 @@ export function AdminHeader({
           </button>
 
           {showNotifications ? (
-            <div className="absolute right-0 mt-2 w-80 sm:w-92 bg-card rounded-2xl border border-[var(--clay-line)] shadow-[var(--clay-float)] p-4 z-50 animate-in fade-in slide-in-from-top-2">
-              <div className="flex items-center justify-between pb-3 border-b border-[var(--clay-line)] mb-3">
+            /**
+             * ═══ THE PANEL IS A COLUMN, NOT A BOX ══════════════════════════════
+             *
+             * It used to be one padded `div` with no height cap, so a full page of
+             * notifications grew it past the viewport and the wheel fell straight
+             * through to the admin page underneath. Three things fix that, and all
+             * three are needed:
+             *
+             *   `max-h-[calc(100dvh-…)]`  caps the panel to what is actually visible
+             *                             below the sticky header (56px mobile /
+             *                             64px desktop anchor + breathing room).
+             *   `flex flex-col` + `min-h-0` on the list  lets the middle shrink
+             *                             instead of pushing the panel open.
+             *   `overscroll-contain`      stops the page taking over when the list
+             *                             hits either end.
+             *
+             * Padding moved from the panel onto its three rows so the header and
+             * footer can stay put while the list scrolls; the spacing is unchanged.
+             */
+            <div className="absolute right-0 mt-2 w-80 sm:w-92 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-5rem)] sm:max-h-[calc(100dvh-6rem)] bg-card rounded-2xl border border-[var(--clay-line)] shadow-[var(--clay-float)] flex flex-col overflow-hidden z-50 animate-in fade-in slide-in-from-top-2">
+              <div className="shrink-0 flex items-center justify-between px-4 pt-4 pb-3 border-b border-[var(--clay-line)]">
                 <div className="flex items-center gap-2">
                   <h3 className="text-xs font-bold text-foreground">System Notifications</h3>
                   {notifications.unreadCount > 0 ? (
@@ -182,41 +201,31 @@ export function AdminHeader({
                 </button>
               </div>
 
-              {notifications.error && notifications.rows.length === 0 ? (
-                <div className="py-6 text-center space-y-1">
-                  <ShieldQuestion className="w-5 h-5 text-muted-foreground mx-auto" />
-                  <p className="text-xs font-semibold text-foreground">Notifications are unavailable</p>
-                  <p className="text-[11px] text-muted-foreground leading-relaxed px-4">
-                    {notifications.error}
-                  </p>
-                </div>
-              ) : notifications.loading && notifications.rows.length === 0 ? (
-                <div className="py-6 text-center text-xs text-muted-foreground">Loading notifications…</div>
-              ) : notifications.rows.length === 0 ? (
-                <div className="py-6 text-center space-y-1">
-                  <p className="text-xs font-semibold text-foreground">No notifications yet</p>
-                  <p className="text-[11px] text-muted-foreground">Verified admin events will appear here.</p>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {notifications.rows.map((n) => (
-                    <div
-                      key={n.id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => {
-                        void (async () => {
-                          try {
-                            await notifications.markRead(n.id);
-                          } catch {
-                            // Navigation remains available even if the read write fails.
-                          }
-                          window.location.assign(adminNotificationDestination(n.eventType));
-                        })();
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
+              {/* The only scroll container in the panel. */}
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] px-4 py-3">
+                {notifications.error && notifications.rows.length === 0 ? (
+                  <div className="py-6 text-center space-y-1">
+                    <ShieldQuestion className="w-5 h-5 text-muted-foreground mx-auto" />
+                    <p className="text-xs font-semibold text-foreground">Notifications are unavailable</p>
+                    <p className="text-[11px] text-muted-foreground leading-relaxed px-4">
+                      {notifications.error}
+                    </p>
+                  </div>
+                ) : notifications.loading && notifications.rows.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-muted-foreground">Loading notifications…</div>
+                ) : notifications.rows.length === 0 ? (
+                  <div className="py-6 text-center space-y-1">
+                    <p className="text-xs font-semibold text-foreground">No notifications yet</p>
+                    <p className="text-[11px] text-muted-foreground">Verified admin events will appear here.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {notifications.rows.map((n) => (
+                      <div
+                        key={n.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => {
                           void (async () => {
                             try {
                               await notifications.markRead(n.id);
@@ -225,46 +234,60 @@ export function AdminHeader({
                             }
                             window.location.assign(adminNotificationDestination(n.eventType));
                           })();
-                        }
-                      }}
-                      className={`p-2.5 rounded-xl bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken)] transition-colors flex items-start gap-2.5 cursor-pointer ${n.readAt ? "opacity-60" : ""}`}
-                    >
-                      <Layers className="w-4 h-4 shrink-0 mt-0.5 text-muted-foreground" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between">
-                          <p className="text-xs font-semibold text-foreground">{n.title}</p>
-                          <span className="text-[10px] text-muted-foreground font-mono">
-                            {now === null ? "—" : formatAdminNotificationAge(n.createdAt, now)}
-                          </span>
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            void (async () => {
+                              try {
+                                await notifications.markRead(n.id);
+                              } catch {
+                                // Navigation remains available even if the read write fails.
+                              }
+                              window.location.assign(adminNotificationDestination(n.eventType));
+                            })();
+                          }
+                        }}
+                        className={`p-2.5 rounded-xl bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken)] transition-colors flex items-start gap-2.5 cursor-pointer ${n.readAt ? "opacity-60" : ""}`}
+                      >
+                        <Layers className="w-4 h-4 shrink-0 mt-0.5 text-muted-foreground" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between">
+                            <p className="text-xs font-semibold text-foreground">{n.title}</p>
+                            <span className="text-[10px] text-muted-foreground font-mono">
+                              {now === null ? "—" : formatAdminNotificationAge(n.createdAt, now)}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">{n.message}</p>
                         </div>
-                        <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">{n.message}</p>
                       </div>
+                    ))}
+                    <div className="pt-2 border-t border-[var(--clay-line)] flex items-center justify-between gap-2">
+                      {notifications.unreadCount > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => void notifications.markAllRead().catch(() => undefined)}
+                          className="text-[10px] font-semibold text-foreground hover:underline"
+                        >
+                          Mark all as read
+                        </button>
+                      ) : <span />}
+                      {notifications.hasMore ? (
+                        <button
+                          type="button"
+                          onClick={() => void notifications.loadMore()}
+                          disabled={notifications.loadingMore}
+                          className="text-[10px] font-semibold text-foreground hover:underline disabled:opacity-50"
+                        >
+                          {notifications.loadingMore ? "Loading…" : "Load older"}
+                        </button>
+                      ) : null}
                     </div>
-                  ))}
-                  <div className="pt-2 border-t border-[var(--clay-line)] flex items-center justify-between gap-2">
-                    {notifications.unreadCount > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => void notifications.markAllRead().catch(() => undefined)}
-                        className="text-[10px] font-semibold text-foreground hover:underline"
-                      >
-                        Mark all as read
-                      </button>
-                    ) : <span />}
-                    {notifications.hasMore ? (
-                      <button
-                        type="button"
-                        onClick={() => void notifications.loadMore()}
-                        disabled={notifications.loadingMore}
-                        className="text-[10px] font-semibold text-foreground hover:underline disabled:opacity-50"
-                      >
-                        {notifications.loadingMore ? "Loading…" : "Load older"}
-                      </button>
-                    ) : null}
                   </div>
-                </div>
-              )}
-              <div className="mt-3 pt-3 border-t border-[var(--clay-line)] flex items-center justify-between gap-2 text-[10px]">
+                )}
+              </div>
+
+              <div className="shrink-0 px-4 pb-4 pt-3 border-t border-[var(--clay-line)] flex items-center justify-between gap-2 text-[10px]">
                 {notifications.desktopPermission === "default" ? (
                   <button
                     type="button"
@@ -292,7 +315,7 @@ export function AdminHeader({
                 </button>
               </div>
             </div>
-           ) : null}
+          ) : null}
         </div>
 
         {/* Environment Badge Pill */}
