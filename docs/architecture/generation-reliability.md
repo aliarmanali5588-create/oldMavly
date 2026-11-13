@@ -403,6 +403,16 @@ secrets or raw provider errors. Completed attempt records are also checkpointed 
 existing run row through its lease/claim fence; credit usage RPCs and settlement semantics
 are unchanged.
 
+Non-2xx OpenRouter responses additionally emit a failure-only
+`generation.provider_response_diagnostic` event. It contains only the requested model,
+phase, HTTP status and response timestamp; sanitized `server`/`via` labels and request-ID
+headers; plus an allowlisted error code or fixed, generic message when recognized. Arbitrary
+provider error text and unrecognized origin-header values are omitted. An
+`openrouter-processing-id` or `x-openrouter-request-id` is useful for provider-side
+correlation, but response headers are not cryptographic proof of origin: gateways can
+forward or forge them, and a missing ID is inconclusive. This diagnostic is log-only and
+does not change the provider-attempt row or return metadata to the caller.
+
 `runGenerationWorkerOnce()` remains one generation claim per tick. The Railway worker
 invokes the tick once a minute with at most four concurrent bounded ticks. Migration 16's atomic
 `FOR UPDATE SKIP LOCKED` claims and random lease tokens let concurrent ticks work on

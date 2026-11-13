@@ -105,6 +105,17 @@ export interface ChatCompletionFailure {
 export type ChatCompletionResult = ChatCompletionSuccess | ChatCompletionFailure;
 
 export interface ChatCompletionOptions {
+  /** Internal phase label for failure-only server diagnostics. */
+  diagnosticPhase?:
+    | "manifest"
+    | "batch"
+    | "repair"
+    | "planner"
+    | "ui_ux"
+    | "coding"
+    | "qa"
+    | "security"
+    | "deployment";
   /**
    * The ABSOLUTE cap for one provider request. A streamed response that keeps
    * making progress is bounded by this, not aborted for being long.

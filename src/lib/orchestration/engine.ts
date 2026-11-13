@@ -600,7 +600,11 @@ async function callRoleModel(
       { role: "system", content: roleSystemPrompt(handle, input.role, input.system) },
       { role: "user", content: input.user },
     ],
-    { timeoutMs: input.timeoutMs, maxTokens: Math.min(model.maxOutputTokens, input.maxTokens) },
+    {
+      timeoutMs: input.timeoutMs,
+      maxTokens: Math.min(model.maxOutputTokens, input.maxTokens),
+      diagnosticPhase: input.role,
+    },
   );
 
   const costUsd = result.metadata.usage.costUsd;

@@ -32,6 +32,7 @@ export const GENERATION_EVENTS = [
   "generation.worker_unavailable",
   "generation.worker_error",
   "generation.provider_attempt",
+  "generation.provider_response_diagnostic",
   "generation.scheduler.heartbeat",
   "generation.scheduler.completed",
   "generation.scheduler.failed",
@@ -154,6 +155,8 @@ const ALLOWED_FIELDS = new Set([
   "cleanupComplete",
   "scheduledTime",
   "model",
+  "requestedModel",
+  "phase",
   "providerRequestId",
   "providerAttemptId",
   "startedAt",
@@ -206,6 +209,13 @@ const ALLOWED_FIELDS = new Set([
   "staleSeconds",
   /** Whether the request was interrupted/aborted before it completed. */
   "interrupted",
+  "server",
+  "via",
+  "x-request-id",
+  "x-openrouter-request-id",
+  "openrouter-processing-id",
+  "providerErrorCode",
+  "providerErrorMessage",
 ]);
 
 const NUMERIC_FIELDS = new Set([
@@ -291,6 +301,37 @@ function sanitize(name: string, value: EmitValue): string | number | boolean | n
   if (name === "providerRequestId") {
     return /^[A-Za-z0-9._:-]{1,200}$/.test(value) ? value : undefined;
   }
+  if (name === "server") {
+    return /^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$/.test(value) ? value : undefined;
+  }
+  if (name === "via") {
+    return /^[A-Za-z0-9][A-Za-z0-9._:/,-]*(?: [A-Za-z0-9][A-Za-z0-9._:/,-]*){0,8}$/.test(value)
+      ? value
+      : undefined;
+  }
+  if (
+    name === "x-request-id" ||
+    name === "x-openrouter-request-id" ||
+    name === "openrouter-processing-id"
+  ) {
+    return /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(value) ? value : undefined;
+  }
+  if (name === "providerErrorCode") {
+    return SAFE_PROVIDER_ERROR_CODES.has(value)
+      ? value
+      : undefined;
+  }
+  if (name === "providerErrorMessage") {
+    return SAFE_PROVIDER_ERROR_MESSAGES.has(value)
+      ? value
+      : undefined;
+  }
+  if (name === "requestedModel") {
+    return /^[A-Za-z0-9._:/-]{1,120}$/.test(value) ? value : undefined;
+  }
+  if (name === "phase") {
+    return SAFE_PROVIDER_DIAGNOSTIC_PHASES.has(value) ? value : undefined;
+  }
   if (name === "startedAt" || name === "endedAt") {
     return Number.isFinite(Date.parse(value)) && /^\d{4}-\d{2}-\d{2}T/.test(value)
       ? value.slice(0, 40)
@@ -323,6 +364,55 @@ function sanitize(name: string, value: EmitValue): string | number | boolean | n
   return redactSensitiveText(value, 200) || undefined;
 }
 
+const SAFE_PROVIDER_ERROR_CODES = new Set([
+  "user_not_found",
+  "invalid_api_key",
+  "authentication_error",
+  "unauthorized",
+  "forbidden",
+  "model_not_found",
+  "rate_limit_exceeded",
+  "insufficient_quota",
+  "insufficient_credits",
+  "invalid_request",
+  "provider_error",
+]);
+
+const SAFE_PROVIDER_ERROR_MESSAGES = new Set([
+  "User not found.",
+  "Authentication rejected.",
+  "Requested model unavailable.",
+  "Rate limited.",
+  "Provider quota or balance issue.",
+]);
+
+const SAFE_PROVIDER_DIAGNOSTIC_PHASES = new Set([
+  "manifest",
+  "batch",
+  "repair",
+  "planner",
+  "ui_ux",
+  "coding",
+  "qa",
+  "security",
+  "deployment",
+  "unknown",
+]);
+
+const PROVIDER_RESPONSE_DIAGNOSTIC_FIELDS = new Set([
+  "requestedModel",
+  "phase",
+  "httpStatus",
+  "endedAt",
+  "server",
+  "via",
+  "x-request-id",
+  "x-openrouter-request-id",
+  "openrouter-processing-id",
+  "providerErrorCode",
+  "providerErrorMessage",
+]);
+
 export interface GenerationEventFields {
   traceId?: string | null;
   runId?: string | null;
@@ -339,6 +429,8 @@ export interface GenerationEventFields {
   durationMs?: number | null;
   scheduledTime?: number | null;
   model?: string | null;
+  requestedModel?: string | null;
+  phase?: string | null;
   providerRequestId?: string | null;
   providerAttemptId?: string | null;
   startedAt?: string | null;
@@ -346,6 +438,13 @@ export interface GenerationEventFields {
   latencyMs?: number | null;
   remainingBudgetMs?: number | null;
   httpStatus?: number | null;
+  server?: string | null;
+  via?: string | null;
+  "x-request-id"?: string | null;
+  "x-openrouter-request-id"?: string | null;
+  "openrouter-processing-id"?: string | null;
+  providerErrorCode?: string | null;
+  providerErrorMessage?: string | null;
   finishReason?: string | null;
   timeoutClassification?: string | null;
   retryReason?: string | null;
@@ -398,7 +497,8 @@ export function emitGenerationEvent(
     } else if (
       event === "generation.retry_scheduled" ||
       event === "generation.lease_lost" ||
-      event === "generation.heartbeat_failed"
+      event === "generation.heartbeat_failed" ||
+      event === "generation.provider_response_diagnostic"
     ) {
       console.warn(`[generation] ${line}`);
     } else {
@@ -417,6 +517,13 @@ function serializeEvent(event: string, fields: object): string {
 
   for (const [name, raw] of Object.entries(fields)) {
     if (!ALLOWED_FIELDS.has(name)) continue;
+    const diagnosticField = PROVIDER_RESPONSE_DIAGNOSTIC_FIELDS.has(name);
+    if (
+      (event === "generation.provider_response_diagnostic" && !diagnosticField) ||
+      (event !== "generation.provider_response_diagnostic" && diagnosticField)
+    ) {
+      continue;
+    }
     const value = sanitize(name, raw as EmitValue);
     if (value !== undefined) body[name] = value;
   }

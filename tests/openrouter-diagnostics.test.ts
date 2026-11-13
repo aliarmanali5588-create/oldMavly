@@ -1,0 +1,189 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  openRouterResponseOriginHeaders,
+  safeOpenRouterErrorCode,
+  safeOpenRouterErrorMessage,
+} from "../src/lib/ai/openrouter-diagnostics";
+import { chatCompletion, type ChatMessage } from "../src/lib/ai/openrouter";
+import { resolveModel } from "../src/lib/ai/models";
+
+const API_KEY = "or_test_secret";
+const USER: ChatMessage[] = [{ role: "user", content: "build a private dashboard" }];
+
+test("response-origin diagnostics retain only the allowlisted, safe headers", () => {
+  const headers = new Headers({
+    server: "cloudflare",
+    via: "1.1 varnish, 1.1 google",
+    "x-request-id": "edge-id-17",
+    "x-openrouter-request-id": "or-id-22",
+    "openrouter-processing-id": "or-proc-13",
+    authorization: `Bearer ${API_KEY}`,
+    "x-api-key": API_KEY,
+    "x-customer-data": "build a private dashboard",
+  });
+
+  const result = openRouterResponseOriginHeaders(headers, API_KEY);
+  assert.deepEqual(result, {
+    server: "cloudflare",
+    via: "1.1 varnish, 1.1 google",
+    "x-request-id": "edge-id-17",
+    "x-openrouter-request-id": "or-id-22",
+    "openrouter-processing-id": "or-proc-13",
+  });
+  assert.equal(JSON.stringify(result).includes(API_KEY), false);
+  assert.equal(JSON.stringify(result).includes("private dashboard"), false);
+});
+
+test("unsafe or malformed origin-header values are omitted", () => {
+  const headers = new Headers({
+    server: "cloudflare internal",
+    via: "https://internal.example/private",
+    "x-request-id": `Bearer ${API_KEY}`,
+    "x-openrouter-request-id": "request id with spaces",
+  });
+
+  assert.deepEqual(openRouterResponseOriginHeaders(headers, API_KEY), {
+    server: "unrecognized",
+    via: null,
+    "x-request-id": null,
+    "x-openrouter-request-id": null,
+    "openrouter-processing-id": null,
+  });
+});
+
+test("missing request IDs remain explicitly missing", () => {
+  const result = openRouterResponseOriginHeaders(new Headers({ server: "openrouter" }), API_KEY);
+  assert.equal(result["x-request-id"], null);
+  assert.equal(result["x-openrouter-request-id"], null);
+  assert.equal(result["openrouter-processing-id"], null);
+});
+
+test("provider error details are reduced to safe codes and fixed messages", () => {
+  const payload = {
+    error: {
+      code: "USER_NOT_FOUND",
+      message: `User not found. echoed prompt: build a private dashboard; key ${API_KEY}`,
+    },
+  };
+
+  assert.equal(safeOpenRouterErrorCode(payload), "user_not_found");
+  assert.equal(safeOpenRouterErrorMessage(payload), "User not found.");
+  assert.equal(
+    safeOpenRouterErrorMessage({ error: { message: "opaque upstream payload, including prompt" } }),
+    null,
+  );
+  assert.equal(
+    safeOpenRouterErrorCode({ error: { code: `Bearer ${API_KEY}` } }),
+    null,
+  );
+});
+
+test("HTTP failures emit only the sanitized response diagnostic and do not alter results", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalApiKey = process.env.OPENROUTER_API_KEY;
+  const originalWarn = console.warn;
+  const lines: string[] = [];
+  process.env.OPENROUTER_API_KEY = API_KEY;
+  console.warn = (...args) => lines.push(args.map(String).join(" "));
+  globalThis.fetch = (async (_input, _init) =>
+    new Response(
+      JSON.stringify({
+        error: {
+          code: "user_not_found",
+          message: `User not found. echoed prompt: ${USER[0].content}; token ${API_KEY}`,
+        },
+      }),
+      {
+        status: 401,
+        headers: {
+          "content-type": "application/json",
+          server: "cloudflare",
+          via: "1.1 varnish",
+          "x-request-id": "edge-id-17",
+          "x-openrouter-request-id": "or-id-22",
+          "openrouter-processing-id": "or-proc-13",
+          "x-api-key": API_KEY,
+        },
+      },
+    )) as typeof fetch;
+
+  try {
+    const result = await chatCompletion(resolveModel(), USER, { diagnosticPhase: "manifest" });
+    assert.equal(result.ok, false);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^\[generation\] /);
+
+    const event = JSON.parse(lines[0].slice("[generation] ".length)) as Record<string, unknown>;
+    assert.equal(event.event, "generation.provider_response_diagnostic");
+    assert.equal(event.httpStatus, 401);
+    assert.equal(event.requestedModel, resolveModel().id);
+    assert.equal(event.phase, "manifest");
+    assert.equal(typeof event.endedAt, "string");
+    assert.equal(event.server, "cloudflare");
+    assert.equal(event.via, "1.1 varnish");
+    assert.equal(event["x-request-id"], "edge-id-17");
+    assert.equal(event["x-openrouter-request-id"], "or-id-22");
+    assert.equal(event["openrouter-processing-id"], "or-proc-13");
+    assert.equal(event.providerErrorCode, "user_not_found");
+    assert.equal(event.providerErrorMessage, "User not found.");
+    assert.deepEqual(Object.keys(event).sort(), [
+      "at",
+      "endedAt",
+      "event",
+      "httpStatus",
+      "openrouter-processing-id",
+      "phase",
+      "providerErrorCode",
+      "providerErrorMessage",
+      "requestedModel",
+      "server",
+      "via",
+      "x-openrouter-request-id",
+      "x-request-id",
+    ]);
+    assert.equal(lines[0].includes(API_KEY), false);
+    assert.equal(lines[0].includes(USER[0].content), false);
+    assert.equal(lines[0].includes("echoed prompt"), false);
+    assert.equal(lines[0].includes("x-api-key"), false);
+    if (!result.ok) {
+      assert.equal(result.code, "AUTHENTICATION");
+      assert.equal("server" in result.metadata, false);
+      assert.equal("via" in result.metadata, false);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.warn = originalWarn;
+    if (originalApiKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = originalApiKey;
+  }
+});
+
+test("HTTP failure diagnostics explicitly mark absent request IDs", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalApiKey = process.env.OPENROUTER_API_KEY;
+  const originalWarn = console.warn;
+  const lines: string[] = [];
+  process.env.OPENROUTER_API_KEY = API_KEY;
+  console.warn = (...args) => lines.push(args.map(String).join(" "));
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ error: { message: "User not found." } }), {
+      status: 401,
+      headers: { "content-type": "application/json" },
+    })) as typeof fetch;
+
+  try {
+    await chatCompletion(resolveModel(), USER, { diagnosticPhase: "manifest" });
+    assert.equal(lines.length, 1);
+    const event = JSON.parse(lines[0].slice("[generation] ".length)) as Record<string, unknown>;
+    assert.equal(event["x-request-id"], "missing");
+    assert.equal(event["x-openrouter-request-id"], "missing");
+    assert.equal(event["openrouter-processing-id"], "missing");
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.warn = originalWarn;
+    if (originalApiKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = originalApiKey;
+  }
+});

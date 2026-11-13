@@ -2665,6 +2665,7 @@ async function callModel(
         timeoutMs: plan.timeoutMs,
         idleTimeoutMs: Math.min(policy.idleTimeoutMs, plan.timeoutMs),
         maxTokens: policy.maxTokens,
+        diagnosticPhase: phase,
       });
       const endedAtMs = now();
       attemptTiming = {

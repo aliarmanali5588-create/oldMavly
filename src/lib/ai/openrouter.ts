@@ -71,6 +71,12 @@ import {
   streamCompletionVerdict,
   type StreamSnapshot,
 } from "./stream-contract";
+import {
+  openRouterResponseOriginHeaders,
+  safeOpenRouterErrorCode,
+  safeOpenRouterErrorMessage,
+} from "./openrouter-diagnostics";
+import { emitGenerationEvent } from "../observability/events";
 
 /**
  * The shared contract is provider-neutral and lives in `./chat-contract.ts`.
@@ -333,6 +339,7 @@ export async function chatCompletion(
       parseRetryAfterMs(response.headers.get("x-ratelimit-reset-requests"));
 
     if (!response.ok) {
+      const responseReceivedAt = new Date().toISOString();
       const text = await response.text().catch(() => "");
       let payload: unknown = null;
       try {
@@ -358,6 +365,20 @@ export async function chatCompletion(
        */
       metadata.errorCode = classified.code;
       const detail = redactSecret(providerErrorDetail(payload) || text.slice(0, 500), apiKey);
+      const originHeaders = openRouterResponseOriginHeaders(response.headers, apiKey);
+      emitGenerationEvent("generation.provider_response_diagnostic", {
+        requestedModel: model.id,
+        phase: opts.diagnosticPhase ?? "unknown",
+        httpStatus: response.status,
+        endedAt: responseReceivedAt,
+        server: originHeaders.server ?? "missing",
+        via: originHeaders.via ?? "missing",
+        "x-request-id": originHeaders["x-request-id"] ?? "missing",
+        "x-openrouter-request-id": originHeaders["x-openrouter-request-id"] ?? "missing",
+        "openrouter-processing-id": originHeaders["openrouter-processing-id"] ?? "missing",
+        providerErrorCode: safeOpenRouterErrorCode(payload),
+        providerErrorMessage: safeOpenRouterErrorMessage(payload),
+      });
       return failure({
         code: classified.code,
         retryable: classified.retryable,
