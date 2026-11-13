@@ -34,7 +34,7 @@ import type {
   VcaasProjectSummary,
   AgentStatus,
   AgentInputFile,
-  AgentRunOptions,
+  AgentStartMetadata,
   ConversationHistory,
   ProjectVersion,
   FileTree,
@@ -521,16 +521,10 @@ export const vcaasApi = {
       );
     },
 
-    /** POST …/agent/start — kick off an agent run with a prompt and optional files. */
+    /** POST …/agent/start — kick off a run with a prompt, optional files and idempotency key. */
     start: (
       projectId: string,
-      /**
-       * ⭐ `model` / `effort` / `fastMode` are OPTIONAL per-run overrides. Totalum's own
-       * routing already picks the best model and effort for each prompt, so they are sent
-       * only when the user explicitly chose one — see `normalizeRunOptions`. An unusable
-       * value never fails the request; upstream drops it and reports it in `warnings`.
-       */
-      body: { prompt: string; inputFiles: AgentInputFile[] } & AgentRunOptions
+      body: { prompt: string; inputFiles: AgentInputFile[] } & AgentStartMetadata
     ): Promise<VcaasResponse<unknown>> =>
       proxy.post(`${project(projectId)}/agent/start`, body),
 
@@ -554,23 +548,15 @@ export const vcaasApi = {
     restartServer: (projectId: string): Promise<VcaasResponse<unknown>> =>
       proxy.post(`${project(projectId)}/agent/server/start-or-restart`, {}),
 
-    /**
-     * GET …/agent/workflow — the durable multi-agent workflow recorded for the
-     * project's latest run (Phase 10).
-     *
-     * ⚠️ `workflow: null` means no run has recorded one yet. It is never a pass,
-     * and a task's own claim is not verification: only `verification` checks and
-     * recorded state are shown.
-     */
+    /** GET …/agent/workflow — read the project's retained historical workflow record. */
     workflow: (projectId: string): Promise<VcaasResponse<AgentWorkflowStatus>> =>
       proxy.get(`${project(projectId)}/agent/workflow`),
 
     /**
-     * POST …/agent/workflow/cancel — cancel the durable WORKFLOW record.
+     * POST …/agent/workflow/cancel — cancel its run, then reconcile history.
      *
-     * It is not the same as `stop`: stopping the run is what fences the worker,
-     * and this only settles the orchestration record. The API re-reads the
-     * workflow after the change, so the response is the truthful new state.
+     * The endpoint does not mark a workflow terminal independently of the
+     * corresponding durable run outcome.
      */
     cancelWorkflow: (projectId: string): Promise<VcaasResponse<AgentWorkflowStatus>> =>
       proxy.post(`${project(projectId)}/agent/workflow/cancel`, {}),

@@ -36,7 +36,7 @@ import { ImportOverlay } from "@/components/workspace/ImportOverlay";
 import { PathPicker } from "@/components/workspace/PathPicker";
 import { looksLikePlaceholder } from "@/lib/preview-health";
 import { importWatchVerdict } from "@/lib/import-watch";
-import type { VcaasProject, ConversationMessage, ProjectVersion, AgentRunOptions, AgentInputFile, DeploymentStatus } from "@/lib/vcaas-types";
+import type { VcaasProject, ConversationMessage, ProjectVersion, AgentInputFile, DeploymentStatus } from "@/lib/vcaas-types";
 import { loadAttachments, saveAttachments } from "@/lib/composer-attachments";
 import { useServerWake } from "@/components/workspace/use-server-wake";
 import { useAgentCompletionSounds } from "@/components/workspace/useAgentCompletionSounds";
@@ -48,7 +48,6 @@ import { OperationBanner } from "@/components/workspace/OperationBanner";
 import { useProjectOperation } from "@/components/workspace/use-project-operation";
 import { OPERATION_COPY, OPERATION_PROFILES } from "@/lib/project-operation";
 import { getPublishedHost, getPreviewUrlField, isV2Project } from "@/lib/project-status";
-import { optionsForEngine } from "@/lib/run-options";
 import { useVisualEditor } from "@/components/workspace/visual-editor/use-visual-editor";
 import { VisualEditorPanel } from "@/components/workspace/visual-editor/VisualEditorPanel";
 import { VisualChangesBar } from "@/components/workspace/visual-editor/VisualChangesBar";
@@ -988,10 +987,9 @@ export default function WorkspacePage() {
   // Core send routine — accepts an explicit prompt text so it can be driven both
   // by the chat input and by the auto-submit flow (a project just created from the
   // dashboard whose first prompt is carried over via sessionStorage).
-  const sendPromptText = useCallback(async (text: string, files?: { name: string; url: string; imageDescription: string }[], options?: AgentRunOptions) => {
+  const sendPromptText = useCallback(async (text: string, files?: { name: string; url: string; imageDescription: string }[]) => {
     if ((!text.trim() && (!files || files.length === 0)) || sendingRef.current) return;
-    const runOptions = optionsForEngine(options || {}, isV2Project(project));
-    const requestPayload = { prompt: text, inputFiles: files || [], ...runOptions };
+    const requestPayload = { prompt: text, inputFiles: files || [] };
     let fingerprint: string;
     try {
       fingerprint = await agentStartRequestFingerprint(requestPayload);
@@ -1038,10 +1036,7 @@ export default function WorkspacePage() {
     if (hasFiles) sentFilesRef.current.push({ message: text, files: files! });
     setMessages((prev) => [...prev, { author: "user", message: text, messageType: "regular", createdAt: new Date().toISOString(), inputFiles: hasFiles ? files : undefined }]);
     setPrompt("");
-    /**
-     * ⚠️ ONLY WHAT THE USER CHOSE IS SENT. `options` is `{}` unless the run-options menu
-     * was touched, so Totalum's own model/effort routing stays in charge by default.
-     */
+    /** The model is selected and authorized exclusively by the server. */
     const res = await vcaasApi.agent.start(projectId, {
       ...requestPayload,
       clientRequestId: pendingStart.clientRequestId,
@@ -1099,9 +1094,9 @@ export default function WorkspacePage() {
     sendingRef.current = false;
   }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleSendPrompt = async (files?: { name: string; url: string; imageDescription: string }[], options?: AgentRunOptions) => {
+  const handleSendPrompt = async (files?: { name: string; url: string; imageDescription: string }[]) => {
     if (project?.agentProcessStatus === "init") return;
-    await sendPromptText(prompt, files, options);
+    await sendPromptText(prompt, files);
   };
 
   /**
@@ -1556,7 +1551,7 @@ export default function WorkspacePage() {
     }
     else if (String(res.code ?? "") === "DEPLOYMENT_APPROVAL_REQUIRED") {
       toast.error("Approval required", {
-        description: "Create a deployment proposal in More → Agents & approvals, approve it, then deploy that approval.",
+        description: "Create a deployment proposal in More → Deployment approvals & history, approve it, then deploy that approval.",
       });
       setDeploying(false);
     }
@@ -1574,7 +1569,7 @@ export default function WorkspacePage() {
     else { toast.error(res.error || "Failed to deploy"); setDeploying(false); }
   };
   /**
-   * Agents & approvals: deploy exactly the approved proposal. The id alone grants
+   * Deployment approvals & history: deploy exactly the approved proposal. The id alone grants
    * nothing — the server re-derives the source, checks the approval and consumes
    * it atomically, so a stale or reused approval is refused.
    */

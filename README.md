@@ -35,7 +35,7 @@ audits listed at the end of this file; it is not a runtime dependency.
 | API session gate | `/api/*` returns JSON `401 UNAUTHENTICATED` without a verified session |
 | Project ownership checks | `public.projects` plus RLS, checked by every project-scoped route |
 | Project create/launch/list/get/update/delete | Stored in Supabase |
-| Agent generation | OpenRouter (`deepseek/deepseek-v4.1-flash`), server-side; durable run rows, bounded batches, per-batch checkpoints, resume and cooperative cancel |
+| Agent generation | OpenRouter fixed to `anthropic/claude-opus-5.5`; disabled until access is verified for the deployed account; durable runs, bounded batches, checkpoints, resume and cooperative cancel |
 | Managed Neon databases (opt-in foundation) | A worker-only, explicit-cohort Neon provisioning foundation can create one quota-bounded Neon project per Mavly project and encrypt its connection URI in the internal Supabase registry. It does not expose credentials, apply app schema migrations, bind generated code to the database, or make CRUD/auth live. Requires Neon Agent Plan approval; remains off by default. |
 | Credits (opt-in foundation, off by default) | Whole-credit accounts, an append-only ledger, atomic reservation with the generation job, settle-on-completion, release-on-terminal-failure, audited service-role refunds, and per-attempt AI usage/cost reconciliation. Enabled per project cohort with `MAVLY_CREDITS_ENABLED`, `MAVLY_CREDITS_PROJECTS` and `MAVLY_CREDITS_GENERATION_COST`; requires migration 31. There is no Mavly credit-funding flow yet, so credits are granted only through the service-role `grant_credits` RPC. See [`docs/architecture/phase-11-credit-foundation.md`](docs/architecture/phase-11-credit-foundation.md). |
 | Conversations and run status | Persisted in Supabase and polled by the workspace |
@@ -255,26 +255,18 @@ run the staged load test.
 ## Local setup
 
 Requirements: Node.js 20+ and npm. Supabase is needed for sign-in, project access and
-Storage. An OpenRouter API key is needed for website/code generation, and the same key
-serves the image-generation path.
-The default model is the verified OpenRouter ID `deepseek/deepseek-v4.1-flash`, requested
-from `https://openrouter.ai/api/v1/chat/completions`. Mavly preserves its existing
-24,000-token project cap; `MAVLY_DEFAULT_MODEL` may only name a model in the OpenRouter
-catalog in `src/lib/ai/models.ts`.
+Storage. The OpenRouter key serves the separate image-generation path. Website and
+Android source generation is fixed to `anthropic/claude-opus-5.5`, but remains
+fail-closed until that model is verified for the deployed OpenRouter account.
+Mavly preserves its existing 24,000-token project cap.
 
 ### Text generation
 
-Website and native Android source generation use OpenRouter only. Set the server-only
-`OPENROUTER_API_KEY`; `MAVLY_DEFAULT_MODEL` is accepted only when it matches the verified
-OpenRouter model catalog. There is no provider-selection setting or automatic fallback.
-Image generation continues to use OpenRouter's separate image API.
-
-For controlled evaluation, `cohere/north-mini-code:free` is available only when the
-server environment sets `MAVLY_NORTH_MINI_CODE_PROJECTS` to an explicit comma- or
-semicolon-separated list of project IDs (never `*`). An eligible authenticated
-generation request must explicitly set its existing `model` field to that exact ID.
-Requests outside the cohort are refused; the Cohere model is not a default and is not
-exposed through a new public selector. The existing `OPENROUTER_API_KEY` is reused.
+Website and native Android source generation use OpenRouter only, through the fixed
+`anthropic/claude-opus-5.5` model. Generation requests are refused until an operator
+confirms account access and separately approves enabling the model. There is no
+provider-selection setting, user model selector or fallback. Image generation continues
+to use OpenRouter's separate image API.
 
 If an older deployment still has `MAVLY_AI_PROVIDER`, `TOKEN_HARBOR_API_KEY`, or
 `TOKEN_HARBOR_BASE_URL` configured, remove those variables manually from its environment.
@@ -291,8 +283,6 @@ Set these in `.env.local`:
 NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-publishable-key
 NEXT_PUBLIC_APP_URL=http://localhost:3000
-MAVLY_DEFAULT_MODEL=          # optional; must be in the OpenRouter model catalog
-MAVLY_NORTH_MINI_CODE_PROJECTS=  # optional test cohort; explicit project ids only
 OPENROUTER_API_KEY=your-openrouter-api-key  # text generation + image generation
 
 MAVLY_INTEGRATION_ENCRYPTION_KEY=your-32-byte-base64-key
@@ -336,7 +326,8 @@ appropriate. The service-role key is used by the durable worker and is confined 
 verification tick it invokes. Sandbox provider credentials
 are used only by the server-side adapter and are never uploaded into a sandbox. OpenRouter
 generation is billed to your OpenRouter account; confirm the current price for
-`deepseek/deepseek-v4.1-flash` and your account's credit and rate limits. The project-secrets key must not be stored in the database:
+`anthropic/claude-opus-5.5` and your account's credit and rate limits before enabling
+generation. The project-secrets key must not be stored in the database:
 losing it makes existing saved values unrecoverable.
 
 Generation runs in the Next.js `nodejs` runtime (including its `after()` run scheduling),

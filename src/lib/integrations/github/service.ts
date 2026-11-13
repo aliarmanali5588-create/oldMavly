@@ -17,6 +17,7 @@
 import { getProject, isStoreFailure, listFiles, writeFiles } from "@/lib/mavly/store";
 import { createSnapshot, diffPaths, diffSource, isSnapshotFailure } from "@/lib/mavly/snapshots";
 import { isAgentControlPath } from "@/lib/project-rules/rules";
+import { STARTER_MARKER_PATH, isStarterProject } from "@/lib/project-starter/starter";
 import type { GithubIntegrationConfig } from "./config";
 import {
   getBranchHead,
@@ -989,6 +990,21 @@ export async function importProjectSource(
   const removedPaths = sourceLocalFiles
     .map((file) => file.path)
     .filter((path) => !remotePaths.has(path));
+
+  /**
+   * ⚠️ AN IMPORTED REPOSITORY IS NOT A MAVLY STARTER PROJECT.
+   *
+   * The starter marker lives under `.mavly/`, so it cannot come from the repository
+   * and it is excluded from the ordinary control-path removal. If it were left
+   * behind, the imported project would still be treated as starter-seeded: its
+   * `package.json`/config edits would be blocked and its first run would stay
+   * `create` even though the repository is a complete app. It is removed in the
+   * SAME write as the import, so the project never exists in a state where the
+   * repository is imported but the marker still claims a Mavly starter.
+   */
+  if (websiteProject && isStarterProject(localFiles) && !removedPaths.includes(STARTER_MARKER_PATH)) {
+    removedPaths.push(STARTER_MARKER_PATH);
+  }
 
   const written = await writeFiles(
     input.userId,

@@ -38,11 +38,7 @@ import type {
   VcaasSecret,
 } from "@/lib/vcaas-types";
 import { generationConfigurationError, isAiConfigured } from "@/lib/ai/provider";
-import {
-  COHERE_NORTH_MINI_CODE_MODEL_ID,
-  isCohereNorthMiniCodeEnabledForProject,
-} from "@/lib/ai/models";
-import { resolveGenerationModelSelection } from "@/lib/ai/model-tiers";
+import { resolveGenerationModelSelection } from "@/lib/ai/models";
 import { parseImageGenerationRequest, resolveImageModel } from "@/lib/ai/image-models";
 import {
   generateImage,
@@ -141,6 +137,7 @@ import {
 } from "./store";
 import { runAgent } from "./run-agent";
 import { ensureProjectRuleFiles } from "@/lib/project-rules/service";
+import { ensureProjectStarterFiles } from "@/lib/project-starter/service";
 import { isAgentControlPath } from "@/lib/project-rules/rules";
 import { dispatchModeForProject } from "@/lib/generation/worker-config";
 import { emitGenerationEvent } from "@/lib/observability/events";
@@ -174,18 +171,15 @@ import {
   rollbackRailwayProject,
   unpublishRailwayProject,
 } from "@/lib/hosting/customer-hosting/service";
-import { toWorkflowView } from "@/lib/orchestration/engine";
+import { toWorkflowView } from "@/lib/orchestration/history";
 import {
-  cancelOwnedWorkflow,
   getLatestWorkflow,
   isWorkflowStoreFailure,
   listTasks,
+  reconcileWorkflowForRun,
 } from "@/lib/orchestration/store";
 import {
   deploymentApprovalRequiredFor,
-  isProjectInMultiAgentCohort,
-  multiAgentConfig,
-  multiAgentProblemMessage,
 } from "@/lib/orchestration/config";
 import {
   approveProposal,
@@ -493,9 +487,8 @@ export async function handleMavlyVcaasRequest(input: MavlyRequest): Promise<Next
   /**
    * ═══ AGENT WORKFLOW OBSERVABILITY (PHASE 10) ══════════════════════════════
    *
-   * READ-ONLY projection of the durable workflow/tasks the worker recorded for
-   * this project's latest run. `cancel` stops the workflow record; it does not
-   * pretend to undo a provider request already sent.
+   * Read-only history projection. Cancellation first terminalizes the associated
+   * durable run, then reconciles its workflow record from that confirmed state.
    */
   if (action === "agent/workflow" && method === "GET") {
     return workflowStatusResponse(projectId);
@@ -773,12 +766,24 @@ async function createProjectResponse(userId: string, body: unknown): Promise<Nex
   if (isStoreFailure(created)) return fail(created.code === "CONFLICT" ? 409 : 500, created.code ?? "UNKNOWN", created.error);
 
   /**
-   * ⚠️ EVERY WEBSITE PROJECT OWNS ITS CONTROL FILES FROM CREATION. The rules
-   * file and the (initially empty) work log live in `project_files`, so the
-   * explorer shows them before the first generation. A failure is reported, not
-   * skipped: a project without rules would let the agents plan unconstrained.
+   * ⚠️ EVERY WEBSITE PROJECT OWNS ITS STARTER AND CONTROL FILES FROM CREATION.
+   * The server-authored Next.js + Tailwind starter, the rules file and the
+   * (initially empty) work log live in `project_files`, so the explorer shows a
+   * real, runnable project before the first generation. A failure is reported and
+   * the just-created project is removed: a project with only control files (or no
+   * rules) is the empty state this starter exists to prevent.
    */
   if (projectType === "website") {
+    const starter = await ensureProjectStarterFiles({
+      userId,
+      projectId: created.data.project_id,
+      projectType,
+    });
+    if (!starter.ok) {
+      await deleteProject(userId, created.data.project_id);
+      return fail(500, "GENERATION_PERSIST_FAILED", (starter as { ok: false; error: string }).error);
+    }
+
     const rules = await ensureProjectRuleFiles({
       userId,
       projectId: created.data.project_id,
@@ -829,11 +834,16 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
   if (problem) return fail(400, "VALIDATION", "Invalid project name.");
   const requestedModel = stringOf(record.model)?.trim() ?? null;
   const requestedTier = stringOf(record.modelTier)?.trim() ?? null;
-  if (
-    requestedModel === COHERE_NORTH_MINI_CODE_MODEL_ID &&
-    !isCohereNorthMiniCodeEnabledForProject(requestedId)
-  ) {
-    return fail(403, "FORBIDDEN", "The Cohere testing model is not enabled for this project.");
+  const selection = resolveGenerationModelSelection({
+    requestedModel,
+    requestedTier,
+  });
+  if (selection.ok === false) {
+    return fail(
+      selection.code === "not_verified" ? 503 : 400,
+      selection.code === "not_verified" ? "MODEL_UNAVAILABLE" : "MODEL_NOT_ALLOWED",
+      selection.error,
+    );
   }
 
   const description = stringOf(record.description)?.slice(0, 2_000) || prompt.slice(0, 200);
@@ -856,11 +866,25 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
   const mayReuseExistingProject = creationRequestId.length > 0;
 
   /**
-   * Persist the two control files BEFORE the run is admitted, so the rules are
-   * on disk before the planner can be called and a failure is reported instead
-   * of silently planning without them.
+   * Persist the starter and the two control files BEFORE the run is admitted, so
+   * a real project is on disk before the planner can be called and a failure is
+   * reported instead of silently planning into an empty project.
+   *
+   * A keyed retry can resolve to an EXISTING project; `ensureProjectStarterFiles`
+   * seeds only a website project with no application files, so a real (generated
+   * or imported) project is never overwritten.
    */
   if (projectType === "website") {
+    const starter = await ensureProjectStarterFiles({
+      userId,
+      projectId: created.data.project_id,
+      projectType,
+    });
+    if (!starter.ok) {
+      if (!mayReuseExistingProject) await deleteProject(userId, created.data.project_id);
+      return fail(500, "GENERATION_PERSIST_FAILED", (starter as { ok: false; error: string }).error);
+    }
+
     const rules = await ensureProjectRuleFiles({
       userId,
       projectId: created.data.project_id,
@@ -872,29 +896,6 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
     }
   }
 
-  if (
-    requestedModel === COHERE_NORTH_MINI_CODE_MODEL_ID &&
-    !isCohereNorthMiniCodeEnabledForProject(created.data.project_id)
-  ) {
-    if (!mayReuseExistingProject) await deleteProject(userId, created.data.project_id);
-    return fail(403, "FORBIDDEN", "The Cohere testing model is not enabled for this project.");
-  }
-  /**
-   * ⚠️ THE MODEL SELECTION IS AUTHORIZED HERE, ONCE. A tier that this
-   * deployment cannot serve, an unverified or ineligible id, or a legacy
-   * Sonnet/Opus label is refused with a controlled error instead of being
-   * silently replaced by the default.
-   */
-  const selection = resolveGenerationModelSelection({
-    requestedModel,
-    requestedTier,
-    projectId: created.data.project_id,
-    env: process.env,
-  });
-  if (selection.ok === false) {
-    if (!mayReuseExistingProject) await deleteProject(userId, created.data.project_id);
-    return fail(400, "MODEL_NOT_ALLOWED", selection.error);
-  }
   const model = selection.model;
   const warnings: NonNullable<ProjectLaunchResult["warnings"]> = [];
   if (record.figma !== undefined && record.figma !== null) {
@@ -1800,10 +1801,10 @@ function workflowStoreFailureResponse(failure: {
 }
 
 async function workflowStatusResponse(projectId: string): Promise<NextResponse> {
-  const config = multiAgentConfig();
-  const enabled = isProjectInMultiAgentCohort(projectId, config);
+  const enabled = false;
   const approvalRequired = deploymentApprovalRequiredFor(projectId);
-  const note = enabled ? undefined : multiAgentProblemMessage(config.problems);
+  const note =
+    "New runs use the unified engineering system. Existing specialist workflows remain available as historical records.";
   const client = await createSupabaseServerClient();
   if (!client) {
     return fail(503, "BACKEND_NOT_CONFIGURED", "Supabase is not configured.");
@@ -1860,10 +1861,8 @@ async function workflowCancelResponse(userId: string, projectId: string): Promis
   if (isWorkflowStoreFailure(latest)) return workflowStoreFailureResponse(latest);
   if (!latest.data) return fail(404, "NOT_FOUND", "This project has no workflow to cancel.");
 
-  const cancelled = await cancelOwnedWorkflow(client, projectId, latest.data.id);
-  if (isWorkflowStoreFailure(cancelled)) {
-    return workflowStoreFailureResponse(cancelled);
-  }
+  const cancelledRun = await cancelAgentResponse(userId, projectId, latest.data.run_id);
+  if (cancelledRun.status >= 400) return cancelledRun;
   return workflowStatusResponse(projectId);
 }
 
@@ -2228,6 +2227,25 @@ async function startAgentResponse(userId: string, projectId: string, body: unkno
     return fail(500, "UNKNOWN", "Could not read this project before generation.");
   }
   if (!projectRecord.data) return fail(404, "PROJECT_NOT_FOUND", "Project not found.");
+  const record = recordOf(body);
+  const prompt = (stringOf(record.prompt)?.trim() ?? "").slice(0, 32_000);
+  if (!prompt) return fail(400, "VALIDATION", "A prompt is required.");
+
+  const requestedModel = stringOf(record.model)?.trim() ?? null;
+  const requestedTier = stringOf(record.modelTier)?.trim() ?? null;
+  const selection = resolveGenerationModelSelection({
+    requestedModel,
+    requestedTier,
+  });
+  if (selection.ok === false) {
+    return fail(
+      selection.code === "not_verified" ? 503 : 400,
+      selection.code === "not_verified" ? "MODEL_UNAVAILABLE" : "MODEL_NOT_ALLOWED",
+      selection.error,
+    );
+  }
+  const model = selection.model;
+
   if (projectRecord.data.project_type !== "android") {
     const rules = await ensureProjectRuleFiles({
       userId,
@@ -2237,29 +2255,6 @@ async function startAgentResponse(userId: string, projectId: string, body: unkno
     if (!rules.ok) return fail(500, "GENERATION_PERSIST_FAILED", (rules as { ok: false; error: string }).error);
   }
 
-  const record = recordOf(body);
-  const prompt = (stringOf(record.prompt)?.trim() ?? "").slice(0, 32_000);
-  if (!prompt) return fail(400, "VALIDATION", "A prompt is required.");
-
-  const requestedModel = stringOf(record.model)?.trim() ?? null;
-  const requestedTier = stringOf(record.modelTier)?.trim() ?? null;
-  if (
-    requestedModel === COHERE_NORTH_MINI_CODE_MODEL_ID &&
-    !isCohereNorthMiniCodeEnabledForProject(projectId)
-  ) {
-    return fail(403, "FORBIDDEN", "The Cohere testing model is not enabled for this project.");
-  }
-  /** The same server-side authorization the launch path uses. */
-  const selection = resolveGenerationModelSelection({
-    requestedModel,
-    requestedTier,
-    projectId,
-    env: process.env,
-  });
-  if (selection.ok === false) {
-    return fail(400, "MODEL_NOT_ALLOWED", selection.error);
-  }
-  const model = selection.model;
   const dispatchMode = dispatchModeForProject(projectId, workerConfig);
   const creditPolicy = creditAdmissionForProject(projectId);
   if (creditPolicy.kind === "misconfigured") {
@@ -2420,6 +2415,10 @@ async function resumeAgentResponse(userId: string, projectId: string): Promise<N
   if (!isAiConfigured()) {
     return fail(503, "BACKEND_NOT_CONFIGURED", generationConfigurationError());
   }
+  const modelSelection = resolveGenerationModelSelection({});
+  if (modelSelection.ok === false) {
+    return fail(503, "MODEL_UNAVAILABLE", modelSelection.error);
+  }
 
   const projectRecord = await getProject(userId, projectId);
   if (isStoreFailure(projectRecord)) {
@@ -2573,8 +2572,14 @@ async function resumeAgentResponse(userId: string, projectId: string): Promise<N
   return ok({ status: "init", stage: "queued", runId: resumedRun.id, resumed: true });
 }
 
-async function cancelAgentResponse(userId: string, projectId: string): Promise<NextResponse> {
-  const current = await latestRun(projectId);
+async function cancelAgentResponse(
+  userId: string,
+  projectId: string,
+  targetRunId?: string,
+): Promise<NextResponse> {
+  const current = targetRunId
+    ? await getRun(projectId, targetRunId)
+    : await latestRun(projectId);
   if (isStoreFailure(current)) return fail(500, "UNKNOWN", "Could not cancel the agent.");
   if (!current.data) return fail(404, "RUN_NOT_FOUND", "There is no run to cancel.");
 
@@ -2582,6 +2587,8 @@ async function cancelAgentResponse(userId: string, projectId: string): Promise<N
 
   // A repeated cancel is idempotent and does not add a second message.
   if (run?.stage === "cancelled") {
+    const reconciliationFailure = await reconcileCancelledWorkflow(projectId, run.id);
+    if (reconciliationFailure) return reconciliationFailure;
     return ok({
       runId: run.id,
       status: "cancelled",
@@ -2634,6 +2641,8 @@ async function cancelAgentResponse(userId: string, projectId: string): Promise<N
     return fail(409, "RUN_NOT_ACTIVE", "That run finished before it could be cancelled.");
   }
 
+  const reconciliationFailure = await reconcileCancelledWorkflow(projectId, run.id);
+
   await recordRunUsage({
     runId: run.id,
     projectId,
@@ -2655,7 +2664,75 @@ async function cancelAgentResponse(userId: string, projectId: string): Promise<N
     stage: "cancelled",
   });
 
+  if (reconciliationFailure) return reconciliationFailure;
   return ok({ runId: run.id, status: "cancelled", stage: "cancelled" });
+}
+
+async function reconcileCancelledWorkflow(
+  projectId: string,
+  runId: string,
+): Promise<NextResponse | null> {
+  const client = await createSupabaseServerClient();
+  if (!client) {
+    return fail(
+      503,
+      "WORKFLOW_RECONCILIATION_PENDING",
+      "The run is cancelled, but its historical workflow could not be reconciled.",
+    );
+  }
+
+  let result: Awaited<ReturnType<typeof reconcileWorkflowForRun>>;
+  try {
+    result = await reconcileWorkflowForRun(client, projectId, runId);
+  } catch {
+    emitGenerationEvent("generation.worker_error", {
+      runId,
+      projectId,
+      reason: "workflow_reconciliation_failed",
+      errorClass: "transport",
+    });
+    return fail(
+      503,
+      "WORKFLOW_RECONCILIATION_PENDING",
+      "The run is cancelled, but its historical workflow could not be reconciled.",
+    );
+  }
+  if (isWorkflowStoreFailure(result)) {
+    emitGenerationEvent("generation.worker_error", {
+      runId,
+      projectId,
+      reason: "workflow_reconciliation_failed",
+      errorClass: result.code,
+    });
+    return fail(
+      503,
+      "WORKFLOW_RECONCILIATION_PENDING",
+      "The run is cancelled, but its historical workflow could not be reconciled.",
+    );
+  }
+
+  if (
+    result.data.status === "reconciled" ||
+    result.data.status === "already_terminal" ||
+    result.data.status === "no_workflow"
+  ) {
+    return null;
+  }
+
+  emitGenerationEvent("generation.worker_error", {
+    runId,
+    projectId,
+    reason: `workflow_reconciliation_${result.data.status}`,
+  });
+  return fail(
+    result.data.status === "terminal_conflict" ? 409 : 503,
+    result.data.status === "terminal_conflict"
+      ? "WORKFLOW_HISTORY_CONFLICT"
+      : "WORKFLOW_RECONCILIATION_PENDING",
+    result.data.status === "terminal_conflict"
+      ? "The run is cancelled, but its already-terminal historical workflow was preserved."
+      : "The run is cancelled, but its historical workflow could not be reconciled.",
+  );
 }
 
 /** Verification rows exist only when this deployment targeted the project. */

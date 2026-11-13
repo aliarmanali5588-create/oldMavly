@@ -2,10 +2,10 @@
  * ═══ SQL CLASSIFICATION FOR THE SUPABASE BROKER ══════════════════════════════
  *
  * Pure. No network, no database, no `process.env`, no Node built-ins. That is
- * deliberate: the orchestration layer (`src/lib/orchestration/tools.ts`) needs to
- * refuse a blocked statement at validation time, and importing the broker to get
- * this function would drag the Management API client, the token store and the
- * encryption key into a module that has no business holding any of them.
+ * deliberate: generated-app database operations use this classifier to refuse
+ * blocked statements at validation time, and importing the broker to get this
+ * function would drag the Management API client, token store and encryption key
+ * into a module that has no business holding any of them.
  *
  * ═══ WHY THIS IS NOT A FIRST-KEYWORD CHECK ANY MORE ══════════════════════════
  *

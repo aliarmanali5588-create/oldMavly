@@ -71,9 +71,12 @@ function mapError(scope: string, error: { code?: string; message?: string } | nu
     code === "PGRST204" ||
     code === "PGRST205"
   ) {
+    const migration = scope.includes("reconcile") || scope.includes("cancel")
+      ? "supabase/migrations/66_workflow_lifecycle_reconciliation.sql"
+      : "supabase/migrations/29_multi_agent_orchestration.sql";
     return failure(
       "migration_required",
-      "Multi-agent workflow storage is not installed. Apply supabase/migrations/29_multi_agent_orchestration.sql.",
+      `Workflow storage is not installed. Apply ${migration}.`,
     );
   }
   if (code === "28000" || code === "42501") {
@@ -455,132 +458,111 @@ export async function listOwnedWorkflows(
   };
 }
 
-const NON_TERMINAL_WORKFLOW_STATES: readonly WorkflowState[] = [
-  "queued",
-  "planning",
-  "executing",
-  "verifying",
-  "waiting_for_dependency",
-  "retrying",
-  "awaiting_approval",
-];
+export type WorkflowReconciliationStatus =
+  | "reconciled"
+  | "already_terminal"
+  | "terminal_conflict"
+  | "stale_attempt"
+  | "not_terminal"
+  | "no_workflow"
+  | "run_not_found"
+  | "inconsistent_run";
 
-/** Cancellation may also supersede a failed attempt that has not been resumed. */
-const CANCELLABLE_WORKFLOW_STATES: readonly WorkflowState[] = [
-  ...NON_TERMINAL_WORKFLOW_STATES,
-  "failed",
-];
+export interface WorkflowReconciliation {
+  status: WorkflowReconciliationStatus;
+  state: WorkflowState | null;
+  workflowId: string | null;
+}
 
-const NON_TERMINAL_TASK_STATUSES: readonly AgentTaskStatus[] = [
-  "pending",
-  "waiting_for_dependency",
-  "queued",
-  "running",
-];
-
-const CANCELLABLE_TASK_STATUSES: readonly AgentTaskStatus[] = [
-  ...NON_TERMINAL_TASK_STATUSES,
-  "failed",
-];
-
-/**
- * Worker-side cancellation for a run the user cancelled. It uses the run's own
- * client (the confined service-role client in worker mode) and never reopens a
- * terminal workflow. A task that already finished keeps its terminal status.
- */
-export async function cancelWorkflowForRun(
-  client: SupabaseClient,
-  projectId: string,
-  runId: string,
-  summary = "The run was cancelled by the user.",
-): Promise<WorkflowStoreResult<WorkflowRow | null>> {
-  const workflow = await getWorkflowForRun(client, projectId, runId);
-  if (isWorkflowStoreFailure(workflow)) return workflow;
-  if (!workflow.data) return { ok: true, data: null };
-  if (!CANCELLABLE_WORKFLOW_STATES.includes(workflow.data.state)) {
-    return { ok: true, data: workflow.data };
-  }
-
-  const finishedAt = new Date().toISOString();
-  const updated = await updateWorkflow(
-    client,
-    projectId,
-    workflow.data.id,
-    { state: "cancelled", summary, finished_at: finishedAt },
-    CANCELLABLE_WORKFLOW_STATES,
-  );
-  if (isWorkflowStoreFailure(updated)) return updated;
-
-  const { error: taskError } = await client
-    .from("agent_tasks")
-    .update({ status: "cancelled", finished_at: finishedAt, updated_at: finishedAt })
-    .eq("workflow_id", workflow.data.id)
-    .in("status", CANCELLABLE_TASK_STATUSES as string[]);
-  if (taskError) return mapError("cancel tasks", taskError);
-
-  await recordWorkflowEvent(client, {
-    workflowId: workflow.data.id,
-    projectId,
-    kind: "workflow.cancelled",
-    message: "The workflow was cancelled with its run.",
-  });
-  return { ok: true, data: updated.data };
+function workflowReconciliationFrom(value: unknown): WorkflowReconciliation | null {
+  const record = recordOrNull(value);
+  if (!record || typeof record.status !== "string") return null;
+  const statuses: readonly WorkflowReconciliationStatus[] = [
+    "reconciled",
+    "already_terminal",
+    "terminal_conflict",
+    "stale_attempt",
+    "not_terminal",
+    "no_workflow",
+    "run_not_found",
+    "inconsistent_run",
+  ];
+  if (!(statuses as readonly string[]).includes(record.status)) return null;
+  const state =
+    record.state === "completed" || record.state === "failed" || record.state === "cancelled"
+      ? record.state
+      : null;
+  return {
+    status: record.status as WorkflowReconciliationStatus,
+    state,
+    workflowId: typeof record.workflowId === "string" ? record.workflowId : null,
+  };
 }
 
 /**
- * Worker-side failure for a run that failed outside the orchestration handle's
- * scope (an unexpected throw). A workflow row is only a record; this never
- * changes the run's own retry/failure classification.
+ * The database derives the workflow outcome from a locked, terminal run row.
+ * The optional claim timestamp fences a worker attempt that resumed after a
+ * retry; callers must treat every non-success status as unreconciled.
  */
-export async function failWorkflowForRun(
+export async function reconcileWorkflowForRun(
   client: SupabaseClient,
   projectId: string,
   runId: string,
-  errorClass: string,
-  summary: string,
-): Promise<WorkflowStoreResult<WorkflowRow | null>> {
-  const workflow = await getWorkflowForRun(client, projectId, runId);
-  if (isWorkflowStoreFailure(workflow)) return workflow;
-  if (!workflow.data) return { ok: true, data: null };
-  if (!NON_TERMINAL_WORKFLOW_STATES.includes(workflow.data.state)) {
-    return { ok: true, data: workflow.data };
+  expectedClaimedAt?: string | null,
+): Promise<WorkflowStoreResult<WorkflowReconciliation>> {
+  const { data, error } = await client.rpc("reconcile_generation_workflow", {
+    p_project_id: projectId,
+    p_run_id: runId,
+    p_expected_claimed_at: expectedClaimedAt ?? null,
+  });
+  if (error) return mapError("reconcile workflow", error);
+  const reconciliation = workflowReconciliationFrom(data);
+  if (!reconciliation) {
+    return failure("error", "Workflow reconciliation returned an invalid response.");
   }
+  return { ok: true, data: reconciliation };
+}
 
-  const finishedAt = new Date().toISOString();
-  const updated = await updateWorkflow(
-    client,
-    projectId,
-    workflow.data.id,
-    {
-      state: "failed",
-      summary: summary.slice(0, 500),
-      error_class: errorClass.slice(0, 80),
-      finished_at: finishedAt,
+export interface WorkflowReconciliationSweep {
+  checked: number;
+  reconciled: number;
+  conflicts: number;
+  errors: number;
+}
+
+export async function reconcileTerminalWorkflows(
+  client: SupabaseClient,
+  limit = 10,
+): Promise<WorkflowStoreResult<WorkflowReconciliationSweep>> {
+  const { data, error } = await client.rpc("reconcile_terminal_generation_workflows", {
+    p_limit: Math.max(1, Math.min(25, Math.floor(limit))),
+  });
+  if (error) return mapError("reconcile terminal workflows", error);
+  const record = recordOrNull(data);
+  if (
+    !record ||
+    !Number.isInteger(record.checked) ||
+    !Number.isInteger(record.reconciled) ||
+    !Number.isInteger(record.conflicts) ||
+    !Number.isInteger(record.errors)
+  ) {
+    return failure("error", "Workflow reconciliation sweep returned an invalid response.");
+  }
+  return {
+    ok: true,
+    data: {
+      checked: record.checked as number,
+      reconciled: record.reconciled as number,
+      conflicts: record.conflicts as number,
+      errors: record.errors as number,
     },
-    NON_TERMINAL_WORKFLOW_STATES,
-  );
-  if (isWorkflowStoreFailure(updated)) return updated;
-
-  const { error: taskError } = await client
-    .from("agent_tasks")
-    .update({ status: "failed", finished_at: finishedAt, updated_at: finishedAt })
-    .eq("workflow_id", workflow.data.id)
-    .in("status", ["pending", "waiting_for_dependency", "queued", "running"] as string[]);
-  if (taskError) return mapError("fail tasks", taskError);
-
-  await recordWorkflowEvent(client, {
-    workflowId: workflow.data.id,
-    projectId,
-    kind: "workflow.failed",
-    message: "The workflow ended when its run failed.",
-    data: { errorClass },
-  });
-  return { ok: true, data: updated.data };
+  };
 }
 
 /**
- * Owner cancellation through the migration-29 SECURITY DEFINER RPC. The browser
- * cannot UPDATE the tables, so this is the only authenticated mutation path.
+ * Legacy owner-cancel wrapper. Migration 66 permits it only after the durable
+ * run is cancelled; current API code cancels the run first and reconciles from
+ * that persisted outcome.
  */
 export async function cancelOwnedWorkflow(
   client: SupabaseClient,

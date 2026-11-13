@@ -21,7 +21,7 @@ import {
   type ChatCompletionSuccess,
   type ChatMessage,
 } from "../src/lib/ai/provider";
-import { resolveModel } from "../src/lib/ai/models";
+import { ENGINEERING_MODEL_ID, resolveModel } from "../src/lib/ai/models";
 
 /**
  * The reliability rules from the generation audit, exercised against the pure
@@ -507,8 +507,8 @@ test("follow-up edits resolve retired provider model IDs to the active OpenRoute
 
   assert.equal(isGenerationFailure(outcome), false);
   assert.deepEqual(calledModels, [
-    "deepseek/deepseek-v4.1-flash",
-    "deepseek/deepseek-v4.1-flash",
+    ENGINEERING_MODEL_ID,
+    ENGINEERING_MODEL_ID,
   ]);
 });
 

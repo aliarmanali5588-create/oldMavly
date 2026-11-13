@@ -199,10 +199,10 @@ What exists instead, and works today:
    full broker decision for the UI (and for any future caller). The agent never holds a
    token, and a mutating statement still requires explicit approval.
 
-`src/lib/orchestration/tools.ts` declares `read_supabase_schema` and `run_supabase_sql` as
-agent tool names and classifies SQL at validation time, but **the orchestration engine does
-not execute them** — `toolCannotExecuteHere` says so explicitly. That registry is a
-validation layer, not a live tool loop. Do not describe it as one.
+The former specialist-orchestration tool registry and its `read_supabase_schema` /
+`run_supabase_sql` agent-tool declarations have been removed. The bounded schema-context
+read described above and the explicit owner-facing action endpoint remain separate paths;
+there is no model-driven SQL tool loop.
 
 ## The agent action broker
 

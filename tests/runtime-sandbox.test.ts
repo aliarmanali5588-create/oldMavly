@@ -1417,14 +1417,14 @@ async function source(path: string): Promise<string> {
   return readFile(new URL(`../${path}`, import.meta.url), "utf8");
 }
 
-test("orchestration reads runtime evidence and never creates a sandbox itself", async () => {
-  const engine = await source("src/lib/orchestration/engine.ts");
-  assert.match(engine, /runtimeEvidenceForPrompt/);
-  assert.match(engine, /runtimeEvidence\?\.status === "failed"/);
-  assert.match(engine, /runtimeReady/);
-  assert.equal(engine.includes("startRuntimeSandbox"), false);
-  assert.equal(engine.includes("createRuntimeSandboxProvider"), false);
-  assert.equal(engine.includes("runRuntimeBuildCheck"), false);
+test("the unified generation path reads source-matched runtime evidence without controlling the sandbox", async () => {
+  const runAgent = await source("src/lib/mavly/run-agent.ts");
+  assert.match(runAgent, /runtimeEvidenceFromRecord/);
+  assert.match(runAgent, /runtimeEvidenceMatchesSource/);
+  assert.match(runAgent, /runtimeRepairSummary/);
+  assert.equal(runAgent.includes("startRuntimeSandbox"), false);
+  assert.equal(runAgent.includes("createRuntimeSandboxProvider"), false);
+  assert.equal(runAgent.includes("runRuntimeBuildCheck"), false);
 });
 
 test("the runtime route exposes fixed actions only and never a command field", async () => {

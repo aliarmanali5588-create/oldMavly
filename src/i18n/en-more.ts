@@ -170,7 +170,7 @@ export const enMore = {
       title: "Project memory"
     },
     workflow: {
-      title: "Agents & approvals"
+      title: "Deployment approvals & history"
     },
     common: {
       failed: "That did not work. Try again in a moment.",

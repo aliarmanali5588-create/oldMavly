@@ -188,22 +188,11 @@ no automatic customer refund policy in this build; a refund is an explicit opera
 
 ## Cost rate card (optional)
 
-`ai_cost_rates` is empty. To enable estimates, install verified rates (service role):
-
-```sql
-insert into public.ai_cost_rates (
-  model, provider, input_usd_per_million, output_usd_per_million,
-  cached_input_usd_per_million, version
-) values (
-  'deepseek/deepseek-v4.1-flash', 'openrouter', 0.00, 0.00, 0.00, 'operator-2026-10'
-)
-on conflict (model) do update set
-  input_usd_per_million = excluded.input_usd_per_million,
-  output_usd_per_million = excluded.output_usd_per_million,
-  cached_input_usd_per_million = excluded.cached_input_usd_per_million,
-  version = excluded.version,
-  updated_at = now();
-```
+`ai_cost_rates` is empty. Estimates remain unavailable until an operator verifies the
+current provider rates for the actual model and installs them through an approved,
+service-role database procedure. The current text model is
+`anthropic/claude-opus-5.5`, and its account access is not yet verified. Do not copy an old
+model's rate row or use zero as a placeholder: unknown cost must remain unknown.
 
 The placeholder numbers above are **not** verified prices. An incorrect rate card produces
 incorrect estimates; it never changes a credit balance.

@@ -1,17 +1,17 @@
 /**
- * ═══ THE SECURITY AGENT — DETERMINISTIC STATIC REVIEW ═══════════════════════
+ * ═══ DETERMINISTIC GENERATED-SOURCE SAFETY REVIEW ════════════════════════════
  *
- * This role makes NO model call. It scans the resulting source with bounded,
- * deterministic rules, so it cannot be talked out of a finding by a prompt and
- * it does not invent one. It reports paths and line numbers, never the matched
- * secret value.
+ * This scan makes no model call. It applies bounded, deterministic rules to the
+ * resulting source, so a prompt cannot override a finding. It reports paths
+ * and line numbers, never the matched secret value.
  *
  * ⚠️ A CLEAN SCAN IS NOT A SECURITY PROOF. It is one static check over generated
  * text. Authorization, runtime behaviour, dependency vulnerabilities and the
  * provider sandbox are outside it, and the result says so.
  *
- * ⚠️ GENERATED CODE IS DATA. A finding never executes anything; it only blocks
- * the workflow from reporting a clean verification and from proposing a deploy.
+ * ⚠️ GENERATED CODE IS DATA. A finding never executes anything; critical
+ * findings block generation completion, but do not constitute deploy or runtime
+ * verification.
  */
 
 import type { AgentFinding, AgentVerificationResult, ProjectFile } from "./contracts";

@@ -9,7 +9,6 @@ import {
     ShieldCheckIcon,
     Volume2Icon,
     WorkflowIcon,
-    XIcon,
 } from "lucide-react";
 import {
     ConfirmDialog,
@@ -35,17 +34,15 @@ import type {
 import { Callout, Card, Disclosure } from "./page-bits";
 
 /**
- * ═══ AGENTS & APPROVALS (PHASE 10) ══════════════════════════════════════════
+ * ═══ DEPLOYMENT APPROVALS AND HISTORICAL WORKFLOW RECORDS ═══════════════════
  *
- * Two truthful, read-mostly surfaces:
+ * Two truthful surfaces:
  *
- *   · the durable workflow the worker recorded for the latest run — task state,
- *     recorded checks and reported cost only;
+ *   · historical specialist workflow records, which new runs no longer create;
  *   · the deployment proposal/approval chain, which is the ONLY way a project
  *     covered by the approval gate can reach production.
  *
- * ⚠️ NOTHING HERE FABRICATES PROGRESS. A pending build check is not a pass, a
- * model's summary is not verification, and creating/approving a proposal never
+ * ⚠️ Historical summaries are not proof. Creating/approving a proposal never
  * deploys. `Deploy` sends the approval id; the server re-derives the source and
  * atomically consumes the approval, so one approval can ship one exact source.
  */
@@ -225,20 +222,6 @@ export function ProjectWorkflowPanel({
         }
     }
 
-    async function cancelWorkflow() {
-        if (busy) return;
-        setBusy(true);
-        const response = await vcaasApi.agent.cancelWorkflow(projectId);
-        setBusy(false);
-        if (response.ok) {
-            setStatus(response.data);
-            toast.success("Workflow record cancelled. The generation run itself is stopped with Stop, not here.");
-        } else {
-            toast.error("Could not cancel the workflow record", { description: response.error || undefined });
-            void load();
-        }
-    }
-
     async function deploy(proposal: DeploymentProposalView) {
         if (!onDeployWithApproval || busy || deploying) return;
         await onDeployWithApproval(proposal.id);
@@ -254,8 +237,8 @@ export function ProjectWorkflowPanel({
                 open={open}
                 onOpenChange={onOpenChange}
                 size="lg"
-                title="Agents & approvals"
-                description="The durable specialist workflow for your latest generation, and the owner approval that production deployment requires."
+                title="Deployment approvals & history"
+                description="Review historical specialist records and manage the owner approval required for protected deployments. New runs use one engineering model."
             >
                 {loading ? (
                     <Skeleton className="h-48 w-full rounded-xl" />
@@ -298,11 +281,11 @@ export function ProjectWorkflowPanel({
                         ) : null}
 
                         <Card
-                            title="Specialist workflow"
+                            title="Historical specialist workflow"
                             description={
                                 workflow
-                                    ? "Recorded for this project's latest run by the durable worker."
-                                    : "No workflow has been recorded for this project yet."
+                                    ? "Read-only history from this project's earlier runs."
+                                    : "New runs no longer create specialist workflow records."
                             }
                             aside={
                                 <Button size="icon" variant="ghost" aria-label="Refresh workflow" onClick={() => void load()}>
@@ -313,8 +296,8 @@ export function ProjectWorkflowPanel({
                         >
                             {status && !status.enabled ? (
                                 <p className="text-muted-foreground text-xs">
-                                    Multi-agent orchestration is not enabled for this project on this deployment. The existing
-                                    generation pipeline still runs; nothing here is simulated.
+                                    Specialist orchestration has been retired. Existing records remain available as history;
+                                    new runs use the unified engineering system.
                                 </p>
                             ) : null}
                             {status?.migrationRequired ? (
@@ -429,21 +412,13 @@ export function ProjectWorkflowPanel({
                                         </ul>
                                     )}
 
-                                    {workflow.state !== "completed" && workflow.state !== "failed" && workflow.state !== "cancelled" ? (
-                                        <div className="flex justify-end">
-                                            <Button size="sm" variant="outline" disabled={busy} onClick={() => void cancelWorkflow()}>
-                                                <XIcon className="size-4" aria-hidden />
-                                                Cancel workflow record
-                                            </Button>
-                                        </div>
-                                    ) : null}
                                 </div>
                             ) : !workflowError && !status?.migrationRequired ? (
                                 <EmptyState
                                     variant="panel"
                                     icon={<BotIcon />}
-                                    title="No recorded workflow"
-                                    description="Orchestration records appear after a durable-worker generation for this project. Inline runs keep the existing pipeline and record nothing here."
+                                    title="No historical workflow"
+                                    description="Specialist records from earlier runs appear here. Unified-model runs do not create workflow records."
                                 />
                             ) : null}
                         </Card>
@@ -582,14 +557,11 @@ export function ProjectWorkflowPanel({
                             )}
                         </Card>
 
-                        <Disclosure title="What these agents can and cannot do" hint="Scoped roles, no automatic deploy">
+                        <Disclosure title="About historical workflow records" hint="Historical data; approvals remain active">
                             <ul className="text-muted-foreground list-disc space-y-1 pl-4 text-xs leading-relaxed">
-                                <li>The planner and UI/UX roles produce advisory context for the existing generation pipeline.</li>
-                                <li>Coding is the existing generation engine; it remains the only writer of project files.</li>
-                                <li>QA delegates to the isolated verification sandbox. Until that records passed, build and runtime stay pending or unavailable.</li>
-                                <li>The security role is a deterministic static scan. A clean scan is not a runtime proof.</li>
-                                <li>The repair role is diagnostic only: it proposes fixes and never writes source in this phase.</li>
-                                <li>The deployment role can only propose. Approval is yours, and the server consumes it atomically.</li>
+                                <li>Specialist task summaries describe earlier runs and are not current source verification.</li>
+                                <li>New generation uses one engineering model; deterministic source checks remain separate.</li>
+                                <li>Deployment proposals are server-bound to the exact source. Approval is yours, and the server consumes it atomically.</li>
                             </ul>
                         </Disclosure>
                     </div>

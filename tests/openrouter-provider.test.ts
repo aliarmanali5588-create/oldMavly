@@ -4,10 +4,8 @@ import assert from "node:assert/strict";
 import {
   AI_PROVIDER_IDS,
   AI_MODEL_CATALOG,
-  COHERE_NORTH_MINI_CODE_MODEL_ID,
-  COHERE_NORTH_MINI_CODE_PROJECTS_ENV,
+  ENGINEERING_MODEL_ID,
   OPENROUTER_MODEL_CATALOG,
-  isCohereNorthMiniCodeEnabledForProject,
   resolveModel,
   resolveOpenRouterModel,
 } from "../src/lib/ai/models";
@@ -23,13 +21,13 @@ import { isAiConfigured } from "../src/lib/ai/provider";
  * no live quota is used.
  */
 
-const MODEL_ID = "deepseek/deepseek-v4.1-flash";
-const NORTH_MINI_CODE_ID = "cohere/north-mini-code:free";
-const model = resolveModel();
+const MODEL_ID = ENGINEERING_MODEL_ID;
+// These mocked wire-contract tests represent a deployment whose model access
+// has been confirmed; the production catalog remains unverified and fail-closed.
+const model = { ...resolveModel(), verified: true };
 const originalFetch = globalThis.fetch;
 const originalApiKey = process.env.OPENROUTER_API_KEY;
 const originalDefaultModel = process.env.MAVLY_DEFAULT_MODEL;
-const originalTestModelProjects = process.env[COHERE_NORTH_MINI_CODE_PROJECTS_ENV];
 const TEST_API_KEY = "or_test_secret";
 
 function useApiKey(value = TEST_API_KEY) {
@@ -59,107 +57,53 @@ function restoreEnvironment() {
   else process.env.OPENROUTER_API_KEY = originalApiKey;
   if (originalDefaultModel === undefined) delete process.env.MAVLY_DEFAULT_MODEL;
   else process.env.MAVLY_DEFAULT_MODEL = originalDefaultModel;
-  if (originalTestModelProjects === undefined) {
-    delete process.env[COHERE_NORTH_MINI_CODE_PROJECTS_ENV];
-  } else {
-    process.env[COHERE_NORTH_MINI_CODE_PROJECTS_ENV] = originalTestModelProjects;
-  }
 }
 
 const USER: ChatMessage[] = [{ role: "user", content: "build a landing page" }];
 
 // ── catalog and selection ───────────────────────────────────────────────────
 
-test("the catalog contains the production default, the cohort model and the finalized specialist ids", () => {
-  const expectedCatalog = [
-    MODEL_ID,
-    NORTH_MINI_CODE_ID,
-    "deepseek/deepseek-v4-pro-0813",
-    "anthropic/claude-sonnet-5.5",
-    "openai/gpt-6.1-sol",
-  ];
+test("the catalog contains only the approved engineering model and keeps access unverified", () => {
   assert.deepEqual(AI_PROVIDER_IDS, ["openrouter"]);
   assert.deepEqual(
     AI_MODEL_CATALOG.map((entry) => entry.id),
-    expectedCatalog,
+    [MODEL_ID],
     "only explicitly registered OpenRouter IDs may reach the wire",
   );
   assert.deepEqual(
     OPENROUTER_MODEL_CATALOG.map((entry) => entry.id),
-    expectedCatalog,
+    [MODEL_ID],
   );
-  // The default is unchanged: adding specialist entries never retargets it.
   assert.equal(model.id, MODEL_ID);
-  assert.equal(model.verified, true);
-  assert.equal(resolveModel().id, MODEL_ID);
+  assert.equal(resolveModel().verified, false);
   assert.equal(resolveOpenRouterModel().id, MODEL_ID);
-  assert.equal(model.label, "DeepSeek V4.1 Flash (OpenRouter)");
+  assert.equal(model.label, "Claude Opus 5.5 (OpenRouter)");
   assert.equal(model.maxOutputTokens, 24_000);
-  const cohortModel = OPENROUTER_MODEL_CATALOG.find(
-    (entry) => entry.id === COHERE_NORTH_MINI_CODE_MODEL_ID,
-  );
-  assert.equal(cohortModel?.label, "Cohere: North Mini Code (free)");
-  assert.equal(cohortModel?.id, COHERE_NORTH_MINI_CODE_MODEL_ID);
 });
 
-test("finalized specialist IDs resolve exactly and are marked unverified, never defaulted", () => {
-  const specialistIds = [
-    "deepseek/deepseek-v4-pro-0813",
-    "anthropic/claude-sonnet-5.5",
-    "openai/gpt-6.1-sol",
-  ];
-  for (const id of specialistIds) {
-    const entry = OPENROUTER_MODEL_CATALOG.find((model) => model.id === id);
-    assert.ok(entry, `${id} must be a catalog entry so it can be sent verbatim`);
-    // Configured, but not proven live on this deployment's provider account.
-    assert.equal(entry.verified, false);
-    // An explicit request resolves to exactly that id — no substitution.
-    assert.equal(resolveModel(id).id, id);
-    assert.equal(resolveOpenRouterModel(id).id, id);
-    // It never becomes the default for an ordinary generation request.
-    assert.equal(resolveModel().id, MODEL_ID);
-  }
-});
-
-test("the Cohere model requires an explicit project cohort and cannot become the default", () => {
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    [COHERE_NORTH_MINI_CODE_PROJECTS_ENV]: "test-project",
-    MAVLY_DEFAULT_MODEL: NORTH_MINI_CODE_ID,
-  };
-  assert.equal(isCohereNorthMiniCodeEnabledForProject("test-project", env), true);
-  assert.equal(isCohereNorthMiniCodeEnabledForProject("other-project", env), false);
-  assert.equal(
-    isCohereNorthMiniCodeEnabledForProject("test-project", {
-      ...process.env,
-      [COHERE_NORTH_MINI_CODE_PROJECTS_ENV]: "*",
-    }),
-    false,
-  );
-  assert.equal(
-    resolveModel(NORTH_MINI_CODE_ID, "app-generation", env, "test-project").id,
-    NORTH_MINI_CODE_ID,
-  );
-  assert.equal(
-    resolveModel(NORTH_MINI_CODE_ID, "app-generation", env, "other-project").id,
-    MODEL_ID,
-  );
-  assert.equal(resolveModel(null, "app-generation", env, "test-project").id, MODEL_ID);
-});
-
-test("retired FreeModel model IDs never resolve to themselves", () => {
-  for (const retired of ["claude-opus-4.7", "claude-opus-4.8", "claude-fable-5-1"]) {
-    assert.equal(resolveModel(retired).id, MODEL_ID, `${retired} must not reach the wire`);
-  }
-});
-
-test("MAVLY_DEFAULT_MODEL selects a catalog entry and an unknown value stays on the default", () => {
+test("MAVLY_DEFAULT_MODEL cannot override the approved engineering model", () => {
   try {
-    process.env.MAVLY_DEFAULT_MODEL = MODEL_ID;
+    process.env.MAVLY_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash";
     assert.equal(resolveModel(null, "app-generation").id, MODEL_ID);
+  } finally {
+    restoreEnvironment();
+  }
+});
 
-    process.env.MAVLY_DEFAULT_MODEL = "claude-opus-4.7";
-    assert.equal(resolveModel(null, "app-generation").id, MODEL_ID);
+test("an unverified engineering model is refused before any provider request", async () => {
+  useApiKey();
+  globalThis.fetch = (async () => {
+    throw new Error("fetch must not run");
+  }) as typeof fetch;
+
+  try {
+    const result = await chatCompletion(resolveModel(), USER);
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.code, "CONFIGURATION");
+    assert.equal(result.retryable, false);
+    assert.match(result.error, /has not been verified/);
+    assert.match(result.error, /No provider request was sent/);
   } finally {
     restoreEnvironment();
   }
@@ -257,40 +201,6 @@ test("a generation uses OpenRouter auth, the catalog model and supported paramet
     assert.equal(result.metadata.providerRequestId, "gen-or-1");
     assert.equal(result.metadata.usage.totalTokens, 18);
     assert.equal(result.metadata.usage.costUsd, 0.0012);
-  } finally {
-    restoreEnvironment();
-  }
-});
-
-test("an eligible Cohere test request sends the exact model ID through OpenRouter", async () => {
-  useApiKey();
-  const testModel = resolveModel(
-    NORTH_MINI_CODE_ID,
-    "app-generation",
-    {
-      ...process.env,
-      [COHERE_NORTH_MINI_CODE_PROJECTS_ENV]: "test-project",
-    },
-    "test-project",
-  );
-  let body: Record<string, unknown> | null = null;
-  stubFetch(
-    200,
-    {
-      id: "gen-or-cohere-1",
-      model: NORTH_MINI_CODE_ID,
-      choices: [{ message: { content: '{"files":[]}' }, finish_reason: "stop" }],
-    },
-    {},
-    (init) => {
-      body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    },
-  );
-
-  try {
-    const result = await chatCompletion(testModel, USER);
-    assert.equal(result.ok, true);
-    assert.equal(body?.model, NORTH_MINI_CODE_ID);
   } finally {
     restoreEnvironment();
   }

@@ -34,7 +34,7 @@ function claim(overrides: {
       lease_token: LEASE,
       trace_id: TRACE,
       prompt: "build a small site",
-      model: "deepseek/deepseek-v4.1-flash",
+      model: "anthropic/claude-opus-5.5",
       stage: "validating",
       dispatch_mode: "worker",
       finished_at: null,

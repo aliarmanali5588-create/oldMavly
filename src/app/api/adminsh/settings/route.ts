@@ -3,8 +3,10 @@ import type { NextRequest } from "next/server";
 import packageJson from "../../../../../package.json";
 import { adminError, adminJson, requireAdmin, withTimeout } from "@/lib/admin/http";
 import type { AdminSettingRow, AdminSettingsPayload } from "@/lib/admin/console";
-import { OPENROUTER_MODEL_CATALOG, configuredDefaultModelId } from "@/lib/ai/models";
-import { roleModelStatus } from "@/lib/ai/model-roles";
+import {
+  ENGINEERING_MODEL,
+  OPENROUTER_MODEL_CATALOG,
+} from "@/lib/ai/models";
 import { generationWorkerConfig } from "@/lib/generation/worker-config";
 
 export const dynamic = "force-dynamic";
@@ -83,22 +85,16 @@ export async function GET(_request: NextRequest) {
         String((packageJson as unknown as { version: string }).version).trim() !== ""
           ? String((packageJson as unknown as { version: string }).version)
           : null,
-      defaultModel: configuredDefaultModelId(),
+      defaultModel: ENGINEERING_MODEL.id,
       modelCatalog: OPENROUTER_MODEL_CATALOG.map((entry) => entry.id),
-      /**
-       * Read-only role pins. The admin surface is where "configured" and
-       * "verified" must be separable: a deployment can be wired correctly and
-       * still have a provider reject a pin, and that must be visible.
-       */
-      agentModels: roleModelStatus().map((entry) => ({
-        role: entry.role,
-        kind: entry.kind,
-        configured: entry.configured,
-        resolved: entry.resolved,
-        verified: entry.verified,
-        accepted: entry.accepted,
-        note: entry.note,
-      })),
+      engineeringModel: {
+        id: ENGINEERING_MODEL.id,
+        provider: ENGINEERING_MODEL.provider,
+        verified: ENGINEERING_MODEL.verified,
+        note: ENGINEERING_MODEL.verified
+          ? null
+          : "Account access is unverified. Confirm the configured OpenRouter credential with a non-generation model-availability check before routing production traffic.",
+      },
       workerConfigured: worker.ready,
       providerConfigured: configured("OPENROUTER_API_KEY"),
       paymentGateway:

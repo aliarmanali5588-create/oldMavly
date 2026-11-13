@@ -343,19 +343,17 @@ test("the coding engine emits the backend block for every profile", async () => 
   assert.doesNotMatch(text, /if \(!managedBackendContext \|\| profile === "android"\)/);
 });
 
-test("every orchestration role receives the same context through one funnel", async () => {
-  const text = await source("src/lib/orchestration/engine.ts");
-  assert.match(text, /function roleSystemPrompt/);
+test("the unified coding system prompt includes the server-authored backend context", async () => {
+  const text = await source("src/lib/ai/agent.ts");
   assert.match(text, /renderBackendContextBlock/);
-  assert.match(text, /ROLE_BACKEND_CONSTRAINTS/);
-  /** The system message must go through the funnel, not the raw prompt. */
-  assert.match(text, /content: roleSystemPrompt\(handle, input\.role, input\.system\)/);
-  assert.doesNotMatch(text, /content: input\.system/);
+  assert.match(text, /backendAgentContext/);
+  assert.match(text, /const backendBlock = backendAgentContext/);
+  assert.doesNotMatch(text, /function roleSystemPrompt/);
 });
 
 test("an unresolved selection is stated as unresolved, not as none", async () => {
-  const text = await source("src/lib/orchestration/engine.ts");
-  assert.match(text, /could not be resolved/);
+  const text = await source("src/lib/backend-providers/context.ts");
+  assert.match(text, /No backend has been selected/);
   assert.match(text, /Do not assume Neon or Supabase is available/);
 });
 

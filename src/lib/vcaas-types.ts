@@ -419,21 +419,8 @@ export interface AgentInputFile {
   imageDescription: string;
 }
 
-/** Claude model alias for a run (`POST /agent/start` → `model`). `opus` is the default. */
-export type AgentModel = "opus" | "sonnet";
-/** v2 run tier (A5.7, A10.10): cheap, normal, expensive; `auto` (automode): the engine picks one per prompt. */
-export type AgentModelTier = "cheap" | "normal" | "expensive" | "auto";
-/** Claude Code effort level (`POST /agent/start` → `effort`). Absent = Claude Code default. */
-export type AgentEffort = "low" | "medium" | "high" | "xhigh";
-
-/** Optional per-run options; only the keys the user actually chose are sent. */
-export interface AgentRunOptions {
-  model?: AgentModel;
-  /** v2 projects only (A5.7/A5.31): sent instead of `model`. */
-  modelTier?: AgentModelTier;
-  effort?: AgentEffort;
-  /** Claude Code fast mode — Opus only, ignored with `sonnet`. */
-  fastMode?: boolean;
+/** Idempotency metadata for an agent/start request; model selection is server-owned. */
+export interface AgentStartMetadata {
   /**
    * Optional idempotency key for `agent/start`. A repeated request with the
    * same key returns the same run instead of starting (and charging) a second.
@@ -1321,7 +1308,7 @@ export interface CreditAccount {
   problem: string | null;
 }
 
-// ── Phase 10: multi-agent workflow + deployment approval ────────────────────
+// ── Retained migration-29 workflow history + deployment approval ────────────
 //
 // The wire shapes are the PURE projections from `src/lib/orchestration`: no
 // prompt, no file content, no secret, no provider body. Importing them as types
@@ -1347,12 +1334,12 @@ export type {
 } from "@/lib/orchestration/approval";
 
 /**
- * `GET …/agent/workflow` — the durable workflow recorded for the project's latest
- * run. `workflow: null` means no run has recorded one yet, never "the agents
- * passed". `migrationRequired` and `enabled` are reported rather than guessed.
+ * `GET …/agent/workflow` — a historical workflow from the project's earlier runs.
+ * New runs do not create one. `migrationRequired` and the retired `enabled` field
+ * remain in the wire contract for compatibility.
  */
 export interface AgentWorkflowStatus {
-  /** True only when this deployment + project cohort can run the multi-agent layer. */
+  /** Always false for new execution; retained for wire compatibility. */
   enabled: boolean;
   /** True when production deployment requires an owner-approved proposal. */
   approvalRequired: boolean;

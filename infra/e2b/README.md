@@ -3,7 +3,17 @@
 This directory defines Mavly's lightweight `mavly-base-runtime` E2B template
 using E2B Build System 2.0 and the repository's existing `e2b@2.62.0` SDK.
 It is a disposable execution environment, not customer hosting. It contains no
-application source, framework dependencies, credentials, or customer data.
+application source, no installed project `node_modules`, no credentials and no
+customer data.
+
+It does contain a **pre-warmed npm tarball cache** (`/home/user/.npm/_cacache`),
+built from `warm-cache/package.json`. Every project start runs
+`npm install --ignore-scripts` inside the sandbox; the warmed cache removes most
+of the registry download from that step. The warm install happens in `/tmp` at
+image build time, its `node_modules` and lockfile are deleted, and only the
+content-addressed cache is kept. The cache is keyed by package version, so a
+project that resolves a version the template did not warm still works — it just
+downloads that package normally.
 
 ## Pinned runtime
 
@@ -16,11 +26,12 @@ application source, framework dependencies, credentials, or customer data.
 | pnpm | 12.18.0 |
 | Git, curl, wget, Bash, process/port tools | Debian Bookworm packages from the base image's configured repositories |
 
-Build System 2.0 installs only the listed system utilities and the pinned
-package-manager binaries. It does not install project frameworks or execute
-customer packages. `verify.sh` checks the pinned Node/npm/Bun/pnpm versions and
-the availability of Git, curl, wget, Bash, `ps`, `ss`, `lsof`, and archive
-utilities during the template build.
+Build System 2.0 installs the listed system utilities, the pinned package-manager
+binaries, and the warm-cache dependency set. It never installs a customer
+project and never executes generated package scripts (`--ignore-scripts`).
+`verify.sh` checks the pinned Node/npm/Bun/pnpm versions, the availability of
+Git, curl, wget, Bash, `ps`, `ss`, `lsof` and archive utilities, and that the
+warmed npm cache exists and the warm working directory is gone.
 
 The Node.js 24.22.2 release metadata lists npm 11.19.1, which is bundled in
 the official Node image. The official `bun@1.4.4` npm package runs its
@@ -51,6 +62,17 @@ lockfiles and installs supported projects with npm.
 The template's startup command is an idle `sleep` process. It opens no port;
 the existing runtime adapter starts the project process with its fixed,
 validated command and preview controls.
+
+## Warmed npm cache
+
+`warm-cache/package.json` is a throwaway manifest listing the dependencies of both
+project starters (Next.js App Router and Expo Router). The template installs it in
+`/tmp` with `--ignore-scripts --legacy-peer-deps` and `--cache /home/user/.npm`,
+then deletes the install tree and lockfile. Only the content-addressed cache is
+left in the image. Rebuild the template whenever a starter dependency range
+changes, and expect the image to grow by the size of those tarballs (several
+hundred MB). The cache is a download shortcut, not a dependency guarantee: a
+project that resolves a different version simply downloads it.
 
 ## Build
 

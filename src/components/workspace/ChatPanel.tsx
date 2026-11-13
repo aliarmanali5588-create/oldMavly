@@ -10,7 +10,7 @@ import {
 import { vcaasApi } from "@/lib/vcaas";
 import { DiffViewer } from "@/components/workspace/DiffViewer";
 import { GithubPromptButton } from "@/components/prompt/GithubPromptButton";
-import { RunOptionsMenu, RunOptionsChips, useRunOptions } from "@/components/workspace/RunOptionsMenu";
+import { RunOptionsMenu } from "@/components/workspace/RunOptionsMenu";
 import { AttachmentPreviews } from "@/components/workspace/AttachmentPreview";
 import { filesFromClipboard } from "@/lib/attachments";
 import { FigmaPromptButton } from "@/components/prompt/FigmaPromptButton";
@@ -27,19 +27,15 @@ import type { RunProgressView } from "@/lib/run-progress";
 import { useRunClock } from "@/components/workspace/use-run-clock";
 import { uploadFilesToProjectDetailed, splitBySize, MAX_UPLOAD_MB, TOO_LARGE_ADVICE } from "@/lib/upload";
 import { toast } from "sonner";
-import type { ConversationMessage, VcaasSecret, AgentInputFile, AgentRunOptions } from "@/lib/vcaas-types";
+import type { ConversationMessage, VcaasSecret, AgentInputFile } from "@/lib/vcaas-types";
 
 interface ChatPanelProps {
   messages: ConversationMessage[];
   isBuilding: boolean;
   prompt: string;
   setPrompt: (v: string) => void;
-  /**
-   * ⭐ `options` carries the model / effort / fast-mode choice for THIS prompt. It is
-   * `{}` unless the user opened the run-options menu, so the API's own routing applies
-   * by default — see `RunOptionsMenu`.
-   */
-  onSend: (files?: { name: string; url: string; imageDescription: string }[], options?: AgentRunOptions) => void;
+  /** Optional idempotency metadata; model choice is server-owned. */
+  onSend: (files?: { name: string; url: string; imageDescription: string }[]) => void;
   onRetryPrompt?: (text: string, files?: AgentInputFile[]) => void;
   onStop: () => void;
   sending: boolean;
@@ -47,7 +43,7 @@ interface ChatPanelProps {
   projectSecrets?: VcaasSecret[];
   /** When the in-flight run started, per `agent/status.startedAt` — the reload-proof run clock. */
   runStartedAt?: number | null;
-  /** A new-engine project: the run options are the agent tier (Auto / Cheap / Normal / Expensive). */
+  /** Legacy layout flag retained for non-model workspace behavior. */
   v2?: boolean;
   /** New engine: the live run timeline, polled by the page (`useRunProgress`). */
   runProgress?: RunProgressView | null;
@@ -599,8 +595,6 @@ export function ChatPanel({
    * was live while the panel was open produces one — see `useFinishedRun`.
    */
   const finishedRun = useFinishedRun({ projectId, progress: runProgress, isRunning: isBuilding, elapsedMs });
-  /** Per-project, per-tab memory of the picker — the platform's hook, copied. */
-  const [runOptions, setRunOptions] = useRunOptions(projectId);
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -622,7 +616,7 @@ export function ChatPanel({
   useEffect(() => { if (textareaRef.current) { textareaRef.current.style.height = "auto"; textareaRef.current.style.height = Math.min(textareaRef.current.scrollHeight, 200) + "px"; } }, [prompt]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } };
-  const handleSend = () => { if (!prompt.trim() && attachedFiles.length === 0) return; onSend(attachedFiles.length > 0 ? attachedFiles : undefined, runOptions); setAttachedFiles([]); };
+  const handleSend = () => { if (!prompt.trim() && attachedFiles.length === 0) return; onSend(attachedFiles.length > 0 ? attachedFiles : undefined); setAttachedFiles([]); };
 
   const handleTellAiSecretsReady = useCallback((count: number) => {
     const msg = `I have already filled and saved ${count} secret key${count > 1 ? "s" : ""}. Please continue.`;
@@ -829,11 +823,9 @@ export function ChatPanel({
       </div>
 
       {/*
-        ⭐ THE CHOICE IS VISIBLE AT THE MOMENT OF SENDING. A Sonnet or fast-mode prompt is
-        never sent by surprise, and each chip's × clears just that option.
+        The run-options surface explains the fixed model policy; it does not
+        select or serialize a model.
       */}
-      <RunOptionsChips value={runOptions} onChange={setRunOptions} disabled={isBuilding} className="px-4 pb-1" v2={v2} />
-
       {/* ⭐ The attachments, with a real preview for images and a kind plate otherwise. */}
       <AttachmentPreviews
         className="px-3 pb-1"
@@ -885,8 +877,8 @@ export function ChatPanel({
                   disabled={isBuilding}
                 />
               )}
-              {/* ⭐ MODEL · EFFORT · FAST MODE for the NEXT prompt — the platform's menu. */}
-              <RunOptionsMenu value={runOptions} onChange={setRunOptions} disabled={isBuilding} v2={v2} onClearContext={onClearContext} clearContextDisabled={isBuilding} />
+              {/* Fixed model-policy notice and run-level workspace actions. */}
+              <RunOptionsMenu disabled={isBuilding} onClearContext={onClearContext} clearContextDisabled={isBuilding} />
               {visualEditAvailable && onToggleVisualEdit && (
                 <Tooltip>
                   <TooltipTrigger asChild>

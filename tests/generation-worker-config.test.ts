@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   CRON_SECRET_ENV,
@@ -10,6 +11,11 @@ import {
   type WorkerEnvironment,
 } from "../src/lib/generation/worker-config";
 import { runGenerationWorkerOnce } from "../src/lib/generation/worker";
+
+const WORKER_SOURCE = readFileSync(
+  new URL("../src/lib/generation/worker.ts", import.meta.url),
+  "utf8",
+);
 
 function env(overrides: WorkerEnvironment = {}): WorkerEnvironment {
   return {
@@ -148,4 +154,21 @@ test("the worker reports unavailable when Supabase credentials are missing", asy
   const result = await runGenerationWorkerOnce({ config });
   assert.equal(result.status, "unavailable");
   assert.equal(result.reason, "misconfigured");
+});
+
+test("an unverified model pauses before claims and preserves generation-first side queues", () => {
+  const gateStart = WORKER_SOURCE.indexOf("if (!ENGINEERING_MODEL.verified) {");
+  const claimStart = WORKER_SOURCE.indexOf("const claim = await claimWorkerJob", gateStart);
+  const idleQueueStart = WORKER_SOURCE.indexOf(
+    "runIdleSideQueues(client, config.workerId)",
+    claimStart,
+  );
+  assert.notEqual(gateStart, -1);
+  assert.notEqual(claimStart, -1);
+  assert.notEqual(idleQueueStart, -1);
+  assert.ok(claimStart < idleQueueStart);
+
+  const gate = WORKER_SOURCE.slice(gateStart, claimStart);
+  assert.match(gate, /reason: "engineering_model_unverified"/);
+  assert.doesNotMatch(gate, /claimWorkerJob|runIdleSideQueues/);
 });

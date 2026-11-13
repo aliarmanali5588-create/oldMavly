@@ -100,15 +100,22 @@ it adds an owner-scoped creation request key so retries return the same project.
 builds: it adds the durable build table, fenced claim/lease/complete/recovery RPCs,
 artifact-retention state, owner-safe column grants, schema marker 26 and a private
 `android-artifacts` Storage bucket. It never stores an APK/AAB in Postgres. Apply
-`29_multi_agent_orchestration.sql` after 28 (and after 16) before enabling multi-agent
-orchestration or the deployment approval gate: it adds the durable workflow/task/event
-tables, the owner-scoped deployment-proposal table and atomic consume RPC, and schema
-marker 29. It is additive and non-destructive and can be applied while the previous
-application version is live. Apply `30_managed_backends.sql` after 29 and before
+`29_multi_agent_orchestration.sql` after 28 (and after 16) before relying on its retained
+historical workflow records or deployment approval gate: new specialist workflows are
+retired, but the owner-scoped deployment-proposal table and atomic consume RPC remain
+active. It is additive and non-destructive and can be applied while the previous
+application version is live. Apply `66_workflow_lifecycle_reconciliation.sql` after 29
+and 16 before deploying the history-reconciliation code: it derives a retained workflow's
+terminal state from the locked `project_runs` outcome, fences worker attempts, preserves
+already-terminal history, and adds a bounded worker recovery RPC. It does not change run,
+lease, credit, proposal or deployment-approval state; do not edit or re-run migration 29.
+It adds functions and tightens the owner-cancel RPC; coordinate it with the matching
+application rollout, and treat it as forward-only if the app must be rolled back. It
+must not be applied to production by an agent. Apply `30_managed_backends.sql` after 29 and before
 enabling managed Neon provisioning; it adds an owner-readable-metadata-only registry
 and service-role-only fenced provisioning RPCs. It is additive and non-destructive.
 Apply `31_credit_foundation.sql` after 30 before enabling ANY credit enforcement or
-role-level AI usage metering: it adds the credit accounts, append-only ledger,
+provider-attempt AI usage metering: it adds the credit accounts, append-only ledger,
 reservations, per-attempt usage tables, the database-owned `credit_project_policies`
 cohort/cost mirror, service-role-only credit admission/resume/release/terminal RPCs and
 the service-role metering RPC. It is additive and does not alter migration 16's
@@ -127,10 +134,9 @@ dispatch with service-role-only RPCs. With the flag off, new app admissions and
 owner-facing credit calls are disabled, but an enabled database policy continues to block
 unreserved legacy run writes until drained and explicitly disabled; existing reservations
 and usage remain recoverable through worker/database paths. See `docs/runbooks/credits.md`.
-Generation-level and per-role usage-metering failures are logged without changing the
-terminal generation outcome and without discarding an already-produced advisory role
-result; the missing usage row stays missing and no cost is claimed for it. Neither path
-changes credit settlement. Apply `33_project_image_assets.sql` after 32 and after 03
+Generation-level and provider-attempt usage-metering failures are logged without changing
+the terminal generation outcome; the missing usage row stays missing and no cost is
+claimed for it. Neither path changes credit settlement. Apply `33_project_image_assets.sql` after 32 and after 03
 (and after any migration that recreated `project_runs`) before setting
 `MAVLY_IMAGE_PLANNING_ENABLED`: it adds `project_image_plans`/`project_image_assets`,
 owner-checked SECURITY DEFINER sync/claim/complete/fail/finish RPCs, schema marker 33 and
@@ -254,9 +260,9 @@ the Phase 13 live-runtime config/path/framework-detection/command/preview-host/
 log-redaction/lifecycle/live-sync/evidence rules against a mocked provider and an
 in-memory store,
 the Phase 9 Android source contract/profile/capability rules, the Android build
-config/policy/archive/artifact/migration contracts, the Phase 10 workflow transition/
-dependency/budget/output/config/approval/security/tool/parser rules and its static
-migration/catalog/deploy-gate invariants, the build-image reference/registry and
+config/policy/archive/artifact/migration contracts, the retained Phase 10 historical
+workflow/deployment-approval contracts and deterministic generated-source safety scan,
+the build-image reference/registry and
 offline-verification static contracts in `infra/android-build/`, the operator-doc coverage
 checks, the OpenRouter adapter contract, the model-catalog policy, the managed-backend
 requirement/model/compiler/lifecycle contracts, the data-gateway auth/query/origin rules,
@@ -264,7 +270,7 @@ the inline→worker hand-off decision and the capped pending-work reserve, the s
 file/structure verification stage,
 the Phase 11
 credit configuration/lifecycle/RPC-error/migration contracts (pure and static),
-per-role model resolution, and static route/migration invariants.
+single-model authorization, and static route/migration invariants.
 It does not
 exercise a
 real Supabase session, OpenRouter, a live worker/queue, the Supabase OAuth connection, Vercel
@@ -279,10 +285,11 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
 ## Current backend status
 
 - Website and native Android code generation use OpenRouter server-side through
-  `src/lib/ai/provider.ts` and `src/lib/ai/openrouter.ts`, with the verified catalog entry
-  `deepseek/deepseek-v4.1-flash` as the default and server-only `OPENROUTER_API_KEY`. The
-  optional `cohere/north-mini-code:free` model is restricted to the explicit
-  `MAVLY_NORTH_MINI_CODE_PROJECTS` cohort. The same key serves the image API; the shared
+  `src/lib/ai/provider.ts` and `src/lib/ai/openrouter.ts`, fixed to
+  `anthropic/claude-opus-5.5` and the server-only `OPENROUTER_API_KEY`. Account access is
+  unverified, so launch/resume and the adapter fail closed before any generation request;
+  enabling requires a separate account verification and approval. There are no text-model
+  tiers, specialist models or fallback. The same key serves the separate image API; the shared
   chat contract is `src/lib/ai/chat-contract.ts`. **Requests are streamed and
   progress-bounded:** each call class has one absolute cap plus a shorter idle-progress
   window (`src/lib/ai/budget.ts`), and the streamed-accumulation/completion rules live in
@@ -635,51 +642,22 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   archive/delete/clear controls. **Unverified:** migration 24, RLS, real retrieval and the
   UI have not been exercised live; no benchmark claims are made. See
   `docs/architecture/phase-8-agent-memory.md` and `docs/runbooks/agent-memory.md`.
-- **Multi-agent orchestration is implemented but off by default (Phase 10).** It is
-  enabled only by `MAVLY_MULTI_AGENT_ENABLED` plus an explicit
-  `MAVLY_MULTI_AGENT_PROJECTS` cohort, a fully configured durable generation worker
-  (migration 16), `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`,
-  `OPENROUTER_API_KEY`, migrations 29 and 31. It runs **only for worker-dispatched runs**;
-  inline `after()` runs and projects outside the cohort keep the existing pipeline and
-  record no workflow. The durable `project_runs` row remains the only job/lease and
-  `generateApp` remains the only writer of `project_files`: the orchestrator adds a
-  1:1 `agent_workflows` record, dependency-aware `agent_tasks` and a bounded
-  `agent_workflow_events` audit trail. Role IDs are pinned in
-  `src/lib/ai/model-roles.ts` to the finalized product mapping: Planner and Repair
-  `deepseek/deepseek-v4-pro-0813`, UI/UX, Coding and Security `anthropic/claude-sonnet-5.5`,
-  QA `openai/gpt-6.1-sol`, Deployment deterministic. All of them are catalog entries
-  with no environment override and no implicit fallback: a role whose pinned id is
-  rejected fails with its exact id instead of being substituted. **Configured is not
-  verified.** Only DeepSeek V4.1 Flash and the cohort-gated Cohere North Mini Code are
-  `verified: true`; the three specialist ids are `verified: false` until an operator
-  confirms them against the deployment's OpenRouter account, and `roleModelStatus`
-  reports the two facts separately. Coding still delegates to the
-  existing generation engine; QA adds a bounded advisory source
-  review while the existing verification sandbox alone can report build/runtime
-  checks; Security combines a bounded advisory review with the deterministic static
-  scan. Repair suggestions are passed only as subordinate context to the existing
-  coding engine on a durable retry and never write source directly. Deployment
-  remains deterministic and can only record a proposal. Specialist attempts record
-  provider tokens, request ids and reported cost through migrations 31/32; unknown cost
-  stays unknown and no credit-price or settlement rules change. Role failures are
-  reflected in workflow/task state and never turn into fabricated passes. The workflow
-  projection is owner-readable through the existing authorized `agent/workflow`
-  routes and the workspace's **Agents & approvals** panel. QA and Security reviews run
-  after the `project_runs` row is marked done: their failure
-  can fail the workflow record but cannot change that run's terminal state or trigger a
-  retry. Only a separate eligible generation retry may receive the Repair role's
-  subordinate suggestions. **The deployment approval
-  gate is separate and server-enforced** (`MAVLY_DEPLOYMENT_APPROVAL_REQUIRED`, or
-  automatically for a multi-agent cohort project): a publish without an owner-approved,
-  unexpired, single-use proposal bound to the exact server-derived snapshot/target/
-  source hash is refused with `428 DEPLOYMENT_APPROVAL_REQUIRED`; the consume RPC is
-  atomic and burns the approval before any provider mutation. No model, QA result or
-  security scan approves anything, and nothing auto-deploys or auto-merges. With the
-  flag off, generation, publishing and verification are unchanged; the gate is also a
-  no-op unless explicitly enabled. **Unverified:** migration 29, its RLS/RPCs, a live
-  workflow, real OpenRouter planning calls, the panel and the approval gate have not
-  been exercised live. See `docs/architecture/phase-10-multi-agent-orchestration.md`
-  and `docs/runbooks/multi-agent-orchestration.md`.
+- **Specialist multi-agent orchestration has been retired.** New runs use the single
+  engineering model described above and create no workflow/task/role calls. Existing
+  migration-29 workflow records remain owner-readable historical data; terminal run
+  completion can close an older active record without deleting its history. The
+  deterministic source safety scan remains in the generation path and critical findings
+  block completion; it does not make model calls or claim runtime verification.
+  Migration 29 remains required for its separate deployment-proposal/approval tables and
+  RPCs. The server-enforced gate still requires an owner-approved, unexpired, single-use
+  proposal bound to the server-derived snapshot, target and source hash when
+  `MAVLY_DEPLOYMENT_APPROVAL_REQUIRED` is on. Projects listed in the legacy
+  `MAVLY_MULTI_AGENT_PROJECTS` variable remain approval-gated for compatibility; that
+  variable no longer starts orchestration. The workspace labels old specialist records as
+  history, while proposal create/approve/revoke/consume remains active. Migration 29,
+  live approval writes and the UI have not been verified against production. See
+  `docs/architecture/phase-10-multi-agent-orchestration.md` for the archived design and
+  `docs/runbooks/multi-agent-orchestration.md` for its retirement notice.
 - **The credit foundation is implemented but OFF BY DEFAULT (Phase 11).** It is
   enabled only when `MAVLY_CREDITS_ENABLED` is truthy, an explicit
   `MAVLY_CREDITS_PROJECTS` cohort exists and `MAVLY_CREDITS_GENERATION_COST` is a whole
@@ -910,8 +888,9 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   unsupported, not shown as a blank success.
 - `OPENROUTER_API_KEY` is server-only and is required by the Vercel/Next.js generation
   runtime for website and Android source generation; it also serves image generation. No
-  Supabase Edge Function or worker reads it. `MAVLY_DEFAULT_MODEL` may select only a model
-  in the OpenRouter catalog; an unsupported override is ignored rather than forwarded.
+  Supabase Edge Function or worker reads it. Text generation is fixed to
+  `anthropic/claude-opus-5.5` and remains disabled until account access is verified and
+  separately approved; there is no model override, tier, specialist selection or fallback.
   `MAVLY_IMAGE_MODEL` is a selector over the separate image catalog, whose single entry
 is `black-forest-labs/flux.2-klein-4b`; any value that is not a catalog entry resolves to that
   model and is never forwarded. There is no second image model and no fallback.  `VERCEL_API_TOKEN` is also server-only and is never stored in the database or returned
@@ -1091,7 +1070,6 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `src/lib/credits/service.ts` | Credit snapshot, owner reconciliation and worker recovery sweep; terminal accounting is database-atomic. |
 | `supabase/migrations/31_credit_foundation.sql` | Accounts, append-only ledger, reservations, service-managed cohort/cost policies, per-attempt usage, service-role credit admission/resume/release/terminal RPCs, successful owner reconciliation and worker sweep. Additive; apply after 30. |
 | `supabase/migrations/32_credit_reliability_hardening.sql` | Consistent admission/policy lock order, atomic terminal reservation settlement/release, service-only durable provider-attempt tracking, tightened usage RPC grants and schema marker 32. Additive; apply after 31. |
-| `src/lib/ai/model-roles.ts` | Per-role model resolution over the verified catalog; deployment is deterministic; unverified overrides are ignored. |
 | `docs/architecture/phase-11-credit-foundation.md`, `docs/runbooks/credits.md` | Phase 11 design, invariants, rollout, funding gap and acceptance checklist. |
 | `src/lib/mavly-hostname.ts` | Pure derivation of `<project-id>.mavly.xyz` from the immutable, owned project id; refuses reserved labels. |
 | `src/lib/tenant-host.ts` | Pure request-host parser and the only way to identify a public tenant. |
@@ -1131,16 +1109,14 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `supabase/migrations/24_agent_memory.sql` | Project memory table, decision/failure constraints, owner RLS, revision-based updates, column grants, service-role failure writes and schema marker 24. Additive; apply after 23. |
 | `src/components/workspace/v2/ProjectMemoryPanel.tsx` | Real memory controls: derived facts, list, add/edit/approve/reject/archive/delete/clear; disabled and error states are truthful. |
 | `docs/architecture/phase-8-agent-memory.md`, `docs/runbooks/agent-memory.md` | Phase 8 memory authority, storage/retrieval, freshness, security, rollout and acceptance. |
-| `src/lib/orchestration/contracts.ts`, `workflow.ts` | Phase 10 pure role/task/workflow contracts, explicit transitions, dependency graph, bounded scheduling, complexity classification, budgets, retries and normalized output projection. |
-| `src/lib/ai/model-roles.ts` | Fixed role-to-OpenRouter model mapping with no fallback for missing or disabled model entries. |
-| `src/lib/orchestration/config.ts`, `roles.ts`, `tools.ts`, `security.ts` | Opt-in cohort/approval configuration, specialist prompts and source-line-validated parsers, the scoped tool registry, and the deterministic static security scan. |
-| `src/lib/orchestration/engine.ts` | Worker-only workflow start, pinned specialist calls, per-attempt usage recording, bounded QA/security review, coding markers, repair diagnosis and the truthful workflow projection. |
+| `src/lib/orchestration/contracts.ts`, `history.ts` | Owner-readable projection and type validation for retained migration-29 workflow history; no new specialist workflows are created. |
+| `src/lib/orchestration/config.ts`, `security.ts` | Deployment-approval settings (including the legacy approval cohort) and the deterministic generated-source safety scan. |
 | `src/lib/credits/store.ts` | Typed wrappers for migrations 31/32 credit and durable provider-attempt RPCs; service-role-only mutation boundary. |
-| `src/lib/orchestration/store.ts` | Worker-owned workflow/task/event persistence with compare-and-set transitions, run cancellation/failure helpers and owner cancellation; missing migration is reported, never faked. |
+| `src/lib/orchestration/store.ts` | Migration-29 workflow-history reads and best-effort closure of legacy workflow rows; missing migration is reported, never faked. |
 | `src/lib/orchestration/approval.ts`, `approval-store.ts`, `approval-service.ts`, `approval-gate.ts` | Artifact-bound deployment proposals: pure validity rules, owner-scoped SECURITY DEFINER RPC wrappers, service-layer proposal derivation, and the deploy-time atomic consume gate. |
-| `src/components/workspace/v2/ProjectWorkflowPanel.tsx` | Agents & approvals panel: truthful workflow/check/finding state, reported cost, proposal create/approve/revoke and deploy-with-approval. |
-| `supabase/migrations/29_multi_agent_orchestration.sql` | Workflow/task/event/proposal tables, owner RLS, SELECT-only grants, owner cancellation and proposal lifecycle/consume RPCs, and schema marker 29. Additive; apply after 28 and 16. |
-| `docs/architecture/phase-10-multi-agent-orchestration.md`, `docs/runbooks/multi-agent-orchestration.md` | Phase 10 design, role authority, approval semantics, rollout, operator checks and known limitations. |
+| `src/components/workspace/v2/ProjectWorkflowPanel.tsx` | Historical specialist workflow display plus active proposal create/approve/revoke and deploy-with-approval. |
+| `supabase/migrations/29_multi_agent_orchestration.sql` | Retained workflow history plus owner RLS and proposal lifecycle/atomic consume RPCs; the approval path remains active. Additive; apply after 28 and 16. |
+| `docs/architecture/phase-10-multi-agent-orchestration.md`, `docs/runbooks/multi-agent-orchestration.md` | Archived specialist design and retirement notice; deployment approval remains documented and active. |
 | `src/app/api/tenant/[[...path]]/route.ts` | The tenant runtime (internal path reached by the validated-host rewrite). |
 | `src/lib/api-origin.ts` | Explicit credentialed-origin allowlist and cross-origin mutation policy. |
 | `supabase/migrations/14_shared_hosting.sql` | Published versions/files, active-version RPCs, published-only public lookup, RLS and grants. |
@@ -1281,20 +1257,18 @@ different contracts: `/payments/*` requires a hashed project API key carrying
     signing, AAB, store publishing, emulator/device verification or public artifact URL is
     implemented. A missing prerequisite fails closed; no build row, log or artifact is
     fabricated.
-14. **Multi-agent orchestration is observability, and deployment approval is the only
-    gate.** Orchestration runs only in the durable worker and only for an explicit
-    cohort; `project_runs` remains the only job/lease and `generateApp` the only writer
-    of `project_files`. Workflow/task/event writes are worker-owned; the authenticated
-    role has SELECT only, plus owner cancellation through `cancel_agent_workflow`.
-    Planner, UI/UX and repair output is untrusted advisory data: it can never override
-    repository instructions, current files, the current user request, authorization,
-    verification or deployment, and it is never promoted into a passed check.
-    A security scan or QA record is not a deployment authorization. When the approval
-    gate is enabled, the deploy path re-derives the target/snapshot/source hash and
-    atomically consumes an owner-approved, unexpired, single-use proposal; the browser
-    never supplies the hash, no model can approve, and a consumed approval is not
-    reusable even if the provider call later fails. With the gate off, legacy
-    deployment behaviour is unchanged.
+14. **Specialist orchestration is retired; deployment approval remains server-enforced.**
+    New runs use the single approved engineering model and create no workflow/task/role
+    records. Migration-29 workflow rows remain historical and owner-readable; the
+    authenticated role cannot mutate workflow/task/event rows. The deterministic source
+    safety scan remains a generation check and is not a runtime or deployment proof.
+    When the approval gate is enabled, deploy re-derives the target/snapshot/source hash
+    and atomically consumes an owner-approved, unexpired, single-use proposal; the
+    browser never supplies the hash, no model can approve, and a consumed approval is not
+    reusable even if the provider call later fails. The explicit
+    `MAVLY_DEPLOYMENT_APPROVAL_REQUIRED` flag and legacy cohort entries in
+    `MAVLY_MULTI_AGENT_PROJECTS` can require this gate; the latter no longer enables
+    orchestration.
 15. **Managed Neon provisioning is infrastructure-only and worker-owned.** It is off
     unless Neon Agent Plan approval is confirmed by an operator, all server-side
     prerequisites are valid, and the Mavly project is in an explicit cohort and a
@@ -1321,7 +1295,7 @@ different contracts: `/payments/*` requires a hashed project API key carrying
     `credit_project_policies` row blocks authenticated legacy run writes and requires
     service-role admission/resume markers. Only successful settlement, balance and owner
     reconciliation are owner-checked; `grant_credits`, credit refunds, admission/resume,
-    failure/cancellation release, per-role usage writes and the worker sweep are
+    failure/cancellation release, provider-attempt usage writes and the worker sweep are
     service-role only. The browser never
     supplies a balance, cost, refund amount or entitlement, and no model can mutate the
     ledger. A hold is never released for a completed run and a run is never charged

@@ -34,4 +34,19 @@ for command_name in bash ps ss lsof tar unzip zip; do
   command -v "$command_name" >/dev/null
 done
 
+# The npm tarball cache is warmed at build time so a starter install skips most
+# registry downloads. It is a cache only: no project source or node_modules.
+if [[ ! -d /home/user/.npm/_cacache ]]; then
+  printf 'The warmed npm cache is missing at /home/user/.npm/_cacache\n' >&2
+  exit 1
+fi
+if [[ -z "$(ls -A /home/user/.npm/_cacache 2>/dev/null)" ]]; then
+  printf 'The warmed npm cache is empty\n' >&2
+  exit 1
+fi
+if [[ -d /tmp/mavly-warm ]]; then
+  printf 'The cache-warm working directory was not removed\n' >&2
+  exit 1
+fi
+
 printf 'Mavly E2B runtime tools are available.\n'

@@ -29,9 +29,7 @@ No value is recorded here. A secret is named, never printed.
 | `MAVLY_ENVIRONMENT` | Admin console environment label | no | no |
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL | yes | no (public) |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser client key (RLS-scoped) | yes | no (public) |
-| `OPENROUTER_API_KEY` | Text + image generation | yes | **yes** |
-| `MAVLY_DEFAULT_MODEL` | Catalog-validated default model override | no | no |
-| `MAVLY_NORTH_MINI_CODE_PROJECTS` | Cohort for the Cohere evaluation model | no | no |
+| `OPENROUTER_API_KEY` | Text + image generation; text model is fixed to `anthropic/claude-opus-5.5` and remains disabled until account access is verified | yes | **yes** |
 | `MAVLY_MAX_PROVIDER_ATTEMPTS_PER_RUN` | 4–40 provider attempts per run | no | no |
 | `MAVLY_INTEGRATION_ENCRYPTION_KEY` | AES-256-GCM for GitHub/Figma/Supabase tokens | if integrations used | **yes** |
 | `MAVLY_PROJECT_SECRETS_ENCRYPTION_KEY` | AES-256-GCM for project secrets | if secrets used | **yes** |
@@ -102,8 +100,7 @@ All are off unless set, and all cohort values must be explicit project ids —
 | `MAVLY_RUNTIME_SANDBOX_*` | Phase 13 live preview |
 | `MAVLY_BUSINESS_INTEGRATIONS_ENABLED`, `..._PROJECTS`, `..._RPC_SECRET` | Razorpay for generated apps |
 | `MAVLY_AGENT_MEMORY_ENABLED`, `MAVLY_AGENT_MEMORY_PROJECTS` | Agent memory |
-| `MAVLY_MULTI_AGENT_ENABLED`, `..._PROJECTS`, `..._REPAIR_ENABLED`, limits | Orchestration |
-| `MAVLY_DEPLOYMENT_APPROVAL_REQUIRED`, `..._TTL_MINUTES` | Deployment approval gate |
+| `MAVLY_DEPLOYMENT_APPROVAL_REQUIRED`, `..._TTL_MINUTES` | Deployment approval gate; legacy `MAVLY_MULTI_AGENT_PROJECTS` project entries remain approval-gated only |
 | `MAVLY_CREDITS_ENABLED`, `..._PROJECTS`, `..._GENERATION_COST` | Credit enforcement |
 | `MAVLY_IMAGE_PLANNING_ENABLED` and the `MAVLY_IMAGE_*` bounds | Planned imagery |
 | `MAVLY_ANDROID_BUILD_ENABLED`, `..._PROJECTS`, `..._IMAGE`, `..._ARTIFACT_BUCKET`, `..._VCPUS` | Android debug builds |

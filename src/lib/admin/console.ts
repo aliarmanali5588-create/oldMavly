@@ -704,19 +704,10 @@ export interface AdminSettingRow {
   updatedByEmail: string | null;
 }
 
-/**
- * One orchestration role's pinned model and what the deployment can actually
- * resolve. `verified` is provider-confirmation, `accepted` is catalog
- * resolution — the two are reported separately so "wired correctly" is never
- * mistaken for "proven live".
- */
-export interface AdminAgentModelRow {
-  role: string;
-  kind: "model" | "deterministic";
-  configured: string | null;
-  resolved: string | null;
+export interface AdminEngineeringModelStatus {
+  id: string;
+  provider: "openrouter";
   verified: boolean;
-  accepted: boolean;
   note: string | null;
 }
 
@@ -728,8 +719,7 @@ export interface AdminSettingsPayload {
     version: string | null;
     defaultModel: string;
     modelCatalog: string[];
-    /** The seven orchestration roles and their pinned model status. */
-    agentModels: AdminAgentModelRow[];
+    engineeringModel: AdminEngineeringModelStatus;
     workerConfigured: boolean;
     providerConfigured: boolean;
     paymentGateway: string | null;

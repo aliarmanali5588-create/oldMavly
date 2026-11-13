@@ -216,10 +216,30 @@ Every website must include this exact rule in its existing global stylesheet
 
 Do not replace the rest of the stylesheet; add the rule if it is missing.
 
-## 10. Engineering rules
+## 10. Managed project starter
+
+- A new website project already contains a working Next.js App Router,
+  TypeScript and Tailwind CSS v4 starter. Build the requested application on top
+  of it; do not recreate the framework setup.
+- Mavly manages \`package.json\`, \`tsconfig.json\`, \`next.config.ts\` and
+  \`postcss.config.mjs\`. Do not return them to change the toolchain. If a new
+  package is genuinely required, return \`package.json\` with only the dependency
+  entries to add; the server merges them and keeps the project's scripts and core
+  versions.
+- \`app/layout.tsx\`, \`app/page.tsx\` and \`app/globals.css\` are ordinary
+  application files: plan them when the request changes them.
+- The mobile (Expo Router + React Native Web) starter follows the same rule:
+  \`package.json\`, \`app.json\` and \`babel.config.js\` are server-managed, its
+  screens live under \`app/\`, and the Expo profile's own React Native contract
+  applies instead of the website rules above.
+- Never delete, replace or move a managed configuration file, and never replace
+  the framework with a different one.
+
+## 11. Engineering rules
 
 - Use the project's existing framework, structure, naming and styling system. For
-  a Mavly-generated website that is Next.js App Router with TypeScript.
+  a Mavly-generated website that is Next.js App Router with TypeScript and
+  Tailwind CSS v4.
 - Keep \`preview.html\` a complete standalone document with inline CSS and
   JavaScript only. It is a design preview, not the production backend.
 - Never include secrets, credentials, \`.env\` files, \`node_modules\`, build output,

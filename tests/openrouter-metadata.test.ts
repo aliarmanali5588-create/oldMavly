@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { chatCompletion, completionUsage } from "../src/lib/ai/openrouter";
 import { resolveOpenRouterModel } from "../src/lib/ai/models";
 
-const model = resolveOpenRouterModel();
+const model = { ...resolveOpenRouterModel(), verified: true };
 const originalFetch = globalThis.fetch;
 
 function stubFetch(status: number, body: unknown, headers: Record<string, string> = {}) {
@@ -23,7 +23,7 @@ test("finish_reason length is a failure, not an empty success", async () => {
   process.env.OPENROUTER_API_KEY = "test-key";
   stubFetch(200, {
     id: "gen-123",
-    model: "deepseek/deepseek-v4.1-flash",
+    model: "anthropic/claude-opus-5.5",
     choices: [{ message: { content: "{\"files\":[" }, finish_reason: "length" }],
     usage: { prompt_tokens: 100, completion_tokens: 1000, total_tokens: 1100 },
   });

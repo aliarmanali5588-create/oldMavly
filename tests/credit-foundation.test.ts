@@ -18,7 +18,6 @@ import {
   shouldChargeRun,
 } from "../src/lib/credits/state";
 import { mapCreditsError, normalizeReservation } from "../src/lib/credits/store";
-import { roleModelStatus } from "../src/lib/ai/model-roles";
 
 const CREDIT_SQL = readFileSync(
   new URL("../supabase/migrations/31_credit_foundation.sql", import.meta.url),
@@ -35,7 +34,6 @@ const GENERATION_SQL = readFileSync(
 const API = readFileSync(new URL("../src/lib/mavly/api.ts", import.meta.url), "utf8");
 const RUN_AGENT = readFileSync(new URL("../src/lib/mavly/run-agent.ts", import.meta.url), "utf8");
 const WORKER = readFileSync(new URL("../src/lib/generation/worker.ts", import.meta.url), "utf8");
-const ENGINE = readFileSync(new URL("../src/lib/orchestration/engine.ts", import.meta.url), "utf8");
 const CREDIT_SERVICE = readFileSync(new URL("../src/lib/credits/service.ts", import.meta.url), "utf8");
 const WORKSPACE = readFileSync(
   new URL("../src/app/project/[projectId]/page.tsx", import.meta.url),
@@ -578,11 +576,10 @@ test("provider attempts are durably marked before dispatch and updated by stable
   assert.match(RUN_AGENT, /isProjectInCreditsCohort\(input\.projectId, creditConfig\)/);
   assert.match(RUN_AGENT, /!!liveReservation\.data/);
   assert.match(CREDIT_SERVICE, /isProjectInCreditsCohort\(context\.projectId, config\)/);
-  assert.match(ENGINE, /beginProviderAttempt\(startInput, handle\.client\)/);
-  assert.match(ENGINE, /completeProviderAttempt\(usageInput, handle\.client\)/);
   assert.match(RUN_AGENT, /beginProviderAttempt\(inputForStart, guard\.client\)/);
   assert.match(RUN_AGENT, /started\.data !== "started"/);
-  assert.match(ENGINE, /started\.data !== "started"/);
+  assert.match(RUN_AGENT, /role: "engineering"/);
+  assert.match(RUN_AGENT, /taskKey: `generation:\$\{event\.phase\}`/);
   assert.match(RUN_AGENT, /completeProviderAttempt\(/);
   assert.match(CREDIT_RELIABILITY_SQL, /create or replace function public\.begin_ai_provider_attempt/);
   assert.match(CREDIT_RELIABILITY_SQL, /'dispatchState', 'dispatching'/);
@@ -617,38 +614,3 @@ test("usage writes and credit-aware admission wrappers are service-role-only", (
   assert.match(CREDIT_SQL, /on conflict \(attempt_key\) do nothing/);
 });
 
-test("each role resolves exactly its own finalized catalog model", () => {
-  const status = roleModelStatus({ MAVLY_MODEL_PLANNER: "not/a-model" } as unknown as NodeJS.ProcessEnv);
-  const byRole = (role: string) => status.find((entry) => entry.role === role);
-  const finalized: Record<string, string> = {
-    planner: "deepseek/deepseek-v4-pro-0813",
-    ui_ux: "anthropic/claude-sonnet-5.5",
-    coding: "anthropic/claude-sonnet-5.5",
-    qa: "openai/gpt-6.1-sol",
-    security: "anthropic/claude-sonnet-5.5",
-    repair: "deepseek/deepseek-v4-pro-0813",
-  };
-
-  for (const [role, expectedModel] of Object.entries(finalized)) {
-    assert.equal(byRole(role)?.resolved, expectedModel);
-    assert.equal(byRole(role)?.accepted, true);
-    /**
-     * Configured is not the same as verified: the finalized specialist ids are
-     * catalog entries that must be sent verbatim, but their live availability
-     * is unproven until an operator confirms them.
-     */
-    assert.equal(byRole(role)?.verified, false);
-    assert.match(String(byRole(role)?.note), /not been verified/);
-  }
-
-  // Deployment is deterministic and has no model at all.
-  assert.equal(byRole("deployment")?.kind, "deterministic");
-  assert.equal(byRole("deployment")?.resolved, null);
-
-  // No environment variable retargets a role: every model role resolves to the
-  // id it is pinned to, never to the project's requested model or the default.
-  for (const entry of status) {
-    assert.equal(entry.accepted, true, `${entry.role} must resolve its pinned model`);
-    if (entry.kind === "model") assert.equal(entry.resolved, entry.configured);
-  }
-});

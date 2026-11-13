@@ -112,7 +112,7 @@ test("an emitted line carries only allowlisted, validated fields", () => {
     attempt: 1,
     maxAttempts: 3,
     queueLagMs: 1200,
-    model: "deepseek/deepseek-v4.1-flash",
+    model: "anthropic/claude-opus-5.5",
     prompt: "SECRET PROMPT",
     generatedCode: "<html>secret</html>",
   } as GenerationEventFields);
@@ -126,7 +126,7 @@ test("an emitted line carries only allowlisted, validated fields", () => {
   assert.equal(line.body.dispatchMode, "worker");
   assert.equal(line.body.attempt, 1);
   assert.equal(line.body.queueLagMs, 1200);
-  assert.equal(line.body.model, "deepseek/deepseek-v4.1-flash");
+  assert.equal(line.body.model, "anthropic/claude-opus-5.5");
   assert.equal("prompt" in line.body, false);
   assert.equal("generatedCode" in line.body, false);
 });
@@ -164,7 +164,7 @@ test("provider-attempt events retain safe run-scoped metadata without prompt con
     phaseAttempt: 2,
     stage: "batch",
     status: "TIMEOUT",
-    model: "anthropic/claude-sonnet-5.5",
+    model: "anthropic/claude-opus-5.5",
     providerRequestId: "req_123",
     providerAttemptId: "33333333-3333-4333-8333-333333333333",
     startedAt: "2026-01-02T03:04:05.000Z",

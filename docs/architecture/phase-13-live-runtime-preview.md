@@ -411,23 +411,14 @@ evidence is still bound to the exact source hash it ran: `unavailable` (not a
 pass) is reported for a stale session. This is a deliberate conservative limit,
 not a claim that every run gets runtime QA evidence.
 
-* **Planner / UI-UX / Coding**: unchanged. `generateApp` remains the only writer.
-* **QA** (`recordQa` in `orchestration/engine.ts`): when the durable row is in the
-  multi-agent cohort, runtime preview is enabled for the project (global unless an
-  operator set an explicit restriction), and
-  `MAVLY_RUNTIME_SANDBOX_QA_EVIDENCE` is on, QA reads the latest runtime row and
-  adds `runtime-*` checks. A `ready` session alone leaves verification
-  `pending`; `passed` requires the separately enabled approved build to have
-  run and passed. A recorded runtime failure or failed build makes the QA task
-  `failed`; it cannot be overridden by a static review.
-* **Security**: the same evidence block is added to the advisory review; the
-  deterministic scan still decides, and neither can authorize deployment.
-* **Repair**: `runtimeRepairSummary` is passed to the **coding** context on a
-  worker run as subordinate data. The Repair role itself remains a bounded
-  diagnosis after a failed generation; any source change still flows through
-  `generateApp`, then a Restart resynchronises the sandbox and re-checks.
-* **Deployment**: unchanged. A running dev server, a passing build or a QA record
-  is not an approval; the existing owner proposal gate still applies.
+The following describes the retired specialist-orchestration integration and is
+historical only; the `orchestration/engine.ts` execution path is no longer present:
+
+* **Planner / UI-UX / Coding**: `generateApp` remains the only source writer.
+* **QA / Security / Repair**: prior workflow records and runtime evidence do not
+  authorize deployment or alter the unified-model generation path.
+* **Deployment**: a running dev server, build or QA record is not an approval; the
+  existing owner proposal gate still applies.
 
 QA does not create a sandbox. Reading evidence never starts, restarts, installs
 or spends provider time. The one approved QA build is an owner-triggered action

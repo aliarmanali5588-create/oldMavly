@@ -27,7 +27,7 @@ export interface AdminHealthCheckRow {
 }
 
 export interface AdminAiModelRow {
-  /** Raw catalog id recorded on the run, e.g. `deepseek/deepseek-v4.1-flash`. */
+  /** Raw catalog id recorded on the run, e.g. `anthropic/claude-opus-5.5`. */
   model: string;
   label: string;
   provider: string;

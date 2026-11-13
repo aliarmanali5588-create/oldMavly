@@ -7,8 +7,9 @@ rest of the platform backend remains unavailable.
 **Scope:** the Totalum VCaaS integration stays removed. Supabase authentication, OAuth,
 sessions, project ownership and RLS are preserved. OpenRouter is the active server-only
 website/code-generation provider, and the same server-only key serves the image path.
-`cohere/north-mini-code:free` is an opt-in model for explicit project cohorts configured
-with `MAVLY_NORTH_MINI_CODE_PROJECTS`; it does not replace the default model.
+Text generation is fixed to `anthropic/claude-opus-5.5` and fails closed until an
+operator verifies that the deployed OpenRouter account can use it. There are no text-model
+tiers, role-specific models, or fallback models.
 Vercel is used only when an operator explicitly
 enables publishing.
 
@@ -36,8 +37,9 @@ revocation or database mutation was performed while preparing this document.
 | Verification sandbox (opt-in) | Off unless `MAVLY_VERIFICATION_SANDBOX_ENABLED`, an explicit `MAVLY_VERIFICATION_SANDBOX_PROJECTS` cohort, a Vercel provider credential, `SUPABASE_SERVICE_ROLE_KEY` and the Supabase URL are all configured, and migrations 17 then 19 are applied. Only worker-dispatched runs enqueue one verification per completed run and ready snapshot. Later worker ticks re-validate the snapshot, build it in an isolated Vercel Sandbox microVM, start the validated production server on loopback and run a sandbox-local health check. `passed` requires the build, the runtime start and a `2xx`/`3xx` health response; build-only success is never `passed`. Stages run detached and are polled across ticks; every terminal path destroys the sandbox. Unsupported formats return `unsupported_runtime`. A separately opt-in bounded AI repair (default 1, hard cap 2) may create a new immutable snapshot for a source-level failure and rerun the checks. Preview stays unavailable because there is no authenticated proxy. Status appears only in the existing authorized `agent/status` / `agent/stop` responses. See `docs/architecture/phase-4-runtime-verification.md`. |
 | Live runtime preview (opt-in) | Off unless `MAVLY_RUNTIME_SANDBOX_ENABLED`, server-only `E2B_API_KEY`, an explicit `MAVLY_RUNTIME_SANDBOX_TEMPLATE`, the Supabase URL and migrations 34/57/58 are configured. There is no per-project allowlist: `MAVLY_RUNTIME_SANDBOX_PROJECTS` is an optional temporary restriction and empty/`*` means every eligible project. For supported React + Vite, Next.js or Expo Web projects, Mavly copies authoritative `project_files` into an isolated E2B sandbox, installs with scripts disabled, starts a fixed framework command and marks the session `ready` only after a server-side request to the validated preview host returns 2xx/3xx. One durable row per project enforces a single active sandbox; ready sessions are reused, Restart rebuilds, and migration 58's cascade-safe outbox retries failed termination independently of the runtime row. Owner Stop is successful only after provider termination confirmation, and application project deletion waits for that confirmation. The sandbox never writes back to `project_files`. The admin-only `POST /api/adminsh/e2b/connection-check` performs a transient create/echo/verify/terminate check without requiring the preview flag; the owner reports a successful production check for template `ova8i9wkir9pgsoccbl3`, but the live project runtime has not been verified. See `docs/architecture/phase-13-live-runtime-preview.md`. |
 | Generation preview | New-project plans always include `preview.html`; it is generated in its own batch. Batch parsing accepts only requested paths and refuses an incomplete HTML document. Progress stages use durable run state, manifest/checkpoints, and the static-preview resolver; the UI uses an indeterminate bar rather than estimated completion percentages. The workspace labels the preview `ready`/`stale`/`incomplete`/`unavailable` from the saved entry plus the latest durable run, and offers `agent/resume` when a failed run can be recovered. |
-| Persistent website project rules | Website projects persist the server-authored `.mavly/.agentrules.md` and initially empty `.mavly/.agentwork.md` in the existing RLS-scoped `project_files` table (no schema migration). Rules and bounded work history are injected into the existing Planner, UI/UX, Coding, QA, Repair and Security prompts; Deployment remains deterministic, and work history is framed as untrusted data. The source explorer shows both files, while source-editor writes, generation manifests, restores and GitHub imports cannot overwrite the website control directory. Website completion requires structural static checks, the black-background/white-text global selection rule and a verified work-state write before the fenced terminal success. The files are excluded from preview/published/runtime source; Android prompt, file and restore behavior does not apply the website control-file policy. These checks do **not** claim a build, render or runtime verification. Live provider/model behavior has not been exercised. |
-| Text generation | `src/lib/ai/provider.ts` serves every website/Android generation request through OpenRouter (`src/lib/ai/openrouter.ts`). The production default is `deepseek/deepseek-v4.1-flash`; `cohere/north-mini-code:free` is selectable only when the project is in the server-configured `MAVLY_NORTH_MINI_CODE_PROJECTS` cohort. Models must pass the catalog and project-cohort checks before a request leaves the server; the shared chat contract lives in `src/lib/ai/chat-contract.ts`. Requests are **streamed**: each call class has one absolute cap plus a shorter idle-progress window (`src/lib/ai/budget.ts`), and the streamed-accumulation and completion rules live in `src/lib/ai/stream-contract.ts`. A cancelled, unknown-reason or prematurely closed stream is a failure even when text arrived; a timeout on a batch is answered by reducing scope, never by repeating the same request; and a run stops at its provider-attempt ceiling (`MAVLY_MAX_PROVIDER_ATTEMPTS_PER_RUN`, 4–40, default 12). |
+| Project starter | Every website project persists the server-authored Next.js App Router + TypeScript + Tailwind CSS v4 starter (`package.json`, `tsconfig.json`, `next.config.ts`, `postcss.config.mjs`, `app/layout.tsx`, `app/page.tsx`, `app/globals.css`, `README.md`, `.mavly/.starter.json`) in `project_files` at creation, so the explorer, snapshots, ZIP, GitHub, preview and runtime see a real project before the first generation. The starter is seeded only into a website project with no application files and never overwrites a persisted file; an existing generated or imported project is untouched. A starter-seeded project keeps `mode = create` until the server-written work log records a completed run, and `package.json` is merged (dependency additions only) while `tsconfig.json`, `next.config.ts` and `postcss.config.mjs` keep their persisted content. A website project whose run selects the Expo (React Native Web) profile instead receives the Expo Router starter (`package.json`, `app.json`, `babel.config.js`, `app/_layout.tsx`, `app/index.tsx`, `README.md`, `.mavly/.starter.json`) after the pristine Next.js files are removed; its `package.json`, `app.json` and `babel.config.js` are managed the same way, and native Android keeps its Kotlin/Compose profile. Neither starter contains `preview.html`, a lockfile or an installed dependency set; `infra/e2b/` warms the npm tarball cache at template build time. No live creation, generation or runtime run has been exercised. |
+| Persistent website project rules | Website projects persist the server-authored `.mavly/.agentrules.md` and initially empty `.mavly/.agentwork.md` in the existing RLS-scoped `project_files` table (no schema migration). Rules and bounded work history are injected into the single engineering-model generation prompt and are framed as untrusted data. The source explorer shows both files, while source-editor writes, generation manifests, restores and GitHub imports cannot overwrite the website control directory. Website completion requires structural static checks, the black-background/white-text global selection rule and a verified work-state write before the fenced terminal success. The files are excluded from preview/published/runtime source; Android prompt, file and restore behavior does not apply the website control-file policy. These checks do **not** claim a build, render or runtime verification. Live provider/model behavior has not been exercised. |
+| Text generation | `src/lib/ai/provider.ts` serves every website/Android generation request through OpenRouter (`src/lib/ai/openrouter.ts`) using only `anthropic/claude-opus-5.5`. The catalog marks account access unverified, so the API and worker fail closed and the adapter refuses network dispatch. There are no model tiers, specialist models or fallback. The shared chat contract lives in `src/lib/ai/chat-contract.ts`. Once separately verified and enabled, requests remain **streamed**: each call class has one absolute cap plus a shorter idle-progress window (`src/lib/ai/budget.ts`), and accumulation/completion rules live in `src/lib/ai/stream-contract.ts`. A cancelled, unknown-reason or prematurely closed stream is a failure even when text arrived; timeouts reduce batch scope instead of repeating an identical request; each run has a bounded provider-attempt ceiling. |
 | Conversation and runs | Persisted in `project_messages` and `project_runs`, polled by the workspace. |
 | Project settings | Owner-editable name/description through `PATCH /projects/{id}`; the derived Mavly address is read-only. |
 | Project secrets | Write-only AES-256-GCM ciphertext per project/environment; API responses carry metadata only. Values are not injected into the static output. |
@@ -267,8 +269,7 @@ fetcher (an SSRF surface).
 a slug with no entry (a typo, a chat-completions model, another provider's model)
 resolves to the locked model and never reaches OpenRouter. There is no second image model
 and no fallback. Catalog validation is what makes the enforced options trustworthy —
-aspect ratios and format support all come from the entry. `MAVLY_DEFAULT_MODEL` is a
-different variable for the website/code-generation model and is never read by the image
+aspect ratios and format support all come from the entry. Text generation is fixed to `anthropic/claude-opus-5.5` and is never read by the image
 path; the two catalogs share no entry.
 
 The response is validated, not trusted: the base64 has to decode, be non-empty, be within
@@ -479,12 +480,10 @@ and the stored token never reaches the model or a log.
 
 ### Generation
 
-- Website and native Android source generation use OpenRouter only. `MAVLY_DEFAULT_MODEL`
-  may override the default only with an entry in the OpenRouter catalog;
-  `deepseek/deepseek-v4.1-flash` remains the built-in default. The Cohere North Mini Code
-  testing model is admitted only for explicit project IDs in
-  `MAVLY_NORTH_MINI_CODE_PROJECTS` and only when requested by its exact model ID.
-  Unsupported, unconfigured or out-of-cohort model requests never reach the wire.
+- Website and native Android source generation use OpenRouter only, fixed to
+  `anthropic/claude-opus-5.5`. Access remains unverified, so launch, resume and worker
+  dispatch fail closed and the adapter sends no request. No tier, specialist model,
+  environment override or fallback is supported.
 - The run plans a manifest, then requests bounded file batches. The model must return JSON
   with full file contents; one focused repair is made per malformed/empty response.
 - `finish_reason: "length"` is always a failure. The truncated response is discarded, the
@@ -788,8 +787,9 @@ The Totalum client `src/lib/vcaas-server.ts` remains deleted and must not be rec
   `organizations:read` and `projects:read`.
 - Changing `MAVLY_INTEGRATION_ENCRYPTION_KEY`, the OAuth client ID or the OAuth app makes
   stored connections undecryptable; users must reconnect.
-- `MAVLY_DEFAULT_MODEL` selects from the OpenRouter catalog; the verified default is
-  `deepseek/deepseek-v4.1-flash`. The client refuses a model ID outside that catalog.
+- Text generation uses only the fixed `anthropic/claude-opus-5.5` catalog entry and is
+  disabled until account access is verified. Image generation remains on its separate
+  FLUX image API and catalog.
 
 ---
 

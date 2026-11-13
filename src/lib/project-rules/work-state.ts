@@ -29,6 +29,12 @@ export interface WorkLogInput {
   changedPaths: readonly string[];
   deletedPaths: readonly string[];
   verification: WorkLogVerification;
+  /**
+   * False for a profile that has no website global stylesheet (the Expo profile).
+   * The entry then records the rule as not applicable instead of claiming it was
+   * checked or skipped in a Next.js stylesheet that does not exist.
+   */
+  selectionApplicable?: boolean;
   /** True when this run added the global selection rule to the stylesheet. */
   selectionRuleEnsured: boolean;
   /** The stylesheet that already contained the rule, when none was added. */
@@ -61,13 +67,16 @@ export function buildWorkLogEntry(input: WorkLogInput): string {
   const at = (input.now ?? new Date()).toISOString();
   const request = oneLine(input.prompt, 200);
   const verification = oneLine(input.verification.summary, 400);
-  const selection = input.selectionRuleError
-    ? `could not be applied (${oneLine(input.selectionRuleError, 200)})`
-    : input.selectionRuleEnsured
-      ? "added the global black/white `::selection` rule"
-      : input.selectionRulePath
-        ? `already present in \`${input.selectionRulePath}\``
-        : "no global stylesheet was found; the rule was not added";
+  const selection =
+    input.selectionApplicable === false
+      ? "not applicable (Expo/React Native Web profile)"
+      : input.selectionRuleError
+        ? `could not be applied (${oneLine(input.selectionRuleError, 200)})`
+        : input.selectionRuleEnsured
+          ? "added the global black/white `::selection` rule"
+          : input.selectionRulePath
+            ? `already present in \`${input.selectionRulePath}\``
+            : "no global stylesheet was found; the rule was not added";
   return [
     `## ${at} — ${oneLine(input.prompt, 120) || "Project update"}`,
     "",

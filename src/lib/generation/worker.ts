@@ -6,10 +6,11 @@
  *
  *   1. PREFLIGHT  — platform credentials and schema marker 32 must be installed.
  *   2. RECOVER    — expired leases become bounded retries or dead letters.
- *   3. CLAIM      — one ready job, atomically, with `FOR UPDATE SKIP LOCKED`.
- *   4. VERIFY     — re-read the project and re-check its owner.
- *   5. EXECUTE    — `runAgent` with the lease token and service-role client.
- *   6. RENEW      — a timer keeps the lease alive during long provider calls.
+ *   3. RECONCILE  — close retained workflow history from confirmed terminal runs.
+ *   4. CLAIM      — one ready job, atomically, with `FOR UPDATE SKIP LOCKED`.
+ *   5. VERIFY     — re-read the project and re-check its owner.
+ *   6. EXECUTE    — `runAgent` with the lease token and service-role client.
+ *   7. RENEW      — a timer keeps the lease alive during long provider calls.
  *
  * ⚠️ THE SERVICE-ROLE CLIENT IS CONFINED TO THIS MODULE AND THE SCHEDULED
  * WORKER. The worker re-verifies ownership itself; a claim answer is never
@@ -24,6 +25,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { runAgent } from "@/lib/mavly/run-agent";
+import { ENGINEERING_MODEL } from "@/lib/ai/models";
 import {
   accountRestrictionSchemaVersion,
   claimWorkerJob,
@@ -35,6 +37,7 @@ import {
   renewWorkerLease,
   scheduleGenerationRetry,
 } from "@/lib/mavly/store";
+import { reconcileTerminalWorkflows } from "@/lib/orchestration/store";
 import { createSupabaseWorkerClient } from "@/lib/supabase/worker";
 import { emitGenerationEvent, emitVerificationEvent } from "@/lib/observability/events";
 import { maintainCreditsForWorker } from "@/lib/credits/service";
@@ -147,6 +150,44 @@ export async function runGenerationWorkerOnce(
   const recovered = await recoverExpired(client, config);
 
   /**
+   * Retry any prior workflow-history write that was interrupted after its
+   * durable run reached a terminal state. The migration RPC derives the outcome
+   * from the locked run row and bounds work so it cannot consume a queue loop.
+   */
+  let workflows: Awaited<ReturnType<typeof reconcileTerminalWorkflows>> | null;
+  try {
+    workflows = await reconcileTerminalWorkflows(client, 10);
+  } catch {
+    emitGenerationEvent("generation.worker_error", {
+      workerId: config.workerId,
+      reason: "workflow_reconciliation_failed",
+      errorClass: "transport",
+    });
+    workflows = null;
+  }
+  if (workflows?.ok === false) {
+    emitGenerationEvent("generation.worker_error", {
+      workerId: config.workerId,
+      reason: "workflow_reconciliation_failed",
+      errorClass: workflows.code,
+    });
+  } else if (workflows?.ok === true) {
+    if (workflows.data.reconciled > 0) {
+      emitGenerationEvent("generation.workflow_reconciled", {
+        workerId: config.workerId,
+        recovered: workflows.data.reconciled,
+      });
+    }
+    if (workflows.data.conflicts > 0 || workflows.data.errors > 0) {
+      emitGenerationEvent("generation.worker_error", {
+        workerId: config.workerId,
+        reason: "workflow_reconciliation_inconsistent",
+        status: workflows.data.conflicts > 0 ? "conflict" : "error",
+      });
+    }
+  }
+
+  /**
    * ⚠️ CREDIT RECONCILIATION RUNS BEFORE CLAIMING. A previous tick may have
    * completed a run and died before settlement; the sweep repairs those holds
    * so an abandoned reservation cannot block the user's available balance.
@@ -159,6 +200,19 @@ export async function runGenerationWorkerOnce(
    * generation claim, a credit settlement or this tick's status.
    */
   await sweepRuntimeSandboxesSafely(client);
+
+  if (!ENGINEERING_MODEL.verified) {
+    emitGenerationEvent("generation.worker_unavailable", {
+      workerId: config.workerId,
+      reason: "engineering_model_unverified",
+    });
+    return {
+      status: "unavailable",
+      reason: "engineering_model_unverified",
+      recovered,
+      ...(credits ? { credits } : {}),
+    };
+  }
 
   const claim = await claimWorkerJob(client, {
     workerId: config.workerId,
@@ -183,18 +237,7 @@ export async function runGenerationWorkerOnce(
      * verification. Running it only here keeps Phase 2's claim order intact;
      * a busy generation queue delays verification, it never preempts it.
      */
-    const verification = await runVerificationSafely(client, config.workerId);
-    /**
-     * Only one durable side queue is advanced per tick. Generation claims stay
-     * first; verification and Android builds share the otherwise-empty tick.
-     */
-    const verificationAdvanced =
-      verification !== null &&
-      verification.status !== "empty" &&
-      verification.status !== "unavailable";
-    const androidBuild = verificationAdvanced
-      ? null
-      : await runAndroidBuildSafely(client, config.workerId);
+    const { verification, androidBuild } = await runIdleSideQueues(client, config.workerId);
     return {
       status: "empty",
       recovered,
@@ -307,6 +350,29 @@ export async function runGenerationWorkerOnce(
  * A sweep failure is never a generation failure, never affects a credit
  * settlement and never changes this tick's status.
  */
+/** Side queues progress only after a generation-empty claim. */
+async function runIdleSideQueues(
+  client: SupabaseClient,
+  workerId: string,
+): Promise<{
+  verification: WorkerVerificationSummary | null;
+  androidBuild: AndroidBuildTickSummary | null;
+}> {
+  const verification = await runVerificationSafely(client, workerId);
+  /**
+   * Only one durable side queue is advanced per tick; generation always claims
+   * first, and verification and Android builds share the empty tick.
+   */
+  const verificationAdvanced =
+    verification !== null &&
+    verification.status !== "empty" &&
+    verification.status !== "unavailable";
+  const androidBuild = verificationAdvanced
+    ? null
+    : await runAndroidBuildSafely(client, workerId);
+  return { verification, androidBuild };
+}
+
 async function sweepRuntimeSandboxesSafely(client: SupabaseClient): Promise<void> {
   try {
     const { runtimeSandboxConfig } = await import("@/lib/runtime-sandbox/config");

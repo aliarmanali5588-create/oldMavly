@@ -1,5 +1,10 @@
 # Phase 10 — Multi-agent orchestration and deployment approval
 
+> **Archived design:** specialist-model orchestration has been retired. New runs use
+> one fixed engineering model and do not create workflow/task records. Migration 29 and
+> the deployment-proposal/approval chain remain active; its legacy workflow rows are
+> retained only as historical data. Do not follow the old enablement instructions below.
+
 > This document describes the multi-agent orchestration layer added on top of the
 > existing durable generation pipeline. It is unrelated to the archived
 > `phase-10-token-harbor-provider.md` (a removed provider experiment); the two

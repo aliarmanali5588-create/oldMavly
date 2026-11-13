@@ -97,8 +97,8 @@ export const AI_IMAGE_MODEL_CATALOG: readonly AiImageModel[] = [
  * never forwarded to OpenRouter; it resolves to the default, exactly as an unset
  * variable does.
  *
- * ⚠️ IT IS NOT `MAVLY_DEFAULT_MODEL`. That variable selects the website/code
- * generation model in `src/lib/ai/models.ts` and is never read here.
+ * ⚠️ Text generation has a separate fixed catalog in `src/lib/ai/models.ts`;
+ * this selector cannot affect that model.
  */
 export function configuredImageModelId(): string {
   const override = process.env.MAVLY_IMAGE_MODEL?.trim();

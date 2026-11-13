@@ -35,7 +35,7 @@ changed. `.env.example` mirrors this file. No value is recorded anywhere.
 | `MAVLY_PROJECT_SECRETS_ENCRYPTION_KEY` | AES-256-GCM for project secrets | if secrets used | **yes** |
 | `MAVLY_BUSINESS_INTEGRATIONS_*` | Razorpay for generated apps | no | `..._RPC_SECRET` **yes** |
 | `MAVLY_AGENT_MEMORY_*` | Agent memory | no | no |
-| `MAVLY_MULTI_AGENT_*` | Orchestration + approval | no | no |
+| `MAVLY_MULTI_AGENT_PROJECTS` | Legacy project cohort; remains approval-gated only, does not enable orchestration | no | no |
 | `MAVLY_DEPLOYMENT_APPROVAL_*` | Deployment approval gate | no | no |
 | `MAVLY_CREDITS_*` | Credit enforcement | no | no |
 | `MAVLY_IMAGE_*` | Planned imagery | no | no |
@@ -60,10 +60,10 @@ changed. `.env.example` mirrors this file. No value is recorded anywhere.
 | `CRON_SECRET` | Authenticates each tick (≥ 32 chars) | yes | **yes** |
 | `NEXT_PUBLIC_SUPABASE_URL` | Queue endpoint (also build-time) | yes | no |
 | `SUPABASE_SERVICE_ROLE_KEY` | Claim, credits, verification, cleanup | yes | **yes** |
-| `OPENROUTER_API_KEY` | Text + image generation | yes | **yes** |
-| `MAVLY_DEFAULT_MODEL`, `MAVLY_NORTH_MINI_CODE_PROJECTS`, `MAVLY_MAX_PROVIDER_ATTEMPTS_PER_RUN` | Provider policy | no | no |
+| `OPENROUTER_API_KEY` | Image generation; text generation uses fixed `anthropic/claude-opus-5.5` and stays disabled until access is verified | yes | **yes** |
+| `MAVLY_MAX_PROVIDER_ATTEMPTS_PER_RUN` | Provider-attempt ceiling | no | no |
 | `MAVLY_INTEGRATION_ENCRYPTION_KEY`, `MAVLY_PROJECT_SECRETS_ENCRYPTION_KEY` | Worker-side writes for enabled phases | if used | **yes** |
-| Generation-side feature flags (`MAVLY_VERIFICATION_*`, `MAVLY_ANDROID_BUILD_*`, `MAVLY_IMAGE_*`, `MAVLY_CREDITS_*`, `MAVLY_MULTI_AGENT_*`, `MAVLY_AGENT_MEMORY_*`, `MAVLY_RUNTIME_SANDBOX_*`) | Must match the platform values for a cohort project | if the feature is on | depends |
+| Generation-side feature flags (`MAVLY_VERIFICATION_*`, `MAVLY_ANDROID_BUILD_*`, `MAVLY_IMAGE_*`, `MAVLY_CREDITS_*`, `MAVLY_AGENT_MEMORY_*`, `MAVLY_RUNTIME_SANDBOX_*`) | Must match the platform values for a cohort project | if the feature is on | depends |
 | `MAVLY_GENERATION_WORKER_ORIGIN` | **Legacy remote** target (Vercel production origin) | only in remote mode | no |
 
 Never in this service: `RAILWAY_API_TOKEN`, `RAILWAY_WORKSPACE_ID`,

@@ -14,7 +14,11 @@ import {
   parseImageResponse,
   sniffImageFormat,
 } from "../src/lib/ai/openrouter-images";
-import { AI_MODEL_CATALOG, resolveModel } from "../src/lib/ai/models";
+import {
+  AI_MODEL_CATALOG,
+  ENGINEERING_MODEL_ID,
+  resolveModel,
+} from "../src/lib/ai/models";
 import { classifyVcaasRequest } from "../src/lib/vcaas-scope";
 import { POST as catchAllPost } from "../src/app/api/vcaas/[...path]/route";
 
@@ -149,10 +153,10 @@ test("MAVLY_IMAGE_MODEL selects a catalog entry, and only a catalog entry", () =
       "the resolved image model is always a catalog entry",
     );
 
-    // MAVLY_DEFAULT_MODEL stays the website/code-generation selector.
+    // A retired text-model override cannot affect the fixed engineering model.
     process.env.MAVLY_DEFAULT_MODEL = "provider/unsupported-model";
     assert.equal(resolveImageModel().id, FLUX);
-    assert.equal(resolveModel(null, "app-generation").id, "deepseek/deepseek-v4.1-flash");
+    assert.equal(resolveModel(null, "app-generation").id, ENGINEERING_MODEL_ID);
   } finally {
     if (previousImage === undefined) delete process.env.MAVLY_IMAGE_MODEL;
     else process.env.MAVLY_IMAGE_MODEL = previousImage;

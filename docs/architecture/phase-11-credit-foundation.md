@@ -137,37 +137,25 @@ therefore remains unknown rather than being recorded as zero; this does not make
 provider execution exactly-once. If result metadata is later persisted on the run,
 `record_ai_usage_attempts(run_id)` reconciles that same row instead of inserting a
 duplicate. Both provider-attempt RPCs and the run-derived usage recorder are service-role
-only; owner reconciliation cannot submit usage. Orchestration specialist calls use the
-same durable attempt lifecycle.
+only; owner reconciliation cannot submit usage. Existing specialist-attempt rows are
+historical; new runs record the unified engineering role.
 
 `ai_cost_rates` is empty by default. Without an operator-installed rate row an estimate is
 explicitly unavailable — it is never zero. Provider-reported cost is never converted into
 credits here; credits and USD are separate ledgers.
 
-## 6. Role-specific models
+## 6. Unified engineering model and usage accounting
 
-`src/lib/ai/model-roles.ts` pins roles through the existing OpenRouter provider abstraction;
-role selection has no environment override or implicit fallback. Only two model IDs are
-currently treated as verified by the repository: `deepseek/deepseek-v4.1-flash` and the
-cohort-gated `cohere/north-mini-code:free`. The requested specialist IDs below are not in
-the verified catalog, so current model roles are explicitly pinned to the verified
-DeepSeek V4.1 Flash entry until each replacement is verified:
+Text generation now uses only `anthropic/claude-opus-5.5` for manifest planning, coding
+batches and in-run repair. Account access is explicitly unverified, so generation remains
+fail-closed until an operator verifies availability without a paid generation request and
+approves a separate enabling change. Specialist model selection and fallback are removed.
 
-| Role | Model | Kind |
-|---|---|---|
-| Planner | `deepseek/deepseek-v4.1-flash` | Advisory plan |
-| UI/UX | `deepseek/deepseek-v4.1-flash` | Advisory design review |
-| Coding | `deepseek/deepseek-v4.1-flash` | Existing generation engine |
-| QA | `deepseek/deepseek-v4.1-flash` | Advisory source review; sandbox remains authoritative |
-| Security | `deepseek/deepseek-v4.1-flash` | Advisory source review plus deterministic scan |
-| Repair | `deepseek/deepseek-v4.1-flash` | Bounded diagnosis; suggestions re-enter only through Coding |
-| Deployment | — | Deterministic; no model call |
-
-The originally requested `deepseek/deepseek-v4-pro-0813`, `anthropic/claude-sonnet-5.5`, and
-`openai/gpt-6.1-sol` IDs are intentionally not allowlisted until verified. A role whose
-explicitly pinned model is absent or disabled fails rather than falling back to a requested
-or global model. Specialist usage is recorded per provider attempt by migrations 31/32;
-unknown provider cost stays `NULL`, and actual USD is never converted into credits here.
+The existing per-provider-attempt accounting contract in migrations 31/32 remains intact:
+new attempts use the `engineering` role label and retain phase, model, provider tokens,
+request IDs, reported cost and uncertainty. Existing specialist-role usage rows remain
+historical and are not rewritten. Cost remains provider-reported/unknown as before and is
+never converted to credits by this section.
 
 Model output never authorizes a deployment, a charge, a refund or an approval.
 

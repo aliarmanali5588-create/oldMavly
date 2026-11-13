@@ -27,7 +27,7 @@ import type { ChatMessage } from "../src/lib/ai/chat-contract";
  * They use an injected `fetch`; no network call and no paid request is made.
  */
 
-const MODEL = resolveModel();
+const MODEL = { ...resolveModel(), verified: true };
 const USER: ChatMessage[] = [{ role: "user", content: "build a landing page" }];
 
 const originalKey = process.env.OPENROUTER_API_KEY;
@@ -63,7 +63,7 @@ test("deltas accumulate in order across chunk boundaries", () => {
 test("a finish reason and final usage are captured from a stream", () => {
   const accumulator = createStreamAccumulator();
   accumulator.feed(
-    'data: {"id":"gen-1","model":"deepseek/deepseek-v4.1-flash","choices":[{"delta":{"content":"hi"}}]}\n\n',
+    'data: {"id":"gen-1","model":"anthropic/claude-opus-5.5","choices":[{"delta":{"content":"hi"}}]}\n\n',
   );
   accumulator.feed(
     'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12,"cost":0.0004}}\n\n',
@@ -156,7 +156,7 @@ test("a streamed completion is joined and the request asks for a stream", async 
   process.env.OPENROUTER_API_KEY = "test-key-not-real";
   const fetchStub = stubFetch(
     streamResponse([
-      'data: {"id":"gen-a","model":"deepseek/deepseek-v4.1-flash","choices":[{"delta":{"content":"{\\"files\\":"}}]}\n\n',
+      'data: {"id":"gen-a","model":"anthropic/claude-opus-5.5","choices":[{"delta":{"content":"{\\"files\\":"}}]}\n\n',
       'data: {"choices":[{"delta":{"content":"[]}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":4,"completion_tokens":2,"total_tokens":6,"cost":0.0002}}\n\n',
       "data: [DONE]\n\n",
     ]),

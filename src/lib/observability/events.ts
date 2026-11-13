@@ -31,6 +31,8 @@ export const GENERATION_EVENTS = [
   "generation.worker_empty",
   "generation.worker_unavailable",
   "generation.worker_error",
+  "generation.workflow_reconciled",
+  "generation.security_review",
   "generation.provider_attempt",
   "generation.provider_response_diagnostic",
   "generation.scheduler.heartbeat",
@@ -216,6 +218,9 @@ const ALLOWED_FIELDS = new Set([
   "openrouter-processing-id",
   "providerErrorCode",
   "providerErrorMessage",
+  "findingCount",
+  "criticalFindingCount",
+  "highFindingCount",
 ]);
 
 const NUMERIC_FIELDS = new Set([
@@ -252,6 +257,9 @@ const NUMERIC_FIELDS = new Set([
   "cleanupOldestSeconds",
   "cleanupFailedAttempts",
   "cleanupExpiredLeases",
+  "findingCount",
+  "criticalFindingCount",
+  "highFindingCount",
   "redirects",
   "staleSeconds",
 ]);
@@ -445,6 +453,9 @@ export interface GenerationEventFields {
   "openrouter-processing-id"?: string | null;
   providerErrorCode?: string | null;
   providerErrorMessage?: string | null;
+  findingCount?: number | null;
+  criticalFindingCount?: number | null;
+  highFindingCount?: number | null;
   finishReason?: string | null;
   timeoutClassification?: string | null;
   retryReason?: string | null;

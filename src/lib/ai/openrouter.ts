@@ -194,8 +194,8 @@ export async function chatCompletion(
 
   /**
    * ⚠️ CATALOG MEMBERSHIP IS CHECKED BEFORE ANY NETWORK CALL. This is the last
-   * gate between a resolved model and the wire: a stale `MAVLY_DEFAULT_MODEL`, a
-   * client-supplied ID or a retired provider alias must fail here rather than be
+   * gate between a resolved model and the wire: a stale persisted identifier,
+   * a client-supplied ID or a retired provider alias must fail here rather than be
    * forwarded and rejected upstream (or, worse, silently served by another model).
    */
   if (!OPENROUTER_MODEL_CATALOG.some((candidate) => candidate.id === model.id)) {
@@ -203,6 +203,16 @@ export async function chatCompletion(
       code: "INVALID_REQUEST",
       retryable: false,
       error: `The requested OpenRouter model "${model.id}" is not in Mavly's supported model catalog.`,
+      metadata: baseMetadata(model, null),
+    });
+  }
+  if (!model.verified) {
+    return failure({
+      code: "CONFIGURATION",
+      retryable: false,
+      error:
+        `The approved engineering model "${model.id}" has not been verified for this deployment's OpenRouter account. ` +
+        "No provider request was sent.",
       metadata: baseMetadata(model, null),
     });
   }
