@@ -63,6 +63,31 @@ variable or expose it in browser code. See
 [`infra/e2b/README.md`](../infra/e2b/README.md) for the pinned template and build
 procedure.
 
+### Live runtime preview (Phase 13) settings
+
+All are optional; the defaults below apply when unset. They are parsed and bounded
+in `src/lib/runtime-sandbox/config.ts`, and an out-of-range value is clamped or
+reported as a configuration problem — never silently accepted.
+
+| Variable | Purpose | Default (bounds) |
+|---|---|---|
+| `MAVLY_RUNTIME_SANDBOX_ENABLED` | Master switch for new previews | off |
+| `MAVLY_RUNTIME_SANDBOX_PROJECTS` | Optional temporary restriction list; empty or `*` = every eligible project | empty |
+| `MAVLY_RUNTIME_SANDBOX_PORT` | Fixed dev-server port | `5173` |
+| `MAVLY_RUNTIME_SANDBOX_MAX_LIFETIME_SECONDS` | Provider/DB lifetime | `1800` (120–3600, must exceed every phase budget) |
+| `MAVLY_RUNTIME_SANDBOX_IDLE_SECONDS` | Activity-extension window (not an inactivity timeout) | `600` |
+| `MAVLY_RUNTIME_SANDBOX_CREATE_TIMEOUT_SECONDS` | Provider create budget | `120` (max 300) |
+| `MAVLY_RUNTIME_SANDBOX_INSTALL_TIMEOUT_SECONDS` | `npm install` budget | `120` |
+| `MAVLY_RUNTIME_SANDBOX_STARTUP_TIMEOUT_SECONDS` | Readiness poll budget | `60` |
+| `MAVLY_RUNTIME_SANDBOX_PROVIDER_TIMEOUT_SECONDS` | One control-plane provider call | `20` (1–60) |
+| `MAVLY_RUNTIME_SANDBOX_SWEEP_BUDGET_SECONDS` | Worker cleanup-sweep wall clock | `20` (1–60) |
+| `MAVLY_RUNTIME_SANDBOX_MAX_ACTIVE_PER_USER` | Per-user active sandboxes | `2` (1–5) |
+| `MAVLY_RUNTIME_SANDBOX_MAX_ACTIVE_GLOBAL` | Platform-wide active ceiling (**operator assumption**, confirm against the E2B account) | `20` (1–200) |
+| `MAVLY_RUNTIME_SANDBOX_CREATIONS_PER_WINDOW` | Per-user creation budget inside the window | `10` (1–100) |
+| `MAVLY_RUNTIME_SANDBOX_CREATION_WINDOW_SECONDS` | Creation-rate window | `3600` (60–86400) |
+| `MAVLY_RUNTIME_SANDBOX_QA_EVIDENCE` / `..._QA_BUILD` | Subordinate QA evidence / owner-triggered build | off |
+
+
 ### Optional feature flags (Vercel)
 
 All are off unless set, and all cohort values must be explicit project ids —

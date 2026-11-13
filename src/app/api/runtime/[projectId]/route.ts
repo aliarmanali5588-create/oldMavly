@@ -4,7 +4,11 @@ import type { NextRequest } from "next/server";
 import { authorizeProjectRequest } from "../../vcaas/_shared";
 import { getProject, isStoreFailure } from "@/lib/mavly/store";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { createSupabaseRuntimeCleanupClient } from "@/lib/supabase/worker";
+import {
+  createSupabaseRuntimeCleanupClient,
+  createSupabaseWorkerClient,
+} from "@/lib/supabase/worker";
+import { newTraceId } from "@/lib/observability/correlation";
 import {
   getRuntimeSandboxStatus,
   refreshRuntimeLogs,
@@ -12,6 +16,7 @@ import {
   startRuntimeSandbox,
   stopRuntimeSandbox,
   syncRuntimeSandbox,
+  type RuntimeServiceDeps,
   type RuntimeStartOutcome,
 } from "@/lib/runtime-sandbox/service";
 
@@ -39,14 +44,44 @@ function failureStatus(outcome: RuntimeStartOutcome): number {
       return 409;
     case "RUNTIME_SANDBOX_BUSY":
       return 409;
+    case "RUNTIME_CLEANUP_PENDING":
+      return 409;
+    case "RUNTIME_SANDBOX_QUOTA":
+    case "RUNTIME_SANDBOX_RATE_LIMITED":
+      return 429;
     case "FORBIDDEN":
       return 403;
     case "RUNTIME_SANDBOX_NOT_CONFIGURED":
     case "MIGRATION_REQUIRED":
       return 503;
+    case "RUNTIME_PLATFORM_CAPACITY":
+      return 503;
     default:
       return 502;
   }
+}
+
+/**
+ * Server-role lifecycle writer. Migration 64 revokes `update_runtime_sandbox`
+ * from `authenticated`, so the route (which has already proved ownership) is the
+ * only place a lifecycle row may move. It is never used for an owner read or for
+ * the owner start/stop/sync RPCs, which keep using the caller's client.
+ */
+function lifecycleDeps(input: {
+  traceId: string;
+  request: NextRequest;
+  cleanupClient?: ReturnType<typeof createSupabaseRuntimeCleanupClient>;
+  ownerUserId?: string | null;
+}): RuntimeServiceDeps {
+  return {
+    traceId: input.traceId,
+    signal: input.request.signal,
+    // Leave finalization reserve inside the route's own maxDuration.
+    deadlineAt: Date.now() + 270_000,
+    lifecycleClient: createSupabaseWorkerClient(),
+    cleanupClient: input.cleanupClient ?? null,
+    ownerUserId: input.ownerUserId ?? null,
+  };
 }
 
 /**
@@ -64,6 +99,7 @@ export async function GET(
   const auth = await authorizeProjectRequest(projectId);
   if ("response" in auth) return auth.response;
 
+  const traceId = newTraceId();
   const client = await createSupabaseServerClient();
   if (!client) return failure(503, "BACKEND_NOT_CONFIGURED", "Supabase is not configured.");
 
@@ -77,10 +113,15 @@ export async function GET(
     client,
     projectId,
     projectType: project.data.project_type,
+    deps: lifecycleDeps({ traceId, request }),
   });
 
   if (request.nextUrl.searchParams.get("logs") === "1" && status.session) {
-    const logs = await refreshRuntimeLogs({ client, projectId });
+    const logs = await refreshRuntimeLogs({
+      client,
+      projectId,
+      deps: lifecycleDeps({ traceId, request }),
+    });
     if (logs.ok && status.session) {
       status.session = { ...status.session, logs: logs.logs };
     }
@@ -106,6 +147,7 @@ export async function POST(
   const auth = await authorizeProjectRequest(projectId);
   if ("response" in auth) return auth.response;
 
+  const traceId = newTraceId();
   const client = await createSupabaseServerClient();
   if (!client) return failure(503, "BACKEND_NOT_CONFIGURED", "Supabase is not configured.");
 
@@ -157,12 +199,21 @@ export async function POST(
         "Live runtime previews are available for website projects only.",
       );
     }
-    const check = await runRuntimeBuildCheck({ client, projectId });
+    const check = await runRuntimeBuildCheck({
+      client,
+      projectId,
+      deps: lifecycleDeps({ traceId, request }),
+    });
     return json({ ok: true, data: { check } });
   }
 
   if (action === "sync") {
-    const synced = await syncRuntimeSandbox({ client, projectId, projectType });
+    const synced = await syncRuntimeSandbox({
+      client,
+      projectId,
+      projectType,
+      deps: lifecycleDeps({ traceId, request }),
+    });
     if (!synced.ok) {
       return failure(
         failureStatus(synced),
@@ -179,7 +230,12 @@ export async function POST(
       client,
       projectId,
       ownerUserId: auth.team.userId,
-      deps: { cleanupClient, ownerUserId: auth.team.userId },
+      deps: lifecycleDeps({
+        traceId,
+        request,
+        cleanupClient,
+        ownerUserId: auth.team.userId,
+      }),
     });
     if (!stopped.ok) {
       return failure(failureStatus(stopped), stopped.code ?? "RUNTIME_SANDBOX_FAILED", stopped.message ?? "Stop failed.");
@@ -192,7 +248,12 @@ export async function POST(
       client,
       projectId,
       ownerUserId: auth.team.userId,
-      deps: { cleanupClient, ownerUserId: auth.team.userId },
+      deps: lifecycleDeps({
+        traceId,
+        request,
+        cleanupClient,
+        ownerUserId: auth.team.userId,
+      }),
     });
     if (!stopped.ok && stopped.code !== "RUNTIME_SANDBOX_NOT_CONFIGURED") {
       return failure(failureStatus(stopped), stopped.code ?? "RUNTIME_SANDBOX_FAILED", stopped.message ?? "Restart failed.");
@@ -204,7 +265,12 @@ export async function POST(
     projectId,
     projectType,
     runId: null,
-    deps: { cleanupClient, ownerUserId: auth.team.userId },
+    deps: lifecycleDeps({
+      traceId,
+      request,
+      cleanupClient,
+      ownerUserId: auth.team.userId,
+    }),
   });
   if (!started.ok) {
     return failure(

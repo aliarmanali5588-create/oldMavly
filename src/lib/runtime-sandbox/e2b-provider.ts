@@ -45,9 +45,17 @@ export interface E2bProviderOptions {
   template: string;
   /** E2B API domain (default e2b.app). Never a preview host. */
   domain?: string | null;
+  /**
+   * Deadline for one control-plane call (connect/isRunning/files/host/kill).
+   * `create`, `run` and the background dev server keep their own larger command
+   * budgets, because they are expected to take minutes.
+   */
+  operationTimeoutMs?: number;
 }
 
 const MAX_CAPTURED_CHARS = 64 * 1024;
+const DEFAULT_OPERATION_TIMEOUT_MS = 20_000;
+const MAX_OPERATION_TIMEOUT_MS = 60_000;
 
 function bound(value: string | null | undefined): string {
   if (!value) return "";
@@ -89,16 +97,54 @@ function classify(error: unknown): RuntimeProviderError {
 
 async function guard<T>(
   operation: () => Promise<T>,
+  timeoutMs = 0,
 ): Promise<RuntimeProviderResult<T>> {
   try {
-    return { ok: true, value: await operation() };
+    if (!(timeoutMs > 0)) return { ok: true, value: await operation() };
+    /**
+     * ⚠️ THE PROVIDER EXPOSES NO PER-CALL ABORT. A bounded `Promise.race` is the
+     * only way to keep one hung control-plane request from consuming a route's
+     * or the sweep's whole budget. The losing promise is ignored; its eventual
+     * result cannot mutate Mavly's state because only this awaited value is used.
+     */
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const value = await Promise.race([
+        operation(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("operation timeout")), timeoutMs);
+        }),
+      ]);
+      return { ok: true, value };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   } catch (error) {
-    return { ok: false, error: classify(error) };
+    const classified = classify(error);
+    if (classified.code === "provider_error" && /operation timeout/i.test(
+      error instanceof Error ? error.message : "",
+    )) {
+      return { ok: false, error: runtimeProviderError("timeout", "The runtime provider did not answer in time.") };
+    }
+    return { ok: false, error: classified };
   }
 }
 
 export function createE2bRuntimeProvider(options: E2bProviderOptions): RuntimeSandboxProvider {
   const defaults = options.domain ? { domain: options.domain } : {};
+  const requestedTimeout =
+    typeof options.operationTimeoutMs === "number" && Number.isFinite(options.operationTimeoutMs)
+      ? options.operationTimeoutMs
+      : DEFAULT_OPERATION_TIMEOUT_MS;
+  const operationTimeoutMs = Math.min(
+    MAX_OPERATION_TIMEOUT_MS,
+    Math.max(1_000, Math.trunc(requestedTimeout)),
+  );
+
+  /** A control-plane call: bounded by the configured per-operation deadline. */
+  function opGuard<T>(operation: () => Promise<T>): Promise<RuntimeProviderResult<T>> {
+    return guard(operation, operationTimeoutMs);
+  }
 
   /**
    * ⚠️ THE KEY IS PASSED EXPLICITLY ON EVERY CONNECT. Mavly reads it from its own
@@ -127,7 +173,7 @@ export function createE2bRuntimeProvider(options: E2bProviderOptions): RuntimeSa
     },
 
     async connect(sandboxId, connectOptions) {
-      return guard(async () => {
+      return opGuard(async () => {
         const sandbox = await Sandbox.connect(sandboxId, {
           ...defaults,
           apiKey: options.apiKey,
@@ -138,14 +184,14 @@ export function createE2bRuntimeProvider(options: E2bProviderOptions): RuntimeSa
     },
 
     async isRunning(sandboxId) {
-      return guard(async () => {
+      return opGuard(async () => {
         const sandbox = await connection(sandboxId);
         return sandbox.isRunning();
       });
     },
 
     async writeFiles(sandboxId, directory, files) {
-      return guard(async () => {
+      return opGuard(async () => {
         if (!directory.startsWith("/")) {
           throw new Error("invalid directory");
         }
@@ -174,19 +220,34 @@ export function createE2bRuntimeProvider(options: E2bProviderOptions): RuntimeSa
     },
 
     async removeFiles(sandboxId, directory, paths) {
-      return guard(async () => {
+      return opGuard(async () => {
         const sandbox = await connection(sandboxId);
         let removed = 0;
+        const failed: string[] = [];
+        /**
+         * ⚠️ A FAILURE IS NAMED, NOT SWALLOWED. The previous version returned
+         * only a count, so a permission/transport failure looked like success.
+         * "Already absent" is not a failure; anything else is reported so the
+         * service can decide whether a required file is still stale.
+         */
         for (const path of paths.slice(0, 50)) {
-          if (!path || path.startsWith("/") || path.includes("..") || path.includes("\\")) continue;
+          if (!path || path.startsWith("/") || path.includes("..") || path.includes("\\")) {
+            failed.push(path || "(empty)");
+            continue;
+          }
           try {
             await sandbox.files.remove(`${directory}/${path}`);
             removed += 1;
-          } catch {
-            // A file that is already gone is not a sync failure.
+          } catch (error) {
+            const classified = classify(error);
+            if (classified.code === "not_found") {
+              removed += 1;
+            } else {
+              failed.push(path);
+            }
           }
         }
-        return { removed };
+        return failed.length > 0 ? { removed, failed } : { removed };
       });
     },
 
@@ -247,14 +308,14 @@ export function createE2bRuntimeProvider(options: E2bProviderOptions): RuntimeSa
     },
 
     async killProcess(sandboxId, pid) {
-      return guard(async () => {
+      return opGuard(async () => {
         const sandbox = await connection(sandboxId);
         return sandbox.commands.kill(pid);
       });
     },
 
     async listProcesses(sandboxId) {
-      return guard(async () => {
+      return opGuard(async () => {
         const sandbox = await connection(sandboxId);
         const processes = await sandbox.commands.list();
         return processes.slice(0, 100).map((process) => ({
@@ -265,7 +326,7 @@ export function createE2bRuntimeProvider(options: E2bProviderOptions): RuntimeSa
     },
 
     async readText(sandboxId, path, maxBytes) {
-      return guard(async () => {
+      return opGuard(async () => {
         if (!path.startsWith("/") || path.includes("..")) return null;
         const sandbox = await connection(sandboxId);
         if (!(await sandbox.files.exists(path))) return null;
@@ -277,7 +338,7 @@ export function createE2bRuntimeProvider(options: E2bProviderOptions): RuntimeSa
     },
 
     async previewHost(sandboxId, port) {
-      return guard(async () => {
+      return opGuard(async () => {
         if (!Number.isInteger(port) || port < 1024 || port > 65535) {
           throw new Error("invalid port");
         }
@@ -287,32 +348,41 @@ export function createE2bRuntimeProvider(options: E2bProviderOptions): RuntimeSa
     },
 
     async denyEgress(sandboxId) {
-      return guard(async () => {
+      return opGuard(async () => {
         const sandbox = await connection(sandboxId);
         await sandbox.updateNetwork({ denyOut: ["0.0.0.0/0"] });
       });
     },
 
     async setLifetime(sandboxId, timeoutMs) {
-      return guard(async () => {
+      return opGuard(async () => {
         const sandbox = await connection(sandboxId);
         await sandbox.setTimeout(Math.max(60_000, Math.min(timeoutMs, 86_400_000)));
       });
     },
 
     async destroy(sandboxId) {
-      try {
+      const killed = await opGuard(async () => {
         const sandbox = await connection(sandboxId);
-        const killed = await sandbox.kill();
-        return { ok: true, value: killed ? ("deleted" as const) : ("absent" as const) };
-      } catch (error) {
-        const classified = classify(error);
-        /** A sandbox the provider already dropped is a completed cleanup. */
-        if (classified.code === "not_found") {
-          return { ok: true, value: "absent" as const };
-        }
-        return { ok: false, error: classified };
+        return sandbox.kill();
+      });
+      /**
+       * ⚠️ EXPLICIT SUCCESS GUARD. This project compiles with
+       * `strictNullChecks: false`, where a bare `.ok` check does not narrow the
+       * provider result union, so the error branch is not visible to the checker.
+       */
+      if (isRuntimeProviderOk(killed)) {
+        return {
+          ok: true,
+          value: killed.value ? ("deleted" as const) : ("absent" as const),
+        };
       }
+      const failure = killed as { ok: false; error: RuntimeProviderError };
+      /** A sandbox the provider already dropped is a completed cleanup. */
+      if (failure.error.code === "not_found") {
+        return { ok: true, value: "absent" as const };
+      }
+      return { ok: false, error: failure.error };
     },
   };
 }

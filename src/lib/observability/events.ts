@@ -112,6 +112,16 @@ export const RUNTIME_SANDBOX_EVENTS = [
   "sandbox.unavailable",
   "sandbox.cleanup.pending",
   "sandbox.cleanup.completed",
+  /** A created provider sandbox could not be persisted or destroyed durably. */
+  "sandbox.cleanup.untracked",
+  /** Periodic cleanup-outbox backlog snapshot. */
+  "sandbox.cleanup.backlog",
+  /** A stale start was durably failed and queued for provider cleanup. */
+  "sandbox.stale_recovered",
+  /** Whether outbound egress was actually denied for a preview. */
+  "sandbox.egress",
+  /** The provider could not be reached; the row was preserved, not destroyed. */
+  "sandbox.provider_unreachable",
 ] as const;
 
 export type RuntimeSandboxEventName = (typeof RUNTIME_SANDBOX_EVENTS)[number];
@@ -178,6 +188,24 @@ const ALLOWED_FIELDS = new Set([
   "policyVersion",
   /** The deterministic 0–99 rollout bucket. */
   "rolloutBucket",
+  /** Cleanup-outbox rows still `pending`. */
+  "cleanupPending",
+  /** Cleanup-outbox rows currently `processing` under a lease. */
+  "cleanupProcessing",
+  /** Age in seconds of the oldest unfinished cleanup row. */
+  "cleanupOldestSeconds",
+  /** Bounded retry attempts recorded on the oldest unfinished cleanup row. */
+  "cleanupFailedAttempts",
+  /** Expired cleanup leases recovered by this sweep. */
+  "cleanupExpiredLeases",
+  /** Whether the backlog crossed the operator threshold. */
+  "cleanupThresholdExceeded",
+  /** Same-host readiness redirect hops followed during one probe. */
+  "redirects",
+  /** Seconds since the stale row last recorded progress. */
+  "staleSeconds",
+  /** Whether the request was interrupted/aborted before it completed. */
+  "interrupted",
 ]);
 
 const NUMERIC_FIELDS = new Set([
@@ -209,9 +237,21 @@ const NUMERIC_FIELDS = new Set([
   "httpStatus",
   "runAttempt",
   "rolloutBucket",
+  "cleanupPending",
+  "cleanupProcessing",
+  "cleanupOldestSeconds",
+  "cleanupFailedAttempts",
+  "cleanupExpiredLeases",
+  "redirects",
+  "staleSeconds",
 ]);
 
-const BOOLEAN_FIELDS = new Set(["costKnown", "cleanupComplete"]);
+const BOOLEAN_FIELDS = new Set([
+  "costKnown",
+  "cleanupComplete",
+  "cleanupThresholdExceeded",
+  "interrupted",
+]);
 
 const RUNTIME_NUMERIC_FIELDS = new Set(["commandMs", "fileCount", "fileBytes"]);
 
@@ -401,6 +441,15 @@ export interface RuntimeSandboxEventFields {
   runtimePort?: number | null;
   fileCount?: number | null;
   fileBytes?: number | null;
+  cleanupPending?: number | null;
+  cleanupProcessing?: number | null;
+  cleanupOldestSeconds?: number | null;
+  cleanupFailedAttempts?: number | null;
+  cleanupExpiredLeases?: number | null;
+  cleanupThresholdExceeded?: boolean | null;
+  redirects?: number | null;
+  staleSeconds?: number | null;
+  interrupted?: boolean | null;
 }
 
 /** Emit one live-runtime sandbox line under the same allowlist. */
@@ -415,10 +464,14 @@ export function emitRuntimeSandboxEvent(
     if (
       event === "sandbox.command.failed" ||
       event === "sandbox.start_failed" ||
-      event === "sandbox.unavailable"
+      event === "sandbox.unavailable" ||
+      event === "sandbox.cleanup.untracked" ||
+      event === "sandbox.provider_unreachable" ||
+      event === "sandbox.cleanup.backlog" ||
+      event === "sandbox.stale_recovered"
     ) {
       console.warn(`[runtime-sandbox] ${line}`);
-    } else if (event === "sandbox.expired") {
+    } else if (event === "sandbox.expired" || event === "sandbox.cleanup.pending") {
       console.warn(`[runtime-sandbox] ${line}`);
     } else {
       console.info(`[runtime-sandbox] ${line}`);

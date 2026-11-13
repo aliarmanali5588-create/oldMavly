@@ -103,13 +103,67 @@ function dependencyMap(value: unknown): Record<string, unknown> {
     : {};
 }
 
+function unsafeDependency(problems: readonly string[]): RuntimeProjectSupport {
+  return unsupported(
+    "unsafe_dependency_source",
+    `package.json declares dependencies from a non-registry source (${problems.join(", ")}). The isolated runtime installs npm registry packages only, so this project keeps the static preview.`,
+  );
+}
+
+/**
+ * ═══ DEPENDENCY SOURCE POLICY (M9) ══════════════════════════════════════════
+ *
+ * `npm install --ignore-scripts` prevents install-time code from running, but it
+ * does NOT prevent npm from fetching an arbitrary git repository, HTTP tarball
+ * or filesystem path. A generated manifest could therefore make the sandbox
+ * clone a remote source during install. The runtime accepts registry specs only
+ * (semver, ranges, dist-tags, `*`, and `npm:` aliases); every other source is
+ * named and refused, and the static preview stays available.
+ *
+ * Legitimate registry packages are unaffected. A project that genuinely needs a
+ * git/tarball dependency is refused honestly rather than silently installed.
+ */
+const UNSAFE_DEPENDENCY_SOURCE =
+  /^(?:git\+|git:|github:|gitlab:|bitbucket:|https?:|file:|link:|portal:|workspace:|\/|\.{1,2}\/)/i;
+
+export const DEPENDENCY_SECTIONS = [
+  "dependencies",
+  "devDependencies",
+  "optionalDependencies",
+  "peerDependencies",
+  "overrides",
+  "resolutions",
+] as const;
+
+/** Names of dependencies whose spec points outside the npm registry. */
+export function dependencySourceProblems(
+  manifest: Record<string, unknown>,
+): string[] {
+  const problems: string[] = [];
+  for (const section of DEPENDENCY_SECTIONS) {
+    const entries = dependencyMap(manifest[section]);
+    for (const [name, spec] of Object.entries(entries)) {
+      if (typeof spec !== "string") continue;
+      const value = spec.trim();
+      if (!value) continue;
+      if (
+        UNSAFE_DEPENDENCY_SOURCE.test(value) ||
+        /\.(?:tgz|tar\.gz)(?:$|[?#])/i.test(value)
+      ) {
+        problems.push(`${section}:${name}`);
+      }
+    }
+  }
+  return problems.slice(0, 20);
+}
+
+
 /**
  * The `<script type="module" src="...">` entry declared by index.html, resolved
  * to a repo-relative path. A URL, a data: URL or a path outside the project is
  * not an entry this runtime can serve.
  */
-export function moduleEntryFromHtml(html: string): string | null {
-  const tags = html.match(/<script\b[^>]*>/gi) ?? [];
+export function moduleEntryFromHtml(html: string): string | null {  const tags = html.match(/<script\b[^>]*>/gi) ?? [];
   for (const tag of tags) {
     if (!/\btype\s*=\s*["']module["']/i.test(tag)) continue;
     const src = tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i);
@@ -198,6 +252,7 @@ export function detectRuntimeProject(files: readonly SyncSourceFile[]): RuntimeP
     ...dependencyMap(manifest.dependencies),
     ...dependencyMap(manifest.devDependencies),
   };
+  const sourceProblems = dependencySourceProblems(manifest);
 
   /**
    * Classify the declared framework BEFORE the React/Vite dependency check, so a
@@ -235,6 +290,7 @@ export function detectRuntimeProject(files: readonly SyncSourceFile[]): RuntimeP
         warnings.push(`package.json declares a \`${hook}\` lifecycle script; Mavly does not execute it.`);
       }
     }
+    if (sourceProblems.length > 0) return unsafeDependency(sourceProblems);
     return {
       supported: true,
       framework: "nextjs",
@@ -283,6 +339,7 @@ export function detectRuntimeProject(files: readonly SyncSourceFile[]): RuntimeP
           warnings.push(`package.json declares a \`${hook}\` lifecycle script; Mavly does not execute it.`);
         }
       }
+      if (sourceProblems.length > 0) return unsafeDependency(sourceProblems);
       return {
         supported: true,
         framework: "expo_web",
@@ -355,6 +412,7 @@ export function detectRuntimeProject(files: readonly SyncSourceFile[]): RuntimeP
     warnings.push("package.json's `dev` script is not a plain Vite command; Mavly runs the local Vite binary directly instead.");
   }
 
+  if (sourceProblems.length > 0) return unsafeDependency(sourceProblems);
   return {
     supported: true,
     framework: "react_vite",
@@ -470,6 +528,49 @@ export function previewUrlFromProvider(
   return `https://${trimmed}`;
 }
 
+/**
+ * The provider preview host for a port has the shape `<port>-<id>.e2b.app`.
+ * This proves the embedded host belongs to the port Mavly started, so a host
+ * for another port cannot be stored as this session's preview.
+ */
+export function previewHostMatchesPort(
+  host: string | null | undefined,
+  port: number | null | undefined,
+): boolean {
+  if (typeof host !== "string") return false;
+  if (typeof port !== "number" || !Number.isInteger(port) || port < 1024 || port > 65535) {
+    return false;
+  }
+  const label = host.trim().toLowerCase().split(".")[0];
+  return label === String(port) || label.startsWith(`${port}-`);
+}
+
+/**
+ * Resolve ONE readiness redirect. A legitimate same-host provider redirect is
+ * followed; any off-host destination, credential, non-HTTPS scheme or host that
+ * is not an exact `*.e2b.app` host is refused. `null` means "do not follow".
+ */
+export function readinessRedirectTarget(
+  currentUrl: string,
+  location: string | null | undefined,
+  expectedDomain: string = E2B_PREVIEW_DOMAIN,
+): string | null {
+  if (!location) return null;
+  let base: URL;
+  let next: URL;
+  try {
+    base = new URL(currentUrl);
+    next = new URL(location, base);
+  } catch {
+    return null;
+  }
+  if (base.protocol !== "https:" || next.protocol !== "https:") return null;
+  if (next.hostname !== base.hostname) return null;
+  if (next.username || next.password) return null;
+  if (!previewUrlFromProvider(next.hostname, expectedDomain)) return null;
+  return next.toString();
+}
+
 /** Parse a stored preview URL back into the host that produced it, or null. */
 export function previewHostFromUrl(
   url: string | null,
@@ -519,6 +620,23 @@ export function sanitizeTerminalOutput(raw: unknown, maxChars = 16_384): string 
     .filter((line) => line.length > 0);
   const joined = lines.join("\n");
   return joined.length > maxChars ? joined.slice(joined.length - maxChars) : joined;
+}
+
+/** True only when the provider confirmed outbound egress was denied. */
+export function egressRestrictedFromDiagnostics(
+  diagnostics: Record<string, unknown> | null | undefined,
+): boolean {
+  return diagnostics?.egressRestricted === true;
+}
+
+/** The truthful isolation label for a stored row. */
+export function networkIsolationOf(
+  diagnostics: Record<string, unknown> | null | undefined,
+): "restricted" | "not_restricted" | "unknown" {
+  if (!diagnostics) return "unknown";
+  if (diagnostics.egressRestricted === true) return "restricted";
+  if (diagnostics.egressRestricted === false) return "not_restricted";
+  return "unknown";
 }
 
 /** Join additional output onto an existing bounded log. */

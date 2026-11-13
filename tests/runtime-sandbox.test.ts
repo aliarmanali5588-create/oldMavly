@@ -14,15 +14,25 @@ import {
   buildCommandFor,
   commandLine,
   detectRuntimeProject,
+  dependencySourceProblems,
   devServerCommand,
   devServerCommandFor,
   installCommand,
   isReadyStatus,
   moduleEntryFromHtml,
+  networkIsolationOf,
   previewHostFromUrl,
+  previewHostMatchesPort,
   previewUrlFromProvider,
+  readinessRedirectTarget,
   sanitizeTerminalOutput,
 } from "../src/lib/runtime-sandbox/policy";
+import {
+  isStaleStart,
+  runtimeLifetimeBudgetIsValid,
+  runtimeStartBudgetMs,
+  runtimeStartBudgetSeconds,
+} from "../src/lib/runtime-sandbox/start-budget";
 import {
   hashFileContent,
   planProjectSync,
@@ -31,7 +41,9 @@ import {
 } from "../src/lib/runtime-sandbox/paths";
 import {
   canTransitionRuntimeState,
+  runtimeProviderError,
   type RuntimeCheck,
+  type RuntimeProviderErrorCode,
   type RuntimeSandboxProvider,
   type RuntimeSandboxRecord,
 } from "../src/lib/runtime-sandbox/types";
@@ -150,7 +162,7 @@ function baseRecord(overrides: Partial<RuntimeSandboxRecord> = {}): RuntimeSandb
 }
 
 class MemoryStore implements RuntimeSandboxStore {
-  version: number | null = 58;
+  version: number | null = 64;
   rows: RuntimeSandboxRecord[] = [];
   beginOverride: RuntimeStoreResult<BeginRuntimeSandboxAnswer> | null = null;
   updateCalls: UpdateRuntimeSandboxInput[] = [];
@@ -272,6 +284,8 @@ interface MockProvider {
   provider: RuntimeSandboxProvider;
   calls: {
     create: number;
+    /** The `timeoutMs` of every `create` call, in order. */
+    createTimeoutMs: number[];
     write: number;
     run: string[];
     startBackground: number;
@@ -281,6 +295,12 @@ interface MockProvider {
   setAlive(alive: boolean): void;
   setProcessExit(afterCalls: number): void;
   setInstallExit(code: number): void;
+  /** Make `isRunning` fail with a non-`not_found` provider error. */
+  setRunningError(code: RuntimeProviderErrorCode | null): void;
+  /** Make `removeFiles` report these paths as failed. */
+  setRemoveFailures(paths: string[]): void;
+  /** The exact paths `removeFiles` was asked to remove. */
+  removedPaths: string[];
 }
 
 function mockProvider(
@@ -294,8 +314,12 @@ function mockProvider(
   let exitAfter = Number.POSITIVE_INFINITY;
   let processCalls = 0;
   let installExit = options.installExit ?? 0;
+  let runningError: RuntimeProviderErrorCode | null = null;
+  let removeFailures: string[] = [];
+  const removedPaths: string[] = [];
   const calls = {
     create: 0,
+    createTimeoutMs: [] as number[],
     write: 0,
     run: [] as string[],
     startBackground: 0,
@@ -305,22 +329,34 @@ function mockProvider(
 
   const provider: RuntimeSandboxProvider = {
     name: "e2b",
-    async create() {
+    async create(input) {
       calls.create += 1;
+      calls.createTimeoutMs.push(input.timeoutMs);
       return { ok: true, value: { sandboxId: "sandbox_abc123" } };
     },
     async connect() {
       return { ok: true, value: { sandboxId: "sandbox_abc123" } };
     },
     async isRunning() {
+      if (runningError) {
+        return {
+          ok: false,
+          error: runtimeProviderError(runningError, "provider unavailable"),
+        };
+      }
       return { ok: true, value: alive };
     },
     async writeFiles(_sandboxId, _directory, files) {
       calls.write += files.length;
       return { ok: true, value: { written: files.length } };
     },
-    async removeFiles() {
-      return { ok: true, value: { removed: 0 } };
+    async removeFiles(_sandboxId, _directory, paths) {
+      removedPaths.push(...paths);
+      const failed = paths.filter((path) => removeFailures.includes(path));
+      return {
+        ok: true,
+        value: failed.length > 0 ? { removed: paths.length - failed.length, failed } : { removed: paths.length },
+      };
     },
     async run(_sandboxId, command) {
       calls.run.push(commandLine(command));
@@ -364,6 +400,7 @@ function mockProvider(
   return {
     provider,
     calls,
+    removedPaths,
     setAlive(value: boolean) {
       alive = value;
     },
@@ -372,6 +409,12 @@ function mockProvider(
     },
     setInstallExit(code: number) {
       installExit = code;
+    },
+    setRunningError(code: RuntimeProviderErrorCode | null) {
+      runningError = code;
+    },
+    setRemoveFailures(paths: string[]) {
+      removeFailures = paths;
     },
   };
 }
@@ -876,6 +919,30 @@ test("terminal output is bounded and redacted before it can be stored", () => {
 function clientStub() {
   return {} as never;
 }
+
+test("sandbox creation uses the configured create timeout instead of the lifetime budget", async () => {
+  const store = new MemoryStore();
+  const provider = mockProvider();
+  const options = deps(store, provider);
+  options.config = {
+    ...config(),
+    createTimeoutMs: 47_000,
+    maxLifetimeSeconds: 1_800,
+    installTimeoutMs: 5_000,
+    startupTimeoutMs: 40,
+    idleSeconds: 600,
+  };
+
+  const started = await startRuntimeSandbox({
+    client: clientStub(),
+    projectId: "demo-site",
+    projectType: "website",
+    deps: options,
+  });
+
+  assert.equal(started.ok, true, started.message ?? "");
+  assert.deepEqual(provider.calls.createTimeoutMs, [47_000]);
+});
 
 test("a supported project starts, installs, verifies readiness and is reused", async () => {
   const store = new MemoryStore();
@@ -1384,4 +1451,251 @@ test("migration 57 adds the framework check and an owner-checked, ready-only syn
   assert.match(migration, /RUNTIME_STATE_TRANSITION_INVALID/);
   assert.match(migration, /grant execute on function public\.sync_runtime_sandbox[^;]*to authenticated, service_role/i);
   assert.match(migration, /select 57/);
+});
+
+// ── Hardening: admission, stale starts, provider faults ─────────────────────
+
+test("capacity and rate defaults are bounded and configurable", () => {
+  const parsed = config();
+  assert.equal(parsed.maxActiveGlobal, 20);
+  assert.equal(parsed.creationsPerWindow, 10);
+  assert.equal(parsed.creationWindowSeconds, 3600);
+  assert.equal(parsed.createTimeoutMs, 120_000);
+  assert.equal(parsed.providerOperationTimeoutMs, 20_000);
+  assert.equal(parsed.sweepBudgetMs, 20_000);
+
+  const tuned = config({
+    MAVLY_RUNTIME_SANDBOX_MAX_ACTIVE_GLOBAL: "7",
+    MAVLY_RUNTIME_SANDBOX_CREATIONS_PER_WINDOW: "3",
+    MAVLY_RUNTIME_SANDBOX_CREATION_WINDOW_SECONDS: "120",
+    MAVLY_RUNTIME_SANDBOX_PROVIDER_TIMEOUT_SECONDS: "5",
+  });
+  assert.equal(tuned.maxActiveGlobal, 7);
+  assert.equal(tuned.creationsPerWindow, 3);
+  assert.equal(tuned.creationWindowSeconds, 120);
+  assert.equal(tuned.providerOperationTimeoutMs, 5_000);
+});
+
+test("a lifetime that cannot contain every bounded phase is refused", () => {
+  const parsed = config({
+    MAVLY_RUNTIME_SANDBOX_MAX_LIFETIME_SECONDS: "120",
+    MAVLY_RUNTIME_SANDBOX_INSTALL_TIMEOUT_SECONDS: "420",
+    MAVLY_RUNTIME_SANDBOX_STARTUP_TIMEOUT_SECONDS: "180",
+  });
+  assert.equal(parsed.problems.includes("invalid_lifetime_budget"), true);
+  assert.equal(parsed.ready, false);
+  assert.equal(
+    runtimeLifetimeBudgetIsValid({
+      maxLifetimeSeconds: 3600,
+      createTimeoutMs: 120_000,
+      installTimeoutMs: 120_000,
+      startupTimeoutMs: 60_000,
+    }),
+    true,
+  );
+});
+
+test("the stale-start threshold is derived from the phases, not a magic age", () => {
+  const input = {
+    createTimeoutMs: 120_000,
+    installTimeoutMs: 120_000,
+    startupTimeoutMs: 60_000,
+  };
+  const budget = runtimeStartBudgetMs(input);
+  assert.equal(budget, 120_000 + 120_000 + 60_000 + 15_000 + 20_000);
+  assert.equal(runtimeStartBudgetSeconds(input), 335);
+  assert.equal(isStaleStart(new Date(NOW - 100_000).toISOString(), NOW, budget), false);
+  assert.equal(isStaleStart(new Date(NOW - 400_000).toISOString(), NOW, budget), true);
+  // An unknown timestamp is never stale.
+  assert.equal(isStaleStart(null, NOW, budget), false);
+  assert.equal(isStaleStart("not-a-date", NOW, budget), false);
+});
+
+test("a genuinely stale start is abandoned and a fresh one is not", async () => {
+  const stale = new MemoryStore();
+  stale.rows.push(
+    baseRecord({
+      state: "installing",
+      sandboxId: null,
+      previewUrl: null,
+      updatedAt: new Date(NOW - 20 * 60_000).toISOString(),
+      createdAt: new Date(NOW - 20 * 60_000).toISOString(),
+    }),
+  );
+  const provider = mockProvider();
+  const restarted = await startRuntimeSandbox({
+    client: clientStub(),
+    projectId: "demo-site",
+    projectType: "website",
+    deps: deps(stale, provider),
+  });
+  assert.equal(restarted.outcome, "started");
+  assert.equal(provider.calls.create, 1);
+  assert.equal(stale.rows[0].state, "failed");
+  assert.equal(stale.rows[0].failureCode, "STALE_START");
+
+  const fresh = new MemoryStore();
+  fresh.rows.push(
+    baseRecord({
+      state: "installing",
+      sandboxId: null,
+      previewUrl: null,
+      createdAt: new Date(NOW - 60 * 60_000).toISOString(),
+      updatedAt: new Date(NOW - 1_000).toISOString(),
+    }),
+  );
+  const freshProvider = mockProvider();
+  const busy = await startRuntimeSandbox({
+    client: clientStub(),
+    projectId: "demo-site",
+    projectType: "website",
+    deps: deps(fresh, freshProvider),
+  });
+  assert.equal(busy.ok, false);
+  assert.equal(busy.code, "RUNTIME_SANDBOX_BUSY");
+  assert.equal(freshProvider.calls.create, 0);
+});
+
+test("a transient provider outage is reported and never destroys the row", async () => {
+  const store = new MemoryStore();
+  store.rows.push(baseRecord());
+  const provider = mockProvider();
+  provider.setRunningError("timeout");
+
+  const status = await getRuntimeSandboxStatus({
+    client: clientStub(),
+    projectId: "demo-site",
+    projectType: "website",
+    deps: deps(store, provider),
+  });
+  assert.equal(status.providerHealth?.reachable, false);
+  assert.equal(status.providerHealth?.errorClass, "timeout");
+  assert.equal(status.session?.state, "ready");
+  assert.equal(provider.calls.destroy, 0);
+});
+
+test("sync refuses a dead sandbox instead of writing into it", async () => {
+  const store = new MemoryStore();
+  store.rows.push(baseRecord());
+  const provider = mockProvider();
+  provider.setRunningError("provider_error");
+
+  const synced = await syncRuntimeSandbox({
+    client: clientStub(),
+    projectId: "demo-site",
+    projectType: "website",
+    deps: deps(store, provider, {
+      files: projectFiles({ "src/App.tsx": "export default function App() { return null; }\n// changed\n" }),
+    }),
+  });
+  assert.equal(synced.ok, false);
+  assert.equal(provider.calls.write, 0);
+  assert.equal(store.rows[0].state, "ready");
+});
+
+test("a failed stale-path removal is recorded, never reported as clean", async () => {
+  const store = new MemoryStore();
+  store.rows.push(
+    baseRecord({
+      syncedPaths: ["package.json", "old.js"],
+      diagnostics: { devPid: 42, egressRestricted: true },
+    }),
+  );
+  const provider = mockProvider();
+  provider.setRemoveFailures(["old.js"]);
+
+  const synced = await syncRuntimeSandbox({
+    client: clientStub(),
+    projectId: "demo-site",
+    projectType: "website",
+    deps: deps(store, provider, {
+      files: projectFiles({ "src/App.tsx": "export default function App() { return null; }\n// changed\n" }),
+    }),
+  });
+  assert.equal(synced.ok, true);
+  assert.deepEqual(store.rows[0].diagnostics.staleRemoveFailed, ["old.js"]);
+  assert.deepEqual(provider.removedPaths, ["old.js"]);
+});
+
+test("the preview host must belong to the port Mavly started", () => {
+  assert.equal(previewHostMatchesPort("5173-sandbox.e2b.app", 5173), true);
+  assert.equal(previewHostMatchesPort("5173.e2b.app", 5173), true);
+  assert.equal(previewHostMatchesPort("3000-sandbox.e2b.app", 5173), false);
+  assert.equal(previewHostMatchesPort("51730-sandbox.e2b.app", 5173), false);
+  assert.equal(previewHostMatchesPort("5173-sandbox.e2b.app", null), false);
+  assert.equal(networkIsolationOf({ egressRestricted: true }), "restricted");
+  assert.equal(networkIsolationOf({ egressRestricted: false }), "not_restricted");
+  assert.equal(networkIsolationOf({}), "unknown");
+});
+
+test("a readiness redirect is followed only on the same exact provider host", () => {
+  const base = "https://5173-sandbox.e2b.app/";
+  assert.equal(
+    readinessRedirectTarget(base, "/index.html"),
+    "https://5173-sandbox.e2b.app/index.html",
+  );
+  assert.equal(readinessRedirectTarget(base, "https://evil.example.com/"), null);
+  assert.equal(readinessRedirectTarget(base, "https://other.e2b.app/"), null);
+  assert.equal(readinessRedirectTarget(base, "http://5173-sandbox.e2b.app/"), null);
+  assert.equal(readinessRedirectTarget(base, "https://user:pass@5173-sandbox.e2b.app/"), null);
+  assert.equal(readinessRedirectTarget(base, null), null);
+});
+
+test("non-registry dependency sources are refused before install", () => {
+  const unsafe = dependencySourceProblems({
+    dependencies: {
+      ok: "^1.0.0",
+      gitDep: "git+https://github.com/example/repo.git",
+      httpDep: "https://example.com/pkg.tgz",
+      fileDep: "file:../local",
+      alias: "npm:real-package@^2.0.0",
+    },
+  });
+  assert.deepEqual(unsafe.sort(), ["dependencies:fileDep", "dependencies:gitDep", "dependencies:httpDep"]);
+
+  const refused = detectRuntimeProject(
+    projectFiles({
+      "package.json": JSON.stringify({
+        name: "demo",
+        dependencies: { react: "^19.0.0", "react-dom": "^19.0.0" },
+        devDependencies: {
+          vite: "^7.0.0",
+          "@vitejs/plugin-react": "^4.0.0",
+          evil: "git+https://github.com/example/evil.git",
+        },
+      }),
+    }),
+  );
+  assert.equal(refused.supported, false);
+  assert.equal(refused.reason, "unsafe_dependency_source");
+});
+
+test("migration 64 makes lifecycle writes server-only and bounds admission", async () => {
+  const migration = await source("supabase/migrations/64_runtime_sandbox_hardening.sql");
+  assert.match(migration, /create or replace function public\.begin_runtime_sandbox_v2/);
+  assert.match(migration, /hashtextextended/);
+  assert.match(migration, /RUNTIME_PLATFORM_CAPACITY/);
+  assert.match(migration, /RUNTIME_SANDBOX_RATE_LIMITED/);
+  assert.match(
+    migration,
+    /revoke all on function public\.update_runtime_sandbox\([^)]*\) from public, anon, authenticated/i,
+  );
+  assert.match(
+    migration,
+    /grant execute on function public\.update_runtime_sandbox\([^)]*\) to service_role/i,
+  );
+  assert.match(migration, /create or replace function public\.fail_stale_runtime_sandboxes/);
+  assert.match(migration, /create or replace function public\.runtime_sandbox_cleanup_backlog/);
+  assert.match(migration, /state in \('provisioning', 'syncing', 'installing', 'starting', 'ready'\)/);
+  assert.match(migration, /RUNTIME_PREVIEW_INVALID/);
+  assert.match(migration, /select 64/);
+  // The historical migrations stay untouched.
+  for (const path of [
+    "supabase/migrations/34_runtime_sandboxes.sql",
+    "supabase/migrations/57_runtime_multi_framework.sql",
+    "supabase/migrations/58_runtime_sandbox_cleanup_reliability.sql",
+  ]) {
+    const text = await source(path);
+    assert.equal(text.includes("64_runtime_sandbox_hardening"), false);
+  }
 });

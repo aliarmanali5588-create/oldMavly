@@ -21,6 +21,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { emitRuntimeSandboxEvent } from "@/lib/observability/events";
+import { newTraceId } from "@/lib/observability/correlation";
 
 import {
   isProjectInRuntimeCohort,
@@ -35,7 +36,10 @@ import {
   devServerCommandFor,
   installCommand,
   isReadyStatus,
+  networkIsolationOf,
+  previewHostMatchesPort,
   previewUrlFromProvider,
+  readinessRedirectTarget,
   requiredSyncFilesFor,
   sanitizeTerminalOutput,
   type RuntimeCommand,
@@ -48,6 +52,7 @@ import {
   RUNTIME_PROJECT_DIR,
   type SyncSourceFile,
 } from "./paths";
+import { runtimeStartBudgetMs, runtimeStartBudgetSeconds, isStaleStart } from "./start-budget";
 
 /** Re-exported so callers keep one import; the implementation is pure. */
 export { sourceHashForFiles };
@@ -108,6 +113,8 @@ export type RuntimeFileLoader = (
 
 export interface ReadinessProbeResult {
   status: number;
+  /** Same-host provider redirects followed before the final answer. */
+  redirects?: number;
 }
 
 export type ReadinessProbe = (url: string) => Promise<ReadinessProbeResult | null>;
@@ -117,18 +124,35 @@ export interface RuntimeServiceDeps {
   store?: RuntimeSandboxStore;
   provider?: RuntimeSandboxProvider | null;
   cleanupClient?: SupabaseClient | null;
+  /**
+   * Server-role client for lifecycle writes only (migration 64). Never used for
+   * an owner read or for an owner start/stop RPC.
+   */
+  lifecycleClient?: SupabaseClient | null;
   ownerUserId?: string | null;
   loader?: RuntimeFileLoader;
   probe?: ReadinessProbe;
   now?: () => number;
   /** Test seam for the readiness poll interval. */
   pollIntervalMs?: number;
+  /** Server-generated correlation id carried by every event. */
+  traceId?: string | null;
+  /**
+   * The request's abort signal. A client disconnect stops Mavly from starting
+   * more provider work; it does NOT leave an orphan, because cleanup is durable.
+   */
+  signal?: AbortSignal | null;
+  /** Absolute epoch-ms deadline for this request's provider work. */
+  deadlineAt?: number | null;
 }
 
 export type RuntimeFailureCode =
   | "RUNTIME_SANDBOX_NOT_CONFIGURED"
   | "RUNTIME_SANDBOX_UNSUPPORTED"
   | "RUNTIME_SANDBOX_BUSY"
+  | "RUNTIME_SANDBOX_QUOTA"
+  | "RUNTIME_SANDBOX_RATE_LIMITED"
+  | "RUNTIME_PLATFORM_CAPACITY"
   | "RUNTIME_SANDBOX_FAILED"
   | "RUNTIME_CLEANUP_PENDING"
   | "MIGRATION_REQUIRED"
@@ -157,17 +181,41 @@ async function defaultFileLoader(
   };
 }
 
+/**
+ * ═══ READINESS PROBE (M6) ═══════════════════════════════════════════════════
+ *
+ * A provider may answer with a same-host redirect (e.g. `/` → `/index.html`).
+ * Blindly refusing every redirect turns a healthy app into a false failure, and
+ * blindly following one lets a provider redirect the probe off-host. Mavly
+ * follows at most three hops, revalidating each destination as an exact
+ * `https://<label>.e2b.app` host on the SAME hostname. Anything else ends the
+ * probe without a request to the new location.
+ */
+const MAX_READINESS_REDIRECTS = 3;
+
 async function defaultProbe(url: string): Promise<ReadinessProbeResult | null> {
+  let current = url;
+  let redirects = 0;
   try {
-    const response = await fetch(url, {
-      method: "GET",
-      // A redirect must not turn a validated provider host into an arbitrary URL.
-      redirect: "error",
-      cache: "no-store",
-      headers: { accept: "text/html,application/xhtml+xml" },
-      signal: AbortSignal.timeout(8_000),
-    });
-    return { status: response.status };
+    for (;;) {
+      const response = await fetch(current, {
+        method: "GET",
+        // Redirects are handled explicitly so each hop can be validated.
+        redirect: "manual",
+        cache: "no-store",
+        headers: { accept: "text/html,application/xhtml+xml" },
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (response.status >= 300 && response.status < 400) {
+        if (redirects >= MAX_READINESS_REDIRECTS) return { status: response.status, redirects };
+        const next = readinessRedirectTarget(current, response.headers.get("location"));
+        if (!next) return { status: response.status, redirects };
+        redirects += 1;
+        current = next;
+        continue;
+      }
+      return { status: response.status, redirects };
+    }
   } catch {
     return null;
   }
@@ -184,6 +232,7 @@ function toView(record: RuntimeSandboxRecord): RuntimeSandboxView {
     failureReason: record.failureReason,
     logs: record.logs,
     checks: runtimeChecksFor(record),
+    networkIsolation: networkIsolationOf(record.diagnostics),
     installMs: record.installMs,
     startupMs: record.startupMs,
     createdAt: record.createdAt,
@@ -225,7 +274,7 @@ function capabilityOf(input: {
   if (!isProjectInRuntimeCohort(input.projectId, input.config)) {
     return unavailable("project_not_enabled", "e2b");
   }
-  if (input.schemaVersion === null || input.schemaVersion < 58) {
+  if (input.schemaVersion === null || input.schemaVersion < 64) {
     return unavailable("migration_required", "e2b");
   }
   return {
@@ -249,6 +298,9 @@ interface ServiceContext {
   probe: ReadinessProbe;
   now: () => number;
   pollIntervalMs: number;
+  traceId: string;
+  signal: AbortSignal | null;
+  deadlineAt: number | null;
 }
 
 async function contextFor(
@@ -264,7 +316,9 @@ async function contextFor(
     client: input.client,
     projectId: input.projectId,
     config,
-    store: deps.store ?? createSupabaseRuntimeStore(input.client),
+    store:
+      deps.store ??
+      createSupabaseRuntimeStore(input.client, deps.lifecycleClient ?? input.client),
     provider,
     cleanupClient: deps.cleanupClient ?? null,
     ownerUserId: deps.ownerUserId ?? null,
@@ -272,7 +326,44 @@ async function contextFor(
     probe: deps.probe ?? defaultProbe,
     now: deps.now ?? (() => Date.now()),
     pollIntervalMs: deps.pollIntervalMs ?? 1_000,
+    traceId: deps.traceId ?? newTraceId(),
+    signal: deps.signal ?? null,
+    deadlineAt: deps.deadlineAt ?? null,
   };
+}
+
+/**
+ * Emit one runtime event with the request correlation id. Callers must not
+ * repeat `traceId`; this is the only place it is attached.
+ */
+function emit(
+  ctx: ServiceContext,
+  event: Parameters<typeof emitRuntimeSandboxEvent>[0],
+  fields: Omit<Parameters<typeof emitRuntimeSandboxEvent>[1], "traceId"> = {},
+): void {
+  emitRuntimeSandboxEvent(event, { ...fields, traceId: ctx.traceId });
+}
+
+/** True only when the caller's request was aborted (disconnect or deadline). */
+function interrupted(ctx: ServiceContext): boolean {
+  if (ctx.signal?.aborted) return true;
+  return ctx.deadlineAt !== null && ctx.now() >= ctx.deadlineAt;
+}
+
+/**
+ * Stop before the next provider mutation. An interrupted request is reported as
+ * a failure, but any provider sandbox it already created stays reachable through
+ * the durable cleanup outbox; the request path never punishes the user.
+ */
+function abortIfInterrupted(ctx: ServiceContext): boolean {
+  if (!interrupted(ctx)) return false;
+  emit(ctx, "sandbox.unavailable", {
+    projectId: ctx.projectId,
+    status: "interrupted",
+    reason: ctx.signal?.aborted ? "client_aborted" : "deadline",
+    interrupted: true,
+  });
+  return true;
 }
 
 function failure(
@@ -331,7 +422,7 @@ async function persistFailure(
     }
   }
 
-  emitRuntimeSandboxEvent("sandbox.start_failed", {
+  emit(ctx, "sandbox.start_failed", {
     projectId: ctx.projectId,
     runtimeSandboxId: record.id,
     status: "failed",
@@ -388,7 +479,7 @@ async function runCommand(
     };
   }
   const logs = sanitizeTerminalOutput(`${result.value.stdout}\n${result.value.stderr}`);
-  emitRuntimeSandboxEvent(
+  emit(ctx,
     result.value.exitCode === 0 ? "sandbox.install.completed" : "sandbox.command.failed",
     {
       projectId: ctx.projectId,
@@ -417,6 +508,41 @@ async function refreshStoredLogs(
     if (isRuntimeProviderOk(read) && read.value) text = `${text}\n${read.value}`;
   }
   return sanitizeTerminalOutput(text);
+}
+
+/**
+ * ═══ STALE-PATH REMOVAL (M7) ════════════════════════════════════════════════
+ *
+ * The provider's `removeFiles` used to swallow every failure, so a stale file
+ * could remain in the sandbox while Mavly recorded a successful sync. Failures
+ * are now named. A failure on a REQUIRED path is a sync failure (a previous
+ * version of that file is still there and the dev server would serve it); any
+ * other failure is recorded as bounded diagnostics and does not invent success.
+ */
+async function removeStalePaths(
+  ctx: ServiceContext,
+  record: RuntimeSandboxRecord,
+  removed: readonly string[],
+  required: readonly string[],
+): Promise<{ failed: string[]; requiredFailed: string[] }> {
+  if (removed.length === 0 || !record.sandboxId || !ctx.provider) {
+    return { failed: [], requiredFailed: [] };
+  }
+  const result = await ctx.provider.removeFiles(
+    record.sandboxId,
+    RUNTIME_PROJECT_DIR,
+    removed,
+  );
+  if (isRuntimeProviderOk(result)) {
+    const failed = (result.value.failed ?? []).slice(0, 40);
+    return {
+      failed,
+      requiredFailed: failed.filter((path) => required.includes(path)),
+    };
+  }
+  // An unsupported provider operation is reported for every path rather than
+  // pretending the stale files are gone.
+  return { failed: removed.slice(0, 40), requiredFailed: [] };
 }
 
 /**
@@ -490,6 +616,7 @@ export async function getRuntimeSandboxStatus(input: {
     if (!isRuntimeStoreFailure(latest)) record = latest.data;
   }
 
+  let providerHealth: RuntimeSandboxStatus["providerHealth"] = null;
   if (record && isActiveRuntimeState(record.state)) {
     const expired = record.expiresAt ? Date.parse(record.expiresAt) <= ctx.now() : false;
     if (expired) {
@@ -516,7 +643,7 @@ export async function getRuntimeSandboxStatus(input: {
           console.warn("[runtime-sandbox] expired sandbox cleanup enqueue failed");
         }
       }
-      emitRuntimeSandboxEvent("sandbox.expired", {
+      emit(ctx, "sandbox.expired", {
         projectId: ctx.projectId,
         runtimeSandboxId: record.id,
         status: "expired",
@@ -527,10 +654,29 @@ export async function getRuntimeSandboxStatus(input: {
       /**
        * A provider `not_found` is expired, not "unknown". Otherwise the
        * workspace would keep offering a ready preview whose sandbox is gone.
+       * Any OTHER provider error (timeout, rate limit, 5xx, network) is a
+       * transient outage: the row is preserved and reported as unhealthy, never
+       * destroyed by a read.
        */
       const gone = isRuntimeProviderOk(running)
         ? running.value === false
         : running.error.code === "not_found";
+      if (isRuntimeProviderOk(running)) {
+        providerHealth = { reachable: true, errorClass: null };
+      } else {
+        providerHealth = {
+          reachable: false,
+          errorClass: running.error.code,
+        };
+        if (!gone) {
+          emit(ctx, "sandbox.provider_unreachable", {
+            projectId: ctx.projectId,
+            runtimeSandboxId: record.id,
+            status: "unknown",
+            errorClass: running.error.code,
+          });
+        }
+      }
       if (gone) {
         const finalized = await ctx.store.update({
           id: record.id,
@@ -539,7 +685,15 @@ export async function getRuntimeSandboxStatus(input: {
           failureReason: "The provider sandbox is no longer running.",
         });
         if (!isRuntimeStoreFailure(finalized)) record = finalized.data;
-        emitRuntimeSandboxEvent("sandbox.expired", {
+        if (record.sandboxId) {
+          const queued = await (ctx.store.enqueueCleanup
+            ? ctx.store.enqueueCleanup(record.id)
+            : enqueueRuntimeSandboxCleanup(ctx.client, record.id));
+          if (isRuntimeStoreFailure(queued)) {
+            console.warn("[runtime-sandbox] provider-expired cleanup enqueue failed");
+          }
+        }
+        emit(ctx, "sandbox.expired", {
           projectId: ctx.projectId,
           runtimeSandboxId: record.id,
           status: "expired",
@@ -561,6 +715,7 @@ export async function getRuntimeSandboxStatus(input: {
     },
     session: record ? toView(record) : null,
     pending: !!record && isActiveRuntimeState(record.state) && record.state !== "ready",
+    providerHealth,
   };
 }
 
@@ -664,9 +819,73 @@ export async function startRuntimeSandbox(input: {
         },
       };
     }
-    const ageMs = Date.parse(activeRecord.createdAt) || 0;
-    const staleStart = ctx.now() - ageMs > 3 * 60_000;
-    if (!staleStart) {
+    /**
+     * ═══ STALE-START DETECTION (H2) ═════════════════════════════════════════
+     *
+     * The threshold is DERIVED from the configured create + install + startup
+     * budgets plus provider latency and a safety margin — never a hard-coded
+     * three minutes, which could abandon a healthy slow install. Progress is
+     * measured from `updatedAt` (the durable heartbeat each stage writes), and a
+     * second read must confirm the row did not move before it is abandoned.
+     *
+     * A `stopping` row is never a stale start: the cleanup outbox owns its final
+     * state, and abandon-on-top would race the provider deletion.
+     */
+    if (activeRecord.state === "stopping") {
+      return failure(
+        "RUNTIME_CLEANUP_PENDING",
+        "The previous live sandbox is still being terminated. Start it again once cleanup is confirmed.",
+        { ...status, pending: true },
+        "busy",
+      );
+    }
+    const budgetMs = runtimeStartBudgetMs({
+      createTimeoutMs: ctx.config.createTimeoutMs,
+      installTimeoutMs: ctx.config.installTimeoutMs,
+      startupTimeoutMs: ctx.config.startupTimeoutMs,
+    });
+    const maybeStale = isStaleStart(
+      activeRecord.updatedAt || activeRecord.createdAt,
+      ctx.now(),
+      budgetMs,
+    );
+    if (maybeStale) {
+      // Re-read: another request may have recorded progress between our read
+      // and this decision. Only a row that is STILL stale is abandoned.
+      const reread = await ctx.store.latest(input.projectId);
+      const current = reread.ok === true ? reread.data : null;
+      if (
+        !current ||
+        current.id !== activeRecord.id ||
+        !isStaleStart(current.updatedAt || current.createdAt, ctx.now(), budgetMs)
+      ) {
+        return failure(
+          "RUNTIME_SANDBOX_BUSY",
+          "A live sandbox is already being prepared for this project.",
+          { ...status, pending: true },
+          "busy",
+        );
+      }
+      emit(ctx, "sandbox.stale_recovered", {
+        projectId: ctx.projectId,
+        runtimeSandboxId: current.id,
+        status: "failed",
+        reason: "stale_start",
+        staleSeconds: Math.max(
+          0,
+          Math.round(
+            (ctx.now() - (Date.parse(current.updatedAt || current.createdAt) || ctx.now())) / 1000,
+          ),
+        ),
+      });
+      await persistFailure(
+        ctx,
+        current,
+        "STALE_START",
+        "The previous sandbox start did not record progress and was abandoned.",
+        "",
+      );
+    } else {
       return failure(
         "RUNTIME_SANDBOX_BUSY",
         "A live sandbox is already being prepared for this project.",
@@ -674,13 +893,13 @@ export async function startRuntimeSandbox(input: {
         "busy",
       );
     }
-    // A stuck start is abandoned explicitly, never silently duplicated.
-    await persistFailure(
-      ctx,
-      activeRecord,
-      "STALE_START",
-      "The previous sandbox start did not complete and was abandoned.",
-      "",
+  }
+
+  if (abortIfInterrupted(ctx)) {
+    return failure(
+      "RUNTIME_SANDBOX_FAILED",
+      "The request ended before the live preview could be started.",
+      { ...status, pending: false },
     );
   }
 
@@ -692,17 +911,28 @@ export async function startRuntimeSandbox(input: {
     sourceHash,
     maxLifetimeSeconds: ctx.config.maxLifetimeSeconds,
     maxActivePerUser: ctx.config.maxActivePerUser,
+    maxActiveGlobal: ctx.config.maxActiveGlobal,
+    creationsPerWindow: ctx.config.creationsPerWindow,
+    creationWindowSeconds: ctx.config.creationWindowSeconds,
   });
   if (begun.ok === false) {
     const code: RuntimeFailureCode =
       begun.code === "MIGRATION_REQUIRED"
         ? "MIGRATION_REQUIRED"
-        : begun.code === "RUNTIME_SANDBOX_BUSY"
-          ? "RUNTIME_SANDBOX_BUSY"
+        : begun.code === "RUNTIME_SANDBOX_QUOTA" ||
+            begun.code === "RUNTIME_SANDBOX_RATE_LIMITED" ||
+            begun.code === "RUNTIME_PLATFORM_CAPACITY"
+          ? begun.code
           : begun.code === "FORBIDDEN"
             ? "FORBIDDEN"
             : "RUNTIME_SANDBOX_FAILED";
-    return failure(code, begun.error, status, code === "RUNTIME_SANDBOX_BUSY" ? "busy" : "failed");
+    const outcome: RuntimeStartOutcome["outcome"] =
+      code === "RUNTIME_SANDBOX_QUOTA" ||
+      code === "RUNTIME_SANDBOX_RATE_LIMITED" ||
+      code === "RUNTIME_PLATFORM_CAPACITY"
+        ? "busy"
+        : "failed";
+    return failure(code, begun.error, status, outcome);
   }
   if (!begun.data.created) {
     const current = begun.data.record;
@@ -724,16 +954,31 @@ export async function startRuntimeSandbox(input: {
   }
 
   let record = begun.data.record;
-  emitRuntimeSandboxEvent("sandbox.created", {
+  emit(ctx, "sandbox.created", {
     projectId: ctx.projectId,
     runtimeSandboxId: record.id,
     status: "created",
     provider: "e2b",
   });
 
+  if (abortIfInterrupted(ctx)) {
+    await persistFailure(
+      ctx,
+      record,
+      "REQUEST_ABORTED",
+      "The request ended before the provider sandbox was created.",
+      "",
+    );
+    return failure(
+      "RUNTIME_SANDBOX_FAILED",
+      "The request ended before the provider sandbox was created.",
+      { ...status, pending: false },
+    );
+  }
+
   const created = await ctx.provider.create({
     template: ctx.config.template,
-    timeoutMs: ctx.config.maxLifetimeSeconds * 1000,
+    timeoutMs: ctx.config.createTimeoutMs,
     metadata: { mavly: "runtime-preview", purpose: "preview" },
   });
   if (!isRuntimeProviderOk(created)) {
@@ -808,10 +1053,8 @@ export async function startRuntimeSandbox(input: {
     maxFileBytes: ctx.config.maxFileBytes,
     maxTotalBytes: ctx.config.maxTotalBytes,
   }, record.syncedPaths);
-  const missing = syncMissingRequiredFiles(
-    plan,
-    requiredSyncFilesFor(support.framework ?? "react_vite"),
-  );
+  const requiredFiles = requiredSyncFilesFor(support.framework ?? "react_vite");
+  const missing = syncMissingRequiredFiles(plan, requiredFiles);
   if (missing.length > 0) {
     const failed = await persistFailure(
       ctx,
@@ -848,8 +1091,21 @@ export async function startRuntimeSandbox(input: {
       );
     }
   }
-  if (plan.removed.length > 0) {
-    await ctx.provider.removeFiles(record.sandboxId as string, RUNTIME_PROJECT_DIR, plan.removed);
+  const removal = await removeStalePaths(ctx, record, plan.removed, requiredFiles);
+  if (removal.requiredFailed.length > 0) {
+    const failed = await persistFailure(
+      ctx,
+      record,
+      "SYNC_REMOVE_FAILED",
+      `Stale required files could not be removed: ${removal.requiredFailed.join(", ")}.`,
+      "",
+      { staleRemoveFailed: removal.requiredFailed },
+    );
+    return failure(
+      "RUNTIME_SANDBOX_FAILED",
+      "The runtime could not replace a required project file.",
+      { ...status, session: runtimeSessionView(failed), pending: false },
+    );
   }
 
   const syncLogs = sanitizeTerminalOutput(
@@ -868,6 +1124,7 @@ export async function startRuntimeSandbox(input: {
       scriptWarnings: support.scriptWarnings,
       skippedFiles: plan.skipped.slice(0, 40),
       fileHashes: plan.fileHashes,
+      staleRemoveFailed: removal.failed,
       egressRestricted: false,
     },
   });
@@ -875,7 +1132,7 @@ export async function startRuntimeSandbox(input: {
     return failure("RUNTIME_SANDBOX_FAILED", synced.error, status);
   }
   record = synced.data;
-  emitRuntimeSandboxEvent("sandbox.sync.completed", {
+  emit(ctx, "sandbox.sync.completed", {
     projectId: ctx.projectId,
     runtimeSandboxId: record.id,
     status: "synced",
@@ -925,6 +1182,12 @@ export async function startRuntimeSandbox(input: {
    */
   const egress = await ctx.provider.denyEgress(record.sandboxId as string);
   const egressRestricted = isRuntimeProviderOk(egress);
+  emit(ctx, "sandbox.egress", {
+    projectId: ctx.projectId,
+    runtimeSandboxId: record.id,
+    status: egressRestricted ? "restricted" : "not_restricted",
+    reason: egressRestricted ? null : egress.error.code,
+  });
 
   const starting = await transition(ctx, record, "starting");
   if (!starting) return failure("RUNTIME_SANDBOX_FAILED", "The lifecycle was rejected.", status);
@@ -956,7 +1219,7 @@ export async function startRuntimeSandbox(input: {
   }
 
   const devPid = started.value.pid;
-  emitRuntimeSandboxEvent("sandbox.server.started", {
+  emit(ctx, "sandbox.server.started", {
     projectId: ctx.projectId,
     runtimeSandboxId: record.id,
     status: "started",
@@ -967,7 +1230,12 @@ export async function startRuntimeSandbox(input: {
   const previewUrl = isRuntimeProviderOk(host)
     ? previewUrlFromProvider(host.value)
     : null;
-  if (!previewUrl) {
+  /**
+   * The host must also belong to the port Mavly started. A provider host for a
+   * different port is refused, so a validated-but-wrong host cannot be embedded.
+   */
+  const previewHost = previewUrl ? new URL(previewUrl).hostname : null;
+  if (!previewUrl || !previewHostMatchesPort(previewHost, ctx.config.port)) {
     const failed = await persistFailure(
       ctx,
       record,
@@ -988,8 +1256,39 @@ export async function startRuntimeSandbox(input: {
   let ready = false;
   let lastStatus: number | null = null;
   let exitObserved = false;
+  let redirects = 0;
+  let lastHeartbeat = ctx.now();
 
   while (ctx.now() - startupStarted < ctx.config.startupTimeoutMs) {
+    // A disconnected request must not keep polling forever. Existing provider
+    // state remains reachable through the durable cleanup path.
+    if (interrupted(ctx)) {
+      const failed = await persistFailure(
+        ctx,
+        record,
+        "REQUEST_ABORTED",
+        "The request ended before the dev server became ready.",
+        install.logs,
+        { installMs, devPid, egressRestricted, healthHttpStatus: lastStatus },
+      );
+      return failure(
+        "RUNTIME_SANDBOX_FAILED",
+        "The request ended before the dev server became ready.",
+        { ...status, session: runtimeSessionView(failed), pending: false },
+      );
+    }
+    /**
+     * Durably record progress on a long-but-healthy start. The stale check reads
+     * `updated_at`, so this heartbeat is what makes "another request may abandon
+     * this start" correct instead of a guess about a fixed age.
+     */
+    if (ctx.now() - lastHeartbeat >= 15_000) {
+      const heartbeat = await ctx.store.update({ id: record.id, extendSeconds: 0 });
+      if (isRuntimeStoreFailure(heartbeat)) {
+        console.warn("[runtime-sandbox] startup heartbeat failed");
+      }
+      lastHeartbeat = ctx.now();
+    }
     // A process that exited immediately is a failure, not a slow start.
     const processes = await ctx.provider.listProcesses(record.sandboxId as string);
     if (isRuntimeProviderOk(processes)) {
@@ -1002,6 +1301,7 @@ export async function startRuntimeSandbox(input: {
     const probed = await ctx.probe(previewUrl);
     if (probed) {
       lastStatus = probed.status;
+      redirects = probed.redirects ?? 0;
       if (isReadyStatus(probed.status)) {
         ready = true;
         break;
@@ -1023,7 +1323,7 @@ export async function startRuntimeSandbox(input: {
           ? `The development server answered HTTP ${lastStatus} instead of a ready page.`
           : "The development server did not become ready within its limit.",
       logs,
-      { installMs, devPid, egressRestricted, healthHttpStatus: lastStatus },
+      { installMs, devPid, egressRestricted, healthHttpStatus: lastStatus, redirects },
     );
     return failure(
       "RUNTIME_SANDBOX_FAILED",
@@ -1053,6 +1353,7 @@ export async function startRuntimeSandbox(input: {
       startupMs,
       egressRestricted,
       healthHttpStatus: lastStatus,
+      redirects,
       readyAt: new Date(ctx.now()).toISOString(),
       scriptWarnings: support.scriptWarnings,
     },
@@ -1061,7 +1362,7 @@ export async function startRuntimeSandbox(input: {
     return failure("RUNTIME_SANDBOX_FAILED", finished.error, status);
   }
 
-  emitRuntimeSandboxEvent("sandbox.ready", {
+  emit(ctx, "sandbox.ready", {
     projectId: ctx.projectId,
     runtimeSandboxId: record.id,
     status: "ready",
@@ -1151,6 +1452,62 @@ export async function syncRuntimeSandbox(input: {
     );
   }
 
+  /**
+   * ═══ SYNC MUST PROVE THE PROVIDER SANDBOX EXISTS (M3) ═════════════════════
+   *
+   * Writing files into a dead sandbox used to "succeed" and then update the
+   * durable source hash, so the workspace believed the preview matched the code.
+   * A missing sandbox is reconciled to `expired`; a transient provider outage
+   * refuses the sync without destroying anything.
+   */
+  const running = await ctx.provider.isRunning(record.sandboxId);
+  if (!isRuntimeProviderOk(running)) {
+    if (running.error.code === "not_found") {
+      const finalized = await ctx.store.update({
+        id: record.id,
+        state: "expired",
+        failureCode: "PROVIDER_EXPIRED",
+        failureReason: "The provider sandbox is no longer running.",
+      });
+      const expired = finalized.ok === true ? finalized.data : record;
+      const queued = await (ctx.store.enqueueCleanup
+        ? ctx.store.enqueueCleanup(record.id)
+        : enqueueRuntimeSandboxCleanup(ctx.client, record.id));
+      if (isRuntimeStoreFailure(queued)) {
+        console.warn("[runtime-sandbox] provider-expired sync cleanup enqueue failed");
+      }
+      emit(ctx, "sandbox.expired", {
+        projectId: ctx.projectId,
+        runtimeSandboxId: record.id,
+        status: "expired",
+        reason: "provider",
+      });
+      return failure(
+        "RUNTIME_SANDBOX_FAILED",
+        "The provider sandbox is no longer running. Start the live preview again.",
+        { ...status, session: toView(expired), pending: false },
+      );
+    }
+    emit(ctx, "sandbox.provider_unreachable", {
+      projectId: ctx.projectId,
+      runtimeSandboxId: record.id,
+      status: "unknown",
+      errorClass: running.error.code,
+    });
+    return failure(
+      "RUNTIME_SANDBOX_FAILED",
+      "The provider could not be reached to verify the running sandbox. Nothing was changed; try again.",
+      status,
+    );
+  }
+  if (running.value === false) {
+    return failure(
+      "RUNTIME_SANDBOX_FAILED",
+      "The provider reports the sandbox is no longer running. Start the live preview again.",
+      status,
+    );
+  }
+
   const files = await ctx.loadFiles(ctx.client, input.projectId);
   if (files.ok === false) {
     return failure("RUNTIME_SANDBOX_FAILED", files.error, status);
@@ -1192,7 +1549,8 @@ export async function syncRuntimeSandbox(input: {
     record.syncedPaths,
     fileHashesFromDiagnostics(record.diagnostics),
   );
-  const missing = syncMissingRequiredFiles(plan, requiredSyncFilesFor(support.framework));
+  const requiredFiles = requiredSyncFilesFor(support.framework);
+  const missing = syncMissingRequiredFiles(plan, requiredFiles);
   if (missing.length > 0) {
     return failure(
       "RUNTIME_SANDBOX_FAILED",
@@ -1215,8 +1573,13 @@ export async function syncRuntimeSandbox(input: {
       );
     }
   }
-  if (plan.removed.length > 0) {
-    await ctx.provider.removeFiles(record.sandboxId, RUNTIME_PROJECT_DIR, plan.removed);
+  const removal = await removeStalePaths(ctx, record, plan.removed, requiredFiles);
+  if (removal.requiredFailed.length > 0) {
+    return failure(
+      "RUNTIME_SANDBOX_FAILED",
+      `A stale required file could not be removed: ${removal.requiredFailed.join(", ")}.`,
+      status,
+    );
   }
 
   const logs = appendTerminalOutput(
@@ -1233,6 +1596,7 @@ export async function syncRuntimeSandbox(input: {
       lastSyncAt: new Date(ctx.now()).toISOString(),
       lastSyncFileCount: plan.files.length,
       lastSyncRemoved: plan.removed.slice(0, 40),
+      staleRemoveFailed: removal.failed,
       skippedFiles: plan.skipped.slice(0, 40),
       fileHashes: plan.fileHashes,
     },
@@ -1246,7 +1610,7 @@ export async function syncRuntimeSandbox(input: {
     );
   }
 
-  emitRuntimeSandboxEvent("sandbox.sync.completed", {
+  emit(ctx, "sandbox.sync.completed", {
     projectId: ctx.projectId,
     runtimeSandboxId: record.id,
     status: "synced",
@@ -1382,7 +1746,7 @@ export async function stopRuntimeSandbox(input: {
 
   const destroyed = await provider.destroy(current.sandboxId);
   if (!isRuntimeProviderOk(destroyed)) {
-    emitRuntimeSandboxEvent("sandbox.cleanup.pending", {
+    emit(ctx, "sandbox.cleanup.pending", {
       projectId: ctx.projectId,
       runtimeSandboxId: current.id,
       status: "pending",
@@ -1462,7 +1826,7 @@ export async function stopRuntimeSandbox(input: {
     stoppedAt: current.state === "stopping" ? new Date(ctx.now()).toISOString() : current.stoppedAt,
   };
 
-  emitRuntimeSandboxEvent("sandbox.stopped", {
+  emit(ctx, "sandbox.stopped", {
     projectId: ctx.projectId,
     runtimeSandboxId: current.id,
     status: "stopped",
@@ -1592,105 +1956,209 @@ export async function runRuntimeBuildCheck(input: {
 }
 
 /**
- * Bounded service-role sweep used by the durable worker. It marks expired rows
- * and destroys their provider sandboxes. A failure on one sandbox never stops
- * the sweep and never affects generation.
+ * ═══ BOUNDED SERVICE-ROLE SWEEP (M10/M11/L6) ════════════════════════════════
+ *
+ * One worker tick, bounded by `sweepBudgetMs`:
+ *   1. expire rows past their durable lifetime;
+ *   2. fail starts that stopped recording progress, using the SAME derived
+ *      threshold as the request path;
+ *   3. drain the cleanup outbox until the wall-clock budget is spent;
+ *   4. emit a backlog snapshot so an operator can see a queue that is not
+ *      draining.
+ *
+ * ⚠️ The budget is checked BEFORE each provider call. A slow provider can never
+ * make one tick consume the generation tick's own budget. Anything left remains
+ * durably queued for the next tick — nothing is forgotten or marked successful.
+ *
+ * ⚠️ `stopping` rows are NOT expired by the lifetime sweep. Only confirmed
+ * provider cleanup finalizes them, so a stop cannot be bypassed into `expired`.
  */
+export interface RuntimeSweepSummary {
+  expired: number;
+  stale: number;
+  attempted: number;
+  destroyed: number;
+  pending: number;
+  budgetExhausted: boolean;
+  backlog: { pending: number; processing: number; oldestSeconds: number; failedAttempts: number } | null;
+  error: string | null;
+}
+
 export async function sweepExpiredRuntimeSandboxes(input: {
   client: SupabaseClient;
   deps?: RuntimeServiceDeps;
   limit?: number;
-}): Promise<{ expired: number; attempted: number; destroyed: number; pending: number; error: string | null }> {
+}): Promise<RuntimeSweepSummary> {
   const config = input.deps?.config ?? runtimeSandboxConfig();
+  const traceId = input.deps?.traceId ?? newTraceId();
+  const now = input.deps?.now ?? (() => Date.now());
+  const startedAt = now();
+  const budgetMs = Math.max(1_000, config.sweepBudgetMs);
+  const store = input.deps?.store ?? createSupabaseRuntimeStore(input.client);
   const provider =
     input.deps?.provider !== undefined
       ? input.deps.provider
       : await createRuntimeSandboxCleanupProvider(config);
 
-  const { expireRuntimeSandboxes } = await import("./store");
-  const expired = await expireRuntimeSandboxes(input.client, input.limit ?? 10);
-  if (expired.ok === false) {
-    return { expired: 0, attempted: 0, destroyed: 0, pending: 0, error: expired.error };
-  }
-  for (const row of expired.data) {
-    emitRuntimeSandboxEvent("sandbox.expired", {
-      projectId: row.projectId,
-      runtimeSandboxId: row.id,
-      status: "expired",
-      reason: "sweep",
-    });
-  }
-  if (!provider) {
-    return {
-      expired: expired.data.length,
-      attempted: 0,
-      destroyed: 0,
-      pending: 0,
-      error: "E2B cleanup credentials are unavailable.",
-    };
-  }
-
-  const claimed = await claimRuntimeSandboxCleanupJobs(input.client, input.limit ?? 5);
-  if (isRuntimeStoreFailure(claimed)) {
-    return {
-      expired: expired.data.length,
-      attempted: 0,
-      destroyed: 0,
-      pending: 0,
-      error: claimed.error,
-    };
-  }
-
-  let destroyed = 0;
-  let pending = 0;
-  let error: string | null = null;
-  for (const job of claimed.data) {
-    const result = await provider.destroy(job.sandboxId);
-    if (isRuntimeProviderOk(result)) {
-      const completed = await completeRuntimeSandboxCleanupJob(input.client, {
-        id: job.id,
-        claimToken: job.claimToken,
-      });
-      if (completed.ok === true && completed.data) {
-        destroyed += 1;
-        emitRuntimeSandboxEvent("sandbox.cleanup.completed", {
-          projectId: job.projectId,
-          runtimeSandboxId: job.runtimeSandboxId ?? undefined,
-          status: "completed",
-        });
-      } else {
-        pending += 1;
-        error ??= "A confirmed sandbox cleanup could not be finalized.";
-        console.warn("[runtime-sandbox] cleanup completion could not be recorded");
-      }
-      continue;
-    }
-
-    pending += 1;
-    const retried = await retryRuntimeSandboxCleanupJob(
-      input.client,
-      job.id,
-      job.claimToken,
-      result.error.code,
-    );
-    if (isRuntimeStoreFailure(retried) || !retried.data) {
-      error ??= "A failed sandbox cleanup could not be scheduled for retry.";
-      console.warn("[runtime-sandbox] cleanup retry scheduling failed");
-    }
-    emitRuntimeSandboxEvent("sandbox.cleanup.pending", {
-      projectId: job.projectId,
-      runtimeSandboxId: job.runtimeSandboxId ?? undefined,
-      status: "pending",
-      errorClass: result.error.code,
-    });
-  }
-  return {
-    expired: expired.data.length,
-    attempted: claimed.data.length,
-    destroyed,
-    pending,
-    error,
+  const summary: RuntimeSweepSummary = {
+    expired: 0,
+    stale: 0,
+    attempted: 0,
+    destroyed: 0,
+    pending: 0,
+    budgetExhausted: false,
+    backlog: null,
+    error: null,
   };
+
+  const limit = Math.max(1, input.limit ?? 10);
+
+  // 1. Lifetime expiry.
+  const expired = store.expire
+    ? await store.expire(limit)
+    : { ok: false as const, error: "The runtime store does not support expiry.", code: "UNKNOWN" };
+  if (expired.ok === false) {
+    summary.error = expired.error;
+  } else {
+    summary.expired = expired.data.length;
+    for (const row of expired.data) {
+      emitRuntimeSandboxEvent("sandbox.expired", {
+        traceId,
+        projectId: row.projectId,
+        runtimeSandboxId: row.id,
+        status: "expired",
+        reason: "sweep",
+      });
+    }
+  }
+
+  // 2. Stale starts that stopped recording progress.
+  const staleSeconds = runtimeStartBudgetSeconds({
+    createTimeoutMs: config.createTimeoutMs,
+    installTimeoutMs: config.installTimeoutMs,
+    startupTimeoutMs: config.startupTimeoutMs,
+  });
+  if (store.failStale) {
+    const stale = await store.failStale(staleSeconds, limit);
+    if (isRuntimeStoreFailure(stale)) {
+      summary.error ??= stale.error;
+    } else {
+      summary.stale = stale.data.length;
+      for (const row of stale.data) {
+        emitRuntimeSandboxEvent("sandbox.stale_recovered", {
+          traceId,
+          projectId: row.projectId,
+          runtimeSandboxId: row.id,
+          status: "failed",
+          reason: "stale_start",
+          staleSeconds: row.staleSeconds,
+        });
+      }
+    }
+  }
+
+  if (!provider) {
+    summary.error ??= "E2B cleanup credentials are unavailable.";
+    return summary;
+  }
+
+  // 3. Drain the cleanup outbox inside the wall-clock budget.
+  let claimFailed = false;
+  while (now() - startedAt < budgetMs) {
+    const claimed = await claimRuntimeSandboxCleanupJobs(
+      input.client,
+      Math.min(limit, 5),
+    );
+    if (isRuntimeStoreFailure(claimed)) {
+      summary.error ??= claimed.error;
+      claimFailed = true;
+      break;
+    }
+    if (claimed.data.length === 0) break;
+
+    for (const job of claimed.data) {
+      if (now() - startedAt >= budgetMs) {
+        summary.budgetExhausted = true;
+        // A claimed lease that we do not touch returns after its lease expires;
+        // it is never lost. Stop rather than exceed the tick budget.
+        break;
+      }
+      summary.attempted += 1;
+      const result = await provider.destroy(job.sandboxId);
+      if (isRuntimeProviderOk(result)) {
+        const completed = await completeRuntimeSandboxCleanupJob(input.client, {
+          id: job.id,
+          claimToken: job.claimToken,
+        });
+        if (completed.ok === true && completed.data) {
+          summary.destroyed += 1;
+          emitRuntimeSandboxEvent("sandbox.cleanup.completed", {
+            traceId,
+            projectId: job.projectId,
+            runtimeSandboxId: job.runtimeSandboxId ?? undefined,
+            status: "completed",
+          });
+        } else {
+          summary.pending += 1;
+          summary.error ??= "A confirmed sandbox cleanup could not be finalized.";
+          console.warn("[runtime-sandbox] cleanup completion could not be recorded");
+        }
+        continue;
+      }
+
+      summary.pending += 1;
+      const retried = await retryRuntimeSandboxCleanupJob(
+        input.client,
+        job.id,
+        job.claimToken,
+        result.error.code,
+      );
+      if (isRuntimeStoreFailure(retried) || !retried.data) {
+        summary.error ??= "A failed sandbox cleanup could not be scheduled for retry.";
+        console.warn("[runtime-sandbox] cleanup retry scheduling failed");
+      }
+      emitRuntimeSandboxEvent("sandbox.cleanup.pending", {
+        traceId,
+        projectId: job.projectId,
+        runtimeSandboxId: job.runtimeSandboxId ?? undefined,
+        status: "pending",
+        errorClass: result.error.code,
+      });
+    }
+    if (summary.budgetExhausted) break;
+  }
+  if (!summary.budgetExhausted && now() - startedAt >= budgetMs) {
+    summary.budgetExhausted = true;
+  }
+  if (claimFailed) {
+    // The backlog read below still runs; a failed claim is surfaced separately.
+  }
+
+  // 4. Backlog snapshot. Thresholds are operator-facing, not a kill switch.
+  if (store.cleanupBacklog) {
+    const backlog = await store.cleanupBacklog();
+    if (isRuntimeStoreFailure(backlog)) {
+      summary.error ??= backlog.error;
+    } else {
+      summary.backlog = backlog.data;
+      const thresholdExceeded =
+        backlog.data.pending >= 20 ||
+        backlog.data.processing >= 20 ||
+        backlog.data.oldestSeconds >= 300 ||
+        backlog.data.failedAttempts >= 5;
+      emitRuntimeSandboxEvent("sandbox.cleanup.backlog", {
+        traceId,
+        status: thresholdExceeded ? "backlog" : "ok",
+        cleanupPending: backlog.data.pending,
+        cleanupProcessing: backlog.data.processing,
+        cleanupOldestSeconds: backlog.data.oldestSeconds,
+        cleanupFailedAttempts: backlog.data.failedAttempts,
+        cleanupThresholdExceeded: thresholdExceeded,
+      });
+    }
+  }
+
+  return summary;
 }
 
 /** Read one project's stored runtime record for orchestration evidence. */

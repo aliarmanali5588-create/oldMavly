@@ -20,6 +20,7 @@ export async function createRuntimeSandboxProvider(
   return createE2bRuntimeProvider({
     apiKey: config.apiKey,
     template: config.template,
+    operationTimeoutMs: config.providerOperationTimeoutMs,
   });
 }
 
@@ -36,5 +37,6 @@ export async function createRuntimeSandboxCleanupProvider(
   return createE2bRuntimeProvider({
     apiKey: config.apiKey,
     template: config.template,
+    operationTimeoutMs: config.providerOperationTimeoutMs,
   });
 }

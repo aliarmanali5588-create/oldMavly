@@ -9,8 +9,14 @@ to production hosting.
 ## 1. Prerequisites
 
 - Migrations `34_runtime_sandboxes.sql`,
-  `57_runtime_multi_framework.sql` and
-  `58_runtime_sandbox_cleanup_reliability.sql` applied in order after 33.
+  `57_runtime_multi_framework.sql`,
+  `58_runtime_sandbox_cleanup_reliability.sql` and
+  `64_runtime_sandbox_hardening.sql` applied in order after 33. Migration 64 is
+  required by this application version: without it the preview reports
+  `MIGRATION_REQUIRED` / `migration_required` and no sandbox is created.
+  Migration 64 makes lifecycle writes server-role-only (`update_runtime_sandbox`
+  is revoked from `authenticated`), so the web service — not only the worker —
+  must have `SUPABASE_SERVICE_ROLE_KEY` for the owner-authorized lifecycle path.
 - A server-only E2B API key with sandbox-create permission.
 - An explicitly configured E2B template name or ID in
   `MAVLY_RUNTIME_SANDBOX_TEMPLATE` that provides **Node 20+ and npm on `PATH`**.
@@ -61,12 +67,28 @@ MAVLY_RUNTIME_SANDBOX_TEMPLATE=<actual E2B template name or ID>
 # MAVLY_RUNTIME_SANDBOX_PORT=5173
 # MAVLY_RUNTIME_SANDBOX_MAX_LIFETIME_SECONDS=1800
 # MAVLY_RUNTIME_SANDBOX_IDLE_SECONDS=600
+# MAVLY_RUNTIME_SANDBOX_CREATE_TIMEOUT_SECONDS=120
 # MAVLY_RUNTIME_SANDBOX_INSTALL_TIMEOUT_SECONDS=120
 # MAVLY_RUNTIME_SANDBOX_STARTUP_TIMEOUT_SECONDS=60
+# MAVLY_RUNTIME_SANDBOX_PROVIDER_TIMEOUT_SECONDS=20
+# MAVLY_RUNTIME_SANDBOX_SWEEP_BUDGET_SECONDS=20
 # MAVLY_RUNTIME_SANDBOX_MAX_ACTIVE_PER_USER=2
+# MAVLY_RUNTIME_SANDBOX_MAX_ACTIVE_GLOBAL=20
+# MAVLY_RUNTIME_SANDBOX_CREATIONS_PER_WINDOW=10
+# MAVLY_RUNTIME_SANDBOX_CREATION_WINDOW_SECONDS=3600
 # MAVLY_RUNTIME_SANDBOX_QA_EVIDENCE=1
 # MAVLY_RUNTIME_SANDBOX_QA_BUILD=1
 ```
+
+`MAVLY_RUNTIME_SANDBOX_MAX_ACTIVE_GLOBAL` defaults to 20. That is an **operator
+assumption** about the E2B account's concurrency budget, not a Mavly product
+limit: confirm the account ceiling before raising it, and lower it when the
+provider account cannot sustain that many running sandboxes. It is enforced
+atomically in SQL together with the per-user quota and the creation-rate window.
+
+`MAVLY_RUNTIME_SANDBOX_IDLE_SECONDS` is an **activity-extension window**, not an
+inactivity timeout. An owner read does not shorten a sandbox, and no read can
+extend it past `created_at + MAX_LIFETIME_SECONDS`.
 
 A misconfigured deployment shows the static preview plus a truthful
 `RUNTIME_SANDBOX_NOT_CONFIGURED` message; it never creates a sandbox.
@@ -169,10 +191,25 @@ Look for `[runtime-sandbox]` lines:
 - `sandbox.server.started` — background Vite PID exists.
 - `sandbox.ready` — readiness probe answered 2xx/3xx.
 - `sandbox.start_failed` — a specific failure class.
-- `sandbox.expired` — lifetime, idle or sweep expiry.
+- `sandbox.expired` — lifetime or sweep expiry (`stopping` rows are never
+  expired here; confirmed cleanup owns them).
+- `sandbox.stale_recovered` — a start stopped recording progress and was failed
+  and queued for cleanup.
 - `sandbox.stopped` — owner stop finalized after provider confirmation.
 - `sandbox.cleanup.pending` / `sandbox.cleanup.completed` — durable cleanup
   retry outcome (provider errors are classified, not forwarded).
+- `sandbox.cleanup.untracked` — a created provider sandbox could not be
+  persisted or queued for cleanup. Treat as an operator escalation.
+- `sandbox.cleanup.backlog` — periodic backlog snapshot
+  (`cleanupPending`, `cleanupProcessing`, `cleanupOldestSeconds`,
+  `cleanupFailedAttempts`, `cleanupThresholdExceeded`).
+- `sandbox.egress` — whether outbound egress was actually denied
+  (`restricted` / `not_restricted`). A preview is never described as isolated
+  when the provider did not confirm it.
+- `sandbox.provider_unreachable` — a transient provider error. The row is
+  preserved; nothing is destroyed by a read.
+- Every line carries the request `traceId`, so one route request and its
+  lifecycle events can be correlated.
 
 The DB row carries `state`, `failure_code`, `failure_reason`, `install_ms`,
 `startup_ms`, `command_count`, `diagnostics` (including `healthHttpStatus`,
@@ -197,15 +234,20 @@ Suggested alerts:
 | Symptom | Meaning | Action |
 |---|---|---|
 | `RUNTIME_SANDBOX_NOT_CONFIGURED` | flag/key/Supabase URL missing or invalid | fix configuration; nothing was created |
-| `MIGRATION_REQUIRED` | migration 34, 57 or 58 is missing | apply the indicated migration before retrying; new sandbox creation fails before provider work |
-| `RUNTIME_SANDBOX_UNSUPPORTED` | not a supported web framework project | keep static preview; do not force-install a framework |
+| `MIGRATION_REQUIRED` | migration 34, 57, 58 or 64 is missing | apply the indicated migration before retrying; new sandbox creation fails before provider work |
+| `RUNTIME_SANDBOX_UNSUPPORTED` | not a supported web framework project, or a dependency uses a non-registry source | keep static preview; remove git/HTTP/file dependencies before retrying |
 | `RUNTIME_SANDBOX_BUSY` | a start is already in flight for this project | wait; the route polls the same row |
-| `RUNTIME_CLEANUP_PENDING` | E2B termination is not confirmed or the durable completion could not be recorded | do not delete/restart the project; leave the row and allow the worker retry to finish |
+| `RUNTIME_SANDBOX_QUOTA` | the user already has the maximum number of active sandboxes | stop an existing preview or wait for expiry; the per-user cap is 5 hard |
+| `RUNTIME_SANDBOX_RATE_LIMITED` | the user created too many sandboxes inside the creation window | wait for the window; do not retry in a loop |
+| `RUNTIME_PLATFORM_CAPACITY` | the platform-wide active ceiling was reached | this is a deployment/provider capacity limit; an operator must raise `MAVLY_RUNTIME_SANDBOX_MAX_ACTIVE_GLOBAL` only after confirming the E2B account ceiling |
+| `RUNTIME_CLEANUP_PENDING` | E2B termination is not confirmed, a previous stop is still in flight, or the durable completion could not be recorded | do not delete/restart the project; leave the row and allow the worker retry to finish |
 | `PROVIDER_CREATE_FAILED` / `PROVIDER_RATE_LIMITED` | E2B rejected creation | check key/quota; retry by hand once, no automatic loop |
 | `SYNC_INCOMPLETE` | required files exceeded limits or were excluded | inspect `diagnostics.skippedFiles`; raise limits only deliberately |
 | `SYNC_FAILED` | provider write failed | check provider status; retry |
 | `INSTALL_FAILED` | npm exited non-zero | read bounded logs; the project is likely missing/broken dependencies |
 | `INSTALL_TIMEOUT` | install exceeded 420 s or the configured limit | investigate size/network; do not raise blindly |
+| `STALE_START` | a previous start stopped recording progress past the derived budget | the row was failed and queued for cleanup; start again |
+| `SYNC_REMOVE_FAILED` | a stale file on a required path could not be removed from the sandbox | restart the session so the sandbox is rebuilt from authoritative files |
 | `DEV_SERVER_START_FAILED` | background command rejected | check the template has the framework binary after npm install |
 | `DEV_SERVER_EXITED` | dev server exited before readiness | read logs; often a syntax/config or missing Expo web dependency |
 | `STARTUP_TIMEOUT` | no 2xx/3xx within the startup limit | check `healthHttpStatus` and logs |
@@ -228,9 +270,13 @@ It never changes the generation run, checkpoints, images, credits or deployment 
   expiry/cleanup sweep destroy them. The worker continues cleanup with the
   feature flag off as long as `E2B_API_KEY` and service-role access remain
   configured.
-- **Rollback the app**: unset the flag and redeploy the previous build. Migration
-  58 is additive; leaving it applied is safe. Do not drop the cleanup table or
-  triggers while any cleanup job is pending.
+- **Rollback the app**: unset the flag and redeploy the previous build. Migrations
+  58 and 64 are additive; leaving them applied is safe. Do not drop the cleanup
+  table or triggers while any cleanup job is pending. If the previous build still
+  calls `update_runtime_sandbox` with the caller's authenticated client, it will
+  receive `SERVICE_ROLE_REQUIRED` after 64 is applied; roll the application
+  forward with this build or restore the previous write grant deliberately
+  (`grant execute on function public.update_runtime_sandbox(...) to authenticated`).
 - **Rotate the E2B key**: replace `E2B_API_KEY`, redeploy, then stop existing
   sandboxes. A sandbox created with the old key is still reachable only until it
   expires or is stopped.
@@ -238,11 +284,17 @@ It never changes the generation run, checkpoints, images, credits or deployment 
 ## 7. Quotas and cost
 
 - One active sandbox per project; 2 per user by default (1–5).
-- Lifetime 1800 s by default (max 3600); idle 600 s.
+- 10 creations per 3600 s window per user by default; 20 active
+  platform-wide by default. The global ceiling is an operator assumption about the
+  E2B account's concurrency budget, not a Mavly product limit.
+- Lifetime 1800 s by default (max 3600). `IDLE_SECONDS` extends activity up to the
+  lifetime cap; it is not an inactivity timeout.
 - Sync 400 files / 256 KiB per file / 4 MiB total by default.
 - Install 120 s, startup 60 s (fits the 300 s start route), build 240 s by default.
   Raising the install/startup limits can make the synchronous Start request time out
-  on the serverless function before the sandbox reaches `ready`.
+  on the serverless function before the sandbox reaches `ready`. The start also
+  refuses a lifetime shorter than create + install + startup plus provider latency
+  and a safety margin.
 - E2B spend is infrastructure cost, separate from Mavly credits and image spend.
   There is no per-sandbox billing, price or credit settlement in this phase.
 - Do not raise quotas to claim capacity for many concurrent users. The provider
@@ -258,6 +310,12 @@ It never changes the generation run, checkpoints, images, credits or deployment 
   *into* the sandbox.
 - Expo web requires a real `react-native-web` dependency; native-only Expo is
   refused rather than guessed.
+- Dependencies must come from the npm registry. `git`, `http(s)`, `file:` and
+  tarball specs are refused because `npm install --ignore-scripts` cannot make them
+  safe to fetch. Lifecycle scripts are never executed.
+- The preview host is re-validated on every read and must belong to the started
+  port; a same-host readiness redirect is followed up to three hops, and any
+  off-host redirect ends the probe.
 - The E2B preview host is public by URL unless the provider project configures
   otherwise; Mavly does not proxy it. Do not describe a preview as private.
 - Sandbox expiry destroys installed dependencies; a restart reinstalls them.

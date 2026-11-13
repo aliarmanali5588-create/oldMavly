@@ -19,7 +19,7 @@ import {
   type RuntimeSandboxRecord,
   type RuntimeSandboxState,
 } from "./types";
-import { previewHostFromUrl } from "./policy";
+import { previewHostFromUrl, previewHostMatchesPort } from "./policy";
 
 export type RuntimeStoreFailure = { ok: false; error: string; code?: string };
 export type RuntimeStoreResult<T> = { ok: true; data: T } | RuntimeStoreFailure;
@@ -87,10 +87,15 @@ export function normalizeRuntimeSandboxRecord(value: unknown): RuntimeSandboxRec
   /**
    * ⚠️ A STORED PREVIEW URL IS RE-VALIDATED ON READ. The owner can call the
    * update RPC directly, so a forged row must never turn into an iframe target:
-   * only a canonical `https://<label>.e2b.app` URL survives normalization.
+   * only a canonical `https://<label>.e2b.app` URL whose label belongs to the
+   * port Mavly started survives normalization. A host minted for another port
+   * is discarded, so a row cannot point the frame at a different service.
    */
+  const port = numberOrNull(row.port);
   const storedPreviewUrl = stringOrNull(row.previewUrl);
-  const previewUrl = previewHostFromUrl(storedPreviewUrl) ? storedPreviewUrl : null;
+  const previewHost = previewHostFromUrl(storedPreviewUrl);
+  const previewUrl =
+    previewHost && previewHostMatchesPort(previewHost, port) ? storedPreviewUrl : null;
 
   return {
     id: row.id,
@@ -102,7 +107,7 @@ export function normalizeRuntimeSandboxRecord(value: unknown): RuntimeSandboxRec
     state: row.state,
     sourceHash: stringOrNull(row.sourceHash),
     syncedPaths: stringArray(row.syncedPaths),
-    port: numberOrNull(row.port),
+    port,
     previewUrl,
     failureCode: stringOrNull(row.failureCode),
     failureReason: stringOrNull(row.failureReason),
@@ -168,18 +173,33 @@ function mapRpcFailure(scope: string, error: { message?: string; code?: string }
       ok: false,
       error: cleanupMigration
         ? "Reliable runtime cleanup needs supabase/migrations/58_runtime_sandbox_cleanup_reliability.sql."
-        : "Live runtime previews need database migration 34. Apply supabase/migrations/34_runtime_sandboxes.sql.",
+        : "Live runtime previews need database migration 64. Apply supabase/migrations/64_runtime_sandbox_hardening.sql.",
       code: "MIGRATION_REQUIRED",
     };
   }
   if (error.code === "42501" || /PROJECT_FORBIDDEN/i.test(message)) {
     return { ok: false, error: "You don't have access to this project.", code: "FORBIDDEN" };
   }
+  if (/RUNTIME_PLATFORM_CAPACITY|RUNTIME_SANDBOX_PLATFORM_CAPACITY/i.test(message)) {
+    return {
+      ok: false,
+      error:
+        "The platform's live-preview capacity is currently full. This is a deployment limit, not a problem with your project. Try again later.",
+      code: "RUNTIME_PLATFORM_CAPACITY",
+    };
+  }
+  if (/RUNTIME_SANDBOX_RATE_LIMITED/i.test(message)) {
+    return {
+      ok: false,
+      error: "This project has started too many live previews recently. Try again later.",
+      code: "RUNTIME_SANDBOX_RATE_LIMITED",
+    };
+  }
   if (/RUNTIME_SANDBOX_QUOTA/i.test(message)) {
     return {
       ok: false,
       error: "You already have the maximum number of live sandboxes running.",
-      code: "RUNTIME_SANDBOX_BUSY",
+      code: "RUNTIME_SANDBOX_QUOTA",
     };
   }
   if (/RUNTIME_SANDBOX_TERMINAL|RUNTIME_(?:STATE_TRANSITION|STATE|PORT|PREVIEW|SOURCE|SANDBOX_ID)_INVALID|RUNTIME_PROJECT_TYPE_UNSUPPORTED/i.test(message)) {
@@ -223,7 +243,7 @@ export async function latestRuntimeSandbox(
       return {
         ok: false,
         error:
-          "Live runtime previews need database migration 34. Apply supabase/migrations/34_runtime_sandboxes.sql.",
+          "Live runtime previews need database migration 64. Apply supabase/migrations/64_runtime_sandbox_hardening.sql.",
         code: "MIGRATION_REQUIRED",
       };
     }
@@ -240,6 +260,11 @@ export interface BeginRuntimeSandboxInput {
   sourceHash: string | null;
   maxLifetimeSeconds: number;
   maxActivePerUser: number;
+  /** Platform-wide active ceiling, enforced atomically (migration 64). */
+  maxActiveGlobal?: number;
+  /** Per-user creation budget inside `creationWindowSeconds` (migration 64). */
+  creationsPerWindow?: number;
+  creationWindowSeconds?: number;
 }
 
 export interface BeginRuntimeSandboxAnswer {
@@ -247,11 +272,18 @@ export interface BeginRuntimeSandboxAnswer {
   record: RuntimeSandboxRecord;
 }
 
+/**
+ * Atomic admission. Migration 64's `begin_runtime_sandbox_v2` additionally
+ * enforces a platform-wide active ceiling and a per-user creation-rate window,
+ * both under the SAME advisory-lock discipline as the per-user quota, so a
+ * concurrent burst cannot exceed either. The legacy 7-argument function remains
+ * as a backward-compatible wrapper for an old caller during rollout.
+ */
 export async function beginRuntimeSandbox(
   client: SupabaseClient,
   input: BeginRuntimeSandboxInput,
 ): Promise<RuntimeStoreResult<BeginRuntimeSandboxAnswer>> {
-  const { data, error } = await client.rpc("begin_runtime_sandbox", {
+  const { data, error } = await client.rpc("begin_runtime_sandbox_v2", {
     p_project_id: input.projectId,
     p_run_id: input.runId,
     p_provider: input.provider,
@@ -259,6 +291,9 @@ export async function beginRuntimeSandbox(
     p_source_hash: input.sourceHash,
     p_max_lifetime_seconds: input.maxLifetimeSeconds,
     p_max_active_per_user: input.maxActivePerUser,
+    p_max_active_global: input.maxActiveGlobal ?? 20,
+    p_creations_per_window: input.creationsPerWindow ?? 10,
+    p_creation_window_seconds: input.creationWindowSeconds ?? 3600,
   });
   if (error) return mapRpcFailure("begin runtime sandbox", error);
 
@@ -401,6 +436,79 @@ export async function expireRuntimeSandboxes(
         };
       })
       .filter((entry): entry is ExpiredRuntimeSandbox => entry !== null),
+  };
+}
+
+export interface StaleRuntimeSandbox {
+  id: string;
+  projectId: string;
+  sandboxId: string | null;
+  staleSeconds: number;
+}
+
+/**
+ * Service-role-only stale-start recovery (migration 64). A row that has not
+ * recorded progress for longer than the derived start budget is marked failed
+ * and queued for provider cleanup. Postgres decides which rows are stale from a
+ * supplied threshold, so two sweeps cannot both abandon one start.
+ */
+export async function failStaleRuntimeSandboxes(
+  client: SupabaseClient,
+  staleSeconds: number,
+  limit = 10,
+): Promise<RuntimeStoreResult<StaleRuntimeSandbox[]>> {
+  const { data, error } = await client.rpc("fail_stale_runtime_sandboxes", {
+    p_stale_seconds: staleSeconds,
+    p_limit: limit,
+  });
+  if (error) return mapRpcFailure("fail stale runtime sandboxes", error);
+  if (!Array.isArray(data)) return { ok: true, data: [] };
+  return {
+    ok: true,
+    data: data
+      .map((entry) => {
+        const row = recordOf(entry);
+        if (!row || typeof row.id !== "string" || typeof row.projectId !== "string") return null;
+        return {
+          id: row.id,
+          projectId: row.projectId,
+          sandboxId: stringOrNull(row.sandboxId),
+          staleSeconds: numberOrNull(row.staleSeconds) ?? 0,
+        };
+      })
+      .filter((entry): entry is StaleRuntimeSandbox => entry !== null),
+  };
+}
+
+export interface RuntimeSandboxCleanupBacklog {
+  pending: number;
+  processing: number;
+  oldestSeconds: number;
+  failedAttempts: number;
+}
+
+/** Service-role-only cleanup-outbox backlog snapshot (migration 64). */
+export async function runtimeSandboxCleanupBacklog(
+  client: SupabaseClient,
+): Promise<RuntimeStoreResult<RuntimeSandboxCleanupBacklog>> {
+  const { data, error } = await client.rpc("runtime_sandbox_cleanup_backlog");
+  if (error) return mapRpcFailure("runtime sandbox cleanup backlog", error);
+  const row = recordOf(data);
+  if (!row) {
+    return {
+      ok: false,
+      error: "The runtime cleanup store returned an unexpected backlog record.",
+      code: "UNKNOWN",
+    };
+  }
+  return {
+    ok: true,
+    data: {
+      pending: numberOrNull(row.pending) ?? 0,
+      processing: numberOrNull(row.processing) ?? 0,
+      oldestSeconds: numberOrNull(row.oldestSeconds) ?? 0,
+      failedAttempts: numberOrNull(row.failedAttempts) ?? 0,
+    },
   };
 }
 
@@ -548,16 +656,36 @@ export interface RuntimeSandboxStore {
   enqueueCleanup?(
     runtimeSandboxId: string,
   ): Promise<RuntimeStoreResult<{ id: string; sandboxId: string } | null>>;
+  /** Service-role-only (migration 64); absent in an in-memory test store. */
+  expire?(limit: number): Promise<RuntimeStoreResult<ExpiredRuntimeSandbox[]>>;
+  failStale?(staleSeconds: number, limit: number): Promise<RuntimeStoreResult<StaleRuntimeSandbox[]>>;
+  cleanupBacklog?(): Promise<RuntimeStoreResult<RuntimeSandboxCleanupBacklog>>;
 }
 
-export function createSupabaseRuntimeStore(client: SupabaseClient): RuntimeSandboxStore {
+/**
+ * Build the production store.
+ *
+ * ⚠️ `lifecycleClient` is the SERVER-ROLE client used for lifecycle writes.
+ * Migration 64 revokes `update_runtime_sandbox` from `authenticated`: a browser
+ * can request a start/stop, but only the server may move a lifecycle row. The
+ * owner-scoped reads and the owner start/stop/sync RPCs keep using the caller's
+ * client, so ownership is still checked by Postgres.
+ */
+export function createSupabaseRuntimeStore(
+  client: SupabaseClient,
+  lifecycleClient: SupabaseClient = client,
+): RuntimeSandboxStore {
   return {
     schemaVersion: () => runtimeSandboxSchemaVersion(client),
     latest: (projectId) => latestRuntimeSandbox(client, projectId),
     begin: (input) => beginRuntimeSandbox(client, input),
-    update: (input) => updateRuntimeSandbox(client, input),
+    update: (input) => updateRuntimeSandbox(lifecycleClient, input),
     sync: (input) => syncRuntimeSandbox(client, input),
     stop: (projectId, id) => stopRuntimeSandbox(client, projectId, id),
     enqueueCleanup: (id) => enqueueRuntimeSandboxCleanup(client, id),
+    expire: (limit) => expireRuntimeSandboxes(client, limit),
+    failStale: (staleSeconds, limit) =>
+      failStaleRuntimeSandboxes(client, staleSeconds, limit),
+    cleanupBacklog: () => runtimeSandboxCleanupBacklog(client),
   };
 }

@@ -56,17 +56,29 @@ The template is required. Other runtime limits are optional and bounded:
 | `MAVLY_RUNTIME_SANDBOX_PORT` | `5173` | 1024–65535 |
 | `MAVLY_RUNTIME_SANDBOX_MAX_LIFETIME_SECONDS` | `1800` | 120–3600 |
 | `MAVLY_RUNTIME_SANDBOX_IDLE_SECONDS` | `600` | 60–lifetime |
+| `MAVLY_RUNTIME_SANDBOX_CREATE_TIMEOUT_SECONDS` | `120` | 30–300 |
 | `MAVLY_RUNTIME_SANDBOX_INSTALL_TIMEOUT_SECONDS` | `120` | 30–420 |
 | `MAVLY_RUNTIME_SANDBOX_STARTUP_TIMEOUT_SECONDS` | `60` | 20–180 |
+| `MAVLY_RUNTIME_SANDBOX_PROVIDER_TIMEOUT_SECONDS` | `20` | 1–60 |
+| `MAVLY_RUNTIME_SANDBOX_SWEEP_BUDGET_SECONDS` | `20` | 1–60 |
 | `MAVLY_RUNTIME_SANDBOX_MAX_FILES` | `400` | 10–1000 |
 | `MAVLY_RUNTIME_SANDBOX_MAX_FILE_BYTES` | `262144` | 1024–2 MiB |
 | `MAVLY_RUNTIME_SANDBOX_MAX_TOTAL_BYTES` | `4194304` | 16 KiB–16 MiB |
 | `MAVLY_RUNTIME_SANDBOX_MAX_ACTIVE_PER_USER` | `2` | 1–5 |
+| `MAVLY_RUNTIME_SANDBOX_MAX_ACTIVE_GLOBAL` | `20` | 1–200 (operator assumption: confirm the E2B account ceiling) |
+| `MAVLY_RUNTIME_SANDBOX_CREATIONS_PER_WINDOW` | `10` | 1–100 |
+| `MAVLY_RUNTIME_SANDBOX_CREATION_WINDOW_SECONDS` | `3600` | 60–86400 |
 | `MAVLY_RUNTIME_SANDBOX_QA_EVIDENCE` | off | shares runtime evidence with QA/Security |
 | `MAVLY_RUNTIME_SANDBOX_QA_BUILD` | off | enables the one approved `vite build` action |
 
+`MAVLY_RUNTIME_SANDBOX_IDLE_SECONDS` is an activity-extension window, not an
+inactivity timeout: a read does not shorten a sandbox and no extension can exceed
+`created_at + MAX_LIFETIME_SECONDS`.
+
 A malformed limit is **rejected** (fallback used, `invalid_limit` reported), not
-silently clamped to a different value. A half-configured deployment fails closed
+silently clamped to a different value. A lifetime that cannot contain the create,
+install and startup budgets plus provider latency and a safety margin is rejected
+with `invalid_lifetime_budget`. A half-configured deployment fails closed
 with `RUNTIME_SANDBOX_NOT_CONFIGURED` and the workspace keeps the static preview.
 
 Production runs are dispatched to the platform-wide durable worker, which is the
@@ -82,6 +94,27 @@ provider IDs in a `BEFORE DELETE` trigger, and prevents authenticated direct
 updates from marking a session stopped. All are additive; apply 57 after 34 and
 58 after 57 before deploying the cleanup-aware application code. Migration 58
 backfills historical terminal rows for idempotent E2B cleanup reconciliation.
+
+Migration **64** is required by this application version and adds the reliability
+hardening that must be enforceable in the database:
+
+- `begin_runtime_sandbox_v2` enforces the per-user active quota, a per-user
+  creation-rate window and a platform-wide active ceiling in one transaction under
+  a fixed advisory-lock order (`project → user → global`) using 64-bit
+  `hashtextextended` keys. The original 7-argument `begin_runtime_sandbox` remains
+  as a backward-compatible wrapper for an older caller during rollout.
+- `update_runtime_sandbox` becomes **service-role only**. A browser can request
+  start/stop/sync through owner-checked RPCs but can no longer move a lifecycle
+  row itself. The stored preview URL must be an exact `https://<label>.e2b.app`
+  host whose label belongs to the started port.
+- `expire_runtime_sandboxes` no longer expires `stopping` rows; only confirmed
+  provider cleanup finalizes a stop, and the sweep can no longer bypass it.
+- `fail_stale_runtime_sandboxes` recovers a start that stopped recording progress
+  using a server-derived threshold, and `runtime_sandbox_cleanup_backlog` exposes
+  the outbox state for operator alerting.
+
+Migration 64 is additive, drops no column and deletes no row. Without it the
+preview reports `MIGRATION_REQUIRED` / `migration_required`.
 
 ## 3. SDK and adapter
 
@@ -284,8 +317,15 @@ command, path, port, environment variable or provider key.
 
 * The preview URL is constructed only in `previewUrlFromProvider`, from the
   provider's host, and only when it is a canonical `https://<label>.e2b.app`.
-* A stored URL is re-validated on every read (`previewHostFromUrl`), so a forged
-  row cannot become an iframe target.
+* A stored URL is re-validated on every read (`previewHostFromUrl`), **and** its
+  label must belong to the port Mavly started (`previewHostMatchesPort`), so a
+  validated-but-wrong host for another service cannot be embedded.
+* A same-host readiness redirect is followed up to three hops, revalidating each
+  destination; an off-host or credential-bearing redirect ends the probe without a
+  request to the new location.
+* A dependency whose `package.json` spec is not an npm-registry spec (`git`, `http`,
+  `file:`, tarball) is refused before install, so `--ignore-scripts` is not the only
+  protection.
 * The iframe uses `sandbox="allow-scripts allow-same-origin allow-forms
   allow-popups allow-modals"` with `referrerPolicy="no-referrer"`: no top
   navigation, no downloads, no Mavly origin. `allow-same-origin` is the E2B
@@ -325,6 +365,20 @@ lease, retries provider failures with exponential backoff capped at 15 minutes,
 and clears `cleanupIncomplete` only after provider confirmation. The sweep runs
 while preview creation is disabled; it still requires the server-side E2B key
 and service-role worker access.
+
+The worker sweep is **wall-clock bounded** (`MAVLY_RUNTIME_SANDBOX_SWEEP_BUDGET_SECONDS`)
+and checks the budget before each provider call, so a slow provider cannot consume
+the generation tick. It does four things in order: expire lifetime rows (never
+`stopping`), fail starts that stopped recording progress, drain the outbox, then
+emit a `sandbox.cleanup.backlog` snapshot (`cleanupPending`, `cleanupProcessing`,
+`cleanupOldestSeconds`, `cleanupFailedAttempts`, `cleanupThresholdExceeded`).
+Anything it cannot finish stays durably queued for the next tick — never marked
+successful and never forgotten.
+
+A provider control-plane call (`connect`, `isRunning`, files, host, kill) is
+bounded by the configured per-operation timeout. A transient provider outage is
+reported (`sandbox.provider_unreachable`) and the row is preserved; it is never
+destroyed by a read.
 
 The outbox deliberately has no foreign keys to projects or runtime sessions.
 Its `BEFORE DELETE` trigger copies provider IDs before a direct project/session
@@ -416,9 +470,13 @@ poll that starts work.
 Structured events reuse `src/lib/observability/events.ts`:
 `sandbox.created`, `sandbox.sync.completed`, `sandbox.install.completed`,
 `sandbox.server.started`, `sandbox.ready`, `sandbox.command.failed`,
-`sandbox.start_failed`, `sandbox.expired`, `sandbox.stopped`,
-`sandbox.unavailable`. Fields are allowlisted; `runtimeSandboxId` must be a UUID;
-no prompt, file content, key or provider body is emitted.
+`sandbox.start_failed`, `sandbox.expired`, `sandbox.stale_recovered`,
+`sandbox.stopped`, `sandbox.egress`, `sandbox.provider_unreachable`,
+`sandbox.cleanup.pending`, `sandbox.cleanup.completed`,
+`sandbox.cleanup.untracked`, `sandbox.cleanup.backlog`, `sandbox.unavailable`.
+Fields are allowlisted; `runtimeSandboxId` must be a UUID; no prompt, file content,
+key or provider body is emitted. Every line carries the request `traceId` so one
+route request and its lifecycle events can be correlated.
 
 Provider cost is **not** claimed. E2B usage is infrastructure spend separate from
 Mavly credits and image cost. No credit rule, price or settlement changed.
@@ -427,14 +485,17 @@ Mavly credits and image cost. No credit rule, price or settlement changed.
 
 | Limit | Where |
 |---|---|
-| Lifetime 120–3600 s; idle ≤ lifetime | config + DB `expires_at` |
-| Active sandboxes per user | DB quota under advisory lock |
+| Lifetime 120–3600 s; idle extension ≤ lifetime; lifetime must contain create + install + startup budgets | config + DB `expires_at` |
+| Active sandboxes per user (2 default, ≤5) | DB quota under advisory lock |
+| Platform-wide active ceiling (20 default, env) | DB `begin_runtime_sandbox_v2` under advisory lock |
+| 10 creations / 3600 s window per user (default) | DB creation-rate window |
 | 400 files / 256 KiB each / 4 MiB total (defaults) | `paths.ts` |
 | Install ≤ 420 s, startup ≤ 180 s (defaults 120 + 60 fit the 300 s route budget) | config + provider timeout |
+| One control-plane provider call ≤ 20 s default (≤60) | `e2b-provider.ts` |
 | Build ≤ 240 s | `runRuntimeBuildCheck` |
 | 16 384 stored log chars | DB check + sanitizer |
 | One active sandbox per project | partial unique index |
-| Sweep ≤ 5 rows per worker tick | `worker.ts` |
+| Sweep ≤ 5 provider destroys per batch, wall clock 20 s default | `service.ts` + `worker.ts` |
 | Build action requires a ready sandbox | service |
 
 A timed-out command is recorded as `uncertain` in the sense that its side effects
@@ -454,7 +515,14 @@ typechecks, builds or live probes. Therefore:
   ran.
 * The E2B SDK calls are verified against `e2b@2.62.0`’s type definitions, not
   against the live API.
-* Migrations 34 and 57 have not been applied to a database.
+* Migrations 34, 57, 58 and 64 have not been applied to a database.
+* Migration 64's admission ceilings, rate window, stale-start recovery and cleanup
+  backlog have not been exercised against a live database; the SQL is statically
+  reviewed only.
+* The new unit tests (capacity defaults, derived stale threshold, provider-outage
+  preservation, sync refusal, stale-removal failure, redirect validation, unsafe
+  dependency sources, migration-64 static contract) were written but were **not
+  executed** by the coding agent, per the repository policy.
 * The workspace component and the device-frame controls have not been rendered
   in a browser.
 * Expo Router / Metro web, `react-native-web` and the `expo export --platform

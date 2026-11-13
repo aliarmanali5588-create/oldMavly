@@ -153,6 +153,8 @@ export type RuntimeUnsupportedReason =
   | "missing_entry_module"
   | "unsupported_package_manager"
   | "unsupported_framework"
+  /** A dependency points at a git/HTTP/file source the runtime will not install. */
+  | "unsafe_dependency_source"
   /** An Expo project whose declared entry point or app config is incomplete. */
   | "missing_expo_entry"
   /** An Expo project that only targets native platforms (no React Native Web). */
@@ -261,7 +263,7 @@ export interface RuntimeSandboxProvider {
     sandboxId: string,
     directory: string,
     paths: readonly string[],
-  ): Promise<RuntimeProviderResult<{ removed: number }>>;
+  ): Promise<RuntimeProviderResult<{ removed: number; failed?: string[] }>>;
   run(
     sandboxId: string,
     command: RuntimeCommandSpec,
@@ -336,6 +338,12 @@ export interface RuntimeSandboxView {
   /** Bounded and redacted on the server before it is stored. */
   logs: string;
   checks: RuntimeCheck[];
+  /**
+   * Whether outbound egress was actually denied. `unknown` when no sandbox
+   * exists or the provider never reported a result. A preview is never described
+   * as network-isolated when this is not `restricted`.
+   */
+  networkIsolation: "restricted" | "not_restricted" | "unknown";
   installMs: number | null;
   startupMs: number | null;
   createdAt: string;
@@ -370,6 +378,15 @@ export interface RuntimeSandboxStatus {
   session: RuntimeSandboxView | null;
   /** True when a start/stop request is already durably in flight. */
   pending: boolean;
+  /**
+   * Provider reachability observed during this read, or `null` when no provider
+   * probe was possible. A transient outage is reported here and NEVER converted
+   * into a "healthy" answer or a destroyed sandbox.
+   */
+  providerHealth?: {
+    reachable: boolean;
+    errorClass: string | null;
+  } | null;
 }
 
 export interface RuntimeEvidence {
