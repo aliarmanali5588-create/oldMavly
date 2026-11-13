@@ -54,7 +54,7 @@ for that person, not for agents.
 
 ```bash
 npm install                      # Node 20+
-cp .env.example .env.local       # Supabase + AI provider (OpenRouter default) + OAuth + publishing
+cp .env.example .env.local       # Supabase + AI provider (OpenRouter default) + OAuth
 npm run dev                      # http://localhost:3000
 npx tsc --noEmit                 # typecheck
 npx tsc --noEmit --noUnusedLocals --noUnusedParameters
@@ -66,22 +66,21 @@ npm run build && npm start
 Apply `supabase/migrations/10_generation_jobs.sql` before deploying the durable generation
 jobs, `03_ai_builder.sql` before using the builder,
 `04_supabase_integration.sql` before using the Supabase connection,
-`07_project_deployments.sql`, `09_mavly_deployment_domains.sql` and
-`13_deployment_unpublish.sql` before enabling publishing/unpublishing,
-`14_shared_hosting.sql` before deploying this build (it is additive, but the deployment
-mapping now reads `active_version_id`), then `15_shared_hosting_attempt_state.sql` before
-enabling shared tenant hosting (it separates the live active version from the latest publish
-attempt and adds the publish preflight), then `16_durable_generation_worker.sql` before
-enabling the durable generation worker (it adds queue leases, retries, recovery and the
-schema preflight; additive and non-destructive), then `17_verification_sandbox.sql` before
+`07_project_deployments.sql`, `09_mavly_deployment_domains.sql`,
+`13_deployment_unpublish.sql`, `14_shared_hosting.sql` and
+`15_shared_hosting_attempt_state.sql` are historical customer-hosting schema and do not
+enable the retired Vercel or shared-hosting paths. Apply `16_durable_generation_worker.sql`
+before enabling the durable generation worker (it adds queue leases, retries, recovery and
+the schema preflight; additive and non-destructive), then `17_verification_sandbox.sql` before
 enabling the isolated verification sandbox (it adds the verification table, its fenced
 RPCs and schema marker 17; additive and non-destructive), then
 `19_runtime_verification.sql` before enabling runtime/health verification and bounded AI
 repair (it adds build/runtime/health/preview/repair state, the 7-argument enqueue, the
 build+runtime+health `passed` rule and schema marker 19; additive, applied after 17),
-then `20_fullstack_hosting.sql` before enabling full-stack production hosting (it adds the
-deployment lifecycle/attempt/env/database tables, the fenced deployment RPCs and schema
-marker 20; additive, applied after 19 and 11), then `21_business_integrations.sql` before
+then `20_fullstack_hosting.sql` remains historical customer Vercel hosting schema (deployment
+lifecycle/attempt/env/database tables, fenced deployment RPCs and schema marker 20; applied
+after 19 and 11) and does not enable the retired full-stack path. Then
+`21_business_integrations.sql` before
 enabling business integrations (it adds the per-project provider metadata, payment and
 webhook-event tables, the owner/gateway/webhook SECURITY DEFINER RPCs and schema marker
 21; additive, applied after 11 and 12),
@@ -241,6 +240,15 @@ caps (2 per user, 8 globally). Its `generation_queue_schema_version()` marker is
 capability report, not a worker preflight; without it the old, smaller admission
 window applies and generation still runs. It does not imply 1,000 concurrent
 provider calls, and the provider quota remains binding.
+Apply `68_engineering_model_verification.sql` after migration 67 and before
+enabling production model-status gating. It adds a fixed-model verification
+record, a service-role-only Railway status writer, and an authenticated
+status-only reader; it stores only a credential fingerprint, never the key.
+The worker refreshes evidence for 90 seconds using OpenRouter's non-generation
+user-model listing, and both production admission and the text adapter fail
+closed without fresh evidence. It does not prove a paid completion or replace
+the adapter's live pre-completion check. Do not edit or apply it without the
+normal migration approval and staging verification.
 Customer databases are encrypted with the server-only
 `MAVLY_CUSTOMER_INFRA_ENCRYPTION_KEY` (32 base64-encoded bytes) and key version;
 without it provisioning and migration refuse to store a reference.
@@ -286,10 +294,15 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
 
 - Website and native Android code generation use OpenRouter server-side through
   `src/lib/ai/provider.ts` and `src/lib/ai/openrouter.ts`, fixed to
-  `anthropic/claude-opus-5.5` and the server-only `OPENROUTER_API_KEY`. Account access is
-  unverified, so launch/resume and the adapter fail closed before any generation request;
-  enabling requires a separate account verification and approval. There are no text-model
-  tiers, specialist models or fallback. The same key serves the separate image API; the shared
+  `anthropic/claude-opus-5.5` and the server-only `OPENROUTER_API_KEY`. The Railway
+  worker checks OpenRouter's authenticated, non-generation user-model listing before
+  claiming work, records a 90-second status bound to its runtime identity and credential
+  fingerprint (migration 68), and the adapter repeats the exact-model check before every
+  paid completion. Production launch/resume and worker claim fail closed unless fresh
+  Railway evidence exists; a Vercel diagnostic or Playground result is not Railway
+  evidence. The migration is not applied and no Railway runtime evidence has been observed,
+  so production generation remains blocked. There are no text-model tiers, specialist
+  models or fallback. The same provider key supports the separate image API; the shared
   chat contract is `src/lib/ai/chat-contract.ts`. **Requests are streamed and
   progress-bounded:** each call class has one absolute cap plus a shorter idle-progress
   window (`src/lib/ai/budget.ts`), and the streamed-accumulation/completion rules live in
@@ -386,25 +399,14 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   records and never the repository or source. **Two prerequisites Mavly cannot satisfy
   itself:** the Railway GitHub App must be installed on the repository owner, and the
   GitHub App needs `Administration: read and write` to create the private repository.
-  Either failure is reported, never disguised as a deployment. The legacy per-project
-  Vercel path and Phase 5 full-stack hosting remain preserved but off by default; no
-  publish path falls back to them silently.
-- **Shared tenant hosting is implemented but off by default** (`MAVLY_HOSTING_MODE=shared`
-  plus an explicit `MAVLY_SHARED_HOSTING_PROJECTS` cohort). A shared publish stores an
-  immutable version in `project_published_versions` / `project_published_files`, then
-  `activate_shared_publication` (migration 15) atomically supersedes the previous version,
-  sets `project_deployments.active_version_id`, and marks the attempt `ready`. The public
-  resolver serves from `active_version_id` + the active version, **not** from the attempt
-  `status`, so a republish (`queued`) or a failed attempt (`error`) leaves the previous
-  version live. It serves at `<project-id>.mavly.xyz` through the tenant runtime
-  (`src/app/api/tenant/…` reached by a validated-host rewrite in `src/proxy.ts`), and the
-  runtime re-checks the configured cohort after resolution. Public access is limited to two
-  `SECURITY DEFINER` RPCs; `project_files` is never served publicly, drafts never leak, and
-  unpublish deactivates the mapping without deleting history. A publish on a database
-  missing migration 14/15 fails closed with `503 BACKEND_NOT_CONFIGURED` **before writing
-  any attempt state**. The legacy per-project Vercel path remains the default and its rows
-  keep their Vercel takedown behaviour. Wildcard DNS/TLS and Vercel plan eligibility are
-  still unverified operator prerequisites; see `MAVLY_SHARED_HOSTING.md`.
+  Either failure is reported, never disguised as a deployment. Customer Vercel hosting
+  (legacy static and Phase 5 full-stack) is retired at the Mavly API boundary; only the
+  explicit Railway customer-hosting path remains. Existing Vercel projects and records are
+  preserved, not remotely mutated. Their current public state needs manual operator review.
+- **Shared tenant hosting is retired.** `MAVLY_HOSTING_MODE` and
+  `MAVLY_SHARED_HOSTING_PROJECTS` may still parse for historical compatibility, but neither
+  can enable serving or publish. The tenant rewrite is disabled, and old shared publication
+  rows/history are preserved. No public project files are served through this path.
 - `src/lib/vcaas-server.ts` was deleted and must not be recreated. No Totalum host, key or
   forwarding remains.
 - Implemented paths authenticate, check `/api/vcaas` scope and project ownership, then use
@@ -441,7 +443,13 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   requires the shared server-only `CRON_SECRET`; it does not accept a session as authority.
   Local development and Vercel previews retain the inline `after()` path. The worker
   execution host requires `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL` and
-  `OPENROUTER_API_KEY`.
+  `OPENROUTER_API_KEY`, plus production Railway identity variables used to bind model
+  verification evidence (`RAILWAY_PROJECT_ID`, `RAILWAY_ENVIRONMENT_ID`,
+  `RAILWAY_SERVICE_ID`, `RAILWAY_DEPLOYMENT_ID`). Before each claim it performs
+  the non-billable exact-model listing check and records the result; each paid
+  completion independently rechecks access.
+  Migration 68 is a required capability for this status gate and must be applied before
+  controlled staging verification.
   **MAVLY HAS NO AWS OR RENDER DEPENDENCY.** There is no EC2 host, S3 publisher, CloudFront
   distribution, `MAVLY_AWS_*` variable, Cloudflare generation-scheduler configuration, `src/lib/aws/*`
   or AWS SDK dependency. **Generation executes on Railway (`runtime` mode).**
@@ -525,35 +533,17 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   caller's own project. See `docs/architecture/phase-4-runtime-verification.md`,
   `docs/architecture/phase-3-verification-sandbox.md` and
   `docs/runbooks/verification-sandbox.md`.
-- **Full-stack production hosting is implemented but off by default (Phase 5).**
-  A project explicitly listed in `MAVLY_FULLSTACK_HOSTING_PROJECTS` (never `*`) is
-  routed to `src/lib/deployments/fullstack.ts` before static resolution, and only a
-  PASSED Phase 3/4 verification for the exact snapshot hash can be deployed. Vercel
-  builds and runs the Next.js App Router app (route handlers, server actions,
-  middleware) in its own runtime; no generated code runs on Mavly hosts, and the
-  Phase 3/4 microVM is not used as hosting. The attempt table and monotonic
-  `deployment_attempt` fence keep one active attempt, settle only the attempt they
-  belong to, and preserve `previous_deployment_id` on failure; rollback uses Vercel
-  Instant Rollback to a previously ready attempt. `ready` requires provider READY, a
-  verified Mavly domain, every production secret synced and any configured
-  `DATABASE_URL` synced with the same fingerprint. Existing full-stack rows keep
-  status/takedown/rollback even when the flag or cohort is turned off; takedown
-  requires only the Vercel token. Provider project targeting is derived from the
-  owner-bound `vercelProjectName` (never a row-supplied id/name), and takedown deletes
-  only deployments the provider lists for the project. Project secrets are pushed to
-  the provider's encrypted env in the save request (write-only; no read-back); a
-  value saved before the provider project existed is `awaiting_project` and must be
-  re-saved after the first deploy creates the project. The application database
-  contract stores non-secret metadata and one encrypted `DATABASE_URL`; saving it runs
-  one bounded, DNS-pinned `select 1` (private addresses refused) and never provisions,
-  migrates or reads application data. The deployment RPCs are SECURITY DEFINER and
-  ownership-checked and use the caller's RLS client (no service role); a project owner
-  can still misrepresent their own deployment/env metadata, which needs a
-  service-role-only follow-up if stronger self-attestation resistance is required.
-  No live post-deploy HTTP probe is performed (readiness is the verified snapshot +
-  provider READY + domain). See `docs/architecture/phase-5-fullstack-hosting.md` and
-  `docs/runbooks/fullstack-hosting.md`. Static tests do not exercise a real Vercel
-  build, secret push or database connection.
+- **Customer Vercel hosting is retired.** `publishFullstackProject`,
+  `rollbackFullstackProject` and `disableFullstackProject` return `410
+  CUSTOMER_HOSTING_RETIRED` before provider mutation. Full-stack status no longer polls
+  Vercel and reports historical live state as unknown; ordinary Vercel publish/status/
+  unpublish does the same. Project deletion does not delete a customer's Vercel project.
+  Migration history, deployment rows, and legacy source remain intact; no customer Vercel
+  provider operation is an active runtime path. Existing sites may remain live until an
+  operator reviews and disables them in the provider dashboard. This retirement does not
+  remove Mavly's Vercel platform or Vercel Sandbox consumers: keep `VERCEL_TOKEN`,
+  `VERCEL_OIDC_TOKEN`, `VERCEL_TEAM_ID` and `VERCEL_PROJECT_ID` when sandbox/build features
+  use them. `VERCEL_API_TOKEN` is a distinct legacy customer-deployment credential.
 - **Business integrations are implemented but off by default (Phase 6).** The first
   provider is **Razorpay payments for generated applications**, separate from Mavly's
   own Razorpay-only billing: Mavly plan prices, credit packs and billing rules are
@@ -886,11 +876,14 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   source in the project files. Publishing uploads those static bytes; it does not build
   generated or imported source. A framework entry point that needs a build is reported as
   unsupported, not shown as a blank success.
-- `OPENROUTER_API_KEY` is server-only and is required by the Vercel/Next.js generation
-  runtime for website and Android source generation; it also serves image generation. No
-  Supabase Edge Function or worker reads it. Text generation is fixed to
-  `anthropic/claude-opus-5.5` and remains disabled until account access is verified and
-  separately approved; there is no model override, tier, specialist selection or fallback.
+- `OPENROUTER_API_KEY` is server-only. Railway is the production website/Android source
+  generation runtime; Vercel may use its own independently scoped key for standalone image
+  generation or non-production inline generation. Do not assume the Vercel and Railway
+  values match. The exact text model is `anthropic/claude-opus-5.5`; production remains
+  blocked until migration 68 is applied and the actual Railway worker records fresh
+  account-model-list evidence. No model override, tier, specialist selection or fallback
+  exists. A successful account listing is not a paid completion or proof of production
+  generation health.
   `MAVLY_IMAGE_MODEL` is a selector over the separate image catalog, whose single entry
 is `black-forest-labs/flux.2-klein-4b`; any value that is not a catalog entry resolves to that
   model and is never forwarded. There is no second image model and no fallback.  `VERCEL_API_TOKEN` is also server-only and is never stored in the database or returned
@@ -912,9 +905,9 @@ browser ── src/lib/vcaas.ts (client catalog, same-origin only)
    │      ├── src/lib/mavly/store.ts     Supabase RLS-scoped persistence
    │      ├── src/lib/mavly/run-agent.ts inline run after the response, or worker run
    │      │      └── src/lib/ai/agent.ts → src/lib/ai/provider.ts → src/lib/ai/openrouter.ts
-   │      └── src/lib/deployments/*      opt-in static publish/unpublish
+   │      └── src/lib/deployments/*      Railway customer publish; legacy Vercel/shared refused
    │             ├── store.ts            project_deployments (RLS)
-   │             └── service.ts → src/lib/vercel/provider.ts → api.vercel.com
+   │             └── active publish path → Railway; historical Vercel provider path refused
    ├── Railway worker (runtime)   app bound to 127.0.0.1; platform worker credentials only
    │      └── loopback /api/internal/generation-worker/tick → generation/worker.ts
    │             └── run-agent → OpenRouter + durable checkpoints
@@ -1074,8 +1067,8 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `src/lib/mavly-hostname.ts` | Pure derivation of `<project-id>.mavly.xyz` from the immutable, owned project id; refuses reserved labels. |
 | `src/lib/tenant-host.ts` | Pure request-host parser and the only way to identify a public tenant. |
 | `src/lib/reserved-hostnames.ts` | Mavly-owned host labels, shared by slug creation, publishing, routing and migration 14. |
-| `src/lib/hosting/` | Shared hosting: mode/cohort config, immutable version persistence, atomic activation, missing-migration detection, public resolution/serving, publish admission limits, hosting events. |
-| `src/lib/deployments/fullstack.ts` | Phase 5 orchestration: verified-snapshot deploy, owner-bound provider targeting, fenced attempt lifecycle, readiness finalization, rollback, takedown and history. |
+| `src/lib/hosting/` | Historical shared-hosting persistence remains, but serving and eligibility are unconditionally disabled. |
+| `src/lib/deployments/fullstack.ts` | Retired customer Vercel full-stack path: publish/rollback/takedown refuse before provider calls; status is unknown for historical live records. |
 | `src/lib/hosting/fullstack-config.ts` | Opt-in Phase 5 prerequisites (flag, explicit cohort, Vercel config, secrets key) and the no-silent-downgrade refusal. |
 | `src/lib/hosting/fullstack-source.ts` | The join between a PASSED Phase 3/4 verification and the exact deployable snapshot/hash. |
 | `src/lib/runtime/deployment-plan.ts` | Pure deployment profile: App Router only, path/size limits, static-export refusal and the deployable hash. |
@@ -1121,8 +1114,8 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `src/lib/api-origin.ts` | Explicit credentialed-origin allowlist and cross-origin mutation policy. |
 | `supabase/migrations/14_shared_hosting.sql` | Published versions/files, active-version RPCs, published-only public lookup, RLS and grants. |
 | `supabase/migrations/15_shared_hosting_attempt_state.sql` | Status-independent resolver, atomic `activate_shared_publication`, and the `shared_hosting_schema_version` publish preflight. Additive; apply after 14. |
-| `src/lib/vercel/` | Server-only opt-in config and the fixed-origin Vercel REST client, including project-domain assignment/verification. |
-| `src/lib/deployments/` | Publish/unpublish orchestration, domain gating, provider-failure mapping and RLS-scoped deployment mapping. |
+| `src/lib/vercel/` | Server-only legacy customer-deployment provider code retained behind retirement guards; it is separate from the Vercel platform and Sandbox SDK consumers. |
+| `src/lib/deployments/` | Railway customer publish/unpublish plus historical Vercel/shared retirement gates and RLS-scoped deployment mapping. |
 | `supabase/migrations/07_project_deployments.sql` | Deployment mapping table, constraints and ownership RLS. |
 | `supabase/migrations/13_deployment_unpublish.sql` | `unpublishing`/`unpublished` statuses and `last_unpublished_at`; additive and non-destructive. |
 | `supabase/migrations/09_mavly_deployment_domains.sql` | Mavly hostname/domain state on the deployment mapping, with legacy rows left NULL. |

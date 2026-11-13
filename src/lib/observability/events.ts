@@ -138,6 +138,7 @@ const ALLOWED_FIELDS = new Set([
   "verificationId",
   "snapshotId",
   "provider",
+  "providerStatus",
   "stage",
   "status",
   "dispatchMode",
@@ -359,6 +360,7 @@ function sanitize(name: string, value: EmitValue): string | number | boolean | n
   if (
     name === "stage" ||
     name === "status" ||
+    name === "providerStatus" ||
     name === "dispatchMode" ||
     name === "errorClass" ||
     name === "reason" ||
@@ -441,6 +443,7 @@ export interface GenerationEventFields {
   phase?: string | null;
   providerRequestId?: string | null;
   providerAttemptId?: string | null;
+  providerStatus?: string | null;
   startedAt?: string | null;
   endedAt?: string | null;
   latencyMs?: number | null;

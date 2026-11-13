@@ -182,6 +182,43 @@ export interface AdminAiUsageModelRow {
   /** Run duration percentiles in seconds — NOT provider request latency. */
   durationP50: number | null;
   durationP95: number | null;
+  /**
+   * Registry category, added by the route from `src/lib/ai/registry.ts`.
+   * `null` means the id is not an active model: a historical row, kept and
+   * labelled legacy rather than dropped or presented as current.
+   */
+  category?: "image-generation" | "engineering" | null;
+  /** True when the id is one of the two active models. */
+  active?: boolean;
+  /** Registry display label, added by the route. Falls back to the id. */
+  label?: string;
+  /** What one unit of `requests` counts for this row. */
+  unit?: "run" | "image";
+}
+
+/** Image-generation telemetry, read from `project_image_assets` (migration 67). */
+export interface AdminAiUsageImageSummary {
+  requests: number;
+  ready: number;
+  failed: number;
+  deferred: number;
+  costUsd: number;
+  costKnownAssets: number;
+  costUnknownAssets: number;
+}
+
+export interface AdminAiUsageImageModelRow {
+  model: string;
+  requests: number;
+  ready: number;
+  failed: number;
+  costUsd: number;
+  costKnownAssets: number;
+  costUnknownAssets: number;
+  /** Registry category/label/active flag, added by the route. */
+  category?: "image-generation" | "engineering" | null;
+  label?: string;
+  active?: boolean;
 }
 
 export interface AdminAiUsageAttemptRow {
@@ -227,6 +264,24 @@ export interface AdminAiUsagePayload {
   modelTotal: number;
   attempts: AdminAiUsageAttemptRow[];
   attemptsAvailable: boolean;
+  /**
+   * Image-generation telemetry. `available: false` means migration 67 is not
+   * applied on this deployment — the page says so instead of rendering a zero
+   * that would read as "no images were generated".
+   */
+  image: {
+    available: boolean;
+    summary: AdminAiUsageImageSummary | null;
+    models: AdminAiUsageImageModelRow[];
+  };
+  /** Registry-derived counts, so no component carries its own model list. */
+  registry: {
+    activeModelCount: number;
+    imageModelCount: number;
+    engineeringModelCount: number;
+    providers: string[];
+    activeModelIds: string[];
+  };
 }
 
 /**
@@ -707,7 +762,7 @@ export interface AdminSettingRow {
 export interface AdminEngineeringModelStatus {
   id: string;
   provider: "openrouter";
-  verified: boolean;
+  verified: boolean | null;
   note: string | null;
 }
 
@@ -720,6 +775,17 @@ export interface AdminSettingsPayload {
     defaultModel: string;
     modelCatalog: string[];
     engineeringModel: AdminEngineeringModelStatus;
+    /**
+     * The two approved models, from `src/lib/ai/registry.ts`. Added so the
+     * settings page can show the whole architecture instead of only the
+     * engineering half, and so no component carries its own model list.
+     */
+    activeModels: Array<{
+      id: string;
+      label: string;
+      category: "image-generation" | "engineering";
+      provider: string;
+    }>;
     workerConfigured: boolean;
     providerConfigured: boolean;
     paymentGateway: string | null;

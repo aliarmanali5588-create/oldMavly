@@ -11,13 +11,14 @@ checks against production.
 
 ## 0. Preconditions
 
-- [ ] `OPENROUTER_API_KEY` rotated in **Vercel** and the **Railway worker** from
-      the same OpenRouter account.
-- [ ] A disposable non-production database with migrations through `62` applied.
+- [ ] `OPENROUTER_API_KEY` configured independently in each runtime that needs it;
+      the Railway credential is authoritative for production source generation.
+- [ ] A disposable non-production database with migrations through `68` applied.
 - [ ] A mock or low-cost model configuration for the synthetic queue run (do not
       point 1,000 synthetic jobs at a paid model).
 - [ ] The new build deployed to a non-production host; the Railway worker running
-      the same commit.
+      the same commit. Confirm its authenticated provider-check diagnostic reports
+      exact `anthropic/claude-opus-5.5` model-list availability.
 
 ## 1. Automated gates
 
@@ -71,8 +72,9 @@ psql "$NON_PRODUCTION_DATABASE_URL" \
 ⚠️ `origin/feat/aws-frontend-hosting-staging` is an **unmerged** branch whose
 `55`–`66` migrations are unrelated and reuse the same version numbers (`63` is
 `63_vercel_customer_frontend_hosting.sql` there). Never merge it by version
-number, and never apply a file from it while `main`'s `63` is present. There is no
-migration `68` on any ref.
+number, and never apply a file from it while `main`'s `63` is present. Migration
+68 in this worktree is a separate, additive model-verification migration; do not
+apply it to production without the normal approval.
 
 Post-apply:
 

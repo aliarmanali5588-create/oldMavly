@@ -9,15 +9,21 @@ import type {
   AdminOverviewPayload,
   AdminOverviewQueue,
 } from "@/lib/admin/types";
-import { OPENROUTER_MODEL_CATALOG } from "@/lib/ai/models";
+import {
+  AI_MODEL_REGISTRY,
+  activeModelIds,
+  activeProviderIds,
+  findRegisteredModel,
+  modelsByCategory,
+} from "@/lib/ai/registry";
 import { generationWorkerConfig } from "@/lib/generation/worker-config";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Shape returned by `public.admin_overview` (migration 28). The database owns the
- * cross-user aggregates; this route only adds measured health, configuration
- * presence and catalog labels. It never invents a metric.
+ * Shape returned by `public.admin_overview` (migration 28, replaced by 52). The
+ * database owns the cross-user aggregates; this route only adds measured health,
+ * configuration presence and registry labels. It never invents a metric.
  */
 interface RpcModelUsage {
   model: string;
@@ -42,6 +48,30 @@ interface RpcOverview {
   billing: { configured: false };
 }
 
+/** Shape returned by `public.admin_image_usage` (migration 67). */
+interface RpcImageUsage {
+  available: boolean;
+  reason: string | null;
+  summary?: {
+    requests: number;
+    ready: number;
+    failed: number;
+    deferred?: number;
+    costUsd: number | string;
+    costKnownAssets: number;
+    costUnknownAssets: number;
+  };
+  models?: Array<{
+    model: string;
+    requests: number;
+    ready: number;
+    failed: number;
+    costUsd: number | string;
+    costKnownAssets: number;
+    costUnknownAssets: number;
+  }>;
+}
+
 const WORKER_ENABLED_VALUES = new Set(["1", "true", "yes", "on"]);
 
 function num(value: unknown): number {
@@ -52,6 +82,33 @@ function num(value: unknown): number {
 function flagEnabled(name: string): boolean {
   const value = (process.env[name] ?? "").trim().toLowerCase();
   return WORKER_ENABLED_VALUES.has(value);
+}
+
+/**
+ * ⚠️ IMAGE TELEMETRY IS READ SEPARATELY AND MAY BE ABSENT.
+ *
+ * Image usage lives in `project_image_assets`, not `project_runs`, so it cannot
+ * come out of the overview aggregate. When migration 67 is not applied the RPC
+ * does not exist at all — that is a deployment fact, not an error, and the
+ * dashboard must show "not installed" rather than a zero.
+ */
+async function readImageUsage(
+  supabase: { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> },
+  period: string
+): Promise<RpcImageUsage> {
+  const unavailable: RpcImageUsage = { available: false, reason: "not_installed" };
+  try {
+    const { data, error } = await withTimeout(
+      supabase.rpc("admin_image_usage", { p_period: period }),
+      8_000
+    );
+    if (error) return unavailable;
+    const payload = (data as RpcImageUsage | null) ?? null;
+    if (!payload) return unavailable;
+    return payload;
+  } catch {
+    return unavailable;
+  }
 }
 
 export async function GET(request: NextRequest) {
@@ -93,43 +150,120 @@ export async function GET(request: NextRequest) {
     runs.previousInterrupted
   );
 
-  const totalRequests = num(runs.total);
-  const rows: RpcModelUsage[] = Array.isArray(rpcData.models) ? rpcData.models : [];
-  const models: AdminAiModelRow[] = rows.map((row) => {
+  const engineeringRequests = num(runs.total);
+  const runRows: RpcModelUsage[] = Array.isArray(rpcData.models) ? rpcData.models : [];
+
+  /**
+   * ⚠️ ROWS COME FROM THE DATABASE, LABELS COME FROM THE REGISTRY.
+   *
+   * Every run row is kept — including ids that are no longer active — because
+   * dropping them would under-report usage. What changes is the label: a row
+   * whose id is in the registry is `active` with its category; anything else is
+   * a historical row with `category: null`, and the UI marks it legacy.
+   */
+  const engineeringRows: AdminAiModelRow[] = runRows.map((row) => {
+    const registered = findRegisteredModel(row.model);
     const requests = num(row.runs);
-    const catalogEntry = OPENROUTER_MODEL_CATALOG.find((entry) => entry.id === row.model);
     return {
       model: row.model,
-      label: catalogEntry?.label ?? row.model,
-      provider: catalogEntry?.provider ?? "openrouter",
+      label: registered?.label ?? row.model,
+      provider: registered?.provider ?? "openrouter",
+      category: registered?.category ?? null,
+      unit: "run",
       requests,
       completed: num(row.completed),
       failed: num(row.failed),
       tokens: num(row.tokens),
       costUsd: num(row.costUsd),
       costKnownRuns: num(row.costKnownRuns),
-      sharePercent: totalRequests > 0 ? Math.round((requests / totalRequests) * 1000) / 10 : 0,
+      sharePercent:
+        engineeringRequests > 0 ? Math.round((requests / engineeringRequests) * 1000) / 10 : 0,
       successRate: successRate(num(row.completed), num(row.failed)),
-      active: Boolean(catalogEntry),
+      active: Boolean(registered),
     };
   });
 
+  const imageUsage = await readImageUsage(auth.supabase, period);
+  const imageSummary = imageUsage.summary;
+  const imageRequests = num(imageSummary?.requests);
+  const imageRows: AdminAiModelRow[] = (imageUsage.models ?? []).map((row) => {
+    const registered = findRegisteredModel(row.model);
+    const requests = num(row.requests);
+    const ready = num(row.ready);
+    const failed = num(row.failed);
+    return {
+      model: row.model,
+      label: registered?.label ?? row.model,
+      provider: registered?.provider ?? "openrouter",
+      category: registered?.category ?? null,
+      unit: "image",
+      requests,
+      completed: ready,
+      failed,
+      // An image asset has no text-token figure. 0 here means "not applicable",
+      // and the UI renders it as such rather than as a measured zero.
+      tokens: 0,
+      costUsd: num(row.costUsd),
+      costKnownRuns: num(row.costKnownAssets),
+      sharePercent: imageRequests > 0 ? Math.round((requests / imageRequests) * 1000) / 10 : 0,
+      successRate: successRate(ready, failed),
+      active: Boolean(registered),
+    };
+  });
+
+  /**
+   * ⚠️ AN ACTIVE MODEL WITH NO USAGE STILL APPEARS.
+   *
+   * The architecture has two models whether or not either has run this period.
+   * A model that ran nothing is rendered with zero requests and an empty state,
+   * not omitted — otherwise a quiet window would look like a one-model system.
+   */
+  const models: AdminAiModelRow[] = [...imageRows, ...engineeringRows];
+  for (const registered of AI_MODEL_REGISTRY) {
+    if (models.some((row) => row.model === registered.id)) continue;
+    models.push({
+      model: registered.id,
+      label: registered.label,
+      provider: registered.provider,
+      category: registered.category,
+      unit: registered.category === "image-generation" ? "image" : "run",
+      requests: 0,
+      completed: 0,
+      failed: 0,
+      tokens: 0,
+      costUsd: 0,
+      costKnownRuns: 0,
+      sharePercent: 0,
+      successRate: null,
+      active: true,
+    });
+  }
+
   const usage = rpcData.usage ?? { tokens: 0, costUsd: 0, costKnownRuns: 0 };
   const ai = {
-    totalRequests,
-    completed: num(runs.completed),
-    failed: num(runs.failed),
+    totalRequests: engineeringRequests + imageRequests,
+    engineeringRequests,
+    imageRequests,
+    completed: num(runs.completed) + num(imageSummary?.ready),
+    failed: num(runs.failed) + num(imageSummary?.failed),
     successRate: successRate(
       num(runs.completed),
       num(runs.failed),
       num(runs.cancelled),
       num(runs.interrupted)
     ),
+    imageSuccessRate: successRate(num(imageSummary?.ready), num(imageSummary?.failed)),
     tokens: num(usage.tokens),
-    costUsd: num(usage.costUsd),
+    costUsd: num(usage.costUsd) + num(imageSummary?.costUsd),
     costKnownRuns: num(usage.costKnownRuns),
+    imageCostKnownAssets: num(imageSummary?.costKnownAssets),
+    imageCostUnknownAssets: num(imageSummary?.costUnknownAssets),
     models,
-    providers: Array.from(new Set(models.map((row) => row.provider))),
+    providers: activeProviderIds(),
+    activeModelCount: activeModelIds().length,
+    imageModelCount: modelsByCategory("image-generation").length,
+    engineeringModelCount: modelsByCategory("engineering").length,
+    imageTelemetryAvailable: Boolean(imageUsage.available),
   };
 
   const queue = rpcData.queue ?? {

@@ -13,11 +13,11 @@ import { MarketingPageShell } from "@/components/common/MarketingPageShell";
 export const metadata: Metadata = {
   title: "Integrations — Mavly AI Website Builder",
   description:
-    "Connect GitHub repositories, publish static sites, and generate website code with OpenRouter.",
+    "Connect GitHub repositories and generate website code with OpenRouter.",
   openGraph: {
     title: "Integrations — Mavly AI Website Builder",
     description:
-      "Connect GitHub repositories, publish static sites, and generate website code with OpenRouter.",
+      "Connect GitHub repositories and generate website code with OpenRouter.",
     images: ["/applogo/applogo.png"],
   },
 };
@@ -99,21 +99,21 @@ export default function IntegrationsPage() {
             </div>
           </div>
 
-          {/* Vercel Publishing */}
+          {/* Customer Hosting */}
           <div className="p-8 rounded-3xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] space-y-6">
             <div className="flex items-center justify-between">
               <div className="w-12 h-12 rounded-2xl bg-black text-white flex items-center justify-center font-bold shadow-[var(--clay-elev-ink-1)]">
                 ▲
               </div>
               <span className="text-[11px] font-bold text-foreground bg-[var(--clay-sunken)] border border-[var(--clay-line)] px-2.5 py-0.5 rounded-full">
-                Operator Configured
+                Retired
               </span>
             </div>
 
             <div className="space-y-2">
-              <h3 className="text-xl font-bold text-foreground">Vercel Publishing</h3>
+              <h3 className="text-xl font-bold text-foreground">Customer Hosting</h3>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Mavly-managed static publishing uploads generated standalone static preview assets to custom subdomains.
+                Customer Vercel publishing and shared tenant hosting are retired. Railway hosting is available only for explicitly configured projects.
               </p>
             </div>
 
@@ -122,16 +122,16 @@ export default function IntegrationsPage() {
               <ul className="space-y-2">
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-foreground shrink-0 mt-0.5" />
-                  <span>Attaches server-derived <code>&lt;project-id&gt;.mavly.xyz</code> domain upon build completion.</span>
+                  <span>Existing Vercel customer sites may still be live; their status requires manual provider-side review.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-foreground shrink-0 mt-0.5" />
-                  <span>Requires operator token activation and verified DNS wildcard resolution.</span>
+                  <span>Mavly's own Vercel platform and isolated Vercel Sandbox features are unaffected.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
                   <span className="text-muted-foreground">
-                    Fails closed with <code>BACKEND_NOT_CONFIGURED</code> if the operator has not enabled Vercel deployments.
+                    Publishing does not use or require <code>VERCEL_API_TOKEN</code>.
                   </span>
                 </li>
               </ul>
@@ -161,7 +161,7 @@ export default function IntegrationsPage() {
               <ul className="space-y-2">
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" />
-                  <span><strong>DeepSeek V4.1 Flash:</strong> OpenRouter default model for website creation and follow-up code edits.</span>
+                  <span><strong>Claude Opus 5.5:</strong> the single engineering model for website creation, app generation and follow-up code edits.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" />

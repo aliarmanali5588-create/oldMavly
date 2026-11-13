@@ -189,7 +189,7 @@ export default function DocsPage() {
                 <span className="text-xs font-mono font-bold text-muted-foreground">Section 03</span>
                 <h2 className="text-2xl font-bold text-foreground mt-1">Integrations Guide</h2>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Connect GitHub repositories, Supabase metadata, and understand Vercel publishing.
+                  Connect GitHub repositories, Supabase metadata, and review current Railway hosting prerequisites.
                 </p>
               </div>
 

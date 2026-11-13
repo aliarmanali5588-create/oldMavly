@@ -156,8 +156,8 @@ test("the worker reports unavailable when Supabase credentials are missing", asy
   assert.equal(result.reason, "misconfigured");
 });
 
-test("an unverified model pauses before claims and preserves generation-first side queues", () => {
-  const gateStart = WORKER_SOURCE.indexOf("if (!ENGINEERING_MODEL.verified) {");
+test("fresh exact-model evidence is recorded before claims and preserves generation-first side queues", () => {
+  const gateStart = WORKER_SOURCE.indexOf("const modelAccess = await checkOpenRouterModelAccess();");
   const claimStart = WORKER_SOURCE.indexOf("const claim = await claimWorkerJob", gateStart);
   const idleQueueStart = WORKER_SOURCE.indexOf(
     "runIdleSideQueues(client, config.workerId)",
@@ -170,5 +170,39 @@ test("an unverified model pauses before claims and preserves generation-first si
 
   const gate = WORKER_SOURCE.slice(gateStart, claimStart);
   assert.match(gate, /reason: "engineering_model_unverified"/);
+  assert.match(gate, /recordEngineeringModelVerification/);
+  assert.match(gate, /!modelAccess\.verified/);
   assert.doesNotMatch(gate, /claimWorkerJob|runIdleSideQueues/);
+});
+
+test("the verification record is a Railway duty, not a universal claim gate", () => {
+  /**
+   * `railwayGenerationRuntimeId()` is null on every non-Railway worker. If the
+   * record were required unconditionally, `verificationRecorded` would be false
+   * there and the worker would return `unavailable` before claiming anything —
+   * stopping generation on local, Vercel and test workers. The record must sit
+   * inside a `runtimeId !== null` branch, and the live `modelAccess` answer must
+   * remain the gate that runs everywhere.
+   */
+  const gateStart = WORKER_SOURCE.indexOf("const modelAccess = await checkOpenRouterModelAccess();");
+  const claimStart = WORKER_SOURCE.indexOf("const claim = await claimWorkerJob", gateStart);
+  assert.notEqual(gateStart, -1);
+  assert.notEqual(claimStart, -1);
+
+  const gate = WORKER_SOURCE.slice(gateStart, claimStart);
+
+  // The record write is guarded by the Railway runtime identity.
+  assert.match(gate, /if \(runtimeId !== null\) \{/);
+  assert.match(gate, /recordEngineeringModelVerification/);
+
+  // The unconditional live check still gates every runtime.
+  assert.match(gate, /if \(!modelAccess\.verified\) \{/);
+
+  // The store-unavailable return must be inside the Railway branch, so it cannot
+  // fire on a runtime that has no verification store to write to.
+  const railwayBranchStart = gate.indexOf("if (runtimeId !== null) {");
+  const storeUnavailable = gate.indexOf("engineering_model_verification_store_unavailable");
+  const liveCheckStart = gate.indexOf("if (!modelAccess.verified) {");
+  assert.ok(railwayBranchStart < storeUnavailable);
+  assert.ok(storeUnavailable < liveCheckStart);
 });

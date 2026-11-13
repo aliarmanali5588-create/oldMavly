@@ -29,12 +29,24 @@ interface ChangelogRelease {
 
 const RELEASES: ChangelogRelease[] = [
   {
-    version: "v2.4.0",
-    date: "October 2026",
-    headline: "DeepSeek V4.1 Integration & Durable Restore Points",
+    version: "v2.6.0",
+    date: "November 2026",
+    headline: "Two-Model AI Architecture",
     status: "Shipped",
     highlights: [
-      "Integrated DeepSeek V4.1 Flash via OpenRouter for 3x faster website code generation and improved Tailwind v4 utility syntax.",
+      "Mavly now runs exactly two AI models: Claude Opus 5.5 for all engineering, coding, planning, repair and review work, and FLUX.2 Klein 4B for all image generation.",
+      "Introduced a single centralized model registry that every pipeline, worker and admin surface resolves through, replacing scattered hardcoded model names.",
+      "Removed every unauthorized model from active routing, selectable catalogs and provider configuration. There is no model fallback: a failed model returns a recorded error instead of silently switching.",
+      "Connected the Admin Dashboard and AI Usage & Cost pages to real backend telemetry for both models, including provider-reported token usage and cost. Historical usage records are preserved and labelled legacy.",
+    ],
+  },
+  {
+    version: "v2.4.0",
+    date: "October 2026",
+    headline: "DeepSeek V4.1 Integration & Durable Restore Points (superseded by v2.6.0)",
+    status: "Shipped",
+    highlights: [
+      "Integrated DeepSeek V4.1 Flash via OpenRouter for 3x faster website code generation and improved Tailwind v4 utility syntax. This model is no longer active; v2.6.0 replaced it with Claude Opus 5.5.",
       "Implemented durable restore points: every completed AI run automatically snapshots the codebase to project_snapshots, allowing instant code rollbacks from the chat interface.",
       "Added mobile and desktop dual-viewport toggle inside the sandboxed preview iframe.",
       "Enhanced GitHub integration to support empty repositories (zero commits) with automated branch creation and initial commit push.",

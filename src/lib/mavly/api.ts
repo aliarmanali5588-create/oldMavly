@@ -39,6 +39,10 @@ import type {
 } from "@/lib/vcaas-types";
 import { generationConfigurationError, isAiConfigured } from "@/lib/ai/provider";
 import { resolveGenerationModelSelection } from "@/lib/ai/models";
+import {
+  modelVerificationIsFresh,
+  readEngineeringModelVerification,
+} from "@/lib/ai/model-verification";
 import { parseImageGenerationRequest, resolveImageModel } from "@/lib/ai/image-models";
 import {
   generateImage,
@@ -352,6 +356,59 @@ export interface MavlyRequest {
   userId: string;
   body: unknown;
   query: URLSearchParams;
+}
+
+/**
+ * ═══ THE RAILWAY EVIDENCE PRE-CHECK ═════════════════════════════════════════
+ *
+ * Production admission fails closed without fresh Railway evidence, matching
+ * the documented design: the worker refreshes a 90-second verification record
+ * using OpenRouter's non-generation user-model listing, and a launch is refused
+ * when that evidence is missing, stale, or reports a provider problem.
+ *
+ * ⚠️ THE MIGRATION CASE IS NAMED, NOT GUESSED. When the store does not exist
+ * the caller gets `MIGRATION_REQUIRED` — the same convention every other gated
+ * feature in this repository uses — instead of a generic "unavailable" that
+ * reads like a provider outage.
+ */
+async function engineeringModelVerificationBlock(): Promise<string | null> {
+  const client = await createSupabaseServerClient();
+  if (!client) {
+    return "The Railway model-verification status is unavailable because Supabase is not configured.";
+  }
+
+  let verification: Awaited<ReturnType<typeof readEngineeringModelVerification>>;
+  try {
+    verification = await readEngineeringModelVerification(client);
+  } catch {
+    return "The Railway model-verification status could not be read from Supabase. Retry after the worker check and inspect the database status.";
+  }
+  if (!verification.ok) {
+    return "MIGRATION_REQUIRED: apply supabase/migrations/68_engineering_model_verification.sql and wait for the worker to refresh its check.";
+  }
+  if (verification.status.runtime !== "railway" || !modelVerificationIsFresh(verification.status)) {
+    switch (verification.status.status) {
+      case "unauthorized":
+        return "OpenRouter rejected the Railway worker credential. Check the key in the Railway generation-worker environment.";
+      case "unavailable":
+        return "The Railway worker's OpenRouter account does not list the approved model anthropic/claude-opus-5.5.";
+      case "rate_limited":
+        return "OpenRouter rate-limited the Railway model-access check. Wait briefly for the next worker refresh, then retry.";
+      case "provider_error":
+        return "OpenRouter returned an error during the Railway model-access check. Review the authenticated worker diagnostic.";
+      case "unreachable":
+        return "The Railway worker could not reach OpenRouter for the model-access check. Check outbound connectivity and retry after the next worker tick.";
+      case "not_configured":
+        return "OPENROUTER_API_KEY is missing from the Railway generation-worker environment.";
+      case "malformed":
+        return "OPENROUTER_API_KEY is malformed in the Railway generation-worker environment; correct the server-only secret.";
+      case "available":
+        return "The Railway model-access evidence is stale. Wait for a fresh worker tick before retrying.";
+      case "not_checked":
+        return "The Railway generation worker has not checked model access yet. Wait for a worker tick before retrying.";
+    }
+  }
+  return null;
 }
 
 /**
@@ -814,9 +871,6 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
   if (projectType === "website" && creationRequestId && !isRequestId(creationRequestId)) {
     return fail(400, "VALIDATION", "clientRequestId must be a UUID.");
   }
-  if (!isAiConfigured()) {
-    return fail(503, "BACKEND_NOT_CONFIGURED", generationConfigurationError());
-  }
   const workerConfig = generationWorkerConfig();
   if (workerConfig.production && !workerConfig.ready) {
     return fail(
@@ -824,6 +878,9 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
       "BACKEND_NOT_CONFIGURED",
       "Production generation requires the existing server-side Supabase service-role configuration.",
     );
+  }
+  if (!workerConfig.production && !isAiConfigured()) {
+    return fail(503, "BACKEND_NOT_CONFIGURED", generationConfigurationError());
   }
 
   const prompt = (stringOf(record.prompt)?.trim() ?? "").slice(0, 32_000);
@@ -839,11 +896,11 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
     requestedTier,
   });
   if (selection.ok === false) {
-    return fail(
-      selection.code === "not_verified" ? 503 : 400,
-      selection.code === "not_verified" ? "MODEL_UNAVAILABLE" : "MODEL_NOT_ALLOWED",
-      selection.error,
-    );
+    return fail(400, "MODEL_NOT_ALLOWED", selection.error);
+  }
+  if (workerConfig.production) {
+    const blocked = await engineeringModelVerificationBlock();
+    if (blocked) return fail(503, "MODEL_UNAVAILABLE", blocked);
   }
 
   const description = stringOf(record.description)?.slice(0, 2_000) || prompt.slice(0, 200);
@@ -2205,9 +2262,6 @@ async function deleteProjectSecretResponse(
 }
 
 async function startAgentResponse(userId: string, projectId: string, body: unknown): Promise<NextResponse> {
-  if (!isAiConfigured()) {
-    return fail(503, "BACKEND_NOT_CONFIGURED", generationConfigurationError());
-  }
   const workerConfig = generationWorkerConfig();
   if (workerConfig.production && !workerConfig.ready) {
     return fail(
@@ -2215,6 +2269,9 @@ async function startAgentResponse(userId: string, projectId: string, body: unkno
       "BACKEND_NOT_CONFIGURED",
       "Production generation requires the existing server-side Supabase service-role configuration.",
     );
+  }
+  if (!workerConfig.production && !isAiConfigured()) {
+    return fail(503, "BACKEND_NOT_CONFIGURED", generationConfigurationError());
   }
 
   /**
@@ -2238,11 +2295,11 @@ async function startAgentResponse(userId: string, projectId: string, body: unkno
     requestedTier,
   });
   if (selection.ok === false) {
-    return fail(
-      selection.code === "not_verified" ? 503 : 400,
-      selection.code === "not_verified" ? "MODEL_UNAVAILABLE" : "MODEL_NOT_ALLOWED",
-      selection.error,
-    );
+    return fail(400, "MODEL_NOT_ALLOWED", selection.error);
+  }
+  if (workerConfig.production) {
+    const blocked = await engineeringModelVerificationBlock();
+    if (blocked) return fail(503, "MODEL_UNAVAILABLE", blocked);
   }
   const model = selection.model;
 
@@ -2412,12 +2469,16 @@ async function resumeAgentResponse(userId: string, projectId: string): Promise<N
       "Production generation requires the existing server-side Supabase service-role configuration.",
     );
   }
-  if (!isAiConfigured()) {
+  if (!workerConfig.production && !isAiConfigured()) {
     return fail(503, "BACKEND_NOT_CONFIGURED", generationConfigurationError());
   }
   const modelSelection = resolveGenerationModelSelection({});
   if (modelSelection.ok === false) {
     return fail(503, "MODEL_UNAVAILABLE", modelSelection.error);
+  }
+  if (workerConfig.production) {
+    const blocked = await engineeringModelVerificationBlock();
+    if (blocked) return fail(503, "MODEL_UNAVAILABLE", blocked);
   }
 
   const projectRecord = await getProject(userId, projectId);

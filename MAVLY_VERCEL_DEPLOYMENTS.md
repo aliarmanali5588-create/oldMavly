@@ -1,16 +1,17 @@
-# Mavly-managed Vercel publishing
+# Historical: Mavly-managed Vercel publishing
 
-> **Dual mode:** this per-project path is still the default. An opt-in shared tenant runtime
-> (`MAVLY_HOSTING_MODE=shared` + a project cohort) is documented in
-> [`MAVLY_SHARED_HOSTING.md`](MAVLY_SHARED_HOSTING.md). It stores immutable published
-> versions and serves them from Mavly; it does not create or detach Vercel projects for
-> shared rows. Do not detach existing project domains as part of enabling it.
+> **Retired:** Customer-site publish, status polling, and takedown through Mavly
+> are disabled at the API boundary. This document is historical and its
+> configuration and verification steps must not be used to enable customer
+> hosting. Existing Vercel projects and deployment records are preserved; their
+> live status requires manual operator review. Mavly's own Vercel platform and
+> separate Vercel Sandbox consumers are not retired. The rest of this document records
+> historical implementation details only. Do not use its configuration, migration, rollout,
+> or operational steps to enable customer hosting.
 
-**Status:** implemented, **disabled by default**, and limited to static sites. Publishing and
-unpublishing are both real Vercel operations; unpublishing detaches the Mavly project domain
-and removes the project's production deployments rather than hiding a URL.
-**Do not enable this in a production deployment until the eligibility prerequisite below is
-confirmed by the operator.**
+**Status:** retired. The application refuses new customer Vercel publishing and does not
+poll or take down historical Vercel customer deployments. Review and manage any provider-side
+sites directly. Mavly's own Vercel platform and Sandbox integrations remain in service.
 
 ## Eligibility prerequisite
 
@@ -54,16 +55,14 @@ All values are server-only. Never add a `NEXT_PUBLIC_` prefix.
 
 | Variable | Required | Meaning |
 | --- | --- | --- |
-| `MAVLY_VERCEL_DEPLOYMENTS_ENABLED` | yes to enable | Accepted: `1`, `true`, `yes`, `on` (case-insensitive). Anything else leaves publishing disabled. |
-| `VERCEL_API_TOKEN` | yes to enable | Vercel access token. Never stored in the database or returned to a browser. |
-| `VERCEL_TEAM_ID` | no | Team that owns created projects. Empty ⇒ the token's account. |
-| `VERCEL_PROJECT_PREFIX` | no | Prefix for generated project names. Default `mavly`; sanitized server-side. |
+| `MAVLY_VERCEL_DEPLOYMENTS_ENABLED` | retired / no effect | Historical flag. It cannot enable customer publishing. |
+| `VERCEL_API_TOKEN` | retired customer-hosting consumer | Historical Vercel publishing credential; do not confuse it with `VERCEL_TOKEN`, which has separate Sandbox consumers. |
+| `VERCEL_TEAM_ID` | retired customer-hosting consumer | Historical team selection for customer publishing. |
+| `VERCEL_PROJECT_PREFIX` | retired customer-hosting consumer | Historical project-name prefix for customer publishing. |
 
-Apply `supabase/migrations/07_project_deployments.sql` before enabling, then
-`supabase/migrations/09_mavly_deployment_domains.sql` for the Mavly hostname columns, then
-`supabase/migrations/13_deployment_unpublish.sql` for the unpublish states. The first creates
-`public.project_deployments` and its ownership RLS; the second adds the Mavly-owned domain
-state; the third widens the status constraint and records `last_unpublished_at`.
+Migrations `07`, `09`, and `13` are historical schema required by existing deployment
+records; they do not enable the retired customer Vercel path. Do not apply migrations or
+change credentials to attempt to restore this path.
 
 ## Data model
 
@@ -266,10 +265,10 @@ Technical limits observed in Vercel's documentation (not an eligibility statemen
 Publishing is therefore unsuitable for high-volume anonymous use. Rate-limit responses are
 surfaced as `RATE_LIMITED` rather than retried in a loop.
 
-To disable, unset `MAVLY_VERCEL_DEPLOYMENTS_ENABLED` (or set it to any value other than
-`1`/`true`/`yes`/`on`). Existing deployments remain on Vercel; Mavly stops creating and
-updating them. To rotate the token, replace `VERCEL_API_TOKEN` and redeploy; no database
-migration is needed.
+Customer Vercel publishing is retired in code regardless of these historical settings.
+Existing deployments may remain live and require direct provider-side review; Mavly does not
+poll, update, or take them down. Keep separate Vercel Sandbox credentials and consumers
+unchanged.
 
 ## Verification (human-run)
 

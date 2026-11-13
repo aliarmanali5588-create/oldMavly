@@ -115,21 +115,21 @@ const TUTORIALS: TutorialGuide[] = [
       {
         stepNumber: 1,
         instruction: "Inspect your project domain assignment",
-        detail: "Each project is assigned a deterministic <project-id>.mavly.xyz hostname derived from its unique UUID.",
+        detail: "A project receives a public hostname only through a configured Railway deployment. Historical customer Vercel and shared-hosting paths are retired.",
       },
       {
         stepNumber: 2,
-        instruction: "Verify publishing availability",
-        detail: "Publishing uploads the preview.html package to edge hosting. If the operator has configured Vercel publishing, the site goes live immediately.",
+        instruction: "Check the configured Railway deployment",
+        detail: "Customer publishing is Railway-only and requires the explicit project cohort plus the provider's source, deployment, DNS, and certificate prerequisites.",
       },
       {
         stepNumber: 3,
-        instruction: "Test live DNS resolution",
-        detail: "Open the published link in a new tab to verify SSL certificate issuance and edge caching.",
+        instruction: "Use only a provider-confirmed live URL",
+        detail: "Mavly reports a Railway URL only after the deployment, DNS records, and certificate meet the readiness contract. Historical Vercel URLs are not rechecked.",
       },
     ],
-    outcome: "A globally accessible live website served over HTTPS.",
-    warnings: "Publishing is disabled by default unless MAVLY_VERCEL_DEPLOYMENTS_ENABLED is activated by the operator.",
+    outcome: "A Railway-hosted website only when the provider reports the deployment and hostname ready.",
+    warnings: "Customer Vercel and shared tenant hosting are retired. Existing sites may remain live and require manual review.",
   },
   {
     id: "tut-5",

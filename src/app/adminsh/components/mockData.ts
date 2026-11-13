@@ -29,59 +29,26 @@ export const MOCK_KPI_DATA = [
   },
 ];
 
-export const MOCK_AI_MODEL_USAGE = [
-  {
-    name: "DeepSeek V4.1 Flash",
-    provider: "OpenRouter",
-    requests: "64,200",
-    tokens: "42.8M",
-    cost: "₹38,400",
-    share: 45,
-    status: "Healthy",
-    avgLatency: "1.4s",
-    successRate: "98.2%",
-  },
-  {
-    name: "Claude 3.5 Sonnet",
-    provider: "Anthropic",
-    requests: "40,300",
-    tokens: "31.2M",
-    cost: "₹42,100",
-    share: 28,
-    status: "Healthy",
-    avgLatency: "2.1s",
-    successRate: "97.4%",
-  },
-  {
-    name: "Gemini 1.5 Pro",
-    provider: "Google AI Studio",
-    requests: "25,800",
-    tokens: "18.5M",
-    cost: "₹15,200",
-    share: 18,
-    status: "Healthy",
-    avgLatency: "1.2s",
-    successRate: "99.0%",
-  },
-  {
-    name: "GPT-4o",
-    provider: "OpenAI",
-    requests: "12,200",
-    tokens: "10.3M",
-    cost: "₹7,100",
-    share: 9,
-    status: "Healthy",
-    avgLatency: "1.8s",
-    successRate: "96.5%",
-  },
-];
+/**
+ * ⚠️ THE MOCK MODEL CATALOG IS GONE, DELIBERATELY.
+ *
+ * It listed four models Mavly does not run — DeepSeek V4.1 Flash, Claude 3.5
+ * Sonnet, Gemini 1.5 Pro and GPT-4o — with invented request counts, token
+ * volumes and rupee costs, and the dashboard rendered them as if they were live
+ * telemetry. That is both a fabricated metric and an advertisement for models
+ * outside the approved architecture.
+ *
+ * The active model list now comes from `src/lib/ai/registry.ts` and the figures
+ * come from the database. There is no mock to fall back to, because a plausible
+ * fake is worse than an honest empty state.
+ */
 
 export const MOCK_GENERATIONS: GenerationRecord[] = [
   {
     id: "gen-8901",
     project: "E-Commerce Fashion Store",
     owner: "sarah.jenkins@example.com",
-    model: "DeepSeek V4.1",
+    model: "Claude Opus 5.5",
     status: "Completed",
     duration: "14.2s",
     createdAt: "2 mins ago",
@@ -92,7 +59,7 @@ export const MOCK_GENERATIONS: GenerationRecord[] = [
     id: "gen-8902",
     project: "SaaS Analytics Dashboard",
     owner: "dev.alex@techflow.io",
-    model: "Claude 3.5 Sonnet",
+    model: "Claude Opus 5.5",
     status: "Running",
     duration: "6.8s",
     createdAt: "Just now",
@@ -103,7 +70,7 @@ export const MOCK_GENERATIONS: GenerationRecord[] = [
     id: "gen-8903",
     project: "Healthcare Appointment Portal",
     owner: "dr.rahul@medicare.in",
-    model: "Gemini 1.5 Pro",
+    model: "FLUX.2 Klein 4B",
     status: "Completed",
     duration: "18.5s",
     createdAt: "12 mins ago",
@@ -114,7 +81,7 @@ export const MOCK_GENERATIONS: GenerationRecord[] = [
     id: "gen-8904",
     project: "Crypto Portfolio Tracker",
     owner: "crypto.sam@web3studio.com",
-    model: "DeepSeek V4.1",
+    model: "Claude Opus 5.5",
     status: "Failed",
     duration: "45.0s",
     createdAt: "25 mins ago",
@@ -126,7 +93,7 @@ export const MOCK_GENERATIONS: GenerationRecord[] = [
     id: "gen-8905",
     project: "Real Estate Property Listings",
     owner: "priya.sharma@housing.in",
-    model: "Claude 3.5 Sonnet",
+    model: "Claude Opus 5.5",
     status: "Queued",
     duration: "0.0s",
     createdAt: "28 mins ago",
@@ -137,7 +104,7 @@ export const MOCK_GENERATIONS: GenerationRecord[] = [
     id: "gen-8906",
     project: "AI Recipe Generator & Planner",
     owner: "chef.marco@culinary.org",
-    model: "GPT-4o",
+    model: "Claude Opus 5.5",
     status: "Completed",
     duration: "11.4s",
     createdAt: "42 mins ago",
@@ -148,7 +115,7 @@ export const MOCK_GENERATIONS: GenerationRecord[] = [
     id: "gen-8907",
     project: "Law Firm Client Intake",
     owner: "attorney.mehta@justice.in",
-    model: "DeepSeek V4.1",
+    model: "Claude Opus 5.5",
     status: "Completed",
     duration: "15.1s",
     createdAt: "1 hour ago",
@@ -159,7 +126,7 @@ export const MOCK_GENERATIONS: GenerationRecord[] = [
     id: "gen-8908",
     project: "Fitness Trainer Membership",
     owner: "coach.anita@pulsefit.com",
-    model: "Claude 3.5 Sonnet",
+    model: "Claude Opus 5.5",
     status: "Completed",
     duration: "13.8s",
     createdAt: "2 hours ago",
@@ -286,7 +253,7 @@ export const MOCK_CREDIT_TRANSACTIONS: CreditTransactionRecord[] = [
     amount: -120,
     balanceAfter: 1880,
     timestamp: "Oct 23, 2026 10:28 AM",
-    reason: "Full-Stack Project Generation (Claude 3.5 Sonnet)",
+    reason: "Full-Stack Project Generation (Claude Opus 5.5)",
   },
   {
     id: "CRD-703",
@@ -323,8 +290,8 @@ export const MOCK_CREDIT_TRANSACTIONS: CreditTransactionRecord[] = [
 export const MOCK_ANNOUNCEMENTS_LIST: AnnouncementRecord[] = [
   {
     id: "ANN-101",
-    title: "DeepSeek V4.1 Flash Model Upgrade Live",
-    content: "All AI prompt generations now default to DeepSeek V4.1 with 3x faster response times and improved Tailwind v4 code generation.",
+    title: "Two-Model AI Architecture Live",
+    content: "Mavly now runs exactly two models: Claude Opus 5.5 for all engineering and coding work, and FLUX.2 Klein 4B for image generation.",
     type: "Information",
     status: "Published",
     targetPlan: "All Plans",
@@ -394,7 +361,7 @@ export const MOCK_SYSTEM_HEALTH: SystemServiceStatus[] = [
     status: "Operational",
     uptime: "99.85%",
     latency: "320ms",
-    description: "DeepSeek, Anthropic, Google & OpenAI endpoints active",
+    description: "OpenRouter text and image endpoints active",
   },
   {
     name: "Domain & DNS Resolver",
@@ -415,13 +382,13 @@ export const MOCK_SYSTEM_HEALTH: SystemServiceStatus[] = [
 export const MOCK_INCIDENTS_LIST: IncidentRecord[] = [
   {
     id: "INC-301",
-    title: "Intermittent Latency on Anthropic Claude Endpoint",
+    title: "Intermittent Latency on the OpenRouter Text Endpoint",
     service: "AI Providers",
     status: "Resolved",
     timestamp: "Oct 22, 2026 14:10 UTC",
     duration: "18 mins",
     impact: "Minor generation delays (<10s)",
-    details: "Upstream rate limit throttling resolved by switching fallback agent pool to DeepSeek.",
+    details: "Upstream rate limiting cleared. Mavly has no fallback model, so affected runs failed with a handled error rather than switching models.",
   },
   {
     id: "INC-302",
@@ -439,13 +406,13 @@ export const MOCK_AUDIT_LOGS: AuditLogRecord[] = [
   {
     id: "log-1",
     actor: "Admin (aitoolkitguide@gmail.com)",
-    action: "Updated Model Default",
-    target: "System Config: default_model",
+    action: "Read Model Registry",
+    target: "System Config: ai_model_registry",
     timestamp: "10 mins ago",
     status: "Success",
     source: "Admin Console",
     ip: "103.21.244.12",
-    payloadJson: '{"previous": "deepseek-chat", "updated": "deepseek-v4.1-flash", "changed_by": "super_admin"}',
+    payloadJson: '{"models": ["black-forest-labs/flux.2-klein-4b", "anthropic/claude-opus-5.5"], "changed_by": "super_admin"}',
   },
   {
     id: "log-2",

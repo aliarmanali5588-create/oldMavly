@@ -97,6 +97,11 @@ const ERROR_MESSAGE_MAX = 500;
 /** Bounded upload concurrency: a deployment is not a CDN bulk transfer. */
 const UPLOAD_CONCURRENCY = 4;
 
+/** Keeps retained Vercel implementation type-checked behind an unconditional retirement gate. */
+function customerVercelHostingIsRetired(): boolean {
+  return true;
+}
+
 export interface FullstackFailure {
   ok: false;
   status: number;
@@ -491,6 +496,18 @@ export async function publishFullstackProject(
   projectId: string,
   options: PublishFullstackOptions = {},
 ): Promise<FullstackResult<DeploymentStatus>> {
+  if (customerVercelHostingIsRetired()) {
+    return fail(
+      410,
+      "CUSTOMER_HOSTING_RETIRED",
+      "Customer Vercel hosting has been retired. The historical deployment record was not changed.",
+    );
+  }
+
+  /*
+   * Retained code below documents the retired provider contract. The early
+   * refusal above prevents deploy, rollback and status paths from reaching it.
+   */
   const gated = hostingGate();
   if (gated) return gated;
 
@@ -899,6 +916,19 @@ export async function getFullstackDeploymentStatus(
   if (row.lifecycle === "disabled") {
     return { ok: true, data: wireFullstackStatus(row) };
   }
+  if (customerVercelHostingIsRetired()) {
+    return {
+      ok: true,
+      data: wireFullstackStatus({
+        ...row,
+        lifecycle: "failed",
+        status: "error",
+        error_code: "customer_hosting_retired",
+        error_message:
+          "Customer Vercel hosting has been retired. The stored provider state has not been rechecked, so current live status is unknown.",
+      }),
+    };
+  }
 
   const inFlight =
     row.lifecycle === "queued" ||
@@ -1172,6 +1202,14 @@ export async function rollbackFullstackProject(
   projectId: string,
   body: unknown,
 ): Promise<FullstackResult<DeploymentStatus>> {
+  if (customerVercelHostingIsRetired()) {
+    return fail(
+      410,
+      "CUSTOMER_HOSTING_RETIRED",
+      "Customer Vercel rollback is retired. The historical deployment record was not changed.",
+    );
+  }
+
   const allowance = deploymentOperationLimiter.consume(userId);
   if ("scope" in allowance) return rateLimitFailure(allowance);
 
@@ -1373,6 +1411,14 @@ export async function disableFullstackProject(
   userId: string,
   projectId: string,
 ): Promise<FullstackResult<DeploymentStatus>> {
+  if (customerVercelHostingIsRetired()) {
+    return fail(
+      410,
+      "CUSTOMER_HOSTING_RETIRED",
+      "Customer Vercel takedown through Mavly is retired. Use the provider's control panel to confirm the site's state; Mavly did not change it.",
+    );
+  }
+
   const allowance = deploymentOperationLimiter.consume(userId);
   if ("scope" in allowance) return rateLimitFailure(allowance);
 

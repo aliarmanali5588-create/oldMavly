@@ -722,31 +722,84 @@ test("the deployment service cannot read a secret value or use a service-role cl
   }
 });
 
-test("a project in the cohort is routed before any static resolution", () => {
+test("customer publishing refuses before Vercel or shared-hosting paths", () => {
   const start = SERVICE_SOURCE.indexOf("export async function publishProject(");
   assert.ok(start >= 0);
   const body = SERVICE_SOURCE.slice(start, SERVICE_SOURCE.indexOf("function releasableStatus("));
 
-  const fullstackBranch = body.indexOf("isFullstackHostingRequested(projectId)");
-  const staticPreview = body.indexOf("resolveStaticPreview(");
-  assert.ok(fullstackBranch >= 0, "publishProject checks the full-stack gate");
-  assert.ok(staticPreview >= 0, "publishProject still resolves a static preview");
+  const retired = body.indexOf('"CUSTOMER_HOSTING_RETIRED"');
+  const oldProviderPath = body.indexOf("readVercelDeploymentConfig()");
   assert.ok(
-    fullstackBranch < staticPreview,
-    "the full-stack branch runs before static file resolution",
+    retired >= 0 && retired < oldProviderPath,
+    "historical Vercel and shared-hosting deployments are refused before provider calls",
   );
-  assert.match(body, /publishFullstackProject\(userId, projectId, options\)/);
+  assert.match(body, /return publishRailwayProject\(userId, projectId\)/);
+
+  const unpublishStart = SERVICE_SOURCE.indexOf("export async function unpublishProject(");
+  const unpublishEnd = SERVICE_SOURCE.indexOf(
+    "\nexport async function ",
+    unpublishStart + 1,
+  );
+  const unpublishBody = SERVICE_SOURCE.slice(unpublishStart, unpublishEnd);
+  assert.ok(
+    unpublishBody.indexOf("CUSTOMER_HOSTING_RETIRED") <
+      unpublishBody.indexOf("readVercelDeploymentConfig()"),
+  );
+
+  const statusStart = SERVICE_SOURCE.indexOf(
+    "export async function getProjectDeploymentStatus(",
+  );
+  const statusEnd = SERVICE_SOURCE.indexOf("\nexport async function ", statusStart + 1);
+  const statusBody = SERVICE_SOURCE.slice(statusStart, statusEnd);
+  assert.ok(
+    statusBody.indexOf("customer_hosting_retired") <
+      statusBody.indexOf("getVercelDeployment("),
+  );
+  assert.match(statusBody, /provider === "shared"[\s\S]*?status: "error"[\s\S]*?url: null/);
+  assert.doesNotMatch(statusBody, /sharedDeploymentStatus\(/);
 });
 
-test("the full-stack deploy uses the provider build and requires a verified snapshot", () => {
-  assert.match(FULLSTACK_SOURCE, /resolveVerifiedSource\(projectId, options\.snapshotId/);
-  assert.match(FULLSTACK_SOURCE, /planFullstackDeployment\(source\.source\.files\)/);
-  assert.match(FULLSTACK_SOURCE, /snapshotHashMatches\(plan\.plan\.sourceHash/);
-  assert.match(FULLSTACK_SOURCE, /framework: "nextjs"/);
-  assert.match(FULLSTACK_SOURCE, /claimFullstackAttempt\(/);
-  assert.match(FULLSTACK_SOURCE, /settleFullstackAttempt\(/);
-  assert.match(FULLSTACK_SOURCE, /rollbackVercelDeployment\(/);
-  assert.match(FULLSTACK_SOURCE, /removeVercelProjectDomain\(/);
+test("full-stack publish, rollback and takedown refuse before provider mutation", () => {
+  const retiredOperationBefore = (name: string, boundary: string, providerCall: string) => {
+    const start = FULLSTACK_SOURCE.indexOf(`export async function ${name}(`);
+    const end = FULLSTACK_SOURCE.indexOf(`export async function ${boundary}(`, start + 1);
+    assert.ok(start >= 0);
+    assert.ok(end > start);
+    const body = FULLSTACK_SOURCE.slice(start, end);
+    const refusal = body.indexOf("CUSTOMER_HOSTING_RETIRED");
+    const mutation = body.indexOf(providerCall);
+    assert.ok(refusal >= 0);
+    assert.ok(mutation > refusal);
+  };
+
+  retiredOperationBefore("publishFullstackProject", "getFullstackDeploymentStatus", "getVercelProject(");
+  retiredOperationBefore(
+    "rollbackFullstackProject",
+    "disableFullstackProject",
+    "rollbackVercelDeployment(",
+  );
+  const statusStart = FULLSTACK_SOURCE.indexOf(
+    "export async function getFullstackDeploymentStatus(",
+  );
+  const statusEnd = FULLSTACK_SOURCE.indexOf(
+    "\nexport async function ",
+    statusStart + 1,
+  );
+  const statusBody = FULLSTACK_SOURCE.slice(statusStart, statusEnd);
+  assert.ok(
+    statusBody.indexOf("customer_hosting_retired") <
+      statusBody.indexOf("getVercelDeployment("),
+  );
+  const disableStart = FULLSTACK_SOURCE.indexOf("export async function disableFullstackProject(");
+  const disableBody = FULLSTACK_SOURCE.slice(disableStart);
+  assert.ok(
+    disableBody.indexOf("CUSTOMER_HOSTING_RETIRED") <
+      disableBody.indexOf("removeVercelProjectDomain("),
+  );
+  assert.ok(
+    disableBody.indexOf("CUSTOMER_HOSTING_RETIRED") <
+      disableBody.indexOf("disableFullstackAttempt("),
+  );
 });
 
 test("the secret write-through pushes plaintext only inside the save request", () => {

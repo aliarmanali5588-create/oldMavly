@@ -17,7 +17,7 @@ import {
   resolveRequestedModel,
 } from "../src/lib/ai/models";
 
-test("the approved engineering model is the only text model and its account access stays unverified", () => {
+test("the approved engineering model is the only configured text model", () => {
   assert.equal(ENGINEERING_MODEL_ID, "anthropic/claude-opus-5.5");
   assert.deepEqual(AI_PROVIDER_IDS, ["openrouter"]);
   assert.deepEqual(AI_MODEL_CATALOG, [ENGINEERING_MODEL]);
@@ -25,16 +25,15 @@ test("the approved engineering model is the only text model and its account acce
     ENGINEERING_MODEL_ID,
   ]);
   assert.equal(configuredDefaultModelId(), ENGINEERING_MODEL_ID);
-  assert.equal(ENGINEERING_MODEL.verified, false);
-  assert.deepEqual(clientSelectableModelIds(), []);
-  assert.equal(isClientSelectableModel(ENGINEERING_MODEL_ID), false);
+  assert.deepEqual(clientSelectableModelIds(), [ENGINEERING_MODEL_ID]);
+  assert.equal(isClientSelectableModel(ENGINEERING_MODEL_ID), true);
 });
 
 test("only the approved model resolves internally; stale persisted model IDs are rejected", () => {
   assert.equal(resolveModel().id, ENGINEERING_MODEL_ID);
   assert.equal(resolveModel(ENGINEERING_MODEL_ID, "repair").id, ENGINEERING_MODEL_ID);
   assert.equal(resolveOpenRouterModel().id, ENGINEERING_MODEL_ID);
-  assert.equal(isModelEnabledForProject(ENGINEERING_MODEL_ID), false);
+  assert.equal(isModelEnabledForProject(ENGINEERING_MODEL_ID), true);
 
   for (const oldId of [
     "deepseek/deepseek-v4.1-flash",
@@ -48,16 +47,16 @@ test("only the approved model resolves internally; stale persisted model IDs are
   }
 });
 
-test("request authorization refuses unverified access and every legacy tier", () => {
+test("selection accepts only the approved ID while access verification stays in the runtime checks", () => {
   const access = resolveRequestedModel({ requestedModel: ENGINEERING_MODEL_ID });
-  assert.equal(access.ok, false);
-  if (!access.ok) assert.equal(access.code, "not_verified");
+  assert.equal(access.ok, true);
+  if (access.ok) assert.equal(access.model.id, ENGINEERING_MODEL_ID);
 
   const selection = resolveGenerationModelSelection({
     requestedModel: ENGINEERING_MODEL_ID,
   });
-  assert.equal(selection.ok, false);
-  if (!selection.ok) assert.equal(selection.code, "not_verified");
+  assert.equal(selection.ok, true);
+  if (selection.ok) assert.equal(selection.model.id, ENGINEERING_MODEL_ID);
 
   const legacyModel = resolveGenerationModelSelection({
     requestedModel: "deepseek/deepseek-v4.1-flash",
@@ -75,15 +74,15 @@ test("request authorization refuses unverified access and every legacy tier", ()
   }
 });
 
-test("client selection cannot be enabled by an environment override", () => {
+test("the approved model cannot be changed by a model or verification environment override", () => {
   const originalDefault = process.env.MAVLY_DEFAULT_MODEL;
   const originalVerify = process.env.MAVLY_ENGINEERING_MODEL_VERIFIED;
   try {
     process.env.MAVLY_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash";
     process.env.MAVLY_ENGINEERING_MODEL_VERIFIED = "true";
     assert.equal(configuredDefaultModelId(), ENGINEERING_MODEL_ID);
-    assert.deepEqual(clientSelectableModelIds(), []);
-    assert.equal(isClientSelectableModel(ENGINEERING_MODEL_ID), false);
+    assert.deepEqual(clientSelectableModelIds(), [ENGINEERING_MODEL_ID]);
+    assert.equal(isClientSelectableModel(ENGINEERING_MODEL_ID), true);
   } finally {
     if (originalDefault === undefined) delete process.env.MAVLY_DEFAULT_MODEL;
     else process.env.MAVLY_DEFAULT_MODEL = originalDefault;

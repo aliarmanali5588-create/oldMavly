@@ -2519,7 +2519,7 @@ async function execute(
     projectType,
     expoWeb,
     mode,
-    changeClass,
+    workClass,
     selectionRuleEnsured,
     selectionRulePath,
     selectionRuleError,
@@ -2547,7 +2547,7 @@ async function complete(
   projectType: AgentProjectType,
   expoWeb: boolean,
   mode: "create" | "update",
-  changeClass: ReturnType<typeof classifyChange> | null,
+  workClass: ReturnType<typeof classifyChange> | null,
   selectionRuleEnsured: boolean,
   selectionRulePath: string | null,
   selectionRuleError: string | null,
@@ -2615,7 +2615,7 @@ async function complete(
    * a completed website update without its required project state.
    */
   let afterWithWork = after;
-  if (projectType === "website" && changeClass) {
+  if (projectType === "website" && workClass) {
     const work = await updateProjectWorkState({
       userId: input.userId,
       projectId: input.projectId,
@@ -2623,7 +2623,7 @@ async function complete(
       entry: {
         runId: input.runId,
         prompt: input.prompt,
-        changeClass,
+        changeClass: workClass,
         summary: result.message,
         changedPaths: diffPaths(diff).filter((path) => !isAgentControlPath(path)),
         deletedPaths: diff.removed.filter((path) => !isAgentControlPath(path)),

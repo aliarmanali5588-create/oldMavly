@@ -2,6 +2,7 @@
 import { ScrollProgressIndicator } from "@/components/common/ScrollProgressIndicator";
 import { HomeNavigation } from "@/components/home/HomeNavigation";
 import { HeroSection } from "@/components/home/HeroSection";
+import { ProductShowcaseSection } from "@/components/home/ProductShowcaseSection";
 import { FeaturesSection } from "@/components/home/FeaturesSection";
 import { PricingSection } from "@/components/home/PricingSection";
 import { FAQSection } from "@/components/home/FAQSection";
@@ -25,6 +26,9 @@ export default function MarketingHome() {
       <main>
         {/* Hero Section with Headline, Subheading, Google/GitHub Auth, and Showcase Cards */}
         <HeroSection />
+
+        {/* Product Showcase — what Mavly builds, shown on one example */}
+        <ProductShowcaseSection />
 
         {/* Features / Capabilities */}
         <FeaturesSection />

@@ -19,8 +19,8 @@ export type DeploymentStatus =
 export type MavlyDomainStatus = "pending" | "verified" | "error";
 
 /**
- * `vercel` — one per-project Vercel deployment (legacy, still supported);
- * `shared` — an immutable published version served by Mavly's tenant runtime;
+ * `vercel` and `shared` — historical customer-hosting rows, preserved for
+ * parsing only; new publishing, provider polling and customer takedown are retired;
  * `aws` — RETIRED legacy value. It is kept only so a historical row still
  * parses; no AWS runtime code exists. Such a row is presented as an actionable
  * error and its unpublish finalizes locally (the host is not served any more).

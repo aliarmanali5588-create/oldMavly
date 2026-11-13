@@ -1,5 +1,12 @@
 # Phase 5 — full-stack production hosting
 
+> **Retired:** Customer Vercel deployment, rollback, status polling and takedown
+> are disabled at Mavly's API boundary. This document describes the historical
+> implementation only; do not follow its rollout steps. Existing Vercel
+> deployment records are preserved and their current provider state requires
+> manual review. Mavly's own Vercel platform and Vercel Sandbox consumers are
+> unaffected.
+
 ## Purpose
 
 Phases 1–4 publish static bytes and verify a generated Next.js project by

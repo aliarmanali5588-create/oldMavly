@@ -40,19 +40,27 @@ import {
 /**
  * ═══ AI USAGE & COST ════════════════════════════════════════════════════════
  *
- * Two datasets, kept visually distinct because they answer different questions:
+ * Mavly runs exactly two models, so this page is organised around them:
  *
- *   Runs     `project_runs` — one row per generation, with the tokens it used and
- *            the cost the provider reported for it. This is the only cost source.
- *   Attempts `ai_usage_attempts` — per-attempt metering written by the credit
- *            engine. Absent on a deployment that never enabled it, in which case
- *            the table says so instead of showing an empty result as "no usage".
+ *   Approved models   The two registry entries, always both shown, each with the
+ *                     numbers recorded for it in this window. A model that ran
+ *                     nothing shows an empty state — it is still active.
+ *   Runs              `project_runs` — one row per generation, with the tokens it
+ *                     used and the cost the provider reported for it.
+ *   Images            `project_image_assets` — one row per generated image, with
+ *                     its provider-reported cost. No token figures: an image
+ *                     asset has none that compare to a chat completion.
+ *   Attempts          `ai_usage_attempts` — per-attempt metering written by the
+ *                     credit engine. Absent on a deployment that never enabled
+ *                     it, in which case the table says so.
  *
- * ⚠️ COST IS NEVER DERIVED FROM A PRICE LIST. The old page multiplied invented
- * token counts by invented per-million rates to produce a confident dollar
- * figure. Here a cost exists only where `reported_cost_usd` was recorded, and a
- * run with no recorded cost is counted as unknown — shown as "Cost unavailable",
- * never as $0.00, because zero spend and unknown spend are different facts.
+ * ⚠️ HISTORICAL ROWS ARE KEPT AND LABELLED. A run recorded under a model id that
+ * is no longer active still appears, marked legacy. Dropping it would under-report
+ * usage; presenting it as current would misstate the architecture.
+ *
+ * ⚠️ COST IS NEVER DERIVED FROM A PRICE LIST. A cost exists only where the
+ * provider reported one; a run with no recorded cost is counted as unknown and
+ * shown as "Cost unavailable", never as $0.00.
  *
  * ⚠️ LATENCY IS RUN DURATION. The database records when a run started and
  * finished; it does not record per-request provider latency. The column is
@@ -114,10 +122,61 @@ export default function AiUsageAdminPage() {
   const modelOptions = useMemo(
     () => [
       { id: "", label: "All models" },
-      ...models.map((entry) => ({ id: entry.model, label: entry.model })),
+      ...models.map((entry) => ({
+        id: entry.model,
+        label: entry.active === false ? `${entry.model} (legacy)` : entry.model,
+      })),
     ],
     [models]
   );
+
+  /**
+   * ⚠️ THE APPROVED MODELS COME FROM THE REGISTRY, NOT FROM THE USAGE ROWS.
+   *
+   * `data.registry.activeModelIds` is the server's two-model answer. Joining the
+   * usage rows onto it means a model that ran nothing this window still appears
+   * (with zeroes and an empty state) and a model that is not approved cannot
+   * appear here at all — it can only show up in the historical section below.
+   */
+  const approvedModels = useMemo(() => {
+    const activeIds = data?.registry.activeModelIds ?? [];
+    return activeIds.map((id) => {
+      const runRow = models.find((row) => row.model === id);
+      const imageRow = data?.image.models.find((row) => row.model === id);
+      const isImage = (runRow?.category ?? imageRow?.category) === "image-generation";
+      const requests = isImage ? (imageRow?.requests ?? 0) : (runRow?.requests ?? 0);
+      const completed = isImage ? (imageRow?.ready ?? 0) : (runRow?.completed ?? 0);
+      const failed = isImage ? (imageRow?.failed ?? 0) : (runRow?.failed ?? 0);
+      const costUsd = isImage ? (imageRow?.costUsd ?? 0) : (runRow?.costUsd ?? 0);
+      const costKnown = isImage
+        ? (imageRow?.costKnownAssets ?? 0)
+        : (runRow?.costKnownRuns ?? 0);
+      /**
+       * ⚠️ AN UNREADABLE SOURCE IS NOT A ZERO. When the image aggregate is not
+       * installed, the image model's figures are unknown, and the card says so
+       * instead of rendering a confident 0 that reads as "no images were made".
+       */
+      const measured = isImage ? data?.image.available === true : true;
+      return {
+        id,
+        label: imageRow?.label ?? runRow?.label ?? id,
+        category: isImage ? ("image-generation" as const) : ("engineering" as const),
+        measured,
+        requests,
+        completed,
+        failed,
+        tokens: isImage ? null : (runRow?.tokens ?? 0),
+        promptTokens: isImage ? null : (runRow?.promptTokens ?? 0),
+        completionTokens: isImage ? null : (runRow?.completionTokens ?? 0),
+        costUsd,
+        costKnown,
+        successRate: measured ? terminalSuccessRate({ completed, failed, cancelled: 0 }) : null,
+      };
+    });
+  }, [data, models]);
+
+  /** Rows recorded under an id that is no longer an approved model. */
+  const legacyModels = useMemo(() => models.filter((row) => row.active === false), [models]);
 
   return (
     <AdminShell activeNav="AI Usage & Cost" live>
@@ -227,10 +286,89 @@ export default function AiUsageAdminPage() {
         </UnavailableNote>
       )}
 
+      {/* ── Approved models (the two-model architecture) ──────────────────── */}
+      <SectionCard
+        title="Approved models"
+        description="The two models Mavly runs. Both are always listed; a model with no usage in this window shows zeroes, not a blank."
+      >
+        {!data ? (
+          <LoadingBlock label="Reading approved models" />
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2">
+            {approvedModels.map((model) => {
+              const isImage = model.category === "image-generation";
+              const cost = costDisplay({
+                costUsd: model.costUsd,
+                costKnownRuns: model.costKnown,
+              });
+              return (
+                <div
+                  key={model.id}
+                  className="rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] p-4 space-y-3 shadow-[var(--clay-well-1)]"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-foreground truncate">{model.label}</p>
+                      <p className="text-[11px] text-muted-foreground font-mono truncate">{model.id}</p>
+                    </div>
+                    <Badge tone="positive">
+                      {isImage ? "Image Generation" : "Engineering & Coding"}
+                    </Badge>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <Metric
+                      label={isImage ? "Images" : "Requests"}
+                      value={model.measured ? model.requests.toLocaleString() : "Not installed"}
+                      muted={!model.measured}
+                    />
+                    <Metric
+                      label="Success rate"
+                      value={model.successRate === null ? "—" : `${model.successRate}%`}
+                    />
+                    <Metric
+                      label={isImage ? "Ready" : "Completed"}
+                      value={model.measured ? model.completed.toLocaleString() : "—"}
+                      muted={!model.measured}
+                    />
+                    <Metric
+                      label="Failed"
+                      value={model.measured ? model.failed.toLocaleString() : "—"}
+                      tone={model.measured && model.failed > 0 ? "warning" : undefined}
+                    />
+                    {isImage ? (
+                      <Metric label="Tokens" value="N/A" muted />
+                    ) : (
+                      <>
+                        <Metric label="Tokens in" value={formatCompactNumber(model.promptTokens ?? 0)} />
+                        <Metric label="Tokens out" value={formatCompactNumber(model.completionTokens ?? 0)} />
+                      </>
+                    )}
+                    <Metric
+                      label="Provider cost"
+                      value={cost.text}
+                      muted={!cost.available}
+                    />
+                  </div>
+
+                  <p className="text-[10px] text-muted-foreground leading-relaxed">
+                    {!model.measured
+                      ? "Image telemetry is not installed on this deployment (migration 67), so this model's figures are unknown rather than zero."
+                      : isImage
+                        ? "Image assets have no text-token figures; cost is provider-reported per output image."
+                        : "Tokens are the provider's persisted totals; cost is provider-reported only."}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </SectionCard>
+
       {/* ── Per-model breakdown ───────────────────────────────────────────── */}
       <SectionCard
         title="Usage by model"
-        description="Every row is a model that actually ran generations in this window."
+        description="Every row is a model that actually ran generations in this window. Rows for models outside the active registry are kept and marked legacy."
       >
         {loading && !data ? (
           <LoadingBlock label="Reading usage" />
@@ -263,7 +401,12 @@ export default function AiUsageAdminPage() {
                   });
                   return (
                     <tr key={row.model} className="hover:bg-[var(--clay-sunken)] transition-colors">
-                      <td className="py-3 font-mono font-semibold text-foreground">{row.model}</td>
+                      <td className="py-3 font-mono font-semibold text-foreground">
+                        <span className="inline-flex items-center gap-1.5">
+                          {row.model}
+                          {row.active === false ? <Badge tone="neutral">legacy</Badge> : null}
+                        </span>
+                      </td>
                       <td className="py-3 text-right font-mono">{row.requests.toLocaleString()}</td>
                       <td className="py-3 text-right font-mono text-success">
                         {row.completed.toLocaleString()}
@@ -301,6 +444,134 @@ export default function AiUsageAdminPage() {
           </div>
         )}
       </SectionCard>
+
+      {/* ── Image generation ──────────────────────────────────────────────── */}
+      <SectionCard
+        title="Image generation"
+        description="One row per generated image asset, with the provider-reported cost. Image assets have no text-token figures."
+      >
+        {!data ? (
+          <LoadingBlock label="Reading image usage" />
+        ) : !data.image.available ? (
+          <EmptyBlock
+            title="Image telemetry is not installed"
+            detail="The admin_image_usage aggregate (migration 67) is not present on this deployment, so image figures cannot be read. This is a missing installation, not zero image usage."
+          />
+        ) : data.image.models.length === 0 ? (
+          <EmptyBlock
+            title="No images in this window"
+            detail="No image asset was created in the selected period. That is an empty window, not an error."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[var(--clay-line)] text-muted-foreground font-semibold uppercase text-[10px]">
+                  <th className="pb-3">Model</th>
+                  <th className="pb-3 text-right">Images</th>
+                  <th className="pb-3 text-right">Ready</th>
+                  <th className="pb-3 text-right">Failed</th>
+                  <th className="pb-3 text-right">Cost</th>
+                  <th className="pb-3 text-right">Cost known</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--clay-line)]">
+                {data.image.models.map((row) => {
+                  const rowCost = costDisplay({
+                    costUsd: row.costUsd,
+                    costKnownRuns: row.costKnownAssets,
+                    costUnknownRuns: row.costUnknownAssets,
+                  });
+                  return (
+                    <tr key={row.model} className="hover:bg-[var(--clay-sunken)] transition-colors">
+                      <td className="py-3 font-mono font-semibold text-foreground">
+                        <span className="inline-flex items-center gap-1.5">
+                          {row.label ?? row.model}
+                          {row.active === false ? <Badge tone="neutral">legacy</Badge> : null}
+                        </span>
+                      </td>
+                      <td className="py-3 text-right font-mono">{row.requests.toLocaleString()}</td>
+                      <td className="py-3 text-right font-mono text-success">
+                        {row.ready.toLocaleString()}
+                      </td>
+                      <td className="py-3 text-right font-mono">
+                        {row.failed > 0 ? (
+                          <span className="text-warning-subtle-foreground">
+                            {row.failed.toLocaleString()}
+                          </span>
+                        ) : (
+                          "0"
+                        )}
+                      </td>
+                      <td
+                        className={`py-3 text-right font-mono ${
+                          rowCost.available ? "text-foreground" : "text-muted-foreground"
+                        }`}
+                      >
+                        {rowCost.text}
+                      </td>
+                      <td className="py-3 text-right font-mono text-muted-foreground">
+                        {row.costKnownAssets.toLocaleString()} / {row.requests.toLocaleString()}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </SectionCard>
+
+      {/* ── Historical models ─────────────────────────────────────────────── */}
+      {legacyModels.length > 0 ? (
+        <SectionCard
+          title="Historical models"
+          description="Usage recorded under model ids that are no longer part of the active two-model architecture. Kept for audit; never counted as active."
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[var(--clay-line)] text-muted-foreground font-semibold uppercase text-[10px]">
+                  <th className="pb-3">Model id</th>
+                  <th className="pb-3 text-right">Runs</th>
+                  <th className="pb-3 text-right">Completed</th>
+                  <th className="pb-3 text-right">Failed</th>
+                  <th className="pb-3 text-right">Tokens</th>
+                  <th className="pb-3 text-right">Cost</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--clay-line)]">
+                {legacyModels.map((row) => {
+                  const rowCost = costDisplay({
+                    costUsd: row.costUsd,
+                    costKnownRuns: row.costKnownRuns,
+                    costUnknownRuns: row.costUnknownRuns,
+                  });
+                  return (
+                    <tr key={row.model} className="hover:bg-[var(--clay-sunken)] transition-colors">
+                      <td className="py-3 font-mono font-semibold text-muted-foreground">
+                        <span className="inline-flex items-center gap-1.5">
+                          {row.model}
+                          <Badge tone="neutral">legacy</Badge>
+                        </span>
+                      </td>
+                      <td className="py-3 text-right font-mono">{row.requests.toLocaleString()}</td>
+                      <td className="py-3 text-right font-mono">{row.completed.toLocaleString()}</td>
+                      <td className="py-3 text-right font-mono">{row.failed.toLocaleString()}</td>
+                      <td className="py-3 text-right font-mono text-muted-foreground">
+                        {formatCompactNumber(row.tokens)}
+                      </td>
+                      <td className="py-3 text-right font-mono text-muted-foreground">
+                        {rowCost.text}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </SectionCard>
+      ) : null}
 
       {/* ── Per-attempt metering ──────────────────────────────────────────── */}
       <SectionCard
@@ -433,5 +704,37 @@ function AttemptRow({ row }: { row: AdminAiUsageAttemptRow }) {
         </Badge>
       </td>
     </tr>
+  );
+}
+
+/** One labelled figure inside an approved-model card. */
+function Metric({
+  label,
+  value,
+  muted = false,
+  tone,
+}: {
+  label: string;
+  value: string;
+  muted?: boolean;
+  tone?: "warning";
+}) {
+  return (
+    <div className="rounded-lg bg-card border border-[var(--clay-line)] px-2.5 py-1.5">
+      <span className="block text-[10px] uppercase font-bold tracking-wider text-muted-foreground">
+        {label}
+      </span>
+      <span
+        className={`font-mono font-semibold ${
+          tone === "warning"
+            ? "text-warning-subtle-foreground"
+            : muted
+              ? "text-muted-foreground"
+              : "text-foreground"
+        }`}
+      >
+        {value}
+      </span>
+    </div>
   );
 }

@@ -25,9 +25,11 @@ the database never lets two workers own the same live run. **Still run only one
 consumer** — the fence prevents corruption, not double provider spend.
 
 The worker preflight requires generation-worker schema marker 32 and account
-restriction marker 49. Apply migrations 16, 32 and 49 (through the normal Supabase
-process) before enabling the worker; it must not be pointed at an outdated
-schema. This change adds no migration.
+restriction marker 49. The exact-model readiness gate also requires migration
+68, which stores the Railway worker's model-list outcome for at most 90 seconds.
+Apply migrations 16, 32, 49 and 68 (through the normal Supabase process) before
+controlled staging verification; the worker refuses to claim jobs if model
+evidence cannot be written.
 
 ## Required configuration (runtime mode)
 
@@ -38,11 +40,18 @@ schema. This change adds no migration.
 | `CRON_SECRET` | ≥ 32 random characters, server-only |
 | `NEXT_PUBLIC_SUPABASE_URL` | Queue endpoint; also needed by `next build` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Claim, credits, verification, cleanup |
-| `OPENROUTER_API_KEY` | Text and image provider |
+| `OPENROUTER_API_KEY` | Text and image provider; Railway's key is authoritative for production generation |
 | `PORT` | Supervisor `/health` only (Railway-provided) |
 | `MAVLY_WORKER_INTERNAL_PORT` | Loopback app port, default 3100 |
 | `MAVLY_WORKER_POLL_INTERVAL_MS` | 5 000–300 000, default 60 000 |
 | `MAVLY_WORKER_MAX_IN_FLIGHT` | 1–8, default 4 |
+
+The Railway key is not required to match Vercel's key. Each runtime diagnostic
+uses the local runtime's credential, reports only a short fingerprint, checks
+key authentication, and checks whether OpenRouter's authenticated user-model
+listing includes exactly `anthropic/claude-opus-5.5`. This is a non-generation
+check; it does not prove a paid completion. The Railway worker performs it before
+every claim, and the text adapter repeats the check before each paid request.
 
 Also copy the values for every generation-side feature the cohort uses. The
 service must **not** receive `RAILWAY_API_TOKEN`, `RAILWAY_WORKSPACE_ID`,
@@ -73,7 +82,10 @@ authority; the poller only decides when to look for the next ready job.
 
 `/health` is a liveness check: it proves the supervisor is alive and the loopback
 app answered recently. It is **not** proof that Supabase, OpenRouter or the queue
-is healthy. Use the authenticated admin queue view and logs.
+is healthy. Use the CRON-authenticated `/api/internal/generation-worker/provider-check`
+on the Railway loopback route for runtime identity, credential fingerprint,
+authentication, and exact-model listing outcome; use the authenticated admin
+queue view and logs for queue state.
 
 ## Cutover and rollback
 

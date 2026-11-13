@@ -25,7 +25,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { runAgent } from "@/lib/mavly/run-agent";
-import { ENGINEERING_MODEL } from "@/lib/ai/models";
+import { checkOpenRouterModelAccess } from "@/lib/ai/provider-model-check";
+import {
+  openRouterCredentialFingerprint,
+  railwayGenerationRuntimeId,
+  recordEngineeringModelVerification,
+} from "@/lib/ai/model-verification";
 import {
   accountRestrictionSchemaVersion,
   claimWorkerJob,
@@ -37,7 +42,10 @@ import {
   renewWorkerLease,
   scheduleGenerationRetry,
 } from "@/lib/mavly/store";
-import { reconcileTerminalWorkflows } from "@/lib/orchestration/store";
+import {
+  isWorkflowStoreFailure,
+  reconcileTerminalWorkflows,
+} from "@/lib/orchestration/store";
 import { createSupabaseWorkerClient } from "@/lib/supabase/worker";
 import { emitGenerationEvent, emitVerificationEvent } from "@/lib/observability/events";
 import { maintainCreditsForWorker } from "@/lib/credits/service";
@@ -165,25 +173,27 @@ export async function runGenerationWorkerOnce(
     });
     workflows = null;
   }
-  if (workflows?.ok === false) {
-    emitGenerationEvent("generation.worker_error", {
-      workerId: config.workerId,
-      reason: "workflow_reconciliation_failed",
-      errorClass: workflows.code,
-    });
-  } else if (workflows?.ok === true) {
-    if (workflows.data.reconciled > 0) {
-      emitGenerationEvent("generation.workflow_reconciled", {
-        workerId: config.workerId,
-        recovered: workflows.data.reconciled,
-      });
-    }
-    if (workflows.data.conflicts > 0 || workflows.data.errors > 0) {
+  if (workflows !== null) {
+    if (isWorkflowStoreFailure(workflows)) {
       emitGenerationEvent("generation.worker_error", {
         workerId: config.workerId,
-        reason: "workflow_reconciliation_inconsistent",
-        status: workflows.data.conflicts > 0 ? "conflict" : "error",
+        reason: "workflow_reconciliation_failed",
+        errorClass: workflows.code,
       });
+    } else {
+      if (workflows.data.reconciled > 0) {
+        emitGenerationEvent("generation.workflow_reconciled", {
+          workerId: config.workerId,
+          recovered: workflows.data.reconciled,
+        });
+      }
+      if (workflows.data.conflicts > 0 || workflows.data.errors > 0) {
+        emitGenerationEvent("generation.worker_error", {
+          workerId: config.workerId,
+          reason: "workflow_reconciliation_inconsistent",
+          status: workflows.data.conflicts > 0 ? "conflict" : "error",
+        });
+      }
     }
   }
 
@@ -201,10 +211,48 @@ export async function runGenerationWorkerOnce(
    */
   await sweepRuntimeSandboxesSafely(client);
 
-  if (!ENGINEERING_MODEL.verified) {
+  const verificationEnv = { ...process.env };
+  const modelAccess = await checkOpenRouterModelAccess(verificationEnv);
+  const runtimeId = railwayGenerationRuntimeId(verificationEnv);
+
+  /**
+   * ⚠️ THE VERIFICATION RECORD IS A RAILWAY DUTY, NOT A UNIVERSAL GATE.
+   *
+   * `railwayGenerationRuntimeId()` returns null on every runtime that is not the
+   * Railway generation worker — a local dev worker, a Vercel worker, a test. The
+   * record itself is only meaningful for Railway because the admin Settings page
+   * reads it to explain *that* runtime's provider entitlement.
+   *
+   * Requiring the record unconditionally would make `verificationRecorded` false
+   * on every non-Railway worker and return `unavailable` before a claim, which
+   * stops generation entirely on those deployments. So the record is written and
+   * enforced only where it applies; everywhere else the live `modelAccess` answer
+   * below is the gate.
+   */
+  if (runtimeId !== null) {
+    const verificationRecorded = await recordEngineeringModelVerification(client, {
+      runtimeId,
+      credentialFingerprint: openRouterCredentialFingerprint(verificationEnv),
+      status: modelAccess.status,
+    });
+    if (!verificationRecorded) {
+      emitGenerationEvent("generation.worker_unavailable", {
+        workerId: config.workerId,
+        reason: "engineering_model_verification_store_unavailable",
+      });
+      return {
+        status: "unavailable",
+        reason: "engineering_model_unverified",
+        recovered,
+        ...(credits ? { credits } : {}),
+      };
+    }
+  }
+  if (!modelAccess.verified) {
     emitGenerationEvent("generation.worker_unavailable", {
       workerId: config.workerId,
       reason: "engineering_model_unverified",
+      providerStatus: modelAccess.status,
     });
     return {
       status: "unavailable",

@@ -45,6 +45,10 @@ export interface OpenRouterCredential {
   problem: string | null;
 }
 
+export type OpenRouterCredentialEnvironment = Readonly<
+  Record<string, string | undefined>
+>;
+
 /** Remove paste artifacts that are never part of an OpenRouter key. */
 export function normalizeOpenRouterKey(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
@@ -86,7 +90,7 @@ export function credentialFingerprint(key: string): string {
 }
 
 export function readOpenRouterCredential(
-  env: NodeJS.ProcessEnv = process.env,
+  env: OpenRouterCredentialEnvironment = process.env,
 ): OpenRouterCredential {
   const normalized = normalizeOpenRouterKey(env[OPENROUTER_API_KEY_ENV]);
   if (!normalized) {

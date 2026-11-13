@@ -39,6 +39,8 @@ import type { NextRequest } from "next/server";
 
 import { readOpenRouterCredential } from "@/lib/ai/credentials";
 import { checkOpenRouterKey } from "@/lib/ai/provider-key-check";
+import { checkOpenRouterModelAccess } from "@/lib/ai/provider-model-check";
+import { railwayGenerationRuntimeId } from "@/lib/ai/model-verification";
 import {
   CRON_SECRET_ENV,
   isSelfHostedWorkerExecution,
@@ -86,7 +88,10 @@ export async function GET(request: NextRequest) {
   }
 
   const credential = readOpenRouterCredential();
-  const check = await checkOpenRouterKey();
+  const [check, modelAccess] = await Promise.all([
+    checkOpenRouterKey(),
+    checkOpenRouterModelAccess(),
+  ]);
 
   /**
    * The operator may pass the fingerprint observed on the other runtime. This is
@@ -105,7 +110,8 @@ export async function GET(request: NextRequest) {
       ok: true,
       data: {
         runtime: {
-          kind: runtimeKind(),
+          kind: railwayGenerationRuntimeId() ? "railway" : runtimeKind(),
+          identity: railwayGenerationRuntimeId(),
           vercelEnv: process.env.VERCEL_ENV?.trim() || null,
           nodeEnv: process.env.NODE_ENV?.trim() || null,
           workerExecution: process.env.MAVLY_GENERATION_WORKER_EXECUTION?.trim() || null,
@@ -118,6 +124,7 @@ export async function GET(request: NextRequest) {
           problem: credential.problem,
         },
         check,
+        modelAccess,
         fingerprintMatches,
       },
     },

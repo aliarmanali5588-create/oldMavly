@@ -4,16 +4,17 @@ Mavly is an AI app-builder built with Next.js 16, React 19, TypeScript and Tailw
 includes the dashboard, project workspace, prompt composer, preview frame, code/visual
 editor surfaces and settings dialogs of an AI app builder.
 
-> **Current status: local AI builder.** Supabase authentication and project ownership are
+> **Current status: AI builder.** Supabase authentication and project ownership are
 > real. OpenRouter, called only from the server, generates a complete frontend and backend
-> project through its OpenAI-compatible chat-completions API; the same server-only key
-> serves the separate OpenRouter image API. OpenRouter is the only text-generation
+> project through its OpenAI-compatible chat-completions API. Text and image generation
+> use runtime-local credentials; access in one runtime does not prove access in another.
+> OpenRouter is the only text-generation
 > provider. Supabase
 > stores the generated source, conversation and run state; the workspace
 > previews the generated static `preview.html`, or an imported static site with an
-> `index.html` / `public/index.html` and local assets. An **opt-in,
-> off-by-default** publishing path can upload those static files to a Mavly-managed Vercel
-> account as a static site; it is not a dynamic backend host. A separate **opt-in,
+> `index.html` / `public/index.html` and local assets. Customer-site publishing through
+> Vercel and shared tenant hosting are retired; a separate explicit Railway customer-hosting
+> path exists when configured. Mavly itself continues to run on Vercel. A separate **opt-in,
 > off-by-default** verification sandbox builds a generated App Router project inside an
 > isolated Vercel microVM, starts its validated production server on loopback and runs a
 > sandbox-local health check; `passed` requires all three to succeed. A separately opt-in,
@@ -35,20 +36,20 @@ audits listed at the end of this file; it is not a runtime dependency.
 | API session gate | `/api/*` returns JSON `401 UNAUTHENTICATED` without a verified session |
 | Project ownership checks | `public.projects` plus RLS, checked by every project-scoped route |
 | Project create/launch/list/get/update/delete | Stored in Supabase |
-| Agent generation | OpenRouter fixed to `anthropic/claude-opus-5.5`; disabled until access is verified for the deployed account; durable runs, bounded batches, checkpoints, resume and cooperative cancel |
+| Agent generation | OpenRouter fixed to `anthropic/claude-opus-5.5`; production launch and worker claim fail closed until fresh Railway account-model evidence is recorded (migration 68); no deployed-key evidence has been observed in this repository |
 | Managed Neon databases (opt-in foundation) | A worker-only, explicit-cohort Neon provisioning foundation can create one quota-bounded Neon project per Mavly project and encrypt its connection URI in the internal Supabase registry. It does not expose credentials, apply app schema migrations, bind generated code to the database, or make CRUD/auth live. Requires Neon Agent Plan approval; remains off by default. |
 | Credits (opt-in foundation, off by default) | Whole-credit accounts, an append-only ledger, atomic reservation with the generation job, settle-on-completion, release-on-terminal-failure, audited service-role refunds, and per-attempt AI usage/cost reconciliation. Enabled per project cohort with `MAVLY_CREDITS_ENABLED`, `MAVLY_CREDITS_PROJECTS` and `MAVLY_CREDITS_GENERATION_COST`; requires migration 31. There is no Mavly credit-funding flow yet, so credits are granted only through the service-role `grant_credits` RPC. See [`docs/architecture/phase-11-credit-foundation.md`](docs/architecture/phase-11-credit-foundation.md). |
 | Conversations and run status | Persisted in Supabase and polled by the workspace |
 | Project settings | Owner-editable project name and description; the derived Mavly address is read-only |
-| Project secrets | Write-only AES-256-GCM encrypted values per project/environment; list returns metadata only and update replaces without retrieval; **not injected into previews or published static sites** |
+| Project secrets | Write-only AES-256-GCM encrypted values per project/environment; list returns metadata only and update replaces without retrieval. They are never exposed to previews; configured Railway hosting has a separate write-through sync path. |
 | Project activity | Real generation-run history from `project_runs` (runs, outcomes, files, tokens). Visitor analytics are not collected |
 | Project files | Generated source tree, file reads and file saves |
 | Source download | ZIP built from stored project files |
 | Preview | Sandboxed static `preview.html`, or an imported static `index.html` / `public/index.html` with local assets |
 | Supabase account connection | OAuth with PKCE, encrypted server-side tokens, organization/project discovery and one selected project |
 | Figma design reference | Personal access token validated with Figma, encrypted per project, and a bounded design summary injected into generation |
-| Customer publishing | Provider-dependent. The workspace publishes to the provider the deployment is configured for: **Railway** (explicit project cohort, private GitHub source repository, Cloudflare hostname), Mavly's shared tenant runtime, or the preserved legacy Vercel path. When none is configured the action fails closed with `BACKEND_NOT_CONFIGURED` and never claims a live deployment. Historical deployment rows and migrations are preserved. |
-| Shared tenant hosting (opt-in, off by default) | Immutable published versions stored in Supabase and served at `<project-id>.mavly.xyz` by Mavly's own tenant runtime. Enabled per project cohort with `MAVLY_HOSTING_MODE=shared` + `MAVLY_SHARED_HOSTING_PROJECTS`; the legacy Vercel path remains the default. See [`MAVLY_SHARED_HOSTING.md`](MAVLY_SHARED_HOSTING.md). |
+| Customer publishing | Railway only, when the explicit cohort and provider prerequisites are configured. Customer Vercel publishing and shared tenant hosting are retired; historical rows are preserved and existing provider state needs manual review. |
+| Shared tenant hosting | Retired. Historical published versions and records are preserved but cannot be served or newly published. See [`MAVLY_SHARED_HOSTING.md`](MAVLY_SHARED_HOSTING.md). |
 | Durable generation worker | The **Railway worker service executes generation**. Its supervisor binds this same Next.js app to `127.0.0.1` and invokes the authenticated tick (`GET /api/internal/generation-worker/tick`) once a minute, with at most four concurrent bounded ticks. The existing worker consumes the durable `project_runs` queue with `FOR UPDATE SKIP LOCKED`, a 420 s fenced lease and verified checkpoints. One tick claims one job inside the pipeline's 240 s budget; an unfinished run returns to `retry_wait` and a later tick resumes it. The worker service holds the Supabase service-role key and the OpenRouter key; it never holds the Railway or Cloudflare control-plane token. The previous topology (Railway dispatcher → Vercel production tick) is preserved as `MAVLY_WORKER_MODE=remote` for rollback only — never both. No AWS, Render, Supabase `pgmq`/`pg_cron`, or Cloudflare scheduler is used. Local development and Vercel previews keep the inline `after()` path. See [`docs/runbooks/generation-worker.md`](docs/runbooks/generation-worker.md) and [`docs/migration/GENERATION_WORKER_MIGRATION.md`](docs/migration/GENERATION_WORKER_MIGRATION.md). |
 | Verification sandbox (opt-in, off by default) | Worker-dispatched runs enqueue one durable verification for their completed run and immutable snapshot. A later worker tick installs and builds the project's source in a Vercel Sandbox microVM, starts the validated `next start` on `127.0.0.1`, and requests `/` from inside the sandbox. `passed` requires the build to exit `0`, the runtime to start and the local health response to be `2xx`/`3xx`; a build-only success is never `passed`. Unsupported formats return `unsupported_runtime`. Detached stages span ticks, every terminal path destroys the sandbox, and cleanup failure never overwrites the outcome. An optional bounded AI repair (default 1, hard cap 2) may create one new immutable snapshot after a source-level `build_failed`/`runtime_start_failed`/`health_check_failed`, then rebuild and recheck. Preview remains unavailable: no public provider URL is stored or returned. Requires `MAVLY_VERIFICATION_SANDBOX_ENABLED`, `MAVLY_VERIFICATION_SANDBOX_PROJECTS`, Vercel provider credentials, migrations `17` then `19`, and a human-run `npm install` for `@vercel/sandbox`. No generated code runs on a Mavly host. See [`docs/architecture/phase-4-runtime-verification.md`](docs/architecture/phase-4-runtime-verification.md). |
 | `/api/config` | `200 { "ok": true, "data": { "configured": false } }` |
@@ -87,13 +88,12 @@ sandbox-local health request returned `2xx`/`3xx` — not that the site is corre
 was rendered in a browser, that a backend is reachable, or that a preview is hosted. An
 authenticated preview proxy does not exist, so `agent/status` reports `preview.status =
 "unavailable"` and never returns a provider URL. Secrets are stored and managed, but are not injected into generated
-sites (the preview and published output are static). The workspace still offers real
+sites (the preview is static). The workspace still offers real
 project metadata editing and generation
 activity; unsupported settings sections state that they are unavailable instead of
-calling fabricated endpoints. Publishing is limited to static sites: generated or imported source that needs a framework build is
-not built, and generated API routes are not deployed. Dynamic hosting and customer custom
-domains remain unavailable. Each new publish does get a Mavly-owned
-`<project-id>.mavly.xyz` address once its Vercel deployment and domain are verified.
+calling fabricated endpoints. Customer Vercel publishing and shared tenant hosting are
+retired. Railway customer hosting is available only for explicitly configured projects;
+existing customer Vercel deployments may remain live and require manual review.
 Connecting a Supabase account and selecting a project is implemented;
 using that selection to inspect or change the project is not. Unimplemented routes answer:
 
@@ -158,15 +158,12 @@ browser ── src/lib/vcaas.ts (client catalog, same-origin only)
   `POST …/agent/stop` cooperatively cancels it. See
   [Generation reliability](#generation-reliability) and the
   [worker runbook](docs/runbooks/generation-worker.md).
-- **Publishing:** the workspace exposes one publish action whose provider is decided
-  server-side. A project in the explicit Railway cohort is deployed from its own private
-  GitHub repository to Railway and exposed at `<project-id>.mavly.xyz` through Cloudflare;
-  a shared-hosting project is published as an immutable version; a legacy Vercel row keeps
-  its path. With no provider configured the API returns `503 BACKEND_NOT_CONFIGURED`
-  without creating anything or reporting success.
-- **Unpublishing:** removes the public hostname for the provider that owns the row. A
-  Railway takedown deletes the Railway custom domain and the Cloudflare records but never
-  the customer's repository or source. Historical rows and migrations are preserved.
+- **Publishing:** customer Vercel and shared tenant hosting are retired. Railway publishing
+  is available only for projects in its explicit cohort and with all provider prerequisites;
+  no other provider path is enabled.
+- **Unpublishing:** Railway takedown removes the Railway custom domain and Mavly-owned
+  Cloudflare records but never the customer's repository or source. Historical Vercel and
+  shared-hosting records are preserved and their provider-side status is not checked.
 - **Verification (opt-in):** after a worker-dispatched run completes, one verification row
   is enqueued for its immutable snapshot. A later worker tick re-validates the snapshot,
   uploads a manifest-validated copy into a Vercel Sandbox microVM with restricted egress,
@@ -283,15 +280,14 @@ Set these in `.env.local`:
 NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-publishable-key
 NEXT_PUBLIC_APP_URL=http://localhost:3000
-OPENROUTER_API_KEY=your-openrouter-api-key  # text generation + image generation
+OPENROUTER_API_KEY=your-openrouter-api-key  # local development only; production keys are service-scoped
 
 MAVLY_INTEGRATION_ENCRYPTION_KEY=your-32-byte-base64-key
 MAVLY_PROJECT_SECRETS_ENCRYPTION_KEY=your-32-byte-base64-key
 
-# Optional, off by default. Read the eligibility warning first.
+# Retired customer Vercel publishing; these values do not enable a Mavly path.
 MAVLY_VERCEL_DEPLOYMENTS_ENABLED=
 VERCEL_API_TOKEN=
-VERCEL_TEAM_ID=
 VERCEL_PROJECT_PREFIX=mavly
 
 # Optional, off by default. Requires the durable worker and migrations 17 then 19.
@@ -302,15 +298,12 @@ MAVLY_VERIFICATION_SANDBOX_PROJECTS=
 MAVLY_VERIFICATION_REPAIR_ENABLED=
 MAVLY_VERIFICATION_MAX_REPAIRS=
 VERCEL_OIDC_TOKEN=
-# Or the access-token triple: VERCEL_TOKEN below, VERCEL_TEAM_ID above,
-# VERCEL_PROJECT_ID below.
+# Or the access-token triple: VERCEL_TOKEN, VERCEL_TEAM_ID and VERCEL_PROJECT_ID.
 VERCEL_TOKEN=
+VERCEL_TEAM_ID=
 VERCEL_PROJECT_ID=
 
-# Optional, off by default. Full-stack hosting deploys a VERIFIED Next.js
-# snapshot to the Vercel runtime (server routes run there, never on Mavly).
-# Requires the Vercel publishing config above, an explicit project cohort and
-# MAVLY_PROJECT_SECRETS_ENCRYPTION_KEY. A wildcard cohort is refused.
+# Retired customer Vercel full-stack hosting; these values do not enable deployment.
 MAVLY_FULLSTACK_HOSTING_ENABLED=
 MAVLY_FULLSTACK_HOSTING_PROJECTS=
 ```
@@ -330,18 +323,18 @@ generation is billed to your OpenRouter account; confirm the current price for
 generation. The project-secrets key must not be stored in the database:
 losing it makes existing saved values unrecoverable.
 
-Generation runs in the Next.js `nodejs` runtime (including its `after()` run scheduling),
-not in Supabase Edge Functions. Add `OPENROUTER_API_KEY` to Vercel Project → Settings →
-Environment Variables for each required Vercel environment, then redeploy so the runtime
-receives it. Do not add this key to Supabase secrets for the current implementation.
+Production website/Android generation runs in the Railway worker runtime. Configure its
+`OPENROUTER_API_KEY` in Railway Production, along with the required worker credentials.
+Vercel-hosted inline/image paths use their own runtime environment and key; do not assume
+that a Vercel credential proves Railway's exact-model access. Do not add the key to
+Supabase secrets.
 
 Apply the schema in `supabase/migrations/` with the Supabase CLI (`supabase db push`) or by
 pasting the migrations into the Supabase SQL editor. `03_ai_builder.sql` creates the file,
 message and run tables. `04_supabase_integration.sql` creates the encrypted connection and
-OAuth state tables. `07_project_deployments.sql` creates the deployment mapping used only
-when publishing is enabled, `09_mavly_deployment_domains.sql` adds the Mavly-owned
-domain state, and `13_deployment_unpublish.sql` adds the `unpublishing`/`unpublished` states
-and `last_unpublished_at`. `08_figma_integration.sql` creates the encrypted per-project Figma
+OAuth state tables. Migrations `07`, `09`, and `13` are retained for historical deployment
+records; they do not enable retired customer Vercel publishing. `08_figma_integration.sql`
+creates the encrypted per-project Figma
 connection. `10_generation_jobs.sql` adds the durable run lifecycle, per-batch checkpoints
 and the atomic admission function; **apply it before deploying code that reads those
 columns.** `11_project_secrets.sql` creates encrypted project-secret storage with RLS and
@@ -425,9 +418,9 @@ and parsers, and static invariants of migration `19` (including the build+runtim
 `passed` rule). They do not exercise a real
 Supabase session, a live OpenRouter generation or image call, a live customer OAuth integration, a
 real Vercel Sandbox or any other verification provider, a generated app, a repair model
-call, or the migrations against a database. A manual publish check requires a real
-Vercel token and explicit eligibility approval; see
-[`MAVLY_VERCEL_DEPLOYMENTS.md`](MAVLY_VERCEL_DEPLOYMENTS.md). A manual verification check
+call, or the migrations against a database. Customer Vercel publishing is retired; existing
+deployments require manual provider-side review, not an application publish check. A manual
+Railway check requires an explicit cohort and provider prerequisites. A manual verification check
 needs a disposable Vercel team/project and an explicit cohort, plus a human-run
 `npm install` so `@vercel/sandbox` is present; see
 [`docs/runbooks/verification-sandbox.md`](docs/runbooks/verification-sandbox.md). See [`AGENTS.md`](AGENTS.md) for the rules

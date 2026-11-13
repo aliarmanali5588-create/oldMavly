@@ -286,11 +286,10 @@ stays at the old ceiling.
 
 ### 8.1 Migration preflight (read-only, human-run)
 
-Repository inspection on `main` (`/Users/ashadali/oldMavly`, HEAD `29fb147`)
-shows exactly 62 tracked migrations plus this uncommitted `63`: one file per
-version, contiguous `01`–`63`, no duplicate or missing prefix, and `63` is the
-highest. There is **no migration 68** in the working tree, in `HEAD`, in any
-local or remote branch, or in any commit reachable from any ref.
+At the time of this original audit, repository inspection on `main`
+(`/Users/ashadali/oldMavly`, HEAD `29fb147`) showed 62 tracked migrations plus
+the then-uncommitted `63`. This section is historical and does not include the
+subsequently added, un-applied `68_engineering_model_verification.sql`.
 
 ⚠️ **A divergent branch exists with colliding version numbers.** The unmerged
 `origin/feat/aws-frontend-hosting-staging` carries a different `55`–`66` series
@@ -344,12 +343,12 @@ psql "$NON_PRODUCTION_DATABASE_URL" \
 - **No live OpenRouter call** was made from this repository, so the admin
   provider check and the host-side credential diagnostic are implemented but
   unexercised.
-- **Migration sequence:** repository inspection on `main` found 62 tracked
-  migrations plus the uncommitted `63`: one per version, contiguous `01`–`63`, no
-  duplicates; `63` follows `62` and depends only on `16`/`32` signatures it
-  preserves. No migration `68` exists on any ref or in any commit. A separate,
-  unmerged branch uses the same version numbers for unrelated migrations (section
-  8.1). The target database's actual applied history was **not** read.
+- **Migration sequence:** this audit originally found 62 tracked migrations
+  plus the uncommitted `63`; that observation is historical. The worktree now
+  also contains the un-applied additive migration 68 for engineering-model
+  verification. A separate, unmerged branch uses the same version numbers for
+  unrelated migrations (section 8.1). The target database's actual applied
+  history was **not** read; no migration has been applied by this audit.
 - **Worker startup defect fixed statically.** The supervisor passed `runtime` into
   a function that only accepts `local | remote`, so the worker would have thrown
   before listening. The mapping is corrected and pinned by a static test; the

@@ -48,7 +48,9 @@ test("the diagnostic reports state, presence and fingerprint only", () => {
 });
 
 test("the diagnostic performs the real, non-billable provider check", () => {
-  assert.match(route, /await checkOpenRouterKey\(\)/);
+  assert.match(route, /checkOpenRouterKey\(\)/);
+  assert.match(route, /checkOpenRouterModelAccess/);
+  assert.match(route, /identity: railwayGenerationRuntimeId\(\)/);
 });
 
 test("fingerprints can be compared without treating them as secrets", () => {

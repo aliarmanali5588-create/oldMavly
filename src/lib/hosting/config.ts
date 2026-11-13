@@ -1,34 +1,15 @@
 /**
- * ═══ HOSTING MODE — WHICH PUBLISH PATH A PROJECT USES ═══════════════════════
+ * Customer Vercel and shared tenant hosting are retired. This parser remains
+ * for historical compatibility; the runtime and project-eligibility helpers
+ * below always refuse shared hosting regardless of these settings.
  *
- * Two hosting paths coexist deliberately:
- *
- *   legacy / `vercel`  — one Vercel project and one exact project domain per
- *                        website (the current production path);
- *   `shared`           — an immutable published version inside Mavly, served by
- *                        the shared tenant runtime at `<project-id>.mavly.xyz`.
- *
- * ⚠️ THE DEFAULT IS THE LEGACY PATH. Shared hosting is enabled only by an
- * explicit server-side flag AND an explicit project cohort, because it depends
- * on operator-side wildcard DNS/TLS that this repository cannot configure or
- * verify. Turning the flag on must never move existing published websites.
- *
- *   MAVLY_HOSTING_MODE=shared
- *   MAVLY_SHARED_HOSTING_PROJECTS=<project-id>,<project-id>   (or `*`)
- *
- * An empty/absent cohort list means NO project uses shared hosting, even when
- * the mode is `shared`. `*` is the explicit "all projects" opt-in, intended for
- * after the cohort has been verified.
- *
- * ⚠️ SERVER-ONLY. This module is read by route handlers and the publish
- * service. It holds no secret, but it must not be imported into a client
- * component: the browser must never decide which hosting path is authoritative.
+ * This module is server-only and must not be imported into client components.
  */
 
 export type HostingMode = "vercel" | "shared";
 
 export interface HostingConfig {
-  /** The configured mode. `vercel` unless explicitly opted in. */
+  /** Historical configured mode; it does not enable customer hosting. */
   mode: HostingMode;
   /** `"*"` for every project, otherwise the explicit project-id cohort. */
   cohort: ReadonlySet<string> | "*";
@@ -54,26 +35,20 @@ export function readHostingConfig(env: NodeJS.ProcessEnv = process.env): Hosting
   return { mode, cohort: parseCohort(env.MAVLY_SHARED_HOSTING_PROJECTS) };
 }
 
-/** True only for an explicitly opted-in project in `shared` mode. */
+/** Shared tenant publishing is retired and never enabled by configuration. */
 export function isSharedHostingProject(
-  projectId: string,
-  env: NodeJS.ProcessEnv = process.env,
+  _projectId: string,
+  _env: NodeJS.ProcessEnv = process.env,
 ): boolean {
-  const config = readHostingConfig(env);
-  if (config.mode !== "shared") return false;
-  if (config.cohort === "*") return true;
-  return config.cohort.has(projectId.trim().toLowerCase());
+  return false;
 }
 
 /**
- * Whether the public tenant runtime may serve at all. This is intentionally the
- * SAME `shared` mode switch: a deployment that has not opted in must answer 404
- * for every tenant host rather than start serving because a Host header
- * appeared. Rolling the mode back therefore disables public tenant serving
- * without deleting any published version.
+ * Shared tenant serving is retired and always answers as disabled. Historical
+ * versions are preserved, but no host header or environment setting re-enables it.
  */
-export function isSharedHostingRuntimeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return readHostingConfig(env).mode === "shared";
+export function isSharedHostingRuntimeEnabled(_env: NodeJS.ProcessEnv = process.env): boolean {
+  return false;
 }
 
 /** Deterministic display name for a row whose provider is `shared`. */

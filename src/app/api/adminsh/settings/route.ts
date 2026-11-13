@@ -7,6 +7,12 @@ import {
   ENGINEERING_MODEL,
   OPENROUTER_MODEL_CATALOG,
 } from "@/lib/ai/models";
+import {
+  modelVerificationIsFresh,
+  readEngineeringModelVerification,
+  type EngineeringModelVerificationStatus,
+} from "@/lib/ai/model-verification";
+import { AI_MODEL_REGISTRY } from "@/lib/ai/registry";
 import { generationWorkerConfig } from "@/lib/generation/worker-config";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +46,36 @@ function environmentName(): string {
   return explicit !== "" ? explicit : "unknown";
 }
 
+function engineeringModelNote(
+  status: EngineeringModelVerificationStatus | null,
+): string | null {
+  if (!status) {
+    return "Railway verification status is unavailable. Confirm migration 68 is applied and inspect the worker diagnostic.";
+  }
+  switch (status.status) {
+    case "available":
+      return modelVerificationIsFresh(status)
+        ? null
+        : "Railway model-access evidence is stale. Wait for the next worker tick.";
+    case "unavailable":
+      return "The Railway worker's OpenRouter account does not list the approved model.";
+    case "unauthorized":
+      return "OpenRouter rejected the Railway worker credential. Check its server-side environment.";
+    case "rate_limited":
+      return "OpenRouter rate-limited the Railway model-access check. Wait for the next worker tick.";
+    case "provider_error":
+      return "OpenRouter returned an error during the Railway model-access check. Inspect the authenticated worker diagnostic.";
+    case "unreachable":
+      return "The Railway worker could not reach OpenRouter. Check outbound connectivity.";
+    case "not_configured":
+      return "OPENROUTER_API_KEY is missing from the Railway worker environment.";
+    case "malformed":
+      return "OPENROUTER_API_KEY is malformed in the Railway worker environment.";
+    case "not_checked":
+      return "The Railway worker has not produced a model-access check yet.";
+  }
+}
+
 export async function GET(_request: NextRequest) {
   const auth = await requireAdmin();
   if ("response" in auth) return auth.response;
@@ -71,6 +107,16 @@ export async function GET(_request: NextRequest) {
 
   const worker = generationWorkerConfig();
   const hostingMode = (process.env.MAVLY_HOSTING_MODE ?? "").trim().toLowerCase() || null;
+  const verificationRead = await withTimeout(
+    readEngineeringModelVerification(auth.supabase),
+    8_000,
+  ).catch(() => ({ ok: false as const, reason: "verification_store_unavailable" as const }));
+  const modelVerification = verificationRead.ok ? verificationRead.status : null;
+  const modelVerified = Boolean(
+    modelVerification &&
+      modelVerification.runtime === "railway" &&
+      modelVerificationIsFresh(modelVerification),
+  );
 
   const payload: AdminSettingsPayload = {
     settings,
@@ -90,11 +136,15 @@ export async function GET(_request: NextRequest) {
       engineeringModel: {
         id: ENGINEERING_MODEL.id,
         provider: ENGINEERING_MODEL.provider,
-        verified: ENGINEERING_MODEL.verified,
-        note: ENGINEERING_MODEL.verified
-          ? null
-          : "Account access is unverified. Confirm the configured OpenRouter credential with a non-generation model-availability check before routing production traffic.",
+        verified: modelVerification ? modelVerified : null,
+        note: engineeringModelNote(modelVerification),
       },
+      activeModels: AI_MODEL_REGISTRY.map((model) => ({
+        id: model.id,
+        label: model.label,
+        category: model.category,
+        provider: model.provider,
+      })),
       workerConfigured: worker.ready,
       providerConfigured: configured("OPENROUTER_API_KEY"),
       paymentGateway:

@@ -1,5 +1,11 @@
 # Runbook — full-stack production hosting (Phase 5)
 
+> **Retired:** Do not use this runbook to enable customer Vercel hosting. Mavly
+> now refuses customer Vercel publish, rollback, and takedown operations before
+> provider mutation. Existing sites may remain live and require manual review in
+> the provider dashboard. This retirement does not remove Mavly's Vercel platform
+> or the separate Vercel Sandbox used for verification and Android builds.
+
 Operator runbook for the opt-in path that deploys a verified generated Next.js
 App Router snapshot to Vercel's native runtime. Read
 `docs/architecture/phase-5-fullstack-hosting.md` first.

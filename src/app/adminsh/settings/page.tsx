@@ -413,9 +413,36 @@ function DeploymentPanel({
             <span className="inline-flex items-center gap-1.5">
               <Cpu className="w-3 h-3 text-muted-foreground" />
               <span className="font-mono">{deployment.engineeringModel.id}</span>
-              <Badge tone={deployment.engineeringModel.verified ? "positive" : "warning"}>
-                {deployment.engineeringModel.verified ? "verified" : "account access unverified"}
+              <Badge
+                tone={
+                  deployment.engineeringModel.verified === true
+                    ? "positive"
+                    : deployment.engineeringModel.verified === false
+                      ? "warning"
+                      : "neutral"
+                }
+              >
+                {deployment.engineeringModel.verified === true
+                  ? "Railway verified"
+                  : deployment.engineeringModel.verified === false
+                    ? "Railway access unverified"
+                    : "Railway status unavailable"}
               </Badge>
+            </span>
+          }
+        />
+        <DetailRow
+          label="Active models"
+          value={
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              {deployment.activeModels.map((model) => (
+                <span key={model.id} className="inline-flex items-center gap-1.5">
+                  <span className="font-mono">{model.label}</span>
+                  <Badge tone="neutral">
+                    {model.category === "image-generation" ? "image" : "engineering"}
+                  </Badge>
+                </span>
+              ))}
             </span>
           }
         />

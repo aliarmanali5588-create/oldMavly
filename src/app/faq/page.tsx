@@ -105,19 +105,19 @@ const FAQS: FaqItem[] = [
     id: "faq-13",
     category: "Publishing",
     question: "How does publishing work?",
-    answer: "Publishing uploads the compiled static preview.html bytes directly to edge hosting and assigns your project a dedicated subdomain in the format <project-id>.mavly.xyz.",
+    answer: "Customer publishing is available only through an explicitly configured Railway deployment cohort. Mavly has retired customer Vercel publishing and shared tenant hosting; historical sites may need manual review.",
   },
   {
     id: "faq-14",
     category: "Publishing",
     question: "Why might publishing be unavailable?",
-    answer: "Vercel publishing is an optional hosting path enabled only when the operator activates MAVLY_VERCEL_DEPLOYMENTS_ENABLED and supplies a valid VERCEL_API_TOKEN. Otherwise, the endpoint returns a truthful 503 error.",
+    answer: "Customer Vercel publishing and shared tenant hosting are retired. Railway publishing is available only when the operator configures the explicit project cohort and required provider integrations; otherwise, the endpoint refuses without claiming success.",
   },
   {
     id: "faq-15",
     category: "Publishing",
     question: "When is a custom domain considered ready?",
-    answer: "A domain is considered ready when DNS records (CNAME or A record) resolve correctly to the hosting edge and the SSL certificate has been verified.",
+    answer: "A Railway-hosted project is considered live only when the provider reports deployment success, the required DNS records are valid, and the certificate is issued. Historical Vercel state is unknown until an operator checks it directly.",
   },
 
   // Plans and credits

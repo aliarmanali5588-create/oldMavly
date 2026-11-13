@@ -15,8 +15,6 @@ export interface AiModel {
   tasks: readonly AiTask[];
   /** Mavly's conservative per-response cap, not the provider's maximum. */
   maxOutputTokens: number;
-  /** Account-specific OpenRouter access must be confirmed before enabling. */
-  verified: boolean;
 }
 
 export const AI_PROVIDER_IDS: readonly AiProviderId[] = ["openrouter"];
@@ -24,18 +22,12 @@ export const DEFAULT_AI_PROVIDER: AiProviderId = "openrouter";
 
 export const ENGINEERING_MODEL_ID = "anthropic/claude-opus-5.5";
 
-/**
- * The public model listing confirms this model's identity, but the configured
- * production credential has not yet been checked. Keep generation fail-closed
- * until an operator verifies it with a non-generation availability request.
- */
 export const ENGINEERING_MODEL: AiModel = {
   id: ENGINEERING_MODEL_ID,
   label: "Claude Opus 5.5 (OpenRouter)",
   provider: "openrouter",
   tasks: ["app-generation", "repair"],
   maxOutputTokens: 24_000,
-  verified: false,
 };
 
 export const OPENROUTER_MODEL_CATALOG: readonly AiModel[] = [ENGINEERING_MODEL];
@@ -46,7 +38,7 @@ export function configuredDefaultModelId(): string {
 }
 
 export function isModelEnabledForProject(modelId: string): boolean {
-  return modelId === ENGINEERING_MODEL_ID && ENGINEERING_MODEL.verified;
+  return modelId === ENGINEERING_MODEL_ID;
 }
 
 /**
@@ -75,7 +67,6 @@ export function resolveOpenRouterModel(
 
 export type RequestedModelProblem =
   | "unknown_model"
-  | "not_verified"
   | "not_eligible_for_task"
   | "not_available_for_project";
 
@@ -89,7 +80,6 @@ export function isClientSelectableModel(
 ): boolean {
   return (
     modelId === ENGINEERING_MODEL_ID &&
-    ENGINEERING_MODEL.verified &&
     ENGINEERING_MODEL.tasks.includes(task)
   );
 }
@@ -117,15 +107,6 @@ export function resolveRequestedModel(input: {
       ok: false,
       code: "not_eligible_for_task",
       error: "The configured engineering model is not eligible for this task.",
-    };
-  }
-  if (!ENGINEERING_MODEL.verified) {
-    return {
-      ok: false,
-      code: "not_verified",
-      error:
-        `The approved model "${ENGINEERING_MODEL_ID}" is not verified for this deployment's OpenRouter account. ` +
-        "Generation is disabled until account access is confirmed without a generation request.",
     };
   }
   return { ok: true, model: ENGINEERING_MODEL };

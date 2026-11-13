@@ -158,7 +158,7 @@ export default function FeaturesPage() {
               </div>
               <h3 className="text-base font-bold text-foreground">Prompt-Based Website Generation</h3>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                The server-side OpenRouter model (DeepSeek V4.1 Flash) translates conversational prompts into complete HTML, CSS, and component files.
+                The server-side OpenRouter model (Claude Opus 5.5) translates conversational prompts into complete HTML, CSS, and component files.
               </p>
             </div>
 

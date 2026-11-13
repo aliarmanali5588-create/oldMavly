@@ -26,11 +26,26 @@ export interface AdminHealthCheckRow {
   latencyMs: number | null;
 }
 
+/** Which half of the two-model architecture a row belongs to. */
+export type AdminAiModelCategory = "image-generation" | "engineering";
+
 export interface AdminAiModelRow {
   /** Raw catalog id recorded on the run, e.g. `anthropic/claude-opus-5.5`. */
   model: string;
   label: string;
   provider: string;
+  /**
+   * The registry category, or `null` when the id is not an active model. A
+   * `null` category is a HISTORICAL row: it is kept and labelled legacy, never
+   * presented as current and never counted toward the active model total.
+   */
+  category: AdminAiModelCategory | null;
+  /**
+   * What one unit of `requests` means for this row. An image asset and a
+   * generation run are different units and are never summed into one figure
+   * without saying so.
+   */
+  unit: "run" | "image";
   requests: number;
   completed: number;
   failed: number;
@@ -39,23 +54,45 @@ export interface AdminAiModelRow {
   /** Provider-reported cost in USD for runs where `cost_known` is true. */
   costUsd: number;
   costKnownRuns: number;
-  /** Share of the period's runs, 0–100 with one decimal. */
+  /** Share of the period's requests WITHIN this row's category, 0–100. */
   sharePercent: number;
   successRate: number | null;
-  /** True when the id is in the server's model catalog (default or cohort). */
+  /** True when the id is in the active two-model registry. */
   active: boolean;
 }
 
 export interface AdminAiUsage {
+  /** Engineering runs plus image assets. The two are separate tables. */
   totalRequests: number;
+  /** Generation runs only (`project_runs`). */
+  engineeringRequests: number;
+  /** Image assets only (`project_image_assets`). */
+  imageRequests: number;
   completed: number;
   failed: number;
+  /** Success rate over terminal engineering runs; `null` with no terminal run. */
   successRate: number | null;
+  /** Image success rate over terminal image assets; `null` when none exist. */
+  imageSuccessRate: number | null;
+  /** Text tokens. Image assets contribute none, by design. */
   tokens: number;
   costUsd: number;
   costKnownRuns: number;
+  /** Image rows whose provider reported a cost / did not. */
+  imageCostKnownAssets: number;
+  imageCostUnknownAssets: number;
   models: AdminAiModelRow[];
   providers: string[];
+  /** Registry-derived counts. Never hardcoded in a component. */
+  activeModelCount: number;
+  imageModelCount: number;
+  engineeringModelCount: number;
+  /**
+   * False when migration 67 is not applied on this deployment, in which case
+   * image telemetry is genuinely absent and the UI says so instead of showing
+   * a zero that would read as "no images were generated".
+   */
+  imageTelemetryAvailable: boolean;
 }
 
 export interface AdminOverviewQueue {

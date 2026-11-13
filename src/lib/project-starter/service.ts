@@ -111,7 +111,7 @@ async function persistStarter(input: {
   }
 
   const readBack = await readProjectFiles(input);
-  if (readBack.ok === false) {
+  if ("error" in readBack) {
     return failure(`${input.label} could not be verified: ${readBack.error}`);
   }
   const present = new Set(readBack.files.map((file) => file.path));
@@ -144,7 +144,7 @@ export async function ensureProjectStarterFiles(
   }
 
   const current = await readProjectFiles(input);
-  if (current.ok === false) {
+  if ("error" in current) {
     return failure(
       `The project files could not be read before the starter was installed: ${current.error}`,
     );
@@ -176,7 +176,7 @@ export async function ensureProjectMobileStarterFiles(
   input: EnsureMobileStarterInput,
 ): Promise<StarterFilesResult> {
   const current = await readProjectFiles(input);
-  if (current.ok === false) {
+  if ("error" in current) {
     return failure(
       `The project files could not be read before the mobile starter was installed: ${current.error}`,
     );
@@ -212,7 +212,7 @@ export async function removePristineStarterFiles(input: {
   client?: SupabaseClient | null;
 }): Promise<StarterResetResult> {
   const current = await readProjectFiles(input);
-  if (current.ok === false) {
+  if ("error" in current) {
     return { ok: false, error: `The project files could not be read: ${current.error}` };
   }
   /**

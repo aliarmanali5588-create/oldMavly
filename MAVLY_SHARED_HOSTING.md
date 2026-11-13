@@ -1,11 +1,12 @@
 # Mavly shared hosting (`<project-id>.mavly.xyz`)
 
-**Status: implemented in code, DISABLED by default, NOT production-ready until the
-operator steps in “Provider prerequisites” are complete.**
+**Status: retired.** Shared tenant serving and publishing are disabled regardless
+of `MAVLY_HOSTING_MODE` or cohort configuration. This document describes the
+historical implementation only; do not follow its rollout steps. Existing
+published versions and deployment rows are preserved.
 
-The legacy per-project Vercel path (`MAVLY_VERCEL_DEPLOYMENTS.md`) remains the default and
-is still fully supported. Shared hosting is a second, opt-in backend that stores an
-immutable published artifact in Supabase and serves it from Mavly's own tenant runtime.
+Customer Vercel publishing is also retired. Mavly's own Vercel platform and its
+Vercel Sandbox verification/build consumers are unaffected.
 
 Nothing in this document asserts that wildcard DNS, a wildcard certificate, or Vercel
 plan/terms eligibility has been verified. Those are operator checks, not code.

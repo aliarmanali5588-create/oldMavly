@@ -10,9 +10,9 @@ changed. `.env.example` mirrors this file. No value is recorded anywhere.
 |---|---|
 | Duplicate definition | `VERCEL_TEAM_ID` was listed twice in `.env.example` (deployment API and verification sandbox). Now defined once, with both purposes documented. |
 | Browser-exposed secrets | None. Only `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `NEXT_PUBLIC_APP_URL` are public, and none is a secret. No server credential has a `NEXT_PUBLIC_` name. |
-| Shared variable across services | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `CRON_SECRET`, `OPENROUTER_API_KEY` and the generation feature flags must hold the **same value** on Vercel and the Railway worker where both need them. That is one platform project, not two configurations. |
+| Shared variable across services | `NEXT_PUBLIC_SUPABASE_URL` and `CRON_SECRET` must match where both services use them. `OPENROUTER_API_KEY` is independently scoped: Railway's credential is authoritative for production source generation; Vercel needs its own key only for Vercel-hosted image/inline paths. Do not assume or copy credentials between services. |
 | Incorrect ownership (corrected) | The worker previously held **no** Supabase/OpenRouter credential because execution happened on Vercel. In `runtime` mode it must hold them. |
-| Legacy but still referenced | The customer Vercel publishing variables (`MAVLY_VERCEL_DEPLOYMENTS_ENABLED`, `VERCEL_API_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_PREFIX`) remain because the preserved Phase 5 / per-project paths still load and must answer truthfully. They are **not** a customer hosting provider. |
+| Retired customer hosting | Mavly's Vercel static/full-stack publishing, rollback and takedown are disabled at the API boundary. Existing rows and provider projects are preserved; their live status requires manual review. `VERCEL_API_TOKEN` is a distinct legacy customer-deployment credential. Do not remove `VERCEL_TOKEN`, `VERCEL_OIDC_TOKEN`, `VERCEL_TEAM_ID` or `VERCEL_PROJECT_ID` without checking Vercel Sandbox and Android build use. |
 | Legacy database provider | The `NEON_*` and `MAVLY_MANAGED_BACKENDS_*` variables remain because the only wired customer-database provider is still Neon. They are marked legacy in the template. Do not enable them for a new project. |
 | Unused / removed | `MAVLY_AWS_*`, `MAVLY_RENDER_*`, `MAVLY_CLOUDFLARE_WORKER*` and the Totalum names remain removed. No runtime path reads them. |
 | Missing | None. A static cross-check of `process.env.*` reads and exported `*_ENV` constants against `.env.example` found only platform-injected names (`NODE_ENV`, `VERCEL_ENV`, `VERCEL_*`) and `TOTALUM_SOURCE_TAGS` (read by a generated app, not Mavly). |
@@ -27,6 +27,7 @@ changed. `.env.example` mirrors this file. No value is recorded anywhere.
 | `MAVLY_ENVIRONMENT` | Admin console label | no | no |
 | `NEXT_PUBLIC_SUPABASE_URL` | Platform Supabase URL | yes | no |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser key (RLS-scoped) | yes | no |
+| `OPENROUTER_API_KEY` | Standalone image API and non-production inline text only; not the production source-generation authority | if those Vercel paths are used | **yes** |
 | `GITHUB_APP_CLIENT_ID` | GitHub App OAuth | no | no |
 | `GITHUB_APP_CLIENT_SECRET` | GitHub App OAuth | no | **yes** |
 | `GITHUB_OAUTH_REDIRECT_URI` | GitHub callback | no | no |
@@ -39,13 +40,13 @@ changed. `.env.example` mirrors this file. No value is recorded anywhere.
 | `MAVLY_DEPLOYMENT_APPROVAL_*` | Deployment approval gate | no | no |
 | `MAVLY_CREDITS_*` | Credit enforcement | no | no |
 | `MAVLY_IMAGE_*` | Planned imagery | no | no |
-| `MAVLY_HOSTING_MODE`, `MAVLY_SHARED_HOSTING_PROJECTS` | Shared tenant hosting | no | no |
-| `MAVLY_FULLSTACK_HOSTING_ENABLED`, `..._PROJECTS` | Preserved Phase 5 Vercel path | no | no |
+| `MAVLY_HOSTING_MODE`, `MAVLY_SHARED_HOSTING_PROJECTS` | Retired shared tenant hosting; ignored for serving | no | no |
+| `MAVLY_FULLSTACK_HOSTING_ENABLED`, `..._PROJECTS` | Retired customer Vercel full-stack path; no effect | no | no |
 | `VERCEL_OIDC_TOKEN` / `VERCEL_TOKEN` / `VERCEL_PROJECT_ID` | Verification sandbox and Android build | only for those | **yes** |
 | `E2B_API_KEY`, `MAVLY_RUNTIME_SANDBOX_*` | Live preview | only if used | **yes** |
 | `MAVLY_ANDROID_BUILD_*` | Android debug builds | no | no |
 | `MAVLY_VERIFICATION_*` | Verification + bounded repair | no | no |
-| `MAVLY_VERCEL_DEPLOYMENTS_ENABLED`, `VERCEL_API_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_PREFIX` | **Legacy** customer Vercel publishing (preserved disabled) | no | **yes** for the token |
+| `MAVLY_VERCEL_DEPLOYMENTS_ENABLED`, `VERCEL_API_TOKEN`, `VERCEL_PROJECT_PREFIX` | **Retired** customer Vercel publishing; no active path | no | **yes** for legacy token |
 
 ## 2. Railway worker (generation execution)
 
@@ -60,7 +61,8 @@ changed. `.env.example` mirrors this file. No value is recorded anywhere.
 | `CRON_SECRET` | Authenticates each tick (≥ 32 chars) | yes | **yes** |
 | `NEXT_PUBLIC_SUPABASE_URL` | Queue endpoint (also build-time) | yes | no |
 | `SUPABASE_SERVICE_ROLE_KEY` | Claim, credits, verification, cleanup | yes | **yes** |
-| `OPENROUTER_API_KEY` | Image generation; text generation uses fixed `anthropic/claude-opus-5.5` and stays disabled until access is verified | yes | **yes** |
+| `OPENROUTER_API_KEY` | Production source generation and planned image stage; exact-model access is checked from the Railway runtime | yes | **yes** |
+| `RAILWAY_PROJECT_ID`, `RAILWAY_ENVIRONMENT_ID`, `RAILWAY_SERVICE_ID`, `RAILWAY_DEPLOYMENT_ID` | Railway-provided runtime identity used to bind model verification status | provider-set | no |
 | `MAVLY_MAX_PROVIDER_ATTEMPTS_PER_RUN` | Provider-attempt ceiling | no | no |
 | `MAVLY_INTEGRATION_ENCRYPTION_KEY`, `MAVLY_PROJECT_SECRETS_ENCRYPTION_KEY` | Worker-side writes for enabled phases | if used | **yes** |
 | Generation-side feature flags (`MAVLY_VERIFICATION_*`, `MAVLY_ANDROID_BUILD_*`, `MAVLY_IMAGE_*`, `MAVLY_CREDITS_*`, `MAVLY_AGENT_MEMORY_*`, `MAVLY_RUNTIME_SANDBOX_*`) | Must match the platform values for a cohort project | if the feature is on | depends |

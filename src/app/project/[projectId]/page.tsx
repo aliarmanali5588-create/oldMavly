@@ -1578,8 +1578,9 @@ export default function WorkspacePage() {
    * ═══ UNPUBLISH — THE REAL TAKEDOWN, NOT A HIDDEN URL ═══════════════════════
    *
    * The page never decides that a site is down. It sends the request, then trusts
-   * only the state the backend returns: `unpublished` means Vercel confirmed the
-   * public host is gone; `unpublishing` means another request owns the claim and
+   * only the state the backend returns: `unpublished` means the active provider
+   * mapping is removed; legacy customer Vercel state is not rechecked and remains
+   * unknown until an operator verifies it directly. `unpublishing` means another request owns the claim and
    * this page watches it. Anything else is a failure and is rethrown so
    * `ConfirmDialog` stays open with the backend's reason instead of closing as if
    * the takedown had worked.

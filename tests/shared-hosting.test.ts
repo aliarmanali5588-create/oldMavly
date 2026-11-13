@@ -20,13 +20,13 @@ import {
 } from "../src/lib/hosting/store";
 
 /**
- * ═══ DUAL MODE IS OFF UNLESS EXPLICITLY CONFIGURED ══════════════════════════
+ * ═══ CUSTOMER-SITE SHARED HOSTING IS RETIRED ════════════════════════════════
  *
- * The legacy per-project Vercel path must remain the production default, and a
- * partial configuration must never move an existing website.
+ * Historical configuration may still parse, but it cannot enable customer
+ * tenant serving after the hosting retirement.
  */
 
-test("the default hosting mode is the legacy Vercel path", () => {
+test("the historical default parses while shared runtime stays disabled", () => {
   const config = readHostingConfig({} as unknown as NodeJS.ProcessEnv);
   assert.equal(config.mode, "vercel");
   assert.equal(
@@ -39,29 +39,29 @@ test("the default hosting mode is the legacy Vercel path", () => {
   );
 });
 
-test("shared mode without a cohort enables nothing", () => {
+test("shared mode configuration cannot enable tenant runtime", () => {
   const env = { MAVLY_HOSTING_MODE: "shared" } as unknown as NodeJS.ProcessEnv;
   assert.equal(readHostingConfig(env).mode, "shared");
-  assert.equal(isSharedHostingRuntimeEnabled(env), true);
+  assert.equal(isSharedHostingRuntimeEnabled(env), false);
   assert.equal(isSharedHostingProject("any-project", env), false);
 });
 
-test("only the explicit cohort uses shared hosting", () => {
+test("an explicit historical cohort cannot enable shared hosting", () => {
   const env = {
     MAVLY_HOSTING_MODE: "shared",
     MAVLY_SHARED_HOSTING_PROJECTS: "meri-ek-car-ki, Other-Project ",
   } as unknown as NodeJS.ProcessEnv;
-  assert.equal(isSharedHostingProject("meri-ek-car-ki", env), true);
-  assert.equal(isSharedHostingProject("other-project", env), true);
+  assert.equal(isSharedHostingProject("meri-ek-car-ki", env), false);
+  assert.equal(isSharedHostingProject("other-project", env), false);
   assert.equal(isSharedHostingProject("not-in-the-cohort", env), false);
 });
 
-test("`*` is the explicit all-projects opt-in", () => {
+test("a wildcard historical cohort cannot re-enable shared hosting", () => {
   const env = {
     MAVLY_HOSTING_MODE: "shared",
     MAVLY_SHARED_HOSTING_PROJECTS: "*",
   } as unknown as NodeJS.ProcessEnv;
-  assert.equal(isSharedHostingProject("anything", env), true);
+  assert.equal(isSharedHostingProject("anything", env), false);
 });
 
 test("an unrecognised mode falls back to the legacy path", () => {

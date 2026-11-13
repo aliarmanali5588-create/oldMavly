@@ -77,6 +77,7 @@ import {
   safeOpenRouterErrorMessage,
 } from "./openrouter-diagnostics";
 import { emitGenerationEvent } from "../observability/events";
+import { cachedOpenRouterModelAccess } from "./provider-model-check";
 
 /**
  * The shared contract is provider-neutral and lives in `./chat-contract.ts`.
@@ -206,13 +207,12 @@ export async function chatCompletion(
       metadata: baseMetadata(model, null),
     });
   }
-  if (!model.verified) {
+  const modelAccess = await cachedOpenRouterModelAccess();
+  if (!modelAccess.verified) {
     return failure({
       code: "CONFIGURATION",
-      retryable: false,
-      error:
-        `The approved engineering model "${model.id}" has not been verified for this deployment's OpenRouter account. ` +
-        "No provider request was sent.",
+      retryable: modelAccess.status === "rate_limited" || modelAccess.status === "unreachable",
+      error: modelAccess.detail,
       metadata: baseMetadata(model, null),
     });
   }

@@ -1,22 +1,7 @@
 /**
- * Publish and unpublish orchestration for Mavly-managed static and full-stack hosting.
- *
- * The route has already authenticated the caller and proved ownership of
- * `projectId`. This module repeats the project read through the caller's
- * RLS-scoped client, then:
- *
- *   1. resolves the project's static entry point (`preview.html`, `index.html`,
- *      or `public/index.html`) from public.project_files;
- *   2. creates one deterministic Vercel project per Mavly project (or reuses it);
- *   3. attaches the derived `<project-id>.mavly.xyz` domain and verifies it;
- *   4. uploads the static site and creates a production deployment with no
- *      framework build;
- *   5. records the Vercel ids, build state and domain state in
- *      public.project_deployments.
- *
- * ⚠️ ONLY STATIC FILES ARE PUBLISHED. Source that needs a framework build is
- * refused with an actionable message instead of being reported as a failed
- * build. Neither Mavly nor Vercel executes the imported source.
+ * Customer hosting orchestration. Railway hosting is available for an explicit
+ * cohort; historical Vercel/shared contracts remain only for compatibility and
+ * are refused at the API boundary.
  */
 
 import type { DeploymentStatus as WireDeploymentStatus } from "@/lib/vcaas-types";
@@ -26,7 +11,6 @@ import { mavlyHostname } from "@/lib/mavly-hostname";
 import {
   PUBLISHED_VERSION_RETENTION,
   isSharedHostingProject,
-  isSharedHostingRuntimeEnabled,
   sharedDeploymentName,
 } from "@/lib/hosting/config";
 import { logHostingEvent } from "@/lib/hosting/events";
@@ -38,6 +22,7 @@ import {
   requiredMigrationFor,
 } from "@/lib/hosting/migration-requirement";
 import { deploymentOperationLimiter } from "@/lib/hosting/publish-limits";
+import { deploymentApprovalRequiredFor } from "@/lib/orchestration/config";
 import { enforceDeploymentApproval } from "@/lib/orchestration/approval-gate";
 import { contentTypeForPath } from "@/lib/hosting/published-version";
 import { verifySharedPublication } from "@/lib/hosting/serve";
@@ -68,7 +53,6 @@ import {
   createVercelDeployment,
   createVercelProject,
   deleteVercelDeployment,
-  deleteVercelProject,
   getVercelDeployment,
   getVercelProject,
   getVercelProjectDomain,
@@ -115,6 +99,11 @@ const PUBLISH_MAX_BYTES = 8_000_000;
 const PUBLISH_MAX_FILES = 1_000;
 const ERROR_MESSAGE_MAX = 500;
 const DOMAIN_CHECK_INTERVAL_MS = 60_000;
+
+/** Keeps retained legacy publish code type-checked behind an unconditional retirement gate. */
+function customerVercelHostingIsRetired(): boolean {
+  return true;
+}
 
 export interface DeploymentServiceFailure {
   status: number;
@@ -671,26 +660,6 @@ export async function publishSharedVersion(
   return { ok: true, data: wireDeploymentStatus(saved.data) };
 }
 
-/**
- * Re-prove a pending shared publication. A transient lookup/read failure keeps
- * the row `pending` (and therefore non-successful) instead of inventing either a
- * live site or a failed publish.
- */
-async function refreshSharedPublication(row: DeploymentRow): Promise<DeploymentRow> {
-  if (!row.mavly_hostname || !row.active_version_id) return row;
-
-  const probe = await verifySharedPublication(row.mavly_hostname, row.active_version_id);
-  const domain = probeDomainState(probe);
-
-  const patched = await updateDeploymentRow(row.project_id, {
-    mavly_domain_status: domain.status,
-    mavly_domain_error: domain.error,
-    mavly_domain_checked_at: new Date().toISOString(),
-    ...(probe.ok ? { error_code: null, error_message: null } : {}),
-  });
-  return isDeploymentStoreFailure(patched) ? row : patched.data;
-}
-
 async function unpublishSharedProject(
   projectId: string,
   lease: string,
@@ -698,9 +667,8 @@ async function unpublishSharedProject(
 ): Promise<DeploymentServiceResult<WireDeploymentStatus>> {
   try {
     /**
-     * The mapping is the public switch: after deactivation the resolver finds no
-     * active version, so the host stops serving immediately. The version history
-     * and the Vercel legacy mapping (if any) are preserved for republishing.
+     * The mapping is the public switch. Deactivation is idempotent and keeps
+     * immutable publication history; shared serving itself is retired.
      */
     const deactivated = await deactivatePublishedVersion(projectId);
     if (isHostingStoreFailure(deactivated)) {
@@ -749,83 +717,6 @@ async function unpublishSharedProject(
   }
 }
 
-/**
- * Status for a shared row never consults Vercel: there is no Vercel project.
- * Terminal states are authoritative; a pending probe is retried at most once a
- * minute; a stale in-flight claim becomes an actionable failure.
- */
-async function sharedDeploymentStatus(
-  projectId: string,
-  row: DeploymentRow,
-): Promise<DeploymentServiceResult<WireDeploymentStatus>> {
-  let current = row;
-
-  if (current.status === "unpublishing") {
-    if (!isDeploymentRowStale(current)) {
-      return { ok: true, data: wireDeploymentStatus(current) };
-    }
-    /** A killed process: finish the deactivation it started. */
-    const deactivated = await deactivatePublishedVersion(projectId);
-    if (isHostingStoreFailure(deactivated)) {
-      return { ok: true, data: wireDeploymentStatus(current) };
-    }
-    const finished = await finishUnpublish(projectId, current.updated_at);
-    return {
-      ok: true,
-      data: wireDeploymentStatus(isDeploymentStoreFailure(finished) ? current : finished.data),
-    };
-  }
-
-  if (current.status === "queued" || current.status === "building") {
-    if (!isDeploymentRowStale(current)) {
-      return { ok: true, data: wireDeploymentStatus(current) };
-    }
-    const stalled = await updateDeploymentRow(projectId, {
-      status: "error",
-      error_code: "deployment_stalled",
-      error_message: "The publish did not complete. Try publishing again.",
-    });
-    return {
-      ok: true,
-      data: wireDeploymentStatus(isDeploymentStoreFailure(stalled) ? current : stalled.data),
-    };
-  }
-
-  /**
-   * ⚠️ ROLLBACK TRUTHFULNESS. A published version still exists in the database
-   * after the operator turns shared hosting off (or removes this project from
-   * the cohort), but the runtime answers 404 for the tenant host. Reporting
-   * `success` and a live URL would be a lie, so the row is presented as an error
-   * the owner can act on (the legacy Vercel path remains available).
-   */
-  if (!isSharedHostingRuntimeEnabled() || !isSharedHostingProject(projectId)) {
-    return {
-      ok: true,
-      data: wireDeploymentStatus({
-        ...current,
-        status: "error",
-        error_code: "shared_hosting_disabled",
-        error_message: "Shared hosting is disabled for this project.",
-        mavly_domain_status: "error",
-        mavly_domain_error: "Shared hosting is disabled for this project.",
-      }),
-    };
-  }
-
-  if (
-    current.status === "ready" &&
-    current.mavly_hostname &&
-    current.active_version_id &&
-    current.mavly_domain_status !== "verified" &&
-    current.mavly_domain_status !== "error" &&
-    domainCheckDue(current)
-  ) {
-    current = await refreshSharedPublication(current);
-  }
-
-  return { ok: true, data: wireDeploymentStatus(current) };
-}
-
 export interface PublishProjectOptions {
   /** A verified snapshot to deploy. Only meaningful for full-stack hosting. */
   snapshotId?: string | null;
@@ -843,6 +734,54 @@ export async function publishProject(
 ): Promise<DeploymentServiceResult<WireDeploymentStatus>> {
   const allowance = deploymentOperationLimiter.consume(userId);
   if (allowance.ok === false) return rateLimitFailure(allowance);
+
+  const deploymentBeforePublish = await getDeploymentRow(projectId);
+  if (isDeploymentStoreFailure(deploymentBeforePublish)) {
+    const migration = migrationFailure(
+      deploymentBeforePublish.code,
+      deploymentBeforePublish.error,
+    );
+    if (migration) return migration;
+    return fail(500, "UNKNOWN", "Could not load the deployment status.");
+  }
+
+  if (
+    deploymentBeforePublish.data &&
+    deploymentBeforePublish.data.provider !== "railway"
+  ) {
+    return fail(
+      410,
+      "CUSTOMER_HOSTING_RETIRED",
+      "This project has a historical non-Railway deployment. Mavly no longer deploys or manages customer sites through Vercel or shared hosting; its existing provider state was not changed.",
+    );
+  }
+  if (await isFullstackDeploymentRow(projectId)) {
+    return fail(
+      410,
+      "CUSTOMER_HOSTING_RETIRED",
+      "Customer Vercel hosting has been retired. The historical deployment record is preserved and was not changed.",
+    );
+  }
+  if (
+    isRailwayProject(projectId) ||
+    deploymentBeforePublish.data?.provider === "railway"
+  ) {
+    if (deploymentApprovalRequiredFor(projectId)) {
+      return fail(
+        503,
+        "RAILWAY_APPROVAL_MIGRATION_REQUIRED",
+        "Railway publishing is blocked while deployment approval is required because the current approval schema does not support a Railway target. Apply an additive approval-contract migration before enabling this combination.",
+      );
+    }
+    return publishRailwayProject(userId, projectId);
+  }
+  if (customerVercelHostingIsRetired()) {
+    return fail(
+      503,
+      "BACKEND_NOT_CONFIGURED",
+      "Customer publishing is Railway-only and this project is not in the configured Railway hosting cohort.",
+    );
+  }
 
   /**
    * ═══ RAILWAY CUSTOMER HOSTING IS A DIFFERENT CONTRACT ═════════════════════
@@ -1328,6 +1267,13 @@ export async function unpublishProject(
   if (row.status === "unpublished") {
     return { ok: true, data: wireDeploymentStatus(row) };
   }
+  if (row.provider === "vercel") {
+    return fail(
+      410,
+      "CUSTOMER_HOSTING_RETIRED",
+      "Customer Vercel takedown through Mavly is retired. Use the provider's control panel to confirm the site's state; Mavly did not change it.",
+    );
+  }
   if (row.status === "queued" || row.status === "building") {
     return fail(409, "VALIDATION", "A publish is already in progress. Wait for it to finish before unpublishing.");
   }
@@ -1621,20 +1567,28 @@ export async function getProjectDeploymentStatus(
   }
 
   /**
-   * A recorded unpublish is terminal. It still keeps the Vercel project mapping
-   * for a later republish, but no remote read is needed and no live URL exists.
+   * A recorded unpublish is terminal; no remote read is needed and no live URL exists.
    */
   if (row.data.status === "unpublished") {
     return { ok: true, data: wireDeploymentStatus(row.data) };
   }
 
   /**
-   * A shared row has no Vercel deployment to poll. Its terminal states are
-   * authoritative, a pending readiness probe is retried at most once a minute,
-   * and a stale claim is reconciled locally.
+   * Shared tenant hosting is retired, so a historical ready row must not be
+   * projected as a live deployment after the tenant runtime has been disabled.
    */
   if (row.data.provider === "shared") {
-    return sharedDeploymentStatus(projectId, row.data);
+    return {
+      ok: true,
+      data: wireDeploymentStatus({
+        ...row.data,
+        status: "error",
+        url: null,
+        error_code: "customer_hosting_retired",
+        error_message:
+          "Mavly shared tenant hosting is retired. This historical publication is no longer served; its deployment record is preserved.",
+      }),
+    };
   }
   if (row.data.provider === "aws") {
     /**
@@ -1650,6 +1604,19 @@ export async function getProjectDeploymentStatus(
         error_code: "hosting_provider_retired",
         error_message:
           "This project was published to the retired AWS frontend host. Republish it to move it to a supported provider.",
+      }),
+    };
+  }
+  if (row.data.provider === "vercel") {
+    return {
+      ok: true,
+      data: wireDeploymentStatus({
+        ...row.data,
+        status: "error",
+        url: null,
+        error_code: "customer_hosting_retired",
+        error_message:
+          "Customer Vercel hosting has been retired. The stored provider state has not been rechecked, so current live status is unknown.",
       }),
     };
   }
@@ -1770,17 +1737,7 @@ export async function discardVercelProject(row: DeploymentRow): Promise<void> {
    * down. Shared cleanup is the database cascade of this project's rows only.
    */
   if (row.provider !== "vercel") return;
-
-  const config = readVercelDeploymentConfig();
-  if (isVercelDeploymentConfigFailure(config)) return;
-
-  const target = row.vercel_project_id || row.vercel_project_name;
-  if (!target) return;
-
-  const result = await deleteVercelProject(config.config, target);
-  if (isVercelFailure(result)) {
-    console.error(
-      `[deployments] Vercel cleanup failed (${result.failure.status}): ${result.failure.message}`,
-    );
-  }
+  console.warn(
+    `[deployments] customer Vercel project cleanup requires manual provider action for project ${row.project_id}`,
+  );
 }

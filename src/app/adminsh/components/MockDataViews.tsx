@@ -83,13 +83,15 @@ export function MockDataViews({ section }: MockDataViewProps) {
           <div className="p-4 rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] space-y-2 shadow-[var(--clay-well-1)]">
             <h3 className="font-bold text-sm text-foreground">Default AI Model</h3>
             <p className="text-muted-foreground">
-              Select default model for newly initialized prompt generation runs.
+              Mavly runs two models. Engineering work always routes to Claude Opus 5.5 and image
+              generation to FLUX.2 Klein 4B; there is nothing to choose between them.
             </p>
-            <select className="mt-2 h-9 px-3 rounded-xl border border-[var(--clay-line)] bg-card text-xs font-semibold text-foreground w-full sm:w-72 shadow-[var(--clay-elev-1)]">
-              <option>DeepSeek V4.1 Flash (Recommended)</option>
-              <option>Claude 3.5 Sonnet</option>
-              <option>Gemini 1.5 Pro</option>
-              <option>GPT-4o</option>
+            <select
+              disabled
+              className="mt-2 h-9 px-3 rounded-xl border border-[var(--clay-line)] bg-card text-xs font-semibold text-foreground w-full sm:w-72 shadow-[var(--clay-elev-1)] disabled:opacity-70"
+            >
+              <option>Claude Opus 5.5 — Engineering &amp; Coding</option>
+              <option>FLUX.2 Klein 4B — Image Generation</option>
             </select>
           </div>
 

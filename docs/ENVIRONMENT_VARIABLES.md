@@ -29,15 +29,15 @@ No value is recorded here. A secret is named, never printed.
 | `MAVLY_ENVIRONMENT` | Admin console environment label | no | no |
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL | yes | no (public) |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser client key (RLS-scoped) | yes | no (public) |
-| `OPENROUTER_API_KEY` | Text + image generation; text model is fixed to `anthropic/claude-opus-5.5` and remains disabled until account access is verified | yes | **yes** |
+| `OPENROUTER_API_KEY` | Standalone image API and non-production inline text generation; production website/Android source generation executes on Railway | only when those Vercel paths are used | **yes** |
 | `MAVLY_MAX_PROVIDER_ATTEMPTS_PER_RUN` | 4–40 provider attempts per run | no | no |
 | `MAVLY_INTEGRATION_ENCRYPTION_KEY` | AES-256-GCM for GitHub/Figma/Supabase tokens | if integrations used | **yes** |
 | `MAVLY_PROJECT_SECRETS_ENCRYPTION_KEY` | AES-256-GCM for project secrets | if secrets used | **yes** |
 | `CRON_SECRET` | Authenticates the Railway dispatcher at the production worker tick | yes, in production | **yes** |
-| `MAVLY_VERCEL_DEPLOYMENTS_ENABLED` | Legacy/Phase 5 Vercel publishing switch | no | no |
-| `VERCEL_API_TOKEN` | Vercel REST access token (deployments) | only if Vercel publishing | **yes** |
-| `VERCEL_TEAM_ID` | Team that owns created Vercel projects | no | no |
-| `VERCEL_PROJECT_PREFIX` | Deterministic project-name prefix (default `mavly`) | no | no |
+| `MAVLY_VERCEL_DEPLOYMENTS_ENABLED` | Retired customer Vercel publishing; setting it no longer enables a path | no | no |
+| `VERCEL_API_TOKEN` | Legacy customer Vercel REST credential; not used by active customer publishing | no active runtime use | **yes** |
+| `VERCEL_TEAM_ID` | Vercel Sandbox/Android build context where configured; legacy customer deployment metadata | only for those sandbox/build features | no |
+| `VERCEL_PROJECT_PREFIX` | Retired customer Vercel project-name prefix | no active runtime use | no |
 | `VERCEL_OIDC_TOKEN` | Verification sandbox auth (preferred) | only for the sandbox | **yes** |
 | `VERCEL_TOKEN` | Verification sandbox access-token auth | only if OIDC absent | **yes** |
 | `VERCEL_PROJECT_ID` | Verification sandbox project | only for the sandbox | no |
@@ -93,8 +93,8 @@ All are off unless set, and all cohort values must be explicit project ids —
 
 | Variable | Feature |
 |---|---|
-| `MAVLY_HOSTING_MODE`, `MAVLY_SHARED_HOSTING_PROJECTS` | Shared tenant hosting |
-| `MAVLY_FULLSTACK_HOSTING_ENABLED`, `MAVLY_FULLSTACK_HOSTING_PROJECTS` | Phase 5 full-stack hosting |
+| `MAVLY_HOSTING_MODE`, `MAVLY_SHARED_HOSTING_PROJECTS` | Retired shared tenant hosting; values do not enable serving |
+| `MAVLY_FULLSTACK_HOSTING_ENABLED`, `MAVLY_FULLSTACK_HOSTING_PROJECTS` | Retired customer Vercel full-stack hosting; values do not enable deployment |
 | `MAVLY_VERIFICATION_SANDBOX_ENABLED`, `..._PROVIDER`, `..._PROJECTS` | Isolated verification |
 | `MAVLY_VERIFICATION_REPAIR_ENABLED`, `MAVLY_VERIFICATION_MAX_REPAIRS` | Bounded repair |
 | `MAVLY_RUNTIME_SANDBOX_*` | Phase 13 live preview |
@@ -128,7 +128,8 @@ Two modes, never both:
 | `CRON_SECRET` | Bearer secret for every tick; ≥ 32 random characters | yes | **yes** |
 | `NEXT_PUBLIC_SUPABASE_URL` | Queue endpoint (also build-time) | yes | no |
 | `SUPABASE_SERVICE_ROLE_KEY` | Lease-fenced queue access, credit settlement, verification, cleanup | yes | **yes** |
-| `OPENROUTER_API_KEY` | Generation and image provider | yes | **yes** |
+| `OPENROUTER_API_KEY` | Production website/Android generation and planned image stage | yes | **yes** |
+| `RAILWAY_PROJECT_ID`, `RAILWAY_ENVIRONMENT_ID`, `RAILWAY_SERVICE_ID`, `RAILWAY_DEPLOYMENT_ID` | Railway-provided runtime identity for the model-verification record | provider-set | no |
 | `MAVLY_GENERATION_WORKER_ORIGIN` | Legacy remote target: HTTPS origin of the Vercel Production app | only in remote mode | no |
 
 Copy the generation-side feature flags and the integration/project-secret
@@ -136,13 +137,22 @@ encryption keys the enabled phases need; a missing key makes that stage fail
 truthfully. Vercel keeps the platform API and admission path, so it retains its
 own platform variables.
 
-`OPENROUTER_API_KEY` must be the exact same value in Vercel and the Railway
-worker service. Whitespace, one pair of surrounding quotes and a `Bearer ` prefix
+The Vercel and Railway `OPENROUTER_API_KEY` values are independent credentials;
+do not assume they match or copy one between services without owner approval.
+Railway's key is authoritative for production website/Android generation. The
+worker checks OpenRouter's authenticated, non-generation user-model listing for
+the exact `anthropic/claude-opus-5.5` ID before claiming work, and the text
+adapter repeats that check immediately before a paid completion. The
+Vercel-hosted diagnostic does not establish Railway access. Use the
+CRON-authenticated `/api/internal/generation-worker/provider-check` on each
+runtime to report runtime identity, key presence/fingerprint, key authentication,
+and exact-model listing outcome without exposing the key or generating text.
+Migration `68_engineering_model_verification.sql` is required for the durable
+Railway status read/write gate; it has not been applied by this repository
+inspection. Whitespace, one pair of surrounding quotes and a `Bearer ` prefix
 are removed as paste artifacts; anything else that cannot be transported as a
 bearer token is refused locally with a named configuration error instead of
-becoming a misleading provider 401. A well-formed value is **not** proof of
-authentication: use the admin-only `POST /api/adminsh/provider-check` (a
-non-billable `GET /api/v1/key`) after any rotation.
+becoming a misleading provider 401.
 
 ⚠️ No Supabase `pgmq`/`pg_cron`, AWS, Render or Cloudflare scheduler is used. The
 durable queue remains `project_runs`; its claims use `FOR UPDATE SKIP LOCKED`,
@@ -276,7 +286,8 @@ generated app's own build config. It is intentionally absent from `.env.example`
 
 ## Production checklist
 
-- [ ] Vercel: app URL, Supabase public pair, `OPENROUTER_API_KEY`, both
+- [ ] Vercel: app URL, Supabase public pair, and `OPENROUTER_API_KEY` only when
+      standalone image generation or non-production inline text generation is used; both
       encryption keys, `MAVLY_ENVIRONMENT`.
 - [ ] Railway worker: `MAVLY_WORKER_MODE=runtime`,
       `MAVLY_GENERATION_WORKER_EXECUTION=runtime`, `CRON_SECRET`,
@@ -285,7 +296,8 @@ generated app's own build config. It is intentionally absent from `.env.example`
 - [ ] Vercel Production: the platform variables plus `CRON_SECRET` for the
       preserved remote rollback path.
 - [ ] Supabase: migrations applied in order; the service-role key is scoped to
-      the platform project only.
+      the platform project only, including migration 68 before the model status
+      gate is enabled.
 - [ ] Railway: workspace token stored in Vercel secrets only; cohort named;
       Railway GitHub App installed on the repository owner.
 - [ ] Cloudflare: DNS token limited to `DNS:Edit` on one allowlisted zone

@@ -11,6 +11,7 @@ import {
 } from "../src/lib/ai/models";
 import { chatCompletion, completionUsage, type ChatMessage } from "../src/lib/ai/openrouter";
 import { isAiConfigured } from "../src/lib/ai/provider";
+import { resetOpenRouterModelAccessCache } from "../src/lib/ai/provider-model-check";
 
 /**
  * ═══ THE ACTIVE TEXT-GENERATION PROVIDER CONTRACT ═══════════════════════════
@@ -22,15 +23,14 @@ import { isAiConfigured } from "../src/lib/ai/provider";
  */
 
 const MODEL_ID = ENGINEERING_MODEL_ID;
-// These mocked wire-contract tests represent a deployment whose model access
-// has been confirmed; the production catalog remains unverified and fail-closed.
-const model = { ...resolveModel(), verified: true };
+const model = resolveModel();
 const originalFetch = globalThis.fetch;
 const originalApiKey = process.env.OPENROUTER_API_KEY;
 const originalDefaultModel = process.env.MAVLY_DEFAULT_MODEL;
 const TEST_API_KEY = "or_test_secret";
 
 function useApiKey(value = TEST_API_KEY) {
+  resetOpenRouterModelAccessCache();
   process.env.OPENROUTER_API_KEY = value;
 }
 
@@ -41,8 +41,14 @@ function stubFetch(
   onRequest?: (init: RequestInit | undefined) => void,
 ) {
   globalThis.fetch = (async (input, init) => {
-    assert.equal(String(input), "https://openrouter.ai/api/v1/chat/completions");
     assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${TEST_API_KEY}`);
+    if (String(input) === "https://openrouter.ai/api/v1/models/user") {
+      return new Response(JSON.stringify({ data: [{ id: MODEL_ID }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    assert.equal(String(input), "https://openrouter.ai/api/v1/chat/completions");
     onRequest?.(init);
     return new Response(JSON.stringify(body), {
       status,
@@ -52,6 +58,7 @@ function stubFetch(
 }
 
 function restoreEnvironment() {
+  resetOpenRouterModelAccessCache();
   globalThis.fetch = originalFetch;
   if (originalApiKey === undefined) delete process.env.OPENROUTER_API_KEY;
   else process.env.OPENROUTER_API_KEY = originalApiKey;
@@ -63,7 +70,7 @@ const USER: ChatMessage[] = [{ role: "user", content: "build a landing page" }];
 
 // ── catalog and selection ───────────────────────────────────────────────────
 
-test("the catalog contains only the approved engineering model and keeps access unverified", () => {
+test("the catalog contains only the exact approved engineering model", () => {
   assert.deepEqual(AI_PROVIDER_IDS, ["openrouter"]);
   assert.deepEqual(
     AI_MODEL_CATALOG.map((entry) => entry.id),
@@ -75,7 +82,6 @@ test("the catalog contains only the approved engineering model and keeps access 
     [MODEL_ID],
   );
   assert.equal(model.id, MODEL_ID);
-  assert.equal(resolveModel().verified, false);
   assert.equal(resolveOpenRouterModel().id, MODEL_ID);
   assert.equal(model.label, "Claude Opus 5.5 (OpenRouter)");
   assert.equal(model.maxOutputTokens, 24_000);
@@ -90,10 +96,15 @@ test("MAVLY_DEFAULT_MODEL cannot override the approved engineering model", () =>
   }
 });
 
-test("an unverified engineering model is refused before any provider request", async () => {
+test("an account that does not list the exact model is refused before generation", async () => {
   useApiKey();
-  globalThis.fetch = (async () => {
-    throw new Error("fetch must not run");
+  const requested: string[] = [];
+  globalThis.fetch = (async (input) => {
+    requested.push(String(input));
+    return new Response(
+      JSON.stringify({ data: [{ id: "anthropic/claude-opus-5.5-preview" }] }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
   }) as typeof fetch;
 
   try {
@@ -102,8 +113,8 @@ test("an unverified engineering model is refused before any provider request", a
     if (result.ok) return;
     assert.equal(result.code, "CONFIGURATION");
     assert.equal(result.retryable, false);
-    assert.match(result.error, /has not been verified/);
-    assert.match(result.error, /No provider request was sent/);
+    assert.match(result.error, /does not list anthropic\/claude-opus-5\.5/);
+    assert.deepEqual(requested, ["https://openrouter.ai/api/v1/models/user"]);
   } finally {
     restoreEnvironment();
   }
@@ -316,7 +327,13 @@ test("empty and truncated completions are failures, not successes", async () => 
 
 test("an aborted request is a timeout and cancellation is not swallowed", async () => {
   useApiKey();
-  globalThis.fetch = (async () => {
+  globalThis.fetch = (async (input) => {
+    if (String(input) === "https://openrouter.ai/api/v1/models/user") {
+      return new Response(JSON.stringify({ data: [{ id: MODEL_ID }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
     const error = new Error("The operation was aborted");
     error.name = "AbortError";
     throw error;
