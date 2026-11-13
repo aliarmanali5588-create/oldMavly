@@ -40,6 +40,8 @@ export const PUBLIC_API_PATHS: readonly string[] = [
   // Server-only credential diagnostic. Like the tick, it verifies the
   // server-only CRON_SECRET itself and returns no key material.
   "/api/internal/generation-worker/provider-check",
+  // Temporary service-role schema RPC diagnostic; authenticates itself too.
+  "/api/internal/generation-worker/schema-check",
 ];
 
 /**

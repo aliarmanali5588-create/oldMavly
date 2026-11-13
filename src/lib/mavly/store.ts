@@ -1319,14 +1319,24 @@ function isMissingFunction(error: { message?: string; code?: string } | null): b
   );
 }
 
+export interface WorkerSchemaVersionRpcError {
+  code: string | null;
+  message: string;
+}
+
 /** The current worker-schema marker (32). `null` means this database cannot run the worker. */
 export async function generationWorkerSchemaVersion(
   supabase: SupabaseClient,
+  onRpcError?: (error: WorkerSchemaVersionRpcError) => void,
 ): Promise<number | null> {
   const { data, error } = await supabase.rpc("generation_worker_schema_version");
   if (error) {
+    if (onRpcError) {
+      onRpcError({ code: error.code ?? null, message: error.message });
+    } else {
+      console.error("[mavly] worker schema check:", error.message);
+    }
     if (isMissingFunction(error)) return null;
-    console.error("[mavly] worker schema check:", error.message);
     return null;
   }
   const version = typeof data === "number" ? data : Number(data);
