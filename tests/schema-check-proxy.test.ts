@@ -120,7 +120,7 @@ test("schema proxy preserves safe upstream errors without forwarding arbitrary h
       return new Response(
         JSON.stringify({
           supabaseProjectRef: "cazmezhpanwdjgsqugzr",
-          serviceRoleCredentialConfigured: true,
+          serviceRoleCredentialPresent: true,
           serviceRoleCredential: {
             ...SERVICE_ROLE_CREDENTIAL,
             email: "private@example.test",
@@ -157,7 +157,7 @@ test("schema proxy preserves safe upstream errors without forwarding arbitrary h
   assert.equal(response.headers["x-secret"], undefined);
   assert.deepEqual(JSON.parse(response.body), {
     supabaseProjectRef: "cazmezhpanwdjgsqugzr",
-    serviceRoleCredentialConfigured: true,
+    serviceRoleCredentialPresent: true,
     serviceRoleCredential: SERVICE_ROLE_CREDENTIAL,
     rpc: {
       success: false,
@@ -175,7 +175,7 @@ test("schema proxy strips upstream extras from a successful response", async () 
       new Response(
         JSON.stringify({
           supabaseProjectRef: "cazmezhpanwdjgsqugzr",
-          serviceRoleCredentialConfigured: true,
+          serviceRoleCredentialPresent: true,
           serviceRoleCredential: SERVICE_ROLE_CREDENTIAL,
           rpc: { success: true, schemaVersion: 32, apiKey: "must-never-appear" },
           credentialFingerprint: "must-never-appear",
@@ -190,7 +190,7 @@ test("schema proxy strips upstream extras from a successful response", async () 
   assert.equal(response.status, 200);
   assert.deepEqual(JSON.parse(response.body), {
     supabaseProjectRef: "cazmezhpanwdjgsqugzr",
-    serviceRoleCredentialConfigured: true,
+    serviceRoleCredentialPresent: true,
     serviceRoleCredential: SERVICE_ROLE_CREDENTIAL,
     rpc: { success: true, schemaVersion: 32 },
   });
@@ -209,13 +209,48 @@ test("schema proxy rejects malformed or status-inconsistent upstream responses",
       upstreamResponse: new Response(
         JSON.stringify({
           supabaseProjectRef: "cazmezhpanwdjgsqugzr",
-          serviceRoleCredentialConfigured: true,
+          serviceRoleCredentialPresent: true,
           serviceRoleCredential: SERVICE_ROLE_CREDENTIAL,
           rpc: { success: true, schemaVersion: 32 },
         }),
         { status: 503 },
       ),
       expectedStatus: 503,
+    },
+    {
+      upstreamResponse: new Response(
+        JSON.stringify({
+          supabaseProjectRef: "cazmezhpanwdjgsqugzr",
+          serviceRoleCredentialPresent: true,
+          serviceRoleCredential: {
+            ...SERVICE_ROLE_CREDENTIAL,
+            roleClaim: "private_token_value",
+          },
+          rpc: {
+            success: false,
+            errorCode: "42501",
+            errorMessage: "private database detail",
+          },
+        }),
+        { status: 502 },
+      ),
+      expectedStatus: 502,
+    },
+    {
+      upstreamResponse: new Response(
+        JSON.stringify({
+          supabaseProjectRef: "cazmezhpanwdjgsqugzr",
+          serviceRoleCredentialPresent: true,
+          serviceRoleCredential: {
+            format: "malformed_jwt",
+            roleClaim: "service_role",
+            authorizationHeaderMode: "bearer",
+          },
+          rpc: { success: false, errorCode: "42501", errorMessage: "ignored" },
+        }),
+        { status: 502 },
+      ),
+      expectedStatus: 502,
     },
   ]) {
     const handler = createHandler({
@@ -230,9 +265,11 @@ test("schema proxy rejects malformed or status-inconsistent upstream responses",
 
     assert.equal(response.status, expectedStatus);
     assert.equal(response.body.includes("must-never-appear"), false);
+    assert.equal(response.body.includes("private_token_value"), false);
+    assert.equal(response.body.includes("private database detail"), false);
     assert.deepEqual(JSON.parse(response.body), {
       supabaseProjectRef: null,
-      serviceRoleCredentialConfigured: null,
+      serviceRoleCredentialPresent: null,
       serviceRoleCredential: null,
       rpc: {
         success: false,

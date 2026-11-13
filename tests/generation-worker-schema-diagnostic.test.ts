@@ -5,7 +5,6 @@ import { readFileSync } from "node:fs";
 import {
   createWorkerSchemaDiagnosticHandler,
   inspectWorkerCredential,
-  isExpectedWorkerServiceRoleCredential,
   isAuthorizedWorkerSchemaDiagnostic,
   safeWorkerSchemaError,
 } from "../src/lib/generation/worker-schema-diagnostic";
@@ -32,6 +31,7 @@ const SERVICE_ROLE_CREDENTIAL = {
 const baseDependencies = {
   isAuthorized: () => true,
   projectRef: () => "cazmezhpanwdjgsqugzr",
+  serviceRoleCredentialPresent: () => true,
   credential: () => SERVICE_ROLE_CREDENTIAL,
   createClient: () => ({ client: "worker" }),
 };
@@ -77,7 +77,7 @@ test("successful schema RPC returns only the approved diagnostic fields", async 
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     supabaseProjectRef: "cazmezhpanwdjgsqugzr",
-    serviceRoleCredentialConfigured: true,
+    serviceRoleCredentialPresent: true,
     serviceRoleCredential: SERVICE_ROLE_CREDENTIAL,
     rpc: { success: true, schemaVersion: 32 },
   });
@@ -99,7 +99,7 @@ test("RPC failures return sanitized Postgres/PostgREST error details", async () 
   assert.equal(response.status, 502);
   assert.deepEqual(await response.json(), {
     supabaseProjectRef: "cazmezhpanwdjgsqugzr",
-    serviceRoleCredentialConfigured: true,
+    serviceRoleCredentialPresent: true,
     serviceRoleCredential: SERVICE_ROLE_CREDENTIAL,
     rpc: {
       success: false,
@@ -107,6 +107,58 @@ test("RPC failures return sanitized Postgres/PostgREST error details", async () 
       errorMessage: "PostgreSQL denied execution of the schema marker RPC.",
     },
   });
+});
+
+test("unexpected RPC rejection returns a fixed error without leaking its message", async () => {
+  const handler = createWorkerSchemaDiagnosticHandler({
+    ...baseDependencies,
+    readSchemaVersion: async () => {
+      throw new Error("Authorization: Bearer private-token");
+    },
+  });
+
+  const response = await handler(
+    new Request("http://localhost/api/internal/generation-worker/schema-check"),
+  );
+  assert.equal(response.status, 502);
+  assert.deepEqual(await response.json(), {
+    supabaseProjectRef: "cazmezhpanwdjgsqugzr",
+    serviceRoleCredentialPresent: true,
+    serviceRoleCredential: SERVICE_ROLE_CREDENTIAL,
+    rpc: {
+      success: false,
+      errorCode: "UNKNOWN",
+      errorMessage: "The schema marker RPC failed.",
+    },
+  });
+});
+
+test("credential presence and format do not claim a privileged database role", async () => {
+  const handler = createWorkerSchemaDiagnosticHandler({
+    ...baseDependencies,
+    credential: () => ({
+      format: "supabase_publishable_key",
+      roleClaim: null,
+      authorizationHeaderMode: "omitted",
+    }),
+    readSchemaVersion: async (_client, onRpcError) => {
+      onRpcError({ code: "42501", message: "private database detail" });
+      return null;
+    },
+  });
+
+  const response = await handler(
+    new Request("http://localhost/api/internal/generation-worker/schema-check"),
+  );
+  const body = await response.json();
+  assert.equal(response.status, 502);
+  assert.equal(body.serviceRoleCredentialPresent, true);
+  assert.deepEqual(body.serviceRoleCredential, {
+    format: "supabase_publishable_key",
+    roleClaim: null,
+    authorizationHeaderMode: "omitted",
+  });
+  assert.equal(body.rpc.success, false);
 });
 
 test("route requires Railway runtime plus constant-time worker authentication", () => {
@@ -153,10 +205,17 @@ test("the supervisor diagnostic targets only the loopback Next child", () => {
 });
 
 test("credential diagnostics expose only recognized format, JWT role and header mode", () => {
-  const serviceRoleJwt =
-    `header.${Buffer.from(JSON.stringify({ role: "service_role", email: "private@example.test" })).toString("base64url")}.signature`;
-  const anonJwt =
-    `header.${Buffer.from(JSON.stringify({ role: "anon", sub: "private-subject" })).toString("base64url")}.signature`;
+  const legacyJwt = (claims: Record<string, unknown>) =>
+    [
+      Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url"),
+      Buffer.from(JSON.stringify(claims)).toString("base64url"),
+      Buffer.from("signature").toString("base64url"),
+    ].join(".");
+  const serviceRoleJwt = legacyJwt({
+    role: "service_role",
+    email: "private@example.test",
+  });
+  const anonJwt = legacyJwt({ role: "anon", sub: "private-subject" });
 
   const serviceRole = inspectWorkerCredential(serviceRoleJwt);
   assert.deepEqual(serviceRole, {
@@ -164,7 +223,6 @@ test("credential diagnostics expose only recognized format, JWT role and header 
     roleClaim: "service_role",
     authorizationHeaderMode: "bearer",
   });
-  assert.equal(isExpectedWorkerServiceRoleCredential(serviceRole), true);
 
   const anon = inspectWorkerCredential(anonJwt);
   assert.deepEqual(anon, {
@@ -172,7 +230,6 @@ test("credential diagnostics expose only recognized format, JWT role and header 
     roleClaim: "anon",
     authorizationHeaderMode: "bearer",
   });
-  assert.equal(isExpectedWorkerServiceRoleCredential(anon), false);
 
   const secretKey = inspectWorkerCredential("sb_secret_FAKE_NOT_A_REAL_KEY");
   assert.deepEqual(secretKey, {
@@ -180,7 +237,6 @@ test("credential diagnostics expose only recognized format, JWT role and header 
     roleClaim: null,
     authorizationHeaderMode: "omitted",
   });
-  assert.equal(isExpectedWorkerServiceRoleCredential(secretKey), true);
 
   const publishableKey = inspectWorkerCredential("sb_publishable_FAKE_NOT_A_REAL_KEY");
   assert.deepEqual(publishableKey, {
@@ -188,12 +244,29 @@ test("credential diagnostics expose only recognized format, JWT role and header 
     roleClaim: null,
     authorizationHeaderMode: "omitted",
   });
-  assert.equal(isExpectedWorkerServiceRoleCredential(publishableKey), false);
   assert.deepEqual(inspectWorkerCredential("sb_temp_FAKE_NOT_A_REAL_KEY"), {
     format: "opaque_other",
     roleClaim: null,
     authorizationHeaderMode: "bearer",
   });
+
+  assert.deepEqual(inspectWorkerCredential("header.not-json.signature"), {
+    format: "malformed_jwt",
+    roleClaim: null,
+    authorizationHeaderMode: "bearer",
+  });
+
+  const unexpectedRole = legacyJwt({
+    role: "private_token_value",
+    email: "private@example.test",
+  });
+  assert.deepEqual(inspectWorkerCredential(unexpectedRole), {
+    format: "legacy_jwt",
+    roleClaim: "other",
+    authorizationHeaderMode: "bearer",
+  });
+  assert.equal(JSON.stringify(serviceRole).includes("private@example.test"), false);
+  assert.equal(JSON.stringify(anon).includes("private-subject"), false);
 });
 
 test("diagnostic error mapping never returns provider message or secret-like text", () => {

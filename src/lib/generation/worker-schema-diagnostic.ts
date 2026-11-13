@@ -19,10 +19,11 @@ export interface WorkerCredentialDiagnostic {
   format:
     | "missing"
     | "legacy_jwt"
+    | "malformed_jwt"
     | "supabase_secret_key"
     | "supabase_publishable_key"
     | "opaque_other";
-  roleClaim: string | null;
+  roleClaim: "service_role" | "anon" | "authenticated" | "other" | null;
   authorizationHeaderMode: ServiceRoleAuthorizationMode;
 }
 
@@ -75,24 +76,43 @@ export function inspectWorkerCredential(
     };
   }
 
-  let roleClaim: string | null = null;
-  if (parts[1].length <= 8_192) {
+  const decodeSegment = (segment: string): Record<string, unknown> | null => {
+    if (segment.length > 8_192 || !/^[A-Za-z0-9_-]+$/.test(segment)) return null;
     try {
-      const payload: unknown = JSON.parse(
-        Buffer.from(parts[1], "base64url").toString("utf8"),
+      const value: unknown = JSON.parse(
+        Buffer.from(segment, "base64url").toString("utf8"),
       );
-      if (payload && typeof payload === "object" && !Array.isArray(payload)) {
-        const role = (payload as Record<string, unknown>).role;
-        if (
-          typeof role === "string" &&
-          /^[A-Za-z_][A-Za-z0-9_$]{0,62}$/.test(role)
-        ) {
-          roleClaim = role;
-        }
-      }
+      return value && typeof value === "object" && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : null;
     } catch {
-      roleClaim = null;
+      return null;
     }
+  };
+
+  const header = decodeSegment(parts[0]);
+  const payload = decodeSegment(parts[1]);
+  if (
+    !header ||
+    typeof header.alg !== "string" ||
+    !payload ||
+    parts[2].length > 8_192 ||
+    !/^[A-Za-z0-9_-]+$/.test(parts[2])
+  ) {
+    return {
+      format: "malformed_jwt",
+      roleClaim: null,
+      authorizationHeaderMode: serviceRoleAuthorizationMode(key),
+    };
+  }
+
+  let roleClaim: WorkerCredentialDiagnostic["roleClaim"] = null;
+  const role = payload.role;
+  if (typeof role === "string" && /^[A-Za-z_][A-Za-z0-9_$]{0,62}$/.test(role)) {
+    if (role === "service_role") roleClaim = "service_role";
+    else if (role === "anon") roleClaim = "anon";
+    else if (role === "authenticated") roleClaim = "authenticated";
+    else roleClaim = "other";
   }
 
   return {
@@ -100,15 +120,6 @@ export function inspectWorkerCredential(
     roleClaim,
     authorizationHeaderMode: serviceRoleAuthorizationMode(key),
   };
-}
-
-export function isExpectedWorkerServiceRoleCredential(
-  diagnostic: WorkerCredentialDiagnostic,
-): boolean {
-  return (
-    diagnostic.format === "supabase_secret_key" ||
-    (diagnostic.format === "legacy_jwt" && diagnostic.roleClaim === "service_role")
-  );
 }
 
 export function isAuthorizedWorkerSchemaDiagnostic(
@@ -130,6 +141,8 @@ export function isAuthorizedWorkerSchemaDiagnostic(
 export interface WorkerSchemaDiagnosticDependencies<Client> {
   isAuthorized(request: Request): boolean;
   projectRef(): string | null;
+  /** Presence only; it does not assert the credential's role or validity. */
+  serviceRoleCredentialPresent(): boolean;
   credential(): WorkerCredentialDiagnostic;
   createClient(): Client | null;
   readSchemaVersion(
@@ -169,16 +182,20 @@ export function createWorkerSchemaDiagnosticHandler<Client>(
     }
 
     const projectRef = dependencies.projectRef();
+    const serviceRoleCredentialPresent = dependencies.serviceRoleCredentialPresent();
     const credential = dependencies.credential();
-    const serviceRoleCredentialConfigured =
-      isExpectedWorkerServiceRoleCredential(credential);
-    const client = dependencies.createClient();
+    let client: Client | null;
+    try {
+      client = dependencies.createClient();
+    } catch {
+      client = null;
+    }
 
     if (!client) {
       return Response.json(
         {
           supabaseProjectRef: projectRef,
-          serviceRoleCredentialConfigured,
+          serviceRoleCredentialPresent,
           serviceRoleCredential: credential,
           rpc: {
             success: false,
@@ -191,9 +208,17 @@ export function createWorkerSchemaDiagnosticHandler<Client>(
     }
 
     let rpcError: WorkerSchemaRpcError | null = null;
-    const schemaVersion = await dependencies.readSchemaVersion(client, (error) => {
-      rpcError = safeWorkerSchemaError(error);
-    });
+    let schemaVersion: number | null = null;
+    try {
+      schemaVersion = await dependencies.readSchemaVersion(client, (error) => {
+        rpcError = safeWorkerSchemaError(error);
+      });
+    } catch {
+      rpcError = {
+        code: "UNKNOWN",
+        message: "The schema marker RPC failed.",
+      };
+    }
 
     if (rpcError || schemaVersion === null) {
       const error = rpcError ?? {
@@ -203,7 +228,7 @@ export function createWorkerSchemaDiagnosticHandler<Client>(
       return Response.json(
         {
           supabaseProjectRef: projectRef,
-          serviceRoleCredentialConfigured,
+          serviceRoleCredentialPresent,
           serviceRoleCredential: credential,
           rpc: {
             success: false,
@@ -218,7 +243,7 @@ export function createWorkerSchemaDiagnosticHandler<Client>(
     return Response.json(
       {
         supabaseProjectRef: projectRef,
-        serviceRoleCredentialConfigured,
+        serviceRoleCredentialPresent,
         serviceRoleCredential: credential,
         rpc: { success: true, schemaVersion },
       },

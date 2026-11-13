@@ -17,6 +17,7 @@ const SAFE_ERROR_MESSAGES = {
 const CREDENTIAL_FORMATS = new Set([
   "missing",
   "legacy_jwt",
+  "malformed_jwt",
   "supabase_secret_key",
   "supabase_publishable_key",
   "opaque_other",
@@ -25,7 +26,7 @@ const CREDENTIAL_FORMATS = new Set([
 function failurePayload(errorMessage) {
   return {
     supabaseProjectRef: null,
-    serviceRoleCredentialConfigured: null,
+    serviceRoleCredentialPresent: null,
     serviceRoleCredential: null,
     rpc: {
       success: false,
@@ -58,19 +59,27 @@ function restrictedPayload(value) {
     /^[a-z0-9-]{1,63}$/i.test(value.supabaseProjectRef)
       ? value.supabaseProjectRef
       : null;
-  const credentialConfigured = value.serviceRoleCredentialConfigured;
+  const credentialPresent = value.serviceRoleCredentialPresent;
   const credential = value.serviceRoleCredential;
   const rpc = value.rpc;
+  const expectedHeaderMode =
+    credential?.format === "missing"
+      ? "none"
+      : credential?.format === "supabase_secret_key" ||
+          credential?.format === "supabase_publishable_key"
+        ? "omitted"
+        : "bearer";
   if (
-    typeof credentialConfigured !== "boolean" ||
+    typeof credentialPresent !== "boolean" ||
     !credential ||
     typeof credential !== "object" ||
     Array.isArray(credential) ||
     !CREDENTIAL_FORMATS.has(credential.format) ||
     !["none", "bearer", "omitted"].includes(credential.authorizationHeaderMode) ||
+    credential.authorizationHeaderMode !== expectedHeaderMode ||
     (credential.roleClaim !== null &&
-      (typeof credential.roleClaim !== "string" ||
-        !/^[A-Za-z_][A-Za-z0-9_$]{0,62}$/.test(credential.roleClaim))) ||
+      !["service_role", "anon", "authenticated", "other"].includes(credential.roleClaim)) ||
+    (credential.format !== "legacy_jwt" && credential.roleClaim !== null) ||
     !rpc ||
     typeof rpc !== "object" ||
     Array.isArray(rpc)
@@ -81,7 +90,7 @@ function restrictedPayload(value) {
   if (rpc.success === true && Number.isSafeInteger(rpc.schemaVersion) && rpc.schemaVersion >= 0) {
     return {
       supabaseProjectRef: projectRef,
-      serviceRoleCredentialConfigured: credentialConfigured,
+      serviceRoleCredentialPresent: credentialPresent,
       serviceRoleCredential: {
         format: credential.format,
         roleClaim: credential.roleClaim,
@@ -98,7 +107,7 @@ function restrictedPayload(value) {
         : "UNKNOWN";
     return {
       supabaseProjectRef: projectRef,
-      serviceRoleCredentialConfigured: credentialConfigured,
+      serviceRoleCredentialPresent: credentialPresent,
       serviceRoleCredential: {
         format: credential.format,
         roleClaim: credential.roleClaim,

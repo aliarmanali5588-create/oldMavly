@@ -28,6 +28,7 @@ const handler = createWorkerSchemaDiagnosticHandler({
   isAuthorized: (request) =>
     isAuthorizedWorkerSchemaDiagnostic(request, process.env),
   projectRef: getProjectRef,
+  serviceRoleCredentialPresent: () => Boolean(process.env[SERVICE_ROLE_ENV]?.trim()),
   credential: () => inspectWorkerCredential(process.env[SERVICE_ROLE_ENV]),
   createClient: createSupabaseWorkerClient,
   readSchemaVersion: generationWorkerSchemaVersion,
