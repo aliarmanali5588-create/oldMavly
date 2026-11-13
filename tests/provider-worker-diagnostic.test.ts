@@ -62,7 +62,8 @@ test("fingerprints can be compared without treating them as secrets", () => {
  * server, so registration on the worker health server must be explicit.
  */
 test("the worker health server registers the diagnostic as an exact path", () => {
-  assert.match(supervisor, /\{ "\/provider-check": providerCheckHandler \}/);
+  assert.match(supervisor, /"\/provider-check": providerCheckHandler/);
+  assert.match(supervisor, /"\/schema-check": schemaCheckHandler/);
   assert.match(poller, /extraRoutes/);
   assert.match(poller, /Object\.prototype\.hasOwnProperty\.call\(extraRoutes, pathname\)/);
   // Without extraRoutes the server still answers only /health.

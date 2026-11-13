@@ -11,6 +11,10 @@ import {
   readWorkerConfiguration,
   startScheduler,
 } from "./generation-poller.mjs";
+import {
+  createSchemaCheckProxyHandler,
+  SCHEMA_CHECK_TIMEOUT_MS,
+} from "./schema-check-proxy.mjs";
 
 /**
  * ═══ RAILWAY GENERATION WORKER SUPERVISOR ════════════════════════════════════
@@ -326,13 +330,24 @@ async function run() {
     }
   };
 
+  const schemaCheckHandler = createSchemaCheckProxyHandler({
+    getSecret: () => configuration.secret,
+    getMode: () => supervisor.mode,
+    isChildReady: () => childReady,
+    internalOrigin: nextOrigin(supervisor.internalPort),
+    timeoutMs: SCHEMA_CHECK_TIMEOUT_MS,
+  });
+
   // In runtime mode the process is not "healthy" until the loopback app has
   // actually answered; in remote mode there is no app to wait for.
   const server = createHealthServer(
     state,
     healthExtra,
     () => supervisor.mode === "remote" || childReady,
-    { "/provider-check": providerCheckHandler },
+    {
+      "/provider-check": providerCheckHandler,
+      "/schema-check": schemaCheckHandler,
+    },
   );
   let closeServerPromise;
   const closeServer = () => {

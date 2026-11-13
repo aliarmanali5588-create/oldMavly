@@ -216,10 +216,9 @@ function respondHealth(response, state, statusCode, extra) {
  * `getExtra` may add supervisor facts (for example whether the local Next.js
  * process is running).
  *
- * `extraRoutes` exists for one explicit, secret-authenticated diagnostic
- * (`/provider-check`). It is not a general router: exact paths only, and the
- * handler owns its own authentication. Without it the server answers only
- * `/health`, exactly as before.
+ * `extraRoutes` contains a small, explicit set of secret-authenticated
+ * diagnostics. It is not a general router: exact paths only, and every handler
+ * owns its own authentication. Without it the server answers only `/health`.
  */
 export function createHealthServer(
   state,
