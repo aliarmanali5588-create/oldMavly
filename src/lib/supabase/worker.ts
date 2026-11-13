@@ -49,10 +49,7 @@ function createAuthCompatibleFetch(key: string): typeof fetch {
 }
 
 
-/**
- * The key is read here and nowhere else. A truthy result says only that a key
- * exists — it is never the key itself.
- */
+/** A truthy result says only that a sufficiently long key and valid URL exist. */
 function isServiceRoleConfigured(): boolean {
   return (
     isValidSupabaseUrl(SUPABASE_URL) &&
@@ -63,7 +60,8 @@ function isServiceRoleConfigured(): boolean {
 
 /**
  * A non-persistent client. There is no session to refresh and no cookie jar:
- * every call carries the service-role authorization header.
+ * every request carries the configured API key, with the Bearer header
+ * retained for legacy JWTs and omitted for the new secret/publishable formats.
  *
  * Uses an auth-compatible fetch wrapper that corrects header handling for
  * new-format API keys (sb_secret_..., sb_publishable_...).

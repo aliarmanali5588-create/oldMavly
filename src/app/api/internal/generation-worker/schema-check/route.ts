@@ -5,6 +5,7 @@ import { createSupabaseWorkerClient } from "@/lib/supabase/worker";
 import { SUPABASE_URL } from "@/lib/supabase/config";
 import {
   createWorkerSchemaDiagnosticHandler,
+  inspectWorkerCredential,
   isAuthorizedWorkerSchemaDiagnostic,
 } from "@/lib/generation/worker-schema-diagnostic";
 
@@ -27,10 +28,7 @@ const handler = createWorkerSchemaDiagnosticHandler({
   isAuthorized: (request) =>
     isAuthorizedWorkerSchemaDiagnostic(request, process.env),
   projectRef: getProjectRef,
-  serviceRoleCredentialConfigured: () => {
-    const credential = process.env[SERVICE_ROLE_ENV]?.trim();
-    return Boolean(credential && credential.length >= 20);
-  },
+  credential: () => inspectWorkerCredential(process.env[SERVICE_ROLE_ENV]),
   createClient: createSupabaseWorkerClient,
   readSchemaVersion: generationWorkerSchemaVersion,
 });

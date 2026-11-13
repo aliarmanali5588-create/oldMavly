@@ -265,7 +265,7 @@ test("service-role client factory correctly detects legacy JWT keys (3 parts)", 
 
   const rules = await source("src/lib/supabase/service-role-headers.ts");
   assert.match(rules, /split\("\."\)\.length === 3/, "legacy detection is by JWT parts");
-  assert.match(rules, /if \(!isLegacyJwtKey\(key\) && headers\.get\("authorization"\)/, "Bearer stripped only for opaque keys");
+  assert.match(rules, /serviceRoleAuthorizationMode\(key\) === "omitted"/, "only recognized new API keys omit Bearer");
   assert.match(rules, /input instanceof URL \? undefined : input\.headers/, "Request headers preserved");
 });
 

@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 
 import {
   createWorkerSchemaDiagnosticHandler,
+  inspectWorkerCredential,
+  isExpectedWorkerServiceRoleCredential,
   isAuthorizedWorkerSchemaDiagnostic,
   safeWorkerSchemaError,
 } from "../src/lib/generation/worker-schema-diagnostic";
@@ -21,10 +23,16 @@ const supervisor = readFileSync(
   "utf8",
 );
 
+const SERVICE_ROLE_CREDENTIAL = {
+  format: "legacy_jwt",
+  roleClaim: "service_role",
+  authorizationHeaderMode: "bearer",
+} as const;
+
 const baseDependencies = {
   isAuthorized: () => true,
   projectRef: () => "cazmezhpanwdjgsqugzr",
-  serviceRoleCredentialConfigured: () => true,
+  credential: () => SERVICE_ROLE_CREDENTIAL,
   createClient: () => ({ client: "worker" }),
 };
 
@@ -70,6 +78,7 @@ test("successful schema RPC returns only the approved diagnostic fields", async 
   assert.deepEqual(await response.json(), {
     supabaseProjectRef: "cazmezhpanwdjgsqugzr",
     serviceRoleCredentialConfigured: true,
+    serviceRoleCredential: SERVICE_ROLE_CREDENTIAL,
     rpc: { success: true, schemaVersion: 32 },
   });
 });
@@ -91,6 +100,7 @@ test("RPC failures return sanitized Postgres/PostgREST error details", async () 
   assert.deepEqual(await response.json(), {
     supabaseProjectRef: "cazmezhpanwdjgsqugzr",
     serviceRoleCredentialConfigured: true,
+    serviceRoleCredential: SERVICE_ROLE_CREDENTIAL,
     rpc: {
       success: false,
       errorCode: "42501",
@@ -102,6 +112,7 @@ test("RPC failures return sanitized Postgres/PostgREST error details", async () 
 test("route requires Railway runtime plus constant-time worker authentication", () => {
   assert.match(route, /isAuthorizedWorkerSchemaDiagnostic\(request, process\.env\)/);
   assert.match(route, /createSupabaseWorkerClient/);
+  assert.match(route, /inspectWorkerCredential\(process\.env\[SERVICE_ROLE_ENV\]\)/);
   assert.match(route, /generationWorkerSchemaVersion/);
   assert.doesNotMatch(route, /runGenerationWorkerOnce|claimWorkerJob/);
   assert.doesNotMatch(route, /console\.(log|error|warn)/);
@@ -135,11 +146,54 @@ test("proxy session exception is exact and the route still authenticates itself"
   );
 });
 
-test("the diagnostic remains reachable only through the loopback Next child", () => {
+test("the supervisor diagnostic targets only the loopback Next child", () => {
   assert.match(supervisor, /"-H", "127\.0\.0\.1", "-p", String\(config\.internalPort\)/);
   assert.match(supervisor, /rawInternalPort \|\| new URL\(DEFAULT_INTERNAL_ORIGIN\)\.port \|\| "3100"/);
-  assert.match(supervisor, /\{ "\/provider-check": providerCheckHandler \}/);
-  assert.doesNotMatch(supervisor, /schema-check/);
+  assert.match(supervisor, /"\/schema-check": schemaCheckHandler/);
+});
+
+test("credential diagnostics expose only recognized format, JWT role and header mode", () => {
+  const serviceRoleJwt =
+    `header.${Buffer.from(JSON.stringify({ role: "service_role", email: "private@example.test" })).toString("base64url")}.signature`;
+  const anonJwt =
+    `header.${Buffer.from(JSON.stringify({ role: "anon", sub: "private-subject" })).toString("base64url")}.signature`;
+
+  const serviceRole = inspectWorkerCredential(serviceRoleJwt);
+  assert.deepEqual(serviceRole, {
+    format: "legacy_jwt",
+    roleClaim: "service_role",
+    authorizationHeaderMode: "bearer",
+  });
+  assert.equal(isExpectedWorkerServiceRoleCredential(serviceRole), true);
+
+  const anon = inspectWorkerCredential(anonJwt);
+  assert.deepEqual(anon, {
+    format: "legacy_jwt",
+    roleClaim: "anon",
+    authorizationHeaderMode: "bearer",
+  });
+  assert.equal(isExpectedWorkerServiceRoleCredential(anon), false);
+
+  const secretKey = inspectWorkerCredential("sb_secret_FAKE_NOT_A_REAL_KEY");
+  assert.deepEqual(secretKey, {
+    format: "supabase_secret_key",
+    roleClaim: null,
+    authorizationHeaderMode: "omitted",
+  });
+  assert.equal(isExpectedWorkerServiceRoleCredential(secretKey), true);
+
+  const publishableKey = inspectWorkerCredential("sb_publishable_FAKE_NOT_A_REAL_KEY");
+  assert.deepEqual(publishableKey, {
+    format: "supabase_publishable_key",
+    roleClaim: null,
+    authorizationHeaderMode: "omitted",
+  });
+  assert.equal(isExpectedWorkerServiceRoleCredential(publishableKey), false);
+  assert.deepEqual(inspectWorkerCredential("sb_temp_FAKE_NOT_A_REAL_KEY"), {
+    format: "opaque_other",
+    roleClaim: null,
+    authorizationHeaderMode: "bearer",
+  });
 });
 
 test("diagnostic error mapping never returns provider message or secret-like text", () => {

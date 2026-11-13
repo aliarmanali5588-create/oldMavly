@@ -1,6 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 
 import {
+  serviceRoleAuthorizationMode,
+  type ServiceRoleAuthorizationMode,
+} from "../supabase/service-role-headers";
+import {
   CRON_SECRET_ENV,
   isSelfHostedWorkerExecution,
   type WorkerEnvironment,
@@ -9,6 +13,102 @@ import {
 export interface WorkerSchemaRpcError {
   code: string | null;
   message: string;
+}
+
+export interface WorkerCredentialDiagnostic {
+  format:
+    | "missing"
+    | "legacy_jwt"
+    | "supabase_secret_key"
+    | "supabase_publishable_key"
+    | "opaque_other";
+  roleClaim: string | null;
+  authorizationHeaderMode: ServiceRoleAuthorizationMode;
+}
+
+/**
+ * Inspect only the credential format and, for a legacy JWT, its role claim.
+ * The claim is unverified and is diagnostic only; Supabase remains the
+ * authority that validates the credential.
+ */
+export function inspectWorkerCredential(
+  configuredKey: string | undefined,
+): WorkerCredentialDiagnostic {
+  const key = configuredKey?.trim() ?? "";
+  if (!key) {
+    return {
+      format: "missing",
+      roleClaim: null,
+      authorizationHeaderMode: "none",
+    };
+  }
+
+  if (key.length < 20) {
+    return {
+      format: "opaque_other",
+      roleClaim: null,
+      authorizationHeaderMode: serviceRoleAuthorizationMode(key),
+    };
+  }
+
+  if (key.startsWith("sb_secret_")) {
+    return {
+      format: "supabase_secret_key",
+      roleClaim: null,
+      authorizationHeaderMode: serviceRoleAuthorizationMode(key),
+    };
+  }
+  if (key.startsWith("sb_publishable_")) {
+    return {
+      format: "supabase_publishable_key",
+      roleClaim: null,
+      authorizationHeaderMode: serviceRoleAuthorizationMode(key),
+    };
+  }
+
+  const parts = key.split(".");
+  if (parts.length !== 3) {
+    return {
+      format: "opaque_other",
+      roleClaim: null,
+      authorizationHeaderMode: serviceRoleAuthorizationMode(key),
+    };
+  }
+
+  let roleClaim: string | null = null;
+  if (parts[1].length <= 8_192) {
+    try {
+      const payload: unknown = JSON.parse(
+        Buffer.from(parts[1], "base64url").toString("utf8"),
+      );
+      if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+        const role = (payload as Record<string, unknown>).role;
+        if (
+          typeof role === "string" &&
+          /^[A-Za-z_][A-Za-z0-9_$]{0,62}$/.test(role)
+        ) {
+          roleClaim = role;
+        }
+      }
+    } catch {
+      roleClaim = null;
+    }
+  }
+
+  return {
+    format: "legacy_jwt",
+    roleClaim,
+    authorizationHeaderMode: serviceRoleAuthorizationMode(key),
+  };
+}
+
+export function isExpectedWorkerServiceRoleCredential(
+  diagnostic: WorkerCredentialDiagnostic,
+): boolean {
+  return (
+    diagnostic.format === "supabase_secret_key" ||
+    (diagnostic.format === "legacy_jwt" && diagnostic.roleClaim === "service_role")
+  );
 }
 
 export function isAuthorizedWorkerSchemaDiagnostic(
@@ -30,7 +130,7 @@ export function isAuthorizedWorkerSchemaDiagnostic(
 export interface WorkerSchemaDiagnosticDependencies<Client> {
   isAuthorized(request: Request): boolean;
   projectRef(): string | null;
-  serviceRoleCredentialConfigured(): boolean;
+  credential(): WorkerCredentialDiagnostic;
   createClient(): Client | null;
   readSchemaVersion(
     client: Client,
@@ -69,8 +169,9 @@ export function createWorkerSchemaDiagnosticHandler<Client>(
     }
 
     const projectRef = dependencies.projectRef();
+    const credential = dependencies.credential();
     const serviceRoleCredentialConfigured =
-      dependencies.serviceRoleCredentialConfigured();
+      isExpectedWorkerServiceRoleCredential(credential);
     const client = dependencies.createClient();
 
     if (!client) {
@@ -78,6 +179,7 @@ export function createWorkerSchemaDiagnosticHandler<Client>(
         {
           supabaseProjectRef: projectRef,
           serviceRoleCredentialConfigured,
+          serviceRoleCredential: credential,
           rpc: {
             success: false,
             errorCode: "CLIENT_NOT_CONFIGURED",
@@ -102,6 +204,7 @@ export function createWorkerSchemaDiagnosticHandler<Client>(
         {
           supabaseProjectRef: projectRef,
           serviceRoleCredentialConfigured,
+          serviceRoleCredential: credential,
           rpc: {
             success: false,
             errorCode: error.code,
@@ -116,6 +219,7 @@ export function createWorkerSchemaDiagnosticHandler<Client>(
       {
         supabaseProjectRef: projectRef,
         serviceRoleCredentialConfigured,
+        serviceRoleCredential: credential,
         rpc: { success: true, schemaVersion },
       },
       { status: 200, headers: NO_STORE },

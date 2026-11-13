@@ -19,6 +19,21 @@ export function isLegacyJwtKey(key: string): boolean {
   return key.trim().split(".").length === 3;
 }
 
+function isNewSupabaseApiKey(key: string): boolean {
+  const trimmed = key.trim();
+  return trimmed.startsWith("sb_secret_") || trimmed.startsWith("sb_publishable_");
+}
+
+export type ServiceRoleAuthorizationMode = "none" | "bearer" | "omitted";
+
+export function serviceRoleAuthorizationMode(
+  key: string | undefined,
+): ServiceRoleAuthorizationMode {
+  const trimmed = key?.trim() ?? "";
+  if (!trimmed) return "none";
+  return isNewSupabaseApiKey(trimmed) ? "omitted" : "bearer";
+}
+
 /**
  * Build the outgoing header set for one request.
  *
@@ -45,7 +60,10 @@ export function buildServiceRoleHeaders(
   );
   new Headers(init?.headers).forEach((value, name) => headers.set(name, value));
 
-  if (!isLegacyJwtKey(key) && headers.get("authorization") === `Bearer ${key}`) {
+  if (
+    serviceRoleAuthorizationMode(key) === "omitted" &&
+    headers.get("authorization") === `Bearer ${key}`
+  ) {
     headers.delete("authorization");
   }
 

@@ -14,11 +14,19 @@ const SAFE_ERROR_MESSAGES = {
   CLIENT_NOT_CONFIGURED: "The worker Supabase client is not configured.",
   UNKNOWN: "The schema marker RPC failed.",
 };
+const CREDENTIAL_FORMATS = new Set([
+  "missing",
+  "legacy_jwt",
+  "supabase_secret_key",
+  "supabase_publishable_key",
+  "opaque_other",
+]);
 
 function failurePayload(errorMessage) {
   return {
     supabaseProjectRef: null,
     serviceRoleCredentialConfigured: null,
+    serviceRoleCredential: null,
     rpc: {
       success: false,
       errorCode: "UNKNOWN",
@@ -51,9 +59,18 @@ function restrictedPayload(value) {
       ? value.supabaseProjectRef
       : null;
   const credentialConfigured = value.serviceRoleCredentialConfigured;
+  const credential = value.serviceRoleCredential;
   const rpc = value.rpc;
   if (
     typeof credentialConfigured !== "boolean" ||
+    !credential ||
+    typeof credential !== "object" ||
+    Array.isArray(credential) ||
+    !CREDENTIAL_FORMATS.has(credential.format) ||
+    !["none", "bearer", "omitted"].includes(credential.authorizationHeaderMode) ||
+    (credential.roleClaim !== null &&
+      (typeof credential.roleClaim !== "string" ||
+        !/^[A-Za-z_][A-Za-z0-9_$]{0,62}$/.test(credential.roleClaim))) ||
     !rpc ||
     typeof rpc !== "object" ||
     Array.isArray(rpc)
@@ -65,6 +82,11 @@ function restrictedPayload(value) {
     return {
       supabaseProjectRef: projectRef,
       serviceRoleCredentialConfigured: credentialConfigured,
+      serviceRoleCredential: {
+        format: credential.format,
+        roleClaim: credential.roleClaim,
+        authorizationHeaderMode: credential.authorizationHeaderMode,
+      },
       rpc: { success: true, schemaVersion: rpc.schemaVersion },
     };
   }
@@ -77,6 +99,11 @@ function restrictedPayload(value) {
     return {
       supabaseProjectRef: projectRef,
       serviceRoleCredentialConfigured: credentialConfigured,
+      serviceRoleCredential: {
+        format: credential.format,
+        roleClaim: credential.roleClaim,
+        authorizationHeaderMode: credential.authorizationHeaderMode,
+      },
       rpc: {
         success: false,
         errorCode: code,

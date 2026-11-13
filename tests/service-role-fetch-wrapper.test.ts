@@ -54,6 +54,23 @@ test("a new-format key keeps apikey and loses the Bearer Authorization header", 
   assert.equal(headers.get("x-mavly-actor"), "account-administration", "unrelated headers survive");
 });
 
+test("a publishable API key also omits its default Bearer header", () => {
+  const key = "sb_publishable_FAKEKEYFORTESTINGONLY000000";
+  const headers = buildServiceRoleHeaders(
+    "https://example.supabase.co/rest/v1/x",
+    {
+      headers: {
+        apikey: key,
+        authorization: `Bearer ${key}`,
+      },
+    },
+    key,
+  );
+
+  assert.equal(headers.get("apikey"), key);
+  assert.equal(headers.has("authorization"), false);
+});
+
 // ── 3. Legacy JWT key: Bearer preserved ────────────────────────────────────
 
 test("a legacy JWT key keeps its Bearer Authorization header", () => {
@@ -119,6 +136,24 @@ test("a Bearer token that is not the service-role key is left alone", () => {
   );
 
   assert.equal(headers.get("authorization"), userToken, "a caller's own token is not stripped");
+});
+
+test("temporary and unrecognized opaque keys keep the SDK Bearer fallback", () => {
+  for (const key of ["sb_temp_FAKEKEYFORTESTINGONLY000000", "sb_future_FAKEKEYFORTESTINGONLY000"]) {
+    const headers = buildServiceRoleHeaders(
+      "https://example.supabase.co/rest/v1/x",
+      {
+        headers: {
+          apikey: key,
+          authorization: `Bearer ${key}`,
+        },
+      },
+      key,
+    );
+
+    assert.equal(headers.get("apikey"), key);
+    assert.equal(headers.get("authorization"), `Bearer ${key}`);
+  }
 });
 
 // ── 7. A plain URL input with no init does not throw ───────────────────────

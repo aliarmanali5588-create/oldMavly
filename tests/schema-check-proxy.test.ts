@@ -6,6 +6,12 @@ import {
   SCHEMA_CHECK_TIMEOUT_MS,
 } from "../workers/schema-check-proxy.mjs";
 
+const SERVICE_ROLE_CREDENTIAL = {
+  format: "legacy_jwt",
+  roleClaim: "service_role",
+  authorizationHeaderMode: "bearer",
+} as const;
+
 interface ResponseStub {
   status: number;
   headers: Record<string, string>;
@@ -115,6 +121,11 @@ test("schema proxy preserves safe upstream errors without forwarding arbitrary h
         JSON.stringify({
           supabaseProjectRef: "cazmezhpanwdjgsqugzr",
           serviceRoleCredentialConfigured: true,
+          serviceRoleCredential: {
+            ...SERVICE_ROLE_CREDENTIAL,
+            email: "private@example.test",
+            token: "must-never-appear",
+          },
           rpc: {
             success: false,
             errorCode: "42501",
@@ -147,6 +158,7 @@ test("schema proxy preserves safe upstream errors without forwarding arbitrary h
   assert.deepEqual(JSON.parse(response.body), {
     supabaseProjectRef: "cazmezhpanwdjgsqugzr",
     serviceRoleCredentialConfigured: true,
+    serviceRoleCredential: SERVICE_ROLE_CREDENTIAL,
     rpc: {
       success: false,
       errorCode: "42501",
@@ -154,6 +166,7 @@ test("schema proxy preserves safe upstream errors without forwarding arbitrary h
     },
   });
   assert.equal(response.body.includes("must-never-appear"), false);
+  assert.equal(response.body.includes("private@example.test"), false);
 });
 
 test("schema proxy strips upstream extras from a successful response", async () => {
@@ -163,6 +176,7 @@ test("schema proxy strips upstream extras from a successful response", async () 
         JSON.stringify({
           supabaseProjectRef: "cazmezhpanwdjgsqugzr",
           serviceRoleCredentialConfigured: true,
+          serviceRoleCredential: SERVICE_ROLE_CREDENTIAL,
           rpc: { success: true, schemaVersion: 32, apiKey: "must-never-appear" },
           credentialFingerprint: "must-never-appear",
         }),
@@ -177,6 +191,7 @@ test("schema proxy strips upstream extras from a successful response", async () 
   assert.deepEqual(JSON.parse(response.body), {
     supabaseProjectRef: "cazmezhpanwdjgsqugzr",
     serviceRoleCredentialConfigured: true,
+    serviceRoleCredential: SERVICE_ROLE_CREDENTIAL,
     rpc: { success: true, schemaVersion: 32 },
   });
   assert.equal(response.body.includes("must-never-appear"), false);
@@ -195,6 +210,7 @@ test("schema proxy rejects malformed or status-inconsistent upstream responses",
         JSON.stringify({
           supabaseProjectRef: "cazmezhpanwdjgsqugzr",
           serviceRoleCredentialConfigured: true,
+          serviceRoleCredential: SERVICE_ROLE_CREDENTIAL,
           rpc: { success: true, schemaVersion: 32 },
         }),
         { status: 503 },
@@ -217,6 +233,7 @@ test("schema proxy rejects malformed or status-inconsistent upstream responses",
     assert.deepEqual(JSON.parse(response.body), {
       supabaseProjectRef: null,
       serviceRoleCredentialConfigured: null,
+      serviceRoleCredential: null,
       rpc: {
         success: false,
         errorCode: "UNKNOWN",
