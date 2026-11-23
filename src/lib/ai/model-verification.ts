@@ -18,7 +18,70 @@ export interface EngineeringModelVerificationStatus {
 
 export type ModelVerificationRead =
   | { ok: true; status: EngineeringModelVerificationStatus }
-  | { ok: false; reason: "verification_store_unavailable" };
+  | { ok: false; reason: ModelVerificationFailureReason };
+
+/**
+ * ⚠️ ONE GENERIC REASON IS NOT A DIAGNOSIS.
+ *
+ * Every failure used to collapse to `verification_store_unavailable`, so a
+ * missing migration, a wrong service-role key and a transient network error all
+ * read identically in production logs. These codes are the operator-facing
+ * distinction; they are derived from the database's own error code and never
+ * from a guess, and none of them is ever treated as success.
+ */
+export type ModelVerificationFailureReason =
+  | "MIGRATION_REQUIRED"
+  | "DATABASE_PERMISSION_DENIED"
+  | "DATABASE_UNAVAILABLE"
+  | "VERIFICATION_STORE_ERROR";
+
+/** Postgres/Supabase error codes that mean "the object this needs is not there". */
+const MIGRATION_ERROR_CODES = new Set(["42P01", "42883", "PGRST202", "PGRST204"]);
+const PERMISSION_ERROR_CODES = new Set(["42501", "PGRST301", "PGRST302"]);
+
+interface DatabaseErrorLike {
+  code?: unknown;
+  message?: unknown;
+  details?: unknown;
+  hint?: unknown;
+}
+
+function errorCodeOf(error: DatabaseErrorLike): string {
+  const code = typeof error.code === "string" ? error.code.trim() : "";
+  if (code) return code;
+  /**
+   * A raised `plpgsql` exception arrives with its SQLSTATE in `code`, but a
+   * PostgREST transport failure can arrive with only a message. Match the
+   * distinctive markers rather than inventing a code.
+   */
+  const message = typeof error.message === "string" ? error.message : "";
+  if (/does not exist|schema cache|not find the (table|function)/i.test(message)) {
+    return "42883";
+  }
+  return "";
+}
+
+export function classifyVerificationStoreError(error: unknown): ModelVerificationFailureReason {
+  const record =
+    error && typeof error === "object" ? (error as DatabaseErrorLike) : null;
+  if (!record) return "DATABASE_UNAVAILABLE";
+
+  const code = errorCodeOf(record);
+  if (MIGRATION_ERROR_CODES.has(code)) return "MIGRATION_REQUIRED";
+  if (PERMISSION_ERROR_CODES.has(code)) return "DATABASE_PERMISSION_DENIED";
+  if (code) return "VERIFICATION_STORE_ERROR";
+
+  /**
+   * No code at all is a transport-level failure: DNS, timeout, a refused
+   * connection or a non-JSON gateway response. That is availability, not schema.
+   */
+  const message = typeof record.message === "string" ? record.message : "";
+  if (/fetch failed|network|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|timeout|abort/i.test(message)) {
+    return "DATABASE_UNAVAILABLE";
+  }
+  return "VERIFICATION_STORE_ERROR";
+}
+
 
 export function railwayGenerationRuntimeId(
   env: NodeJS.ProcessEnv = process.env,
@@ -62,11 +125,16 @@ export async function readEngineeringModelVerification(
   client: SupabaseClient,
 ): Promise<ModelVerificationRead> {
   const { data, error } = await client.rpc("engineering_model_verification_status");
-  if (error) return { ok: false, reason: "verification_store_unavailable" };
+  if (error) return { ok: false, reason: classifyVerificationStoreError(error) };
 
   const record = Array.isArray(data) ? recordOf(data[0]) : recordOf(data);
-  if (!record || record.model_id !== ENGINEERING_MODEL_ID) {
-    return { ok: false, reason: "verification_store_unavailable" };
+  if (!record) return { ok: false, reason: "VERIFICATION_STORE_ERROR" };
+  /**
+   * A live store can still report the wrong model: that is a code/database
+   * contract skew (migration 68 without 69), not an unavailable database.
+   */
+  if (record.model_id !== ENGINEERING_MODEL_ID) {
+    return { ok: false, reason: "MIGRATION_REQUIRED" };
   }
 
   const status =
@@ -98,6 +166,10 @@ export async function readEngineeringModelVerification(
   };
 }
 
+export type VerificationRecordResult =
+  | { ok: true; reason?: undefined }
+  | { ok: false; reason: ModelVerificationFailureReason };
+
 export async function recordEngineeringModelVerification(
   client: SupabaseClient,
   input: {
@@ -105,14 +177,27 @@ export async function recordEngineeringModelVerification(
     credentialFingerprint: string | null;
     status: ProviderModelCheckStatus;
   },
-): Promise<boolean> {
+): Promise<VerificationRecordResult> {
   const { error } = await client.rpc("record_engineering_model_verification", {
     p_model_id: ENGINEERING_MODEL_ID,
     p_runtime_id: input.runtimeId,
     p_credential_fingerprint: input.credentialFingerprint,
     p_status: input.status,
   });
-  return error === null;
+  if (!error) return { ok: true };
+
+  const reason = classifyVerificationStoreError(error);
+  /**
+   * `UNSUPPORTED_MODEL` (22023) is the exact signature of a database whose
+   * constraint still expects the previous model. Never reclassify it as a
+   * generic store error: the operator needs the migration instruction.
+   */
+  if (reason === "VERIFICATION_STORE_ERROR" && /unsupported_model/i.test(
+    typeof error.message === "string" ? error.message : "",
+  )) {
+    return { ok: false, reason: "MIGRATION_REQUIRED" };
+  }
+  return { ok: false, reason };
 }
 
 export function modelVerificationIsFresh(

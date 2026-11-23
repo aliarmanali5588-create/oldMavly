@@ -230,19 +230,19 @@ export async function runGenerationWorkerOnce(
    * below is the gate.
    */
   if (runtimeId !== null) {
-    const verificationRecorded = await recordEngineeringModelVerification(client, {
+    const recorded = await recordEngineeringModelVerification(client, {
       runtimeId,
       credentialFingerprint: openRouterCredentialFingerprint(verificationEnv),
       status: modelAccess.status,
     });
-    if (!verificationRecorded) {
+    if (!recorded.ok) {
       emitGenerationEvent("generation.worker_unavailable", {
         workerId: config.workerId,
-        reason: "engineering_model_verification_store_unavailable",
+        reason: recorded.reason,
       });
       return {
         status: "unavailable",
-        reason: "engineering_model_unverified",
+        reason: recorded.reason,
         recovered,
         ...(credits ? { credits } : {}),
       };

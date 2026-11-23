@@ -199,10 +199,22 @@ test("the verification record is a Railway duty, not a universal claim gate", ()
   assert.match(gate, /if \(!modelAccess\.verified\) \{/);
 
   // The store-unavailable return must be inside the Railway branch, so it cannot
-  // fire on a runtime that has no verification store to write to.
+  // fire on a runtime that has no verification store to write to. Failures are
+  // classified, and every classification stays fail-closed before any claim.
   const railwayBranchStart = gate.indexOf("if (runtimeId !== null) {");
-  const storeUnavailable = gate.indexOf("engineering_model_verification_store_unavailable");
+  const storeUnavailable = gate.indexOf("if (!recorded.ok) {");
   const liveCheckStart = gate.indexOf("if (!modelAccess.verified) {");
   assert.ok(railwayBranchStart < storeUnavailable);
   assert.ok(storeUnavailable < liveCheckStart);
+  for (const code of [
+    "MIGRATION_REQUIRED",
+    "DATABASE_PERMISSION_DENIED",
+    "DATABASE_UNAVAILABLE",
+    "VERIFICATION_STORE_ERROR",
+  ]) {
+    assert.ok(
+      WORKER_SOURCE.includes(code),
+      `verification failure code ${code} is distinguishable`,
+    );
+  }
 });

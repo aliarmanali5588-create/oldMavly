@@ -110,7 +110,7 @@ export async function GET(_request: NextRequest) {
   const verificationRead = await withTimeout(
     readEngineeringModelVerification(auth.supabase),
     8_000,
-  ).catch(() => ({ ok: false as const, reason: "verification_store_unavailable" as const }));
+  ).catch(() => ({ ok: false as const, reason: "DATABASE_UNAVAILABLE" as const }));
   const modelVerification = verificationRead.ok ? verificationRead.status : null;
   const modelVerified = Boolean(
     modelVerification &&

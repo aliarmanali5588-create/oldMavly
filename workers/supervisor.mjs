@@ -58,7 +58,8 @@ const READY_TIMEOUT_MS = 120_000;
 const READY_POLL_MS = 1_000;
 const MAX_CHILD_RESTARTS = 5;
 const CHILD_STOP_TIMEOUT_MS = 15_000;
-const FORCED_EXIT_MS = 25_000;
+/** Only a hung shutdown gets a hard backstop; never arm this during normal operation. */
+const SHUTDOWN_EXIT_MS = 25_000;
 
 function readSupervisorConfig(env = process.env) {
   const rawMode = (env.MAVLY_WORKER_MODE ?? "").trim().toLowerCase();
@@ -358,6 +359,7 @@ async function run() {
     return closeServerPromise;
   };
 
+  let shutdownTimer = null;
   const shutdown = (signal, exitCode = 0) => {
     if (stopping) return;
     stopping = true;
@@ -365,15 +367,28 @@ async function run() {
     log("generation_worker.shutdown_requested", { signal, mode: supervisor.mode });
     shutdownController.abort();
     void closeServer();
+    /**
+     * ⚠️ THE HARD BACKSTOP BELONGS TO SHUTDOWN, NOT TO STARTUP.
+     *
+     * This timer used to be armed unconditionally in `run()`, which made every
+     * supervisor lifetime exactly 25 s: the health server and scheduler keep the
+     * event loop alive, so `.unref()` did not stop it, and `process.exit(1)`
+     * fired mid-service. Railway's ON_FAILURE policy then restarted the
+     * container, producing the observed ~25 s crash loop. It is armed here only
+     * so a hung shutdown still frees the platform to replace the container, and
+     * it is cleared as soon as the child is actually gone.
+     */
+    shutdownTimer = setTimeout(() => process.exit(1), SHUTDOWN_EXIT_MS);
+    if (typeof shutdownTimer.unref === "function") shutdownTimer.unref();
     void stopChild(currentChild).then(() => {
+      if (shutdownTimer) {
+        clearTimeout(shutdownTimer);
+        shutdownTimer = null;
+      }
       log("generation_worker.stopped", { mode: supervisor.mode, ticks: state.ticks });
       process.exit(exitCode);
     });
   };
-
-  // A hung shutdown must still leave the platform free to replace the container.
-  const forcedExit = setTimeout(() => process.exit(1), FORCED_EXIT_MS);
-  if (typeof forcedExit.unref === "function") forcedExit.unref();
 
   process.once("SIGTERM", () => shutdown("SIGTERM"));
   process.once("SIGINT", () => shutdown("SIGINT"));

@@ -384,7 +384,7 @@ async function engineeringModelVerificationBlock(): Promise<string | null> {
     return "The Railway model-verification status could not be read from Supabase. Retry after the worker check and inspect the database status.";
   }
   if (!verification.ok) {
-    return "MIGRATION_REQUIRED: apply supabase/migrations/68_engineering_model_verification.sql and wait for the worker to refresh its check.";
+    return "MIGRATION_REQUIRED: apply supabase/migrations/68_engineering_model_verification.sql, then supabase/migrations/69_deepseek_engineering_model.sql, and wait for the worker to refresh its check.";
   }
   if (verification.status.runtime !== "railway" || !modelVerificationIsFresh(verification.status)) {
     switch (verification.status.status) {
