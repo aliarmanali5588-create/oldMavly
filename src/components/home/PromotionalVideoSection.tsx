@@ -1,6 +1,3 @@
-import Link from "next/link";
-import { ArrowRight } from "lucide-react";
-
 /**
  * Promotional video section for the public marketing page.
  *
@@ -11,7 +8,6 @@ import { ArrowRight } from "lucide-react";
 const VIDEO_ID = "aJB9iO2xn_w";
 const VIDEO_TITLE = "Build Any Website with AI in Minutes | Meet Mavly 🚀";
 const EMBED_URL = `https://www.youtube-nocookie.com/embed/${VIDEO_ID}?rel=0&modestbranding=1`;
-const WATCH_URL = `https://youtu.be/${VIDEO_ID}`;
 
 export function PromotionalVideoSection() {
   return (
@@ -36,7 +32,7 @@ export function PromotionalVideoSection() {
             Discover Mavly
           </span>
           <h2 className="text-3xl font-black leading-tight tracking-tight text-foreground sm:text-4xl md:text-5xl">
-            Your Ideas Deserve to Come to Life.
+            See Mavly in Action
           </h2>
           <p className="mx-auto mt-4 max-w-2xl text-sm font-normal leading-relaxed text-muted-foreground sm:text-base">
             See how Mavly transforms your ideas into beautiful, functional
@@ -57,28 +53,6 @@ export function PromotionalVideoSection() {
               className="absolute inset-0 h-full w-full border-0"
             />
           </div>
-        </div>
-
-        {/* Subtle CTA under the video */}
-        <div className="mx-auto mt-10 flex max-w-xl flex-col items-center text-center sm:mt-12">
-          <p className="text-sm font-medium leading-relaxed text-foreground sm:text-base">
-            Have an idea? Start building with Mavly.
-          </p>
-          <Link
-            href="/dashboard"
-            className="mavly-btn-primary mt-5 px-6 py-3 text-xs font-semibold sm:text-sm"
-          >
-            <span>Start Building</span>
-            <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-          </Link>
-          <a
-            href={WATCH_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-4 text-[11px] font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2"
-          >
-            Watch on YouTube
-          </a>
         </div>
       </div>
     </section>
