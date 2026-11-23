@@ -10,6 +10,12 @@
 alter table public.engineering_model_verification
   drop constraint if exists engineering_model_verification_model_id_check;
 
+-- A verification row written for the previous model cannot satisfy the new
+-- constraint. Clear the stale evidence first: it is a 90-second status cache,
+-- not durable history, and the worker rewrites it on its next check.
+delete from public.engineering_model_verification
+  where model_id is distinct from 'deepseek/deepseek-v4.1-flash-1017';
+
 alter table public.engineering_model_verification
   add constraint engineering_model_verification_model_id_check
   check (model_id = 'deepseek/deepseek-v4.1-flash-1017');
