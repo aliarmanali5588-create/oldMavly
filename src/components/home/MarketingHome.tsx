@@ -5,6 +5,7 @@ import { HeroSection } from "@/components/home/HeroSection";
 import { ProductShowcaseSection } from "@/components/home/ProductShowcaseSection";
 import { FeaturesSection } from "@/components/home/FeaturesSection";
 import { PricingSection } from "@/components/home/PricingSection";
+import { PromotionalVideoSection } from "@/components/home/PromotionalVideoSection";
 import { FAQSection } from "@/components/home/FAQSection";
 import { HomeFooter } from "@/components/home/HomeFooter";
 
@@ -35,6 +36,9 @@ export default function MarketingHome() {
 
         {/* Pricing */}
         <PricingSection />
+
+        {/* Promotional video */}
+        <PromotionalVideoSection />
 
         {/* FAQs */}
         <FAQSection />
