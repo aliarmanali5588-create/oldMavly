@@ -28,7 +28,7 @@ test("the registry contains exactly the two approved models", () => {
   assert.deepEqual(activeModelIds(), [DEFAULT_IMAGE_MODEL_ID, ENGINEERING_MODEL_ID]);
   assert.deepEqual(activeModelIds(), [
     "black-forest-labs/flux.2-klein-4b",
-    "anthropic/claude-opus-5.5",
+    "deepseek/deepseek-v4.1-flash-1017",
   ]);
 });
 
@@ -45,7 +45,7 @@ test("each model carries its category, provider and adapter", () => {
 
   const engineering = engineeringModel();
   assert.equal(engineering.id, ENGINEERING_MODEL_ID);
-  assert.equal(engineering.label, "Claude Opus 5.5");
+  assert.equal(engineering.label, "DeepSeek V4.1 Flash 1017");
   assert.equal(engineering.category, "engineering");
   assert.equal(engineering.provider, "openrouter");
   assert.equal(engineering.adapter, "src/lib/ai/openrouter.ts");
@@ -66,6 +66,7 @@ test("only the two approved ids are active; everything else is legacy", () => {
 
   for (const retired of [
     "openai/gpt-oss-120b",
+    "anthropic/claude-opus-5.5",
     "deepseek/deepseek-v4.1-flash",
     "deepseek/deepseek-v4.1-flash:free",
     "anthropic/claude-opus-4.7",

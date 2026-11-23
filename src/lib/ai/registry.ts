@@ -7,7 +7,9 @@
  * model through here instead of carrying its own list.
  *
  *   1. IMAGE_GENERATION → `black-forest-labs/flux.2-klein-4b` (FLUX.2 Klein 4B)
- *   2. ENGINEERING      → `anthropic/claude-opus-5.5`        (Claude Opus 5.5)
+ *   2. ENGINEERING      → `deepseek/deepseek-v4.1-flash-1017` (DeepSeek V4.1 Flash 1017)
+ *
+ * Previous engineering model, retained for rollback: `anthropic/claude-opus-5.5`.
  *
  * ⚠️ THERE IS NO THIRD ENTRY AND NO FALLBACK. `activeModelIds()` is the complete
  * answer to "what may be invoked". A model id that is not in this registry is
@@ -94,7 +96,7 @@ export const AI_MODEL_REGISTRY: readonly RegisteredAiModel[] = [
   },
   {
     id: ENGINEERING_MODEL_ID,
-    label: "Claude Opus 5.5",
+    label: "DeepSeek V4.1 Flash 1017",
     category: "engineering",
     provider: "openrouter",
     adapter: "src/lib/ai/openrouter.ts",

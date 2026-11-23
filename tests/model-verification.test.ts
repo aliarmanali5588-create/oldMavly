@@ -9,7 +9,7 @@ import {
 } from "../src/lib/ai/model-verification";
 
 const migration = readFileSync(
-  new URL("../supabase/migrations/68_engineering_model_verification.sql", import.meta.url),
+  new URL("../supabase/migrations/69_deepseek_engineering_model.sql", import.meta.url),
   "utf8",
 );
 const api = readFileSync(new URL("../src/lib/mavly/api.ts", import.meta.url), "utf8");
@@ -19,7 +19,7 @@ function status(
   overrides: Partial<EngineeringModelVerificationStatus> = {},
 ): EngineeringModelVerificationStatus {
   return {
-    modelId: "anthropic/claude-opus-5.5",
+    modelId: "deepseek/deepseek-v4.1-flash-1017",
     status: "available",
     verified: true,
     runtime: "railway",
@@ -97,7 +97,7 @@ test("Railway runtime identity is required and contains all production deploymen
 });
 
 test("the migration keeps lifecycle writes service-role-only and status time-bounded", () => {
-  assert.match(migration, /model_id = 'anthropic\/claude-opus-5\.5'/);
+  assert.match(migration, /model_id = 'deepseek\/deepseek-v4\.1-flash-1017'/);
   assert.match(migration, /auth\.role\(\) is distinct from 'service_role'/);
   assert.match(
     migration,

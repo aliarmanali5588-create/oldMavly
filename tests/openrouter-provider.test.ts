@@ -83,7 +83,7 @@ test("the catalog contains only the exact approved engineering model", () => {
   );
   assert.equal(model.id, MODEL_ID);
   assert.equal(resolveOpenRouterModel().id, MODEL_ID);
-  assert.equal(model.label, "Claude Opus 5.5 (OpenRouter)");
+  assert.equal(model.label, "DeepSeek V4.1 Flash 1017 (OpenRouter)");
   assert.equal(model.maxOutputTokens, 24_000);
 });
 
@@ -102,7 +102,7 @@ test("an account that does not list the exact model is refused before generation
   globalThis.fetch = (async (input) => {
     requested.push(String(input));
     return new Response(
-      JSON.stringify({ data: [{ id: "anthropic/claude-opus-5.5-preview" }] }),
+      JSON.stringify({ data: [{ id: "anthropic/claude-opus-5.5" }] }),
       { status: 200, headers: { "content-type": "application/json" } },
     );
   }) as typeof fetch;
@@ -113,7 +113,7 @@ test("an account that does not list the exact model is refused before generation
     if (result.ok) return;
     assert.equal(result.code, "CONFIGURATION");
     assert.equal(result.retryable, false);
-    assert.match(result.error, /does not list anthropic\/claude-opus-5\.5/);
+    assert.match(result.error, /does not list deepseek\/deepseek-v4\.1-flash-1017/);
     assert.deepEqual(requested, ["https://openrouter.ai/api/v1/models/user"]);
   } finally {
     restoreEnvironment();

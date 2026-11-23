@@ -391,7 +391,7 @@ async function engineeringModelVerificationBlock(): Promise<string | null> {
       case "unauthorized":
         return "OpenRouter rejected the Railway worker credential. Check the key in the Railway generation-worker environment.";
       case "unavailable":
-        return "The Railway worker's OpenRouter account does not list the approved model anthropic/claude-opus-5.5.";
+        return "The Railway worker's OpenRouter account does not list the approved model deepseek/deepseek-v4.1-flash-1017.";
       case "rate_limited":
         return "OpenRouter rate-limited the Railway model-access check. Wait briefly for the next worker refresh, then retry.";
       case "provider_error":

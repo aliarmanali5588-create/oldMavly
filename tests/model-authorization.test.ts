@@ -18,7 +18,7 @@ import {
 } from "../src/lib/ai/models";
 
 test("the approved engineering model is the only configured text model", () => {
-  assert.equal(ENGINEERING_MODEL_ID, "anthropic/claude-opus-5.5");
+  assert.equal(ENGINEERING_MODEL_ID, "deepseek/deepseek-v4.1-flash-1017");
   assert.deepEqual(AI_PROVIDER_IDS, ["openrouter"]);
   assert.deepEqual(AI_MODEL_CATALOG, [ENGINEERING_MODEL]);
   assert.deepEqual(OPENROUTER_MODEL_CATALOG.map((model) => model.id), [
@@ -36,6 +36,7 @@ test("only the approved model resolves internally; stale persisted model IDs are
   assert.equal(isModelEnabledForProject(ENGINEERING_MODEL_ID), true);
 
   for (const oldId of [
+    "anthropic/claude-opus-5.5",
     "deepseek/deepseek-v4.1-flash",
     "cohere/north-mini-code:free",
     "deepseek/deepseek-v4-pro-0813",
@@ -59,7 +60,7 @@ test("selection accepts only the approved ID while access verification stays in 
   if (selection.ok) assert.equal(selection.model.id, ENGINEERING_MODEL_ID);
 
   const legacyModel = resolveGenerationModelSelection({
-    requestedModel: "deepseek/deepseek-v4.1-flash",
+    requestedModel: "anthropic/claude-opus-5.5",
   });
   assert.equal(legacyModel.ok, false);
   if (!legacyModel.ok) assert.equal(legacyModel.code, "unknown_model");
@@ -78,7 +79,7 @@ test("the approved model cannot be changed by a model or verification environmen
   const originalDefault = process.env.MAVLY_DEFAULT_MODEL;
   const originalVerify = process.env.MAVLY_ENGINEERING_MODEL_VERIFIED;
   try {
-    process.env.MAVLY_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash";
+    process.env.MAVLY_DEFAULT_MODEL = "anthropic/claude-opus-5.5";
     process.env.MAVLY_ENGINEERING_MODEL_VERIFIED = "true";
     assert.equal(configuredDefaultModelId(), ENGINEERING_MODEL_ID);
     assert.deepEqual(clientSelectableModelIds(), [ENGINEERING_MODEL_ID]);

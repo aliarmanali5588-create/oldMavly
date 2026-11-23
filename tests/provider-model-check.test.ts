@@ -34,7 +34,7 @@ test("the account model-list check recognizes only the exact approved model id",
 
   assert.equal(requestedUrl, "https://openrouter.ai/api/v1/models/user");
   assert.equal(authorization, `Bearer ${KEY}`);
-  assert.equal(check.modelId, "anthropic/claude-opus-5.5");
+  assert.equal(check.modelId, "deepseek/deepseek-v4.1-flash-1017");
   assert.equal(check.status, "available");
   assert.equal(check.verified, true);
 });

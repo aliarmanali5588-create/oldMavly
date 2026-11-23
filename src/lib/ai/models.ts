@@ -20,11 +20,17 @@ export interface AiModel {
 export const AI_PROVIDER_IDS: readonly AiProviderId[] = ["openrouter"];
 export const DEFAULT_AI_PROVIDER: AiProviderId = "openrouter";
 
-export const ENGINEERING_MODEL_ID = "anthropic/claude-opus-5.5";
+/**
+ * Previous production model — temporarily disabled, retained for rollback.
+ * Do not reactivate without an explicit product decision; the active model below
+ * is the single server-side source of truth for every text/code-generation path.
+ * // const PREVIOUS_ENGINEERING_MODEL_ID = "anthropic/claude-opus-5.5";
+ */
+export const ENGINEERING_MODEL_ID = "deepseek/deepseek-v4.1-flash-1017";
 
 export const ENGINEERING_MODEL: AiModel = {
   id: ENGINEERING_MODEL_ID,
-  label: "Claude Opus 5.5 (OpenRouter)",
+  label: "DeepSeek V4.1 Flash 1017 (OpenRouter)",
   provider: "openrouter",
   tasks: ["app-generation", "repair"],
   maxOutputTokens: 24_000,
