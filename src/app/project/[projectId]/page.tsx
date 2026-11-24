@@ -1915,7 +1915,21 @@ export default function WorkspacePage() {
             </div>
             <div className="flex-1 flex items-center justify-center min-w-0">
               <div className={`flex items-center h-7 w-[320px] rounded-full border ${btnBorder} bg-[var(--clay-sunken)] px-1.5 gap-1 shadow-[var(--clay-well-1)]`}>
-                <button onClick={() => setMobilePreview(!mobilePreview)} className="p-1 rounded text-muted-foreground hover:text-muted-foreground dark:hover:text-muted-foreground shrink-0">{mobilePreview ? <Smartphone className="w-3.5 h-3.5" /> : <Monitor className="w-3.5 h-3.5" />}</button>
+                {/*
+                  ⚠️ `size-6` + `grid place-items-center`, NOT `p-1`. The glyph is
+                  14px, so `p-1` left a 22px hit area inside a 28px pill — the
+                  smallest target in the whole toolbar, and the one people miss.
+                  A fixed square also keeps the three controls optically aligned
+                  instead of letting each one's glyph decide its own box.
+                */}
+                <button
+                  onClick={() => setMobilePreview(!mobilePreview)}
+                  aria-label={mobilePreview ? "Switch to desktop preview" : "Switch to mobile preview"}
+                  aria-pressed={mobilePreview}
+                  className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-[var(--clay-sunken-deep)] hover:text-foreground"
+                >
+                  {mobilePreview ? <Smartphone className="w-3.5 h-3.5" /> : <Monitor className="w-3.5 h-3.5" />}
+                </button>
                 {/*
                   ⭐ THE ADDRESS BOX LISTS THE PROJECT'S OWN PAGES. It was a bare text
                   input, so reaching any page but `/` meant knowing its URL by heart.
@@ -1930,8 +1944,24 @@ export default function WorkspacePage() {
                   onRefresh={() => setPreviewKey((k) => k + 1)}
                   className="flex-1 min-w-0"
                 />
-                <button className="p-1 rounded text-muted-foreground hover:text-muted-foreground dark:hover:text-muted-foreground shrink-0" onClick={() => { fetchProject(); setPreviewKey((k) => k + 1); }}><RefreshCw className="w-3.5 h-3.5" /></button>
-                {previewUrl && <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="p-1 rounded text-muted-foreground hover:text-muted-foreground dark:hover:text-muted-foreground shrink-0"><ExternalLink className="w-3.5 h-3.5" /></a>}
+                <button
+                  className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-[var(--clay-sunken-deep)] hover:text-foreground"
+                  aria-label="Refresh preview"
+                  onClick={() => { fetchProject(); setPreviewKey((k) => k + 1); }}
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                </button>
+                {previewUrl && (
+                  <a
+                    href={previewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Open preview in a new tab"
+                    className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-[var(--clay-sunken-deep)] hover:text-foreground"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
               </div>
             </div>
             {/*

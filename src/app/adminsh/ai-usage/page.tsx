@@ -194,7 +194,7 @@ export default function AiUsageAdminPage() {
           <select
             value={modelFilter}
             onChange={(event) => setModelFilter(event.target.value)}
-            className="h-8 px-2.5 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus:bg-card focus:outline-none focus:ring-1 focus:ring-black shadow-[var(--clay-well-1)] max-w-[240px]"
+            className="h-8 px-2.5 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black shadow-[var(--clay-well-1)] max-w-[240px]"
           >
             {modelOptions.map((option) => (
               <option key={option.id || "all"} value={option.id}>
@@ -379,7 +379,7 @@ export default function AiUsageAdminPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-left text-xs [&_th]:pr-4 [&_td]:pr-4 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
               <thead>
                 <tr className="border-b border-[var(--clay-line)] text-muted-foreground font-semibold uppercase text-[10px]">
                   <th className="pb-3">Model</th>
@@ -464,7 +464,7 @@ export default function AiUsageAdminPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-left text-xs [&_th]:pr-4 [&_td]:pr-4 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
               <thead>
                 <tr className="border-b border-[var(--clay-line)] text-muted-foreground font-semibold uppercase text-[10px]">
                   <th className="pb-3">Model</th>
@@ -529,7 +529,7 @@ export default function AiUsageAdminPage() {
           description="Usage recorded under model ids that are no longer part of the active two-model architecture. Kept for audit; never counted as active."
         >
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-left text-xs [&_th]:pr-4 [&_td]:pr-4 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
               <thead>
                 <tr className="border-b border-[var(--clay-line)] text-muted-foreground font-semibold uppercase text-[10px]">
                   <th className="pb-3">Model id</th>
@@ -604,7 +604,7 @@ export default function AiUsageAdminPage() {
         ) : (
           <div className="space-y-3">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full text-left text-xs [&_th]:pr-4 [&_td]:pr-4 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
                 <thead>
                   <tr className="border-b border-[var(--clay-line)] text-muted-foreground font-semibold uppercase text-[10px]">
                     <th className="pb-3">Recorded</th>

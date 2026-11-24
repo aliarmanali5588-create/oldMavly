@@ -23,11 +23,11 @@ Cloudflare
   Railway ownership TXT
 ```
 
-⚠️ **Generation execution moved off Vercel.** `workers/supervisor.mjs` is the
-`runtime` mode: the Railway worker service builds this app, binds it to
-`127.0.0.1` and calls the authenticated tick route over loopback. The previous
-topology (Railway dispatcher → Vercel production tick) is preserved as `remote`
-mode for rollback. Exactly one mode runs at a time; see
+⚠️ **Generation execution is Railway-only.** `workers/supervisor.mjs` is the
+sole execution entrypoint: the Railway worker service builds this app, binds it
+to `127.0.0.1` and calls the authenticated tick route over loopback. The former
+Railway→Vercel remote dispatcher has been removed; `MAVLY_WORKER_MODE` accepts
+only `runtime`, and the tick/provider routes refuse every Vercel process. See
 `docs/migration/GENERATION_WORKER_MIGRATION.md`.
 
 Mavly's platform never runs customer code. Customer services never receive a
@@ -54,7 +54,7 @@ Mavly platform secret.
 | Rollback | **Wired** — `POST …/deployments/rollback` uses the stored previous deployment id | `rollbackRailwayProject` |
 | Shared tenant hosting | Implemented, cohort-gated, unchanged | `src/lib/hosting/`, migrations 14/15 |
 | Vercel static / Phase 5 full-stack | Preserved, off by default | `src/lib/deployments/`, `src/lib/vercel/` |
-| Platform generation worker | **Railway-executed** in `runtime` mode (app on loopback + bounded supervisor); legacy `remote` dispatch to the Vercel tick is preserved | `workers/supervisor.mjs`, `workers/generation-poller.mjs`, `workers/Dockerfile`, `railway.generation-worker.json`, `src/app/api/internal/generation-worker/tick/route.ts` |
+| Platform generation worker | **Railway-only** (app on loopback + bounded supervisor); identity `railway-generation-worker`; no Vercel/AWS/Render dispatch target | `workers/supervisor.mjs`, `workers/generation-poller.mjs`, `workers/Dockerfile`, `railway.generation-worker.json`, `src/app/api/internal/generation-worker/tick/route.ts` |
 | Zero AWS / zero Render | Removed from runtime, deployment config and dependencies | — |
 
 ## The Railway publish sequence
@@ -213,9 +213,8 @@ not claimed anywhere in the UI.
    `MAVLY_GENERATION_WORKER_EXECUTION=runtime`, a ≥32-character `CRON_SECRET`,
    the Supabase service-role key and `OPENROUTER_API_KEY`. Confirm `/health` is
    healthy and the logs show `generation_worker.next_ready` and
-   `generation_worker.tick_finished`. Keep `MAVLY_WORKER_MODE=remote` +
-   `MAVLY_GENERATION_WORKER_ORIGIN` as the rollback configuration; never run
-   both.
+   `generation_worker.tick_finished`. Do not configure a remote origin; no
+   Vercel/AWS/Render fallback is available.
 4. Connect a test owner's GitHub account with repository-creation permission.
 5. Add one project id to `MAVLY_RAILWAY_PROJECTS`, set the Railway and Cloudflare
    variables, and publish.

@@ -52,8 +52,8 @@ changed. `.env.example` mirrors this file. No value is recorded anywhere.
 
 | Variable | Purpose | Required | Secret |
 |---|---|---|---|
-| `MAVLY_WORKER_MODE` | `runtime` (execute) or `remote` (legacy dispatch) | yes | no |
-| `MAVLY_GENERATION_WORKER_EXECUTION` | `runtime` authorization marker for the tick route | yes in runtime mode | no |
+| `MAVLY_WORKER_MODE` | `runtime` only; any other value fails startup | yes | no |
+| `MAVLY_GENERATION_WORKER_EXECUTION` | `runtime` authorization marker for the loopback tick route | yes | no |
 | `PORT` | Supervisor health endpoint | provider-set | no |
 | `MAVLY_WORKER_INTERNAL_PORT` | Loopback app port (default 3100) | no | no |
 | `MAVLY_WORKER_POLL_INTERVAL_MS` | Tick interval, 5 000–300 000 | no | no |
@@ -66,7 +66,6 @@ changed. `.env.example` mirrors this file. No value is recorded anywhere.
 | `MAVLY_MAX_PROVIDER_ATTEMPTS_PER_RUN` | Provider-attempt ceiling | no | no |
 | `MAVLY_INTEGRATION_ENCRYPTION_KEY`, `MAVLY_PROJECT_SECRETS_ENCRYPTION_KEY` | Worker-side writes for enabled phases | if used | **yes** |
 | Generation-side feature flags (`MAVLY_VERIFICATION_*`, `MAVLY_ANDROID_BUILD_*`, `MAVLY_IMAGE_*`, `MAVLY_CREDITS_*`, `MAVLY_AGENT_MEMORY_*`, `MAVLY_RUNTIME_SANDBOX_*`) | Must match the platform values for a cohort project | if the feature is on | depends |
-| `MAVLY_GENERATION_WORKER_ORIGIN` | **Legacy remote** target (Vercel production origin) | only in remote mode | no |
 
 Never in this service: `RAILWAY_API_TOKEN`, `RAILWAY_WORKSPACE_ID`,
 `CLOUDFLARE_API_TOKEN`, `NEON_API_KEY`, `VERCEL_API_TOKEN`, customer secrets.

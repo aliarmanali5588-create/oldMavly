@@ -414,7 +414,7 @@ function SecretKeysForm({ secretKeysNeeded, projectId, onTellAi, projectSecrets 
                 {secret.entries.length > 1 && (
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-[10px] text-muted-foreground font-medium">Environment {ei + 1}</span>
-                    <button onClick={() => removeEntry(si, ei)} className="text-[10px] text-destructive hover:text-destructive transition-colors">
+                    <button onClick={() => removeEntry(si, ei)} className="text-[10px] text-destructive hover:text-destructive/70 transition-colors">
                       <X className="w-3 h-3" />
                     </button>
                   </div>
@@ -430,7 +430,7 @@ function SecretKeysForm({ secretKeysNeeded, projectId, onTellAi, projectSecrets 
                     />
                     <button
                       onClick={() => updateEntry(si, ei, "showValue", !entry.showValue)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-muted-foreground"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                     >
                       {entry.showValue ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                     </button>
@@ -465,7 +465,7 @@ function SecretKeysForm({ secretKeysNeeded, projectId, onTellAi, projectSecrets 
         <button
           onClick={handleSubmit}
           disabled={!allFilled || submitting}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-warning hover:bg-warning disabled:bg-[var(--clay-sunken-deep)] dark:disabled:bg-[var(--clay-sunken-deep)] text-white text-xs font-medium transition-colors disabled:cursor-not-allowed"
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-warning hover:bg-warning/90 disabled:bg-[var(--clay-sunken-deep)] dark:disabled:bg-[var(--clay-sunken-deep)] text-white text-xs font-medium transition-colors disabled:cursor-not-allowed"
         >
           {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
           {submitting ? "Saving..." : "Save Secret Keys"}
@@ -485,7 +485,7 @@ function BuildGroup({ group, projectId, onTellAi, projectSecrets, onRestored }: 
   return (
     <div className="space-y-1">
       {hasBuildMsgs && (
-        <button onClick={() => setExpanded(!expanded)} className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-muted-foreground dark:hover:text-muted-foreground py-0.5 transition-colors">
+        <button onClick={() => setExpanded(!expanded)} className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground py-0.5 transition-colors">
           {expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
           {isComplete ? `${group.buildMsgs!.length} ${"build steps"}` : `${"Building..."} (${group.buildMsgs!.length})`}
           {!isComplete && <Loader2 className="w-3 h-3 animate-spin text-muted-foreground" />}
@@ -536,7 +536,7 @@ function BuildGroup({ group, projectId, onTellAi, projectSecrets, onRestored }: 
               <button
                 type="button"
                 onClick={() => setDiffOpen(true)}
-                className="inline-flex items-center gap-1 mt-2 text-xs text-muted-foreground hover:text-foreground dark:hover:text-muted-foreground"
+                className="inline-flex items-center gap-1 mt-2 text-xs text-muted-foreground hover:text-foreground transition-colors"
               >
                 <FileDiff className="w-2.5 h-2.5" /> {"View changes"}
               </button>
@@ -900,7 +900,7 @@ export function ChatPanel({
               )}
             </div>
             {isBuilding ? (
-              <button onClick={() => setConfirmingStop(true)} aria-label={t("workspace.chat.stop")} className="size-10 sm:size-8 rounded-full bg-destructive hover:bg-destructive flex items-center justify-center transition-colors"><Square className="w-3 h-3 text-white" /></button>
+              <button onClick={() => setConfirmingStop(true)} aria-label={t("workspace.chat.stop")} className="size-10 sm:size-8 rounded-full bg-destructive hover:bg-destructive/90 flex items-center justify-center transition-colors"><Square className="w-3 h-3 text-white" /></button>
             ) : (
               <button onClick={handleSend} disabled={(!prompt.trim() && attachedFiles.length === 0) || sending}
                 className="size-10 sm:size-8 rounded-full bg-primary text-primary-foreground shadow-[var(--clay-elev-2)] active:shadow-[var(--clay-well-2)] disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center transition-[box-shadow] duration-200">

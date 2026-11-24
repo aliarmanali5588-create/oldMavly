@@ -6,15 +6,14 @@ import {
   ArrowRight,
   Clock,
   RefreshCw,
-  Search,
   Sparkles,
   Terminal,
-  X,
 } from "lucide-react";
 
 import { formatDuration, generationStatusLabel } from "@/lib/admin/overview";
 import type { AdminGenerationFilter, AdminGenerationRow } from "@/lib/admin/types";
 import { useAdminGenerations, useDebouncedValue } from "./useAdminLiveData";
+import { DetailRow, Modal, SearchField, SegmentedFilter, Badge } from "./console-ui";
 
 const PAGE_SIZE = 10;
 
@@ -37,32 +36,29 @@ function formatTimestamp(value: string | null): string {
   return timestampFormat.format(new Date(parsed));
 }
 
-function StatusBadge({ status }: { status: AdminGenerationRow["status"] }) {
-  const styles: Record<AdminGenerationRow["status"], string> = {
-    completed: "bg-success-subtle text-success-subtle-foreground border-success/25",
-    running: "bg-[var(--clay-sunken)] text-foreground border-[var(--clay-line)]",
-    queued: "bg-warning-subtle text-warning-subtle-foreground border-warning/25",
-    failed: "bg-destructive-subtle text-destructive-subtle-foreground border-destructive/25",
-    cancelled: "bg-[var(--clay-sunken)] text-muted-foreground border-[var(--clay-line)]",
-    interrupted: "bg-[var(--clay-sunken)] text-muted-foreground border-[var(--clay-line)]",
-  };
-  const dots: Record<AdminGenerationRow["status"], string> = {
-    completed: "bg-success",
-    running: "bg-warning animate-pulse",
-    queued: "bg-warning",
-    failed: "bg-destructive",
-    cancelled: "bg-muted-foreground",
-    interrupted: "bg-muted-foreground",
-  };
+/**
+ * ⚠️ THIS USED TO DISAGREE WITH THE GENERATION MONITOR.
+ *
+ * The dashboard widget painted `queued` amber and `running` neutral, while
+ * `generation-monitor/page.tsx` painted `running` amber and `queued` neutral —
+ * the same run read two different ways depending on which page you were on.
+ * Both now use the monitor's mapping, and both render through the shared
+ * `Badge` so the pill geometry matches the rest of the console.
+ */
+const STATUS_TONE: Record<
+  AdminGenerationRow["status"],
+  "positive" | "warning" | "neutral" | "danger"
+> = {
+  completed: "positive",
+  running: "warning",
+  queued: "neutral",
+  failed: "danger",
+  cancelled: "neutral",
+  interrupted: "danger",
+};
 
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${styles[status]}`}
-    >
-      <span className={`w-1.5 h-1.5 rounded-full ${dots[status]}`} />
-      {generationStatusLabel(status)}
-    </span>
-  );
+function StatusBadge({ status }: { status: AdminGenerationRow["status"] }) {
+  return <Badge tone={STATUS_TONE[status]}>{generationStatusLabel(status)}</Badge>;
 }
 
 /**
@@ -141,7 +137,7 @@ export function GenerationsTable() {
             type="button"
             onClick={refresh}
             disabled={loading}
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-black disabled:opacity-40"
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground disabled:opacity-40 transition-colors"
             title="Refresh run list"
           >
             <RefreshCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} />
@@ -149,7 +145,7 @@ export function GenerationsTable() {
           </button>
           <Link
             href="/adminsh/generation-monitor"
-            className="text-xs font-bold text-black hover:underline inline-flex items-center gap-1"
+            className="text-xs font-bold text-foreground hover:underline inline-flex items-center gap-1"
           >
             <span>Open Full Monitor</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -159,33 +155,17 @@ export function GenerationsTable() {
 
       {/* ── Filter & Search Toolbar ── */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="text"
-            placeholder="Search by project, owner, or model..."
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
-            className="w-full h-8 pl-8 pr-3 text-xs rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] focus:bg-card focus:outline-none focus:ring-2 focus:ring-black text-foreground placeholder:text-muted-foreground shadow-[var(--clay-well-1)]"
-          />
-        </div>
-
-        <div className="flex items-center gap-1 bg-[var(--clay-sunken)] p-1 rounded-xl border border-[var(--clay-line)] text-xs shadow-[var(--clay-well-1)]">
-          {FILTERS.map((filter) => (
-            <button
-              key={filter.id}
-              type="button"
-              onClick={() => setStatus(filter.id)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
-                status === filter.id
-                  ? "bg-card text-black shadow-[var(--clay-elev-1)] font-bold"
-                  : "text-muted-foreground hover:text-black"
-              }`}
-            >
-              {filter.label}
-            </button>
-          ))}
-        </div>
+        <SearchField
+          value={searchInput}
+          onChange={setSearchInput}
+          placeholder="Search by project, owner, or model..."
+          className="flex-1 max-w-sm"
+        />
+        <SegmentedFilter<Exclude<AdminGenerationFilter, "queued">>
+          options={FILTERS}
+          value={status}
+          onChange={setStatus}
+        />
       </div>
 
       {/* ── High-Density Data Table ── */}
@@ -197,7 +177,7 @@ export function GenerationsTable() {
               <th className="py-2.5 px-4">Owner</th>
               <th className="py-2.5 px-4">Model Engine</th>
               <th className="py-2.5 px-4">Status</th>
-              <th className="py-2.5 px-4 font-mono">Duration</th>
+              <th className="py-2.5 px-4 text-right">Duration</th>
               <th className="py-2.5 px-4">Started</th>
               <th className="py-2.5 px-4 text-right">Actions</th>
             </tr>
@@ -211,7 +191,7 @@ export function GenerationsTable() {
                   <button
                     type="button"
                     onClick={refresh}
-                    className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-foreground hover:text-black"
+                    className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-foreground hover:underline"
                   >
                     <RefreshCw className="w-3 h-3" />
                     Try again
@@ -255,7 +235,7 @@ export function GenerationsTable() {
                   <td className="py-2.5 px-4">
                     <StatusBadge status={run.status} />
                   </td>
-                  <td className="py-2.5 px-4 font-mono text-muted-foreground">
+                  <td className="py-2.5 px-4 text-right font-mono text-muted-foreground tabular-nums">
                     {durationFor(run)}
                   </td>
                   <td className="py-2.5 px-4 text-muted-foreground whitespace-nowrap">
@@ -281,14 +261,16 @@ export function GenerationsTable() {
       </div>
 
       {/* ── Pagination ── */}
-      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-        <span>{loading ? "Loading…" : total === 0 ? "No records" : `${start}–${end} of ${total}`}</span>
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-muted-foreground">
+        <span className="font-mono tabular-nums">
+          {loading ? "Loading…" : total === 0 ? "No records" : `${start}–${end} of ${total}`}
+        </span>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setPage((current) => Math.max(0, current - 1))}
             disabled={page === 0 || loading}
-            className="px-2.5 py-1 rounded-lg border border-[var(--clay-line)] font-semibold text-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-40 disabled:cursor-not-allowed shadow-[var(--clay-well-1)]"
+            className="h-7 px-2.5 rounded-lg border border-[var(--clay-line)] font-semibold text-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-40 disabled:cursor-not-allowed shadow-[var(--clay-well-1)] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
           >
             Previous
           </button>
@@ -296,7 +278,7 @@ export function GenerationsTable() {
             type="button"
             onClick={() => setPage((current) => current + 1)}
             disabled={loading || end >= total}
-            className="px-2.5 py-1 rounded-lg border border-[var(--clay-line)] font-semibold text-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-40 disabled:cursor-not-allowed shadow-[var(--clay-well-1)]"
+            className="h-7 px-2.5 rounded-lg border border-[var(--clay-line)] font-semibold text-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-40 disabled:cursor-not-allowed shadow-[var(--clay-well-1)] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
           >
             Next
           </button>
@@ -305,80 +287,58 @@ export function GenerationsTable() {
 
       {/* ── Inspection Modal (metadata only) ── */}
       {selected ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--clay-scrim)] backdrop-blur-[3px] animate-in fade-in">
-          <div className="w-full max-w-lg bg-card rounded-2xl border border-[var(--clay-line)] shadow-[var(--clay-float)] p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-[var(--clay-line)]">
-              <div className="min-w-0">
-                <h3 className="text-base font-bold text-foreground truncate">
-                  {selected.projectLabel ?? selected.projectId}
-                </h3>
-                <p className="text-xs text-muted-foreground font-mono truncate">Run ID: {selected.id}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelected(null)}
-                className="p-1 text-muted-foreground hover:text-black rounded-lg hover:bg-[var(--clay-sunken)]"
-                aria-label="Close inspection"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+        <Modal
+          title={selected.projectLabel ?? selected.projectId}
+          icon={<Terminal className="w-4 h-4 text-foreground" />}
+          onClose={() => setSelected(null)}
+          maxWidth="max-w-lg"
+        >
+          <p className="text-xs text-muted-foreground font-mono truncate -mt-1">
+            Run ID: {selected.id}
+          </p>
 
-            <div className="space-y-2.5 text-xs bg-[var(--clay-sunken)] p-4 rounded-xl border border-[var(--clay-line)] shadow-[var(--clay-well-1)]">
-              <Detail label="Status" value={<StatusBadge status={selected.status} />} />
-              <Detail label="Stage" value={<span className="font-mono">{selected.stage}</span>} />
-              <Detail label="Owner" value={selected.ownerName} />
-              {selected.ownerEmail ? <Detail label="Owner email" value={selected.ownerEmail} /> : null}
-              <Detail label="Project" value={<span className="font-mono">{selected.projectId}</span>} />
-              <Detail label="Model" value={<span className="font-mono">{selected.model}</span>} />
-              <Detail
-                label="Duration"
-                value={<span className="font-mono">{durationFor(selected)}</span>}
-              />
-              <Detail label="Started" value={formatTimestamp(selected.startedAt)} />
-              <Detail label="Finished" value={formatTimestamp(selected.finishedAt)} />
-              <Detail
-                label="Attempts"
-                value={selected.attempts === null ? "—" : String(selected.attempts)}
-              />
-              <Detail
-                label="Tokens"
-                value={selected.tokens === null ? "Not recorded" : selected.tokens.toLocaleString("en-IN")}
-              />
-              {selected.errorCode ? (
-                <Detail label="Error code" value={<span className="font-mono">{selected.errorCode}</span>} />
-              ) : null}
-            </div>
-
-            <p className="text-[10px] text-muted-foreground flex items-start gap-1.5">
-              <Terminal className="w-3 h-3 mt-0.5 shrink-0" />
-              <span>
-                Metadata only. Prompt text and generated files stay with the project owner. No admin
-                retry endpoint exists in this build, so retry is not offered here.
-              </span>
-            </p>
-
-            <div className="flex justify-end pt-1">
-              <button
-                type="button"
-                onClick={() => setSelected(null)}
-                className="mavly-btn-secondary px-4 py-2 text-xs font-semibold"
-              >
-                Close
-              </button>
-            </div>
+          <div className="space-y-2.5 text-xs bg-[var(--clay-sunken)] p-4 rounded-xl border border-[var(--clay-line)] shadow-[var(--clay-well-1)]">
+            <DetailRow label="Status" value={<StatusBadge status={selected.status} />} />
+            <DetailRow label="Stage" value={selected.stage} mono />
+            <DetailRow label="Owner" value={selected.ownerName} />
+            {selected.ownerEmail ? <DetailRow label="Owner email" value={selected.ownerEmail} /> : null}
+            <DetailRow label="Project" value={selected.projectId} mono wrap />
+            <DetailRow label="Model" value={selected.model} mono wrap />
+            <DetailRow label="Duration" value={durationFor(selected)} mono />
+            <DetailRow label="Started" value={formatTimestamp(selected.startedAt)} />
+            <DetailRow label="Finished" value={formatTimestamp(selected.finishedAt)} />
+            <DetailRow
+              label="Attempts"
+              value={selected.attempts === null ? "—" : String(selected.attempts)}
+            />
+            <DetailRow
+              label="Tokens"
+              value={selected.tokens === null ? "Not recorded" : selected.tokens.toLocaleString("en-IN")}
+            />
+            {selected.errorCode ? (
+              <DetailRow label="Error code" value={selected.errorCode} mono wrap />
+            ) : null}
           </div>
-        </div>
-      ) : null}
-    </div>
-  );
-}
 
-function Detail({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div className="flex items-start justify-between gap-4">
-      <span className="text-muted-foreground shrink-0">{label}:</span>
-      <span className="font-semibold text-foreground text-right min-w-0 break-words">{value}</span>
+          <p className="text-[10px] text-muted-foreground flex items-start gap-1.5">
+            <Terminal className="w-3 h-3 mt-0.5 shrink-0" />
+            <span>
+              Metadata only. Prompt text and generated files stay with the project owner. No admin
+              retry endpoint exists in this build, so retry is not offered here.
+            </span>
+          </p>
+
+          <div className="flex justify-end pt-2 border-t border-[var(--clay-line)]">
+            <button
+              type="button"
+              onClick={() => setSelected(null)}
+              className="mavly-btn-secondary px-4 py-2 text-xs font-semibold"
+            >
+              Close
+            </button>
+          </div>
+        </Modal>
+      ) : null}
     </div>
   );
 }

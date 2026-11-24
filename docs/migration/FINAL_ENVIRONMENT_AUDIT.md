@@ -49,7 +49,6 @@ rollback or make a truthful error impossible.
 | `MAVLY_FULLSTACK_HOSTING_ENABLED`, `MAVLY_FULLSTACK_HOSTING_PROJECTS` | `src/lib/hosting/fullstack-config.ts` | No project in the cohort and no retained rollback record |
 | `MAVLY_HOSTING_MODE`, `MAVLY_SHARED_HOSTING_PROJECTS` | `src/lib/hosting/config.ts` | Every shared-hosting project migrated |
 | `NEON_API_KEY`, `NEON_ORG_ID`, `NEON_REGION_ID`, `MAVLY_NEON_AGENT_PLAN_APPROVED`, `MAVLY_MANAGED_BACKENDS_*` | Managed-backend provisioning + enrollment | Railway PostgreSQL implemented, every database migrated and decommissioned |
-| `MAVLY_GENERATION_WORKER_ORIGIN` | Legacy remote dispatcher mode | Railway runtime verified and the rollback window closed |
 | `VERCEL_OIDC_TOKEN`, `VERCEL_TOKEN`, `VERCEL_PROJECT_ID` | Verification sandbox and Android debug build | Those workloads independently migrated (they are not customer hosting) |
 
 ## Provider-side cleanup

@@ -458,11 +458,11 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   over loopback every minute, with at most four concurrent bounded ticks. That service
   holds `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `OPENROUTER_API_KEY` and
   `CRON_SECRET`; it must never hold `RAILWAY_API_TOKEN`, `CLOUDFLARE_API_TOKEN` or a
-  customer credential. The previous topology — `workers/generation-poller.mjs` dispatching
-  to the Vercel production tick — is preserved as `MAVLY_WORKER_MODE=remote` for rollback
-  only. Exactly one mode runs; running both is a double-consumer error even though the
-  lease fence prevents corruption. The route authenticates with a constant-time secret
-  comparison, admits only a Vercel production process or an explicit
+  customer credential. The former Railway-to-Vercel remote dispatch path has been removed:
+  `workers/generation-poller.mjs` is loopback-only, `MAVLY_WORKER_MODE` accepts only
+  `runtime`, and a legacy remote origin fails startup. The worker identity is explicitly
+  `railway-generation-worker`. The route authenticates with a constant-time secret
+  comparison, refuses every Vercel process, admits only an explicit
   `MAVLY_GENERATION_WORKER_EXECUTION=runtime` self-hosted process, and each invocation
   claims one job.
   The pipeline's own budget is 240 s (route limit 300 s) and every batch is checkpointed,
@@ -1002,7 +1002,7 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `supabase/migrations/16_durable_generation_worker.sql` | Queue columns/constraints/indexes, claim/lease/retry/recovery/resume RPCs, least-privilege grants and the worker schema marker. |
 | `docs/ENVIRONMENT_VARIABLES.md` | Every active variable, the service that owns it, and the removed AWS/Totalum names. |
 | `docs/architecture/hosting-topology.md` | Railway/Cloudflare customer hosting, external prerequisites, resource governance and the manual acceptance checklist. |
-| `docs/runbooks/generation-worker.md` | Railway worker runbook: loopback execution, legacy remote rollback, secrets, health checks, pause/drain, capacity and troubleshooting. |
+| `docs/runbooks/generation-worker.md` | Railway worker runbook: exclusive loopback execution, secrets, health checks, pause/drain, capacity and troubleshooting. |
 | `src/lib/ai/retry.ts` | Bounded exponential retry, jitter and `Retry-After` parsing. |
 | `src/lib/ai/budget.ts` | Pure run-deadline policy: finalization reserve, per-attempt planning from the time actually left, the minimum useful attempt, the capped reserve for work still queued (`reserveForPendingWork`) and the reserve that keeps every queued group's own minimum (`reserveForPendingFloors`). A batch group's minimum scales with its own estimated bytes (`batchAttemptFloorMs` / `batchGroupFloorFor` in `src/lib/ai/agent.ts`), so a single small file gets a usable window instead of the full-batch 60 s floor, and the one deadline is reserved for the groups that still need it rather than letting the first consume it. |
 | `docs/architecture/generation-reliability.md` | Static audit of the generation pipeline: which of the seven roles really execute, the budget/timeout and parse-recovery defects that were found and fixed, and what remains unverified (nothing was executed to produce it). |

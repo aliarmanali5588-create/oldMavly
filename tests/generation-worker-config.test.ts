@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 import {
   CRON_SECRET_ENV,
+  GENERATION_WORKER_ID,
   WORKER_EXECUTION_ENV,
   dispatchModeForProject,
   isSelfHostedWorkerExecution,
@@ -14,6 +15,10 @@ import { runGenerationWorkerOnce } from "../src/lib/generation/worker";
 
 const WORKER_SOURCE = readFileSync(
   new URL("../src/lib/generation/worker.ts", import.meta.url),
+  "utf8",
+);
+const WORKER_CONFIG_SOURCE = readFileSync(
+  new URL("../src/lib/generation/worker-config.ts", import.meta.url),
   "utf8",
 );
 
@@ -32,8 +37,18 @@ test("the platform worker is ready with existing Supabase server credentials", (
   assert.equal(config.requested, true);
   assert.equal(config.ready, true);
   assert.deepEqual(config.problems, []);
-  assert.equal(config.workerId, "platform-generation-worker");
+  assert.equal(GENERATION_WORKER_ID, "railway-generation-worker");
+  assert.equal(config.workerId, "railway-generation-worker");
   assert.equal(config.production, true);
+});
+
+test("the worker identity is explicitly Railway with no legacy alias", () => {
+  assert.equal(GENERATION_WORKER_ID, "railway-generation-worker");
+  assert.doesNotMatch(
+    WORKER_CONFIG_SOURCE,
+    /aws-generation-worker|platform-generation-worker|render-generation-worker/,
+  );
+  assert.match(WORKER_CONFIG_SOURCE, /"railway-generation-worker"/);
 });
 
 test("project identifiers do not affect production dispatch", () => {

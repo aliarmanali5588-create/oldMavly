@@ -239,7 +239,7 @@ export default function GenerationMonitorPage() {
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full text-left text-xs [&_th]:pr-4 [&_td]:pr-4 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
                 <thead>
                   <tr className="border-b border-[var(--clay-line)] text-muted-foreground font-semibold uppercase text-[10px]">
                     <th className="pb-3">Run</th>
@@ -688,7 +688,7 @@ function RunDetailBody({
               onChange={(event) => onCancelReasonChange(event.target.value)}
               maxLength={500}
               placeholder="Reason (optional, recorded in the audit log)"
-              className="w-full px-3 py-2 text-xs bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus:outline-none focus:bg-card shadow-[var(--clay-well-1)]"
+              className="w-full px-3 py-2 text-xs bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
             />
             <div className="flex items-center justify-end gap-2">
               <SecondaryButton onClick={onDismissCancel} disabled={pending}>

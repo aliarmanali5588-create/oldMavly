@@ -87,7 +87,7 @@ export default function ContactPage() {
         {/* Hero */}
         <div className="max-w-3xl mx-auto text-center space-y-4 pt-6 sm:pt-12">
           <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-muted-foreground bg-[var(--clay-sunken)] px-3 py-1 rounded-full border border-[var(--clay-line)]">
-            <Mail className="w-3.5 h-3.5 text-foreground" />
+            <Mail className="w-3.5 h-3.5 text-foreground" aria-hidden="true" />
             <span>GET IN TOUCH</span>
           </div>
 
@@ -115,7 +115,7 @@ export default function ContactPage() {
                 <div>
                   <div className="flex items-center justify-between gap-3 mb-4">
                     <div className="w-12 h-12 rounded-2xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] flex items-center justify-center text-foreground shadow-[var(--clay-well-1)]">
-                      <Icon className="w-5 h-5" />
+                      <Icon className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <span className="text-[11px] font-semibold text-muted-foreground bg-[var(--clay-sunken)] px-2.5 py-0.5 rounded-full">
                       {ch.category}
@@ -137,6 +137,7 @@ export default function ContactPage() {
                       <a
                         href={mailtoHref}
                         data-selectable="true"
+                        title={`Open email to ${ch.email}`}
                         className="font-mono text-xs font-semibold text-foreground hover:underline truncate block"
                       >
                         {ch.email}
@@ -145,16 +146,21 @@ export default function ContactPage() {
                     <button
                       type="button"
                       onClick={() => handleCopy(ch.email)}
-                      className="px-2.5 py-1.5 rounded-lg bg-card border border-[var(--clay-line)] text-xs font-medium text-foreground hover:text-black shadow-[var(--clay-elev-1)] flex items-center gap-1.5 cursor-pointer"
+                      className="inline-flex min-h-9 items-center gap-1.5 px-2.5 py-2 rounded-lg bg-card border border-[var(--clay-line)] text-xs font-medium text-foreground hover:bg-[var(--clay-sunken)] shadow-[var(--clay-elev-1)] clay-press transition-[box-shadow,background-color] shrink-0"
+                      aria-label={
+                        isCopied
+                          ? `${ch.email} copied to clipboard`
+                          : `Copy ${ch.email} to clipboard`
+                      }
                     >
                       {isCopied ? (
                         <>
-                          <Check className="w-3.5 h-3.5 text-success" />
+                          <Check className="w-3.5 h-3.5 text-success" aria-hidden="true" />
                           <span className="text-[11px] text-success font-semibold">Copied</span>
                         </>
                       ) : (
                         <>
-                          <Copy className="w-3.5 h-3.5 text-muted-foreground" />
+                          <Copy className="w-3.5 h-3.5 text-muted-foreground" aria-hidden="true" />
                           <span className="text-[11px]">Copy</span>
                         </>
                       )}
@@ -163,10 +169,11 @@ export default function ContactPage() {
 
                   <a
                     href={mailtoHref}
+                    aria-label={`Send a message to ${ch.email}`}
                     className="mavly-btn-primary w-full py-2.5 px-4 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
                   >
                     <span>Send Message</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                   </a>
                 </div>
               </div>
@@ -177,7 +184,7 @@ export default function ContactPage() {
         {/* Operating Hours & Response Notice */}
         <div className="max-w-2xl mx-auto p-6 rounded-2xl bg-card border border-[var(--clay-line)] text-center space-y-2 text-xs shadow-[var(--clay-elev-1)]">
           <div className="flex items-center justify-center gap-2 text-foreground font-bold">
-            <Clock className="w-4 h-4 text-foreground" />
+            <Clock className="w-4 h-4 text-foreground" aria-hidden="true" />
             <span>Response Commitments</span>
           </div>
           <p className="text-muted-foreground leading-relaxed">

@@ -78,8 +78,8 @@ These are code facts, not production state:
   `CUSTOMER_DATABASE_MIGRATION_REPORT.md`.
 - Legacy customer hosting: shared tenant hosting (migrations 14/15) and Phase 5
   full-stack Vercel hosting are preserved, off by default.
-- Generation worker: as of this change it can execute **on Railway** (`runtime`
-  mode) or dispatch to the Vercel tick (`remote` mode); see
+- Generation worker: executes **only on Railway** through the loopback tick;
+  the legacy Vercel dispatch path has been removed. See
   `GENERATION_WORKER_MIGRATION.md`.
 - Platform: Vercel + Supabase; no AWS/Render dependency exists in code.
 

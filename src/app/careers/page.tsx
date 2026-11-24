@@ -40,11 +40,11 @@ export default function CareersPage() {
             <span>CAREERS AT MAVLY</span>
           </div>
 
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.1]">
+          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.1] text-balance">
             Help shape how people build for the web.
           </h1>
 
-          <p className="text-base sm:text-lg text-muted-foreground leading-relaxed font-normal max-w-2xl mx-auto">
+          <p className="text-base sm:text-lg text-muted-foreground leading-relaxed font-normal max-w-2xl mx-auto text-pretty">
             We&apos;re interested in people who care about useful tools, thoughtful product experiences, and making website creation more accessible.
           </p>
         </div>
@@ -85,7 +85,10 @@ export default function CareersPage() {
             </div>
 
             <div className="p-6 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-success-subtle text-success flex items-center justify-center">
+              {/* Three sibling cards, one icon treatment. The third used to be
+                  the only green tile in the row, which read as a status badge
+                  rather than a value. */}
+              <div className="w-10 h-10 rounded-xl bg-[var(--clay-sunken)] text-foreground flex items-center justify-center">
                 <Heart className="w-5 h-5" />
               </div>
               <h3 className="text-base font-bold text-foreground">User Empathy</h3>
@@ -146,10 +149,13 @@ export default function CareersPage() {
 
         {/* Section D: Get In Touch */}
         <div className="p-8 sm:p-12 rounded-3xl bg-black text-white max-w-3xl mx-auto text-center space-y-6 shadow-[var(--clay-elev-ink-1)]">
-          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-balance">
             Interested in what we are doing?
           </h2>
-          <p className="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto leading-relaxed">
+          {/* `text-muted-foreground` is 62% black in the light theme and was
+              invisible on this ink panel; `text-white/70` is the repo's
+              existing on-ink body tone. */}
+          <p className="text-xs sm:text-sm text-white/70 max-w-md mx-auto leading-relaxed text-pretty">
             Send a note about what you enjoy building, links to past work, or a portfolio to our team.
           </p>
 
@@ -157,15 +163,19 @@ export default function CareersPage() {
             <a
               href="mailto:careers@mavly.xyz?subject=Mavly%20Careers%20Inquiry"
               data-selectable="true"
-              className="px-5 py-2.5 rounded-xl bg-card text-black font-bold text-xs border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] hover:border-[var(--clay-line-strong)] clay-press transition-[box-shadow,border-color,background-color] inline-flex items-center gap-2"
+              className="px-5 py-2.5 rounded-xl bg-card text-foreground font-bold text-xs border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] hover:border-[var(--clay-line-strong)] clay-press transition-[box-shadow,border-color,background-color] inline-flex items-center gap-2"
             >
               <span>Email careers@mavly.xyz</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
+            {/* `text-muted-foreground` on the deep sunken well was the lowest
+                contrast pair in the row while its sibling anchor was solid
+                ink; the well already reads as secondary, so the label does not
+                need to be dimmed as well. */}
             <button
               type="button"
               onClick={handleCopy}
-              className="px-4 py-2.5 rounded-xl bg-[var(--clay-sunken-deep)] border border-[var(--clay-line)] text-xs text-muted-foreground hover:text-foreground transition-colors inline-flex items-center gap-2 cursor-pointer shadow-[var(--clay-well-1)]"
+              className="px-4 py-2.5 rounded-xl bg-[var(--clay-sunken-deep)] border border-[var(--clay-line)] text-xs font-medium text-foreground hover:border-[var(--clay-line-strong)] transition-[box-shadow,border-color] inline-flex items-center gap-2 cursor-pointer shadow-[var(--clay-well-1)]"
             >
               {copied ? (
                 <>

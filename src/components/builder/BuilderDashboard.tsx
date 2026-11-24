@@ -1177,7 +1177,7 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
                     className="w-full h-8 pl-8 pr-7 text-xs rounded-lg border border-[var(--clay-line)] bg-[var(--clay-sunken)] text-foreground shadow-[var(--clay-well-1)] outline-none focus-visible:shadow-[var(--clay-well-1),var(--clay-focus)]"
                   />
                   {search && (
-                    <button onClick={() => setSearch("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-muted-foreground">
+                    <button onClick={() => setSearch("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors">
                       <X className="w-3 h-3" />
                     </button>
                   )}
@@ -1289,7 +1289,7 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
                                 <button
                                   onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
                                   title="Options"
-                                  className="w-6 h-6 rounded-md flex items-center justify-center text-muted-foreground hover:text-muted-foreground hover:bg-[var(--clay-sunken)] transition-all shrink-0 ml-2"
+                                  className="w-6 h-6 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-[var(--clay-sunken)] transition-all shrink-0 ml-2"
                                 >
                                   <MoreVertical className="w-3.5 h-3.5" />
                                 </button>
@@ -1382,7 +1382,7 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
                                 <button
                                   onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
                                   title="Options"
-                                  className="w-6 h-6 rounded-md inline-flex items-center justify-center text-muted-foreground hover:text-muted-foreground hover:bg-[var(--clay-sunken)] transition-all"
+                                  className="w-6 h-6 rounded-md inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-[var(--clay-sunken)] transition-all"
                                 >
                                   <MoreVertical className="w-3.5 h-3.5" />
                                 </button>
@@ -1526,7 +1526,7 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
                 Cancel
               </Button>
               <Button
-                className="flex-1 bg-destructive hover:bg-destructive text-white"
+                className="flex-1 bg-destructive hover:bg-destructive/90 text-white"
                 onClick={confirmDelete}
                 disabled={deleting}
               >

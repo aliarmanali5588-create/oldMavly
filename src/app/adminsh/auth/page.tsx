@@ -238,7 +238,7 @@ export default function AdminAuthPage({ initialError = null }: { initialError?: 
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   disabled={isLoading}
-                  className="mt-1.5 h-11 w-full rounded-xl border border-[var(--clay-line)] bg-card px-3 text-sm font-normal outline-none transition focus:border-foreground"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-[var(--clay-line)] bg-card px-3 text-sm font-normal outline-none transition focus-visible:border-foreground"
                   required
                 />
               </label>
@@ -250,7 +250,7 @@ export default function AdminAuthPage({ initialError = null }: { initialError?: 
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   disabled={isLoading}
-                  className="mt-1.5 h-11 w-full rounded-xl border border-[var(--clay-line)] bg-card px-3 text-sm font-normal outline-none transition focus:border-foreground"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-[var(--clay-line)] bg-card px-3 text-sm font-normal outline-none transition focus-visible:border-foreground"
                   required
                 />
               </label>

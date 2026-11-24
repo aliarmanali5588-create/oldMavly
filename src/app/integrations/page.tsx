@@ -141,7 +141,11 @@ export default function IntegrationsPage() {
           {/* OpenRouter code generation */}
           <div className="p-8 rounded-3xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] space-y-6">
             <div className="flex items-center justify-between">
-              <div className="w-12 h-12 rounded-2xl bg-foreground text-white flex items-center justify-center">
+              {/* ⚠️ `bg-foreground text-background`, NOT `text-white`. In the
+                  dark theme `--foreground` is white, so `text-white` on it was
+                  white-on-white and the icon vanished. `text-background` is the
+                  inverse of the fill in both themes. */}
+              <div className="w-12 h-12 rounded-2xl bg-foreground text-background flex items-center justify-center">
                 <Cpu className="w-6 h-6" />
               </div>
               <span className="text-[11px] font-bold text-success bg-success-subtle border border-success/25 px-2.5 py-0.5 rounded-full">
@@ -209,7 +213,7 @@ export default function IntegrationsPage() {
           <div className="pt-2">
             <Link
               href="/docs"
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-black hover:underline"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground hover:underline"
             >
               <span>Explore full integration documentation</span>
               <ArrowRight className="w-3.5 h-3.5" />

@@ -17,7 +17,8 @@
  *
  * ⚠️ THE KEY NEVER LEAVES THIS MODULE IN A LOG OR AN ERROR STRING. The only
  * derived value that may be logged is a short SHA-256 fingerprint, which lets an
- * operator compare the Vercel and Railway copies without revealing either.
+ * operator compare a deployed value with a separately verified expected
+ * fingerprint without revealing either key.
  *
  * ⚠️ A MALFORMED VALUE IS NOT REPAIRED SILENTLY. Surrounding quotes, a `Bearer `
  * prefix and whitespace are removed because they are paste artifacts, never part

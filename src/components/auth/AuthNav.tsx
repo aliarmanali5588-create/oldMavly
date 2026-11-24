@@ -132,7 +132,7 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
 
           <DropdownMenuItem
             asChild
-            className="cursor-pointer gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-foreground focus:bg-[var(--clay-sunken)] focus:text-foreground [&_svg]:text-muted-foreground"
+            className="cursor-pointer gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-foreground [&_svg]:text-muted-foreground"
           >
             <Link href="/upgrade">
               <Sparkles className="h-4 w-4" aria-hidden="true" />
@@ -142,7 +142,7 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
 
           <DropdownMenuItem
             asChild
-            className="cursor-pointer gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-foreground focus:bg-[var(--clay-sunken)] focus:text-foreground [&_svg]:text-muted-foreground"
+            className="cursor-pointer gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-foreground [&_svg]:text-muted-foreground"
           >
             <Link href="/credit-topup">
               <Image
@@ -150,7 +150,7 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
                 alt=""
                 width={709}
                 height={720}
-                className="h-6 w-6 shrink-0 object-contain"
+                className="h-4 w-4 shrink-0 object-contain"
                 unoptimized
                 aria-hidden="true"
               />
@@ -160,7 +160,7 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
 
           <DropdownMenuItem
             asChild
-            className="cursor-pointer gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-foreground focus:bg-[var(--clay-sunken)] focus:text-foreground [&_svg]:text-muted-foreground"
+            className="cursor-pointer gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-foreground [&_svg]:text-muted-foreground"
           >
             <Link href="/support">
               <HelpCircle className="h-4 w-4" aria-hidden="true" />
@@ -176,11 +176,12 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
           <DropdownMenuSeparator className="bg-[var(--clay-sunken)]" />
 
           <DropdownMenuItem
+            variant="destructive"
             onSelect={(event) => {
               event.preventDefault();
               setConfirmSignOutOpen(true);
             }}
-            className="cursor-pointer gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-destructive focus:bg-destructive-subtle focus:text-destructive-subtle-foreground [&_svg]:text-destructive"
+            className="cursor-pointer gap-2.5 rounded-xl px-2.5 py-2 text-[13px]"
           >
             <LogOut className="h-4 w-4" aria-hidden="true" />
             <span>Sign out</span>

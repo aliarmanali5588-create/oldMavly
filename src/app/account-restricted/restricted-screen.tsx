@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
-import { Loader2, LogOut, Mail, ShieldAlert } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Loader2, LogOut, Mail, RefreshCw, ShieldAlert } from "lucide-react";
 
 type RestrictionStatus = "suspended" | "sign_in_rejected" | "unavailable";
 type ReasonState = "recorded" | "not_recorded" | "unavailable" | "identity_unverified";
@@ -29,9 +30,21 @@ export function RestrictedScreen({
   reasonState,
   status,
 }: RestrictedScreenProps) {
+  const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [retrying, startRetry] = useTransition();
   const isSuspended = status === "suspended" || status === "sign_in_rejected";
+
+  /**
+   * The "unavailable" screen tells the visitor to retry shortly, so it has to
+   * offer the retry. `router.refresh()` re-runs the server component, which is
+   * the only thing that can re-read the status; the transition gives the
+   * button a real pending state instead of a guessed timeout.
+   */
+  const handleRetry = () => {
+    startRetry(() => router.refresh());
+  };
 
   const handleLogout = async () => {
     if (signingOut) return;
@@ -130,7 +143,7 @@ export function RestrictedScreen({
         <div className="flex flex-col gap-2 pt-1">
           <a
             href={supportMailto(email)}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-black text-white text-sm font-semibold shadow-[var(--clay-elev-ink-1)] hover:bg-black/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2"
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-black text-white text-sm font-semibold shadow-[var(--clay-elev-ink-1)] hover:bg-black/90 active:shadow-[var(--clay-press-ink)] transition-[box-shadow,background-color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--clay-base)]"
           >
             <Mail className="w-4 h-4" aria-hidden="true" />
             Contact Customer Support
@@ -144,10 +157,26 @@ export function RestrictedScreen({
               {SUPPORT_EMAIL}
             </a>
           </p>
+          {status === "unavailable" ? (
+            <button
+              type="button"
+              onClick={handleRetry}
+              disabled={retrying}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground text-xs font-semibold shadow-[var(--clay-elev-1)] hover:bg-[var(--clay-sunken-deep)] disabled:opacity-60 disabled:cursor-not-allowed transition-[box-shadow,background-color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--clay-base)]"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${retrying ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+              <span aria-live="polite">
+                {retrying ? "Checking status…" : "Check status again"}
+              </span>
+            </button>
+          ) : null}
           {status === "sign_in_rejected" ? (
             <Link
               href="/login"
-              className="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground text-xs font-semibold shadow-[var(--clay-elev-1)] hover:bg-[var(--clay-sunken-deep)] transition-colors"
+              className="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground text-xs font-semibold shadow-[var(--clay-elev-1)] hover:bg-[var(--clay-sunken-deep)] transition-[box-shadow,background-color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--clay-base)]"
             >
               Return to sign in
             </Link>
@@ -157,7 +186,7 @@ export function RestrictedScreen({
               type="button"
               onClick={() => void handleLogout()}
               disabled={signingOut}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground text-xs font-semibold shadow-[var(--clay-elev-1)] hover:bg-[var(--clay-sunken-deep)] disabled:opacity-60 transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground text-xs font-semibold shadow-[var(--clay-elev-1)] hover:bg-[var(--clay-sunken-deep)] disabled:opacity-60 disabled:cursor-not-allowed transition-[box-shadow,background-color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--clay-base)]"
             >
               {signingOut ? (
                 <>

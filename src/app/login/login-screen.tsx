@@ -77,9 +77,9 @@ export default function LoginScreen({
           {/* Left Side: Back to Mavly */}
           <Link
             href="/"
-            className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-black transition-colors py-2 px-2.5 rounded-xl hover:bg-[var(--clay-sunken)] clay-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2"
+            className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors py-2 px-2.5 rounded-xl hover:bg-[var(--clay-sunken)] clay-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2"
           >
-            <ArrowLeft className="w-4 h-4 text-muted-foreground group-hover:text-black transition-colors" />
+            <ArrowLeft className="w-4 h-4 text-muted-foreground group-hover:text-foreground transition-colors" />
             <span>Back to Mavly</span>
           </Link>
 
@@ -205,13 +205,13 @@ export default function LoginScreen({
 
           {/* Legal Notice */}
           <div className="mt-8 pt-6 border-t border-[var(--clay-line)] text-center">
-            <p className="text-xs text-muted-foreground leading-relaxed">
+            <p className="text-xs text-muted-foreground leading-relaxed text-balance">
               By continuing, you agree to our{" "}
-              <Link href="/terms" className="text-muted-foreground hover:text-black underline underline-offset-2 transition-colors">
+              <Link href="/terms" className="whitespace-nowrap text-muted-foreground hover:text-foreground underline underline-offset-2 transition-colors">
                 Terms of Service
               </Link>{" "}
               and{" "}
-              <Link href="/privacy" className="text-muted-foreground hover:text-black underline underline-offset-2 transition-colors">
+              <Link href="/privacy" className="whitespace-nowrap text-muted-foreground hover:text-foreground underline underline-offset-2 transition-colors">
                 Privacy Policy
               </Link>
               .

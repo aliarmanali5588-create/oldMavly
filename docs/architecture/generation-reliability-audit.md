@@ -97,11 +97,11 @@ The 401 body is identical for all of them, which is why the code now separates
   fingerprint, instead of treating any non-empty value as configured. It still
   makes no provider call.
 - **`src/app/api/internal/generation-worker/provider-check/route.ts` (new).** The
-  same admin check, but executed **on the host being diagnosed**. Called on the
-  Railway worker it uses the worker's environment; called on Vercel production it
-  uses Vercel's. It reports `present`, `state`, the fingerprint, the live
-  `GET /api/v1/key` result and (with `?expectFingerprint=`) whether the two hosts
-  hold the same value. It is in the exact public-path allowlist like the tick and
+  same admin check, but executed with the Railway worker's own environment. It is
+  now Railway-only: every Vercel process is refused. It reports `present`,
+  `state`, the fingerprint, the live `GET /api/v1/key` result and (with
+  `?expectFingerprint=`) whether the deployed value matches an operator-provided
+  fingerprint. It is in the exact public-path allowlist like the tick and
   authenticates itself with `CRON_SECRET` in constant time; it returns no key.
 - **`src/lib/api-access.ts`.** Adds only that exact diagnostic path to the public
   API allowlist; no prefix and no session bypass is introduced.
@@ -109,11 +109,11 @@ The 401 body is identical for all of them, which is why the code now separates
   server gains one explicit, exact-path, secret-authenticated `GET /provider-check`
   route that proxies to the loopback diagnostic with the worker's own environment
   (`createHealthServer` accepts `extraRoutes`, and still answers only `/health`
-  without it). The same pass fixed a **confirmed startup defect**: the supervisor
-  passed its own `runtime` mode into `readWorkerConfiguration`, which accepts only
-  `local | remote` and throws `invalid_worker_mode`. As committed, the Railway
-  worker aborted before the health server listened, so no tick, `/health` or
-  `/provider-check` could ever run. The mode is now mapped (`runtime → local`).
+  without it). A **confirmed startup defect** was fixed by removing the mode
+  mismatch: the old supervisor passed `runtime` into a client that accepted only
+  `local | remote`, so the worker aborted before listening. The client is now
+  loopback-only, `MAVLY_WORKER_MODE` accepts only `runtime`, a legacy remote origin
+  fails startup, and the remote dispatcher entrypoint is gone.
 - **`src/lib/generation/user-errors.ts` (new)** and
   **`src/lib/mavly/run-agent.ts`.** A terminal failure now writes two different
   strings: the technical, bounded summary stays on the run row and in logs, while
@@ -124,12 +124,13 @@ The 401 body is identical for all of them, which is why the code now separates
 
 ### 3.5 Operator action (required, not performed)
 
-Rotate `OPENROUTER_API_KEY` in **both** runtimes, using a key from the same
-OpenRouter account, then verify each host separately with
+Rotate the Railway worker's `OPENROUTER_API_KEY` from the correct OpenRouter
+account, then verify the executing worker with
 `/api/internal/generation-worker/provider-check` (see
-`docs/runbooks/generation-worker.md`). Compare the reported fingerprints and read
-the live `GET /api/v1/key` status. A valid local key does not fix production.
-Secrets are server-only and must not be pasted into this repository.
+`docs/runbooks/generation-worker.md`). Compare the reported fingerprint with the
+operator-provided expected value and read the live `GET /api/v1/key` status;
+Vercel is not an execution host and its answer is not worker evidence. Secrets are
+server-only and must not be pasted into this repository.
 
 ## 4. GitHub isolation
 
@@ -350,9 +351,11 @@ psql "$NON_PRODUCTION_DATABASE_URL" \
   unrelated migrations (section 8.1). The target database's actual applied
   history was **not** read; no migration has been applied by this audit.
 - **Worker startup defect fixed statically.** The supervisor passed `runtime` into
-  a function that only accepts `local | remote`, so the worker would have thrown
-  before listening. The mapping is corrected and pinned by a static test; the
-  worker itself has not been started.
+  a function that only accepted `local | remote`, so the worker would have thrown
+  before listening. The remote mode and its dispatcher were removed; the tick
+  client is loopback-only and the worker identity is explicitly
+  `railway-generation-worker`. Static tests pin those properties; the worker
+  itself has not been started.
 - **No migration applied** to any database. The SQL is statically reviewed against
   migrations 10 and 16; it has not been parsed by Postgres.
 - **No real queue**, no Railway container, no 1,000-job load test, and no

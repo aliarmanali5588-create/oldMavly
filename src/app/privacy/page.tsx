@@ -157,7 +157,7 @@ export default function PrivacyPage() {
               For privacy-related questions, data export requests, or security disclosures:
             </p>
             <div className="p-4 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] inline-block font-mono text-xs shadow-[var(--clay-well-1)]">
-              <a href="mailto:hello@mavly.xyz" className="text-black font-semibold hover:underline">
+              <a href="mailto:hello@mavly.xyz" className="text-foreground font-semibold hover:underline">
                 hello@mavly.xyz
               </a>
             </div>

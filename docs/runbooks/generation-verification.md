@@ -88,8 +88,9 @@ stop and reconcile before applying anything.
 
 ## 3. Host-side provider authentication
 
-The admin health page runs on Vercel. It does not prove the Railway worker’s key.
-After the new build is deployed, call the diagnostic **on each host**.
+The admin health page runs on Vercel. It does not prove the Railway worker’s key,
+and the internal worker diagnostic now refuses every Vercel process. After the
+new build is deployed, call the diagnostic **only on the Railway worker**.
 
 A route under `src/app/api/` is served by the Next.js process, not by the
 worker’s own HTTP server. Two registrations exist and either proves the worker:
@@ -109,41 +110,39 @@ From the worker’s public/health port:
 
 ```bash
 curl -sS -H "Authorization: Bearer $CRON_SECRET" \
-  "https://<railway-worker-host>/provider-check"
+  "https://<railway-worker-host>/provider-check?expectFingerprint=sha256:564d9db6458f"
 ```
 
 or from inside the service:
 
 ```bash
 curl -sS -H "Authorization: Bearer $CRON_SECRET" \
-  "http://127.0.0.1:${PORT:-8080}/provider-check"
+  "http://127.0.0.1:${PORT:-8080}/provider-check?expectFingerprint=sha256:564d9db6458f"
 
 curl -sS -H "Authorization: Bearer $CRON_SECRET" \
-  "http://127.0.0.1:${MAVLY_WORKER_INTERNAL_PORT:-3100}/api/internal/generation-worker/provider-check"
+  "http://127.0.0.1:${MAVLY_WORKER_INTERNAL_PORT:-3100}/api/internal/generation-worker/provider-check?expectFingerprint=sha256:564d9db6458f"
 ```
 
-`/provider-check` returns `503 REMOTE_MODE` when the service runs
-`MAVLY_WORKER_MODE=remote`, and `503 NEXT_NOT_READY` until the loopback app has
-answered.
-
-### Vercel production
-
-```bash
-curl -sS -H "Authorization: Bearer $CRON_SECRET" \
-  "https://<production-host>/api/internal/generation-worker/provider-check"
-```
+`sha256:564d9db6458f` is the operator-provided value associated with the
+investigated `User not found` report; substitute another separately verified
+fingerprint for a different incident. `/provider-check` returns
+`503 NEXT_NOT_READY` until the loopback app has answered. It returns
+`401 UNAUTHORIZED` from every Vercel process, including Vercel Production.
 
 Check:
 
-- `data.credential.present` = `true`
-- `data.credential.state` = `configured`
-- `data.check.status` = `valid`
-- the two `fingerprint` values are identical
-- optionally: append `?expectFingerprint=sha256:…` to the second call and read
-  `data.fingerprintMatches = true`
+- `data.runtime.kind` = `railway`, with a non-null `data.runtime.identity`;
+- `data.credential.present` = `true`;
+- `data.credential.state` = `configured`;
+- `data.credential.fingerprint` = `sha256:564d9db6458f` and
+  `data.fingerprintMatches` = `true`;
+- `data.check.status` = `valid`;
+- `data.modelAccess.status` shows the exact `anthropic/claude-opus-5.5` model
+  available on the Railway account.
 
 A matching fingerprint only proves the **same value** is deployed. It does not
-prove authentication; only `check.status = valid` does.
+prove authentication or paid completions; only `check.status = valid` proves the
+non-billable key check passed.
 
 If `data.check.status` is `unauthorized`, the key is still rejected. Do not run
 the controlled generation.

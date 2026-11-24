@@ -34,7 +34,8 @@ test("Railway provides the bounded dispatcher with a health check", () => {
   assert.match(poller, /CRON_SECRET/);
   assert.match(poller, /redirect: "error"/);
   assert.match(poller, /MAX_IN_FLIGHT_TICKS/);
-  assert.match(poller, /isIP\(hostname\)/);
+  assert.match(poller, /LOOPBACK_HOSTNAMES\.has/);
+  assert.doesNotMatch(poller, /runRemoteDispatcher/);
 });
 
 test("the production tick route is bounded and fails closed", () => {
@@ -42,9 +43,10 @@ test("the production tick route is bounded and fails closed", () => {
   assert.match(route, /export const runtime = "nodejs"/);
   assert.match(route, /timingSafeEqual/);
   assert.match(route, /process\.env\[CRON_SECRET_ENV\]/);
-  assert.match(route, /VERCEL_ENV !== "production"/);
+  assert.match(route, /isAuthorizedExecutionHost\(\)/);
   assert.match(route, /if \(!secret\) return false/);
   assert.match(route, /runGenerationWorkerOnce\(\)/);
+  assert.match(route, /if \(process\.env\.VERCEL_ENV\) return false/);
   // No caller-supplied run, project or owner may reach the queue.
   assert.doesNotMatch(route, /searchParams/);
   assert.doesNotMatch(route, /request\.json\(\)/);

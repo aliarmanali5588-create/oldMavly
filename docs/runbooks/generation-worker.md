@@ -5,18 +5,19 @@ pipeline. What changed is **where the pipeline executes**: the Railway worker
 service now runs it, and Vercel keeps only the platform API and admission.
 
 ```text
-Railway worker service (one replica, one mode)
-  ├─ MAVLY_WORKER_MODE=runtime
+Railway worker service (one replica, Railway-only execution)
+  ├─ MAVLY_WORKER_MODE=runtime (the only accepted value)
   ├─ supervisor starts this app on 127.0.0.1:3100 (not publicly reachable)
   └─ every 60 s (≤ 4 ticks in flight by default)
        GET http://127.0.0.1:3100/api/internal/generation-worker/tick
          Authorization: Bearer <CRON_SECRET>
-           └─ recover → claim one run → verify owner → existing pipeline
+           └─ recover → claim one run (worker_id `railway-generation-worker`)
+                → verify owner → existing pipeline
                 → checkpoint / complete / retry / dead-letter / settle
 ```
 
-Legacy rollback configuration (`MAVLY_WORKER_MODE=remote`) dispatches the same
-authenticated path to the Vercel Production deployment over HTTPS instead.
+There is no remote dispatcher and no AWS, Render or Vercel fallback. A legacy
+remote origin or any mode other than `runtime` fails startup.
 
 `project_runs` is the queue; Mavly does not use Supabase `pgmq` or `pg_cron`.
 Migration 16's `FOR UPDATE SKIP LOCKED` claim, random lease fencing, bounded
@@ -31,7 +32,7 @@ Apply migrations 16, 32, 49 and 68 (through the normal Supabase process) before
 controlled staging verification; the worker refuses to claim jobs if model
 evidence cannot be written.
 
-## Required configuration (runtime mode)
+## Required configuration (Railway-only)
 
 | Variable | Purpose |
 |---|---|
@@ -46,20 +47,23 @@ evidence cannot be written.
 | `MAVLY_WORKER_POLL_INTERVAL_MS` | 5 000–300 000, default 60 000 |
 | `MAVLY_WORKER_MAX_IN_FLIGHT` | 1–8, default 4 |
 
-The Railway key is not required to match Vercel's key. Each runtime diagnostic
-uses the local runtime's credential, reports only a short fingerprint, checks
-key authentication, and checks whether OpenRouter's authenticated user-model
-listing includes exactly `anthropic/claude-opus-5.5`. This is a non-generation
-check; it does not prove a paid completion. The Railway worker performs it before
-every claim, and the text adapter repeats the check before each paid request.
+Claims and worker diagnostics use the fixed identity `railway-generation-worker`;
+it is not supplied by an environment variable or request. The Railway credential
+is authoritative for production generation. The diagnostic uses that credential,
+reports only a short fingerprint, checks key authentication, and checks whether
+OpenRouter's authenticated user-model listing includes exactly
+`anthropic/claude-opus-5.5`. This is a non-generation check; it does not prove a
+paid completion. The Railway worker performs it before every claim, and the text
+adapter repeats the check before each paid request. Vercel holds no generation
+worker credential and cannot execute or diagnose this route.
 
 Also copy the values for every generation-side feature the cohort uses. The
 service must **not** receive `RAILWAY_API_TOKEN`, `RAILWAY_WORKSPACE_ID`,
 `CLOUDFLARE_API_TOKEN`, `NEON_API_KEY`, or any customer credential.
 
-The poller validates its target: `remote` requires a public HTTPS origin and
-rejects local/IP targets; `local` accepts only an exact loopback literal. It never
-follows redirects and never logs the secret.
+The tick client accepts only an exact loopback literal. A legacy remote origin or
+any non-`local` client mode fails at startup; it never follows redirects and never
+logs the secret.
 
 The scheduler is work-conserving: after a tick that actually processed a job, it
 refills the freed slot immediately instead of waiting for the next poll. An empty
@@ -77,8 +81,9 @@ authority; the poller only decides when to look for the next ready job.
 3. Confirm `/health` is 200 and logs show `generation_worker.next_ready`,
    `generation_worker.started` with `mode: runtime`, and
    `generation_worker.tick_finished`.
-4. Confirm no other dispatcher is running. The Vercel tick route stays deployed
-   but receives no traffic in this mode.
+4. Confirm no other generation worker is running. The Vercel tick route may stay
+   deployed for other platform reasons, but it refuses every Vercel process and
+   is not a fallback execution target.
 
 `/health` is a liveness check: it proves the supervisor is alive and the loopback
 app answered recently. It is **not** proof that Supabase, OpenRouter or the queue
@@ -87,31 +92,29 @@ on the Railway loopback route for runtime identity, credential fingerprint,
 authentication, and exact-model listing outcome; use the authenticated admin
 queue view and logs for queue state.
 
-## Cutover and rollback
+## Deployment and rollback
 
-Cutover (details in `docs/migration/GENERATION_WORKER_MIGRATION.md`):
+Deploy Railway-only (details in `docs/migration/GENERATION_WORKER_MIGRATION.md`):
 
-1. Deploy with `MAVLY_WORKER_MODE=remote` + `MAVLY_GENERATION_WORKER_ORIGIN` to
-   prove the image and network path without changing execution.
-2. Stop/scaledown any other dispatcher.
-3. Switch to `MAVLY_WORKER_MODE=runtime` and
-   `MAVLY_GENERATION_WORKER_EXECUTION=runtime`; remove the remote origin.
-   Redeploy.
-4. Queue one internal test generation and confirm the run, provider usage,
+1. Stop/scale down any other dispatcher before starting the Railway worker.
+2. Deploy with `MAVLY_WORKER_MODE=runtime` and
+   `MAVLY_GENERATION_WORKER_EXECUTION=runtime`; do not configure a legacy remote
+   origin.
+3. Queue one internal test generation and confirm the run, provider usage,
    snapshot and credit behaviour are unchanged.
 
-Rollback: set `MAVLY_WORKER_MODE=remote`, restore
-`MAVLY_GENERATION_WORKER_ORIGIN`, remove the execution marker, redeploy (or scale
-the worker down and start the previous dispatcher). Expired leases are recovered;
-checkpoints are preserved. No queue row is edited.
+Rollback is operational only: restart or stop/scale the single Railway service.
+Expired leases are recovered and verified checkpoints are preserved on resume.
+No generation job is redirected to Vercel, AWS or Render, and no queue row is
+edited.
 
 ## Local development and previews
 
 Local development and Vercel Preview deployments execute generation inline
 through the existing `after()` path. They need no worker variables. The tick
-route returns unauthorized outside Vercel Production unless
-`MAVLY_GENERATION_WORKER_EXECUTION=runtime` and `NODE_ENV=production` are both
-set, which only the Railway worker service does.
+route refuses every Vercel process, including Vercel Production; a self-hosted
+process is admitted only when `MAVLY_GENERATION_WORKER_EXECUTION=runtime` and
+`NODE_ENV=production` are both set.
 
 ## Bounds, retries and recovery
 
@@ -144,10 +147,11 @@ set, which only the Railway worker service does.
 ## Host-side provider key verification
 
 The admin health page checks whichever server answered the admin request (usually
-Vercel). It cannot prove the Railway worker's copy is valid. Diagnose each host
-separately; the diagnostic reports the credential state, a non-reversible SHA-256
-fingerprint and the result of a bounded, non-billable `GET /api/v1/key`, and it
-never returns the key.
+Vercel). It cannot prove the Railway worker's copy is valid, and the internal
+worker diagnostic now refuses every Vercel process. Diagnose only the Railway
+worker. The diagnostic reports the credential state, a non-reversible SHA-256
+fingerprint and the result of a bounded, non-billable `GET /api/v1/key`; it never
+returns the key.
 
 **Railway worker — registered endpoint on the worker's own HTTP server.** The
 supervisor registers the exact `GET /provider-check` path next to `/health` and
@@ -166,25 +170,25 @@ the health endpoint proxies):
 
 ```bash
 curl -sS -H "Authorization: Bearer $CRON_SECRET" \
-  "http://127.0.0.1:${MAVLY_WORKER_INTERNAL_PORT:-3100}/api/internal/generation-worker/provider-check"
+  "http://127.0.0.1:${MAVLY_WORKER_INTERNAL_PORT:-3100}/api/internal/generation-worker/provider-check?expectFingerprint=sha256:564d9db6458f"
 ```
 
-**Vercel production:**
+`sha256:564d9db6458f` is the operator-provided value associated with the
+investigated `User not found` report. Replace it only with a separately verified
+expected fingerprint for a different incident. Read:
 
-```bash
-curl -sS -H "Authorization: Bearer $CRON_SECRET" \
-  "https://<mavly-production-host>/api/internal/generation-worker/provider-check"
-```
+- `data.runtime.kind` = `railway` and a non-null `data.runtime.identity` bound to
+  the Railway project/environment/service/deployment;
+- `data.credential.state` = `configured`;
+- `data.credential.fingerprint` equals the expected fingerprint and
+  `data.fingerprintMatches` = `true` when it is supplied;
+- `data.check.status` = `valid` and `data.modelAccess.status` showing exact
+  `anthropic/claude-opus-5.5` availability.
 
-Compare `data.credential.fingerprint` on the Railway and Vercel answers. They
-must match. You can also pass the first value as
-`?expectFingerprint=sha256:…` and read `data.fingerprintMatches`. A matching
-fingerprint proves *the same value is deployed*, not that the key is valid — read
-`data.check.status` for that. A non-production Vercel deployment is refused, so
-preview keys cannot be compared this way.
-
-In `remote` worker mode there is no loopback app, so `/provider-check` returns
-`503 REMOTE_MODE`; diagnose the remote runtime directly.
+A matching fingerprint proves only that the same value is deployed, not that the
+key is valid or that a paid completion will succeed. Before the loopback app has
+answered, the proxy returns `503 NEXT_NOT_READY`; never treat a Vercel response as
+worker evidence.
 
 ## Troubleshooting
 
@@ -207,6 +211,7 @@ No retry, pause or rollback deletes an accepted run, checkpoint or message.
 
 ## Verification status
 
-No Railway deployment, container start, `next build`, loopback probe, live tick
-or end-to-end generation was executed while producing this change. Typecheck,
-lint, tests and build are human-run per `AGENTS.md`.
+No Railway deployment, container start, `next build`, loopback probe, live tick,
+OpenRouter fingerprint comparison or end-to-end generation was executed while
+producing this change. Typecheck, lint, tests and build are human-run per
+`AGENTS.md`.

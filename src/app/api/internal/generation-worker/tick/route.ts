@@ -1,24 +1,20 @@
 /**
  * ═══ THE PLATFORM GENERATION WORKER TICK ═════════════════════════════════════
  *
- * One bounded invocation of the durable generation queue, reachable in exactly
- * two ways and never both at once:
- *
- *   · **Railway runtime (target):** the worker service runs this same Next.js
- *     app bound to `127.0.0.1` and calls the route over loopback. Generation
- *     executes on Railway; the app is not publicly reachable there.
- *   · **Legacy remote dispatcher:** a Railway poller calls the production
- *     Vercel deployment over HTTPS. Preserved so the cutover is reversible.
- *
- * `Authorization: Bearer ${CRON_SECRET}` either way.
+ * One bounded invocation of the durable generation queue. Only the Railway
+ * generation-worker service may execute it: that service runs this same Next.js
+ * app bound to `127.0.0.1` and calls the route over loopback with
+ * `Authorization: Bearer ${CRON_SECRET}`. Vercel admits runs to `project_runs`
+ * but must never execute a tick; there is no remote dispatcher or AWS fallback.
  *
  * ⚠️ THIS ROUTE IS A TRUSTED WORKER ENTRYPOINT. It is the only place besides
  * the service-role client factory that may start a service-role tick. It never
  * trusts a caller-supplied run, project or owner: the tick claims the queue and
  * re-verifies ownership itself. Authentication is a server-only bearer secret
- * compared in constant time. A non-production process is always refused, and a
- * self-hosted process is admitted only when it explicitly declares itself the
- * worker runtime through `MAVLY_GENERATION_WORKER_EXECUTION=runtime`.
+ * compared in constant time. A Vercel process — including Vercel Production — is
+ * refused, and a self-hosted process is admitted only when it explicitly
+ * declares itself the worker runtime through
+ * `MAVLY_GENERATION_WORKER_EXECUTION=runtime`.
  *
  * ⚠️ BOUNDED, NOT LONG-LIVED. The generation pipeline's own budget is 240 s and
  * this route allows 300 s, leaving room for claim, recovery and persistence. If
@@ -47,16 +43,14 @@ const NO_STORE = { "cache-control": "private, no-store, max-age=0" } as const;
 /**
  * The execution-host gate.
  *
- * ⚠️ `VERCEL_ENV !== "production"` MUST STAY THE FIRST TEST. A Vercel preview or
- * development deployment is refused no matter what else its environment says,
- * and a self-hosted runtime is admitted only by the explicit marker plus a
- * production `NODE_ENV`. There is no implicit "not on Vercel, so allow" branch.
+ * ⚠️ ANY Vercel process is refused, including Vercel Production. Railway is the
+ * only generation execution environment; a self-hosted runtime is admitted only
+ * by the explicit marker plus a production `NODE_ENV`. There is no implicit
+ * "not on Vercel, so allow" branch and no legacy remote target.
  */
 function isAuthorizedExecutionHost(): boolean {
-  if (process.env.VERCEL_ENV !== "production") {
-    return isSelfHostedWorkerExecution(process.env);
-  }
-  return true;
+  if (process.env.VERCEL_ENV) return false;
+  return isSelfHostedWorkerExecution(process.env);
 }
 
 function authorized(request: NextRequest): boolean {

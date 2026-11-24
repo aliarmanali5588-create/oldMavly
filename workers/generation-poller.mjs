@@ -1,28 +1,23 @@
 import { createServer } from "node:http";
-import { isIP } from "node:net";
-import { pathToFileURL } from "node:url";
 
 /**
- * ═══ GENERATION WORKER TICK CLIENT ═══════════════════════════════════════════
+ * ═══ RAILWAY GENERATION WORKER TICK CLIENT ═══════════════════════════════════
  *
  * This module authenticates and invokes one bounded generation-worker tick and
  * validates the answer. It owns no generation logic: the pipeline, the durable
  * claim, the lease fence, checkpoints, retries and credit settlement all stay in
- * `src/lib/generation/worker.ts`, executed by whichever host serves the route.
+ * `src/lib/generation/worker.ts`.
  *
- * TWO TARGETS, ONE QUEUE, EXACTLY ONE ACTIVE CONSUMER:
+ * ONE TARGET, ONE QUEUE, ONE EXECUTION ENVIRONMENT:
  *
- *   · `local`  — `http://127.0.0.1:<port>` (default). Used by
- *                `workers/supervisor.mjs`, which runs this same app on loopback
- *                on the Railway worker service. Generation executes on Railway.
- *   · `remote` — an explicit public HTTPS origin. The legacy dispatcher path
- *                (Railway -> Vercel production tick), preserved unchanged so the
- *                cutover can be rolled back by changing one variable.
+ *   · `http://127.0.0.1:<port>` — used only by `workers/supervisor.mjs`, which
+ *     runs this same app on loopback on the Railway worker service. Generation
+ *     executes on Railway; Vercel only admits runs to the durable queue.
  *
- * ⚠️ A LOOPBACK TARGET IS ACCEPTED ONLY IN `local` MODE, and only for an exact
- * loopback literal. It never becomes a general "fetch any URL" primitive: the
- * path is fixed, redirects are refused, and the bearer secret is sent nowhere
- * else.
+ * ⚠️ ONLY AN EXACT LOOPBACK LITERAL IS ACCEPTED. This is not a general
+ * "fetch any URL" primitive: the path is fixed, redirects are refused, and the
+ * bearer secret is sent nowhere else. A legacy remote origin is refused at
+ * startup; no code path dispatches a tick to Vercel or any other host.
  */
 
 export const TICK_PATH = "/api/internal/generation-worker/tick";
@@ -65,7 +60,7 @@ function parseBoundedInt(raw, fallback, min, max) {
   return parsed;
 }
 
-function assertUrlShape(origin, { allowLoopback }) {
+function assertLoopbackOrigin(origin) {
   const hostname = origin.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
 
   if (
@@ -77,27 +72,12 @@ function assertUrlShape(origin, { allowLoopback }) {
   ) {
     throw new Error("invalid_worker_origin");
   }
-  if (!hostname || hostname.endsWith(".")) throw new Error("invalid_worker_origin");
-
-  if (allowLoopback) {
-    // Only an exact loopback literal is acceptable; a hostname that merely
-    // resolves to loopback would be a DNS-dependent target.
-    if (!LOOPBACK_HOSTNAMES.has(hostname.toLowerCase())) {
-      throw new Error("invalid_worker_origin");
-    }
-    if (origin.protocol !== "http:" && origin.protocol !== "https:") {
-      throw new Error("invalid_worker_origin");
-    }
-    return origin.origin;
+  // Only an exact loopback literal is acceptable; a hostname that merely
+  // resolves to loopback would be a DNS-dependent target.
+  if (!LOOPBACK_HOSTNAMES.has(hostname.toLowerCase())) {
+    throw new Error("invalid_worker_origin");
   }
-
-  if (
-    origin.protocol !== "https:" ||
-    isIP(hostname) ||
-    hostname === "localhost" ||
-    hostname.endsWith(".localhost") ||
-    hostname.endsWith(".local")
-  ) {
+  if (origin.protocol !== "http:" && origin.protocol !== "https:") {
     throw new Error("invalid_worker_origin");
   }
   return origin.origin;
@@ -105,29 +85,25 @@ function assertUrlShape(origin, { allowLoopback }) {
 
 /**
  * Read and validate the tick client configuration. Pure; reads only `env`.
+ * The only accepted target is the Railway supervisor's loopback Next app.
  *
  * @param {Record<string, string | undefined>} env
- * @param {{ mode?: "local" | "remote" }} [options]
  */
-export function readWorkerConfiguration(env = process.env, options = {}) {
+export function readWorkerConfiguration(env = process.env) {
   const secret = env.CRON_SECRET?.trim() ?? "";
   if (secret.length < 32) throw new Error("missing_or_weak_cron_secret");
 
-  const explicitMode = (options.mode ?? env.MAVLY_GENERATION_WORKER_MODE ?? "")
-    .trim()
-    .toLowerCase();
-  const mode =
-    explicitMode || (env.MAVLY_GENERATION_WORKER_ORIGIN?.trim() ? "remote" : "local");
-  if (mode !== "local" && mode !== "remote") throw new Error("invalid_worker_mode");
+  if (env.MAVLY_GENERATION_WORKER_ORIGIN?.trim()) {
+    throw new Error("legacy_remote_dispatch_disabled");
+  }
+  const explicitMode = (env.MAVLY_GENERATION_WORKER_MODE ?? "").trim().toLowerCase();
+  if (explicitMode && explicitMode !== "local") throw new Error("invalid_worker_mode");
 
-  const internalOrigin =
+  const rawOrigin =
     env.MAVLY_WORKER_INTERNAL_ORIGIN?.trim() ||
     (env.MAVLY_WORKER_INTERNAL_PORT?.trim()
       ? `http://127.0.0.1:${env.MAVLY_WORKER_INTERNAL_PORT.trim()}`
       : DEFAULT_INTERNAL_ORIGIN);
-  const rawOrigin =
-    mode === "remote" ? env.MAVLY_GENERATION_WORKER_ORIGIN?.trim() ?? "" : internalOrigin;
-  if (!rawOrigin) throw new Error("missing_worker_origin");
 
   let parsed;
   try {
@@ -136,10 +112,9 @@ export function readWorkerConfiguration(env = process.env, options = {}) {
     throw new Error("invalid_worker_origin");
   }
 
-  const origin = assertUrlShape(parsed, { allowLoopback: mode === "local" });
+  const origin = assertLoopbackOrigin(parsed);
 
   return {
-    mode,
     origin,
     tickUrl: new URL(TICK_PATH, origin).href,
     secret,
@@ -475,74 +450,7 @@ export async function startScheduler(configuration, state, shutdownController) {
   }
 }
 
-/**
- * Standalone legacy dispatcher entrypoint.
- *
- * Kept so `node workers/generation-poller.mjs` still runs the pre-Phase-15
- * Railway -> Vercel dispatcher unchanged. The target architecture uses
- * `workers/supervisor.mjs` instead.
+/** This module is only a library for `workers/supervisor.mjs`; it has no
+ * standalone dispatcher entrypoint. The removed remote dispatcher was the
+ * legacy Railway -> Vercel execution path and is not available in production.
  */
-export async function runRemoteDispatcher() {
-  const configuration = readWorkerConfiguration(process.env, { mode: "remote" });
-  const port = Number(process.env.PORT ?? "8080");
-  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-    throw new Error("invalid_health_port");
-  }
-
-  const state = createWorkerState();
-  const shutdownController = new AbortController();
-  const server = createHealthServer(state);
-  let closeServerPromise;
-  const closeServer = () => {
-    if (!server.listening) return Promise.resolve();
-    if (!closeServerPromise) {
-      closeServerPromise = new Promise((resolve) => {
-        server.close(resolve);
-      });
-    }
-    return closeServerPromise;
-  };
-  const onSignal = (signal) => {
-    if (shutdownController.signal.aborted) return;
-    state.stopping = true;
-    log("generation_worker.shutdown_requested", { signal });
-    shutdownController.abort();
-    void closeServer();
-  };
-  const onSigterm = () => onSignal("SIGTERM");
-  const onSigint = () => onSignal("SIGINT");
-
-  process.once("SIGTERM", onSigterm);
-  process.once("SIGINT", onSigint);
-  try {
-    await new Promise((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(port, "0.0.0.0", resolve);
-    });
-    log("generation_worker.started", {
-      mode: "remote",
-      pollIntervalMs: configuration.pollIntervalMs,
-      maxInFlightTicks: configuration.maxInFlight,
-    });
-    await startScheduler(configuration, state, shutdownController);
-  } finally {
-    state.stopping = true;
-    if (!shutdownController.signal.aborted) shutdownController.abort();
-    await closeServer();
-    process.removeListener("SIGTERM", onSigterm);
-    process.removeListener("SIGINT", onSigint);
-  }
-  log("generation_worker.stopped");
-}
-
-const executedDirectly =
-  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
-
-if (executedDirectly) {
-  runRemoteDispatcher().catch((error) => {
-    log("generation_worker.startup_failed", {
-      reason: error instanceof Error ? error.message : "unknown_error",
-    });
-    process.exitCode = 1;
-  });
-}

@@ -34,6 +34,14 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  /* `primary-subtle` / `primary-subtle-foreground`: referenced in ten places
+     (OperationBanner, DeployControl, PublishedModal, DomainConnectGuide,
+     ServerWakeNotice, VisualEditorPanel, VisualChangesBar, StatusPill) but
+     never declared — so every `bg-primary-subtle` was a silent no-op and those
+     surfaces rendered with no background at all. Declared here for the same
+     reason as the success/info/destructive-subtle block below. */
+  --color-primary-subtle: var(--primary-subtle);
+  --color-primary-subtle-foreground: var(--primary-subtle-foreground);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -58,6 +66,11 @@
   --color-info-subtle-foreground: var(--info-subtle-foreground);
   --color-destructive-subtle: var(--destructive-subtle);
   --color-destructive-subtle-foreground: var(--destructive-subtle-foreground);
+  /* `destructive-foreground`: declared for the same reason. One solid
+     destructive badge (DomainProgress) asked for it and got the inherited
+     ink instead. Every other solid destructive surface in the product pairs
+     `bg-destructive` with `text-white`, so white is the consistent value. */
+  --color-destructive-foreground: var(--destructive-foreground);
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
   --text-2xs--letter-spacing: 0.01em;
@@ -84,6 +97,13 @@
   --popover-foreground: #000000;
   --primary: #000000;           /* Pure Black — primary action        */
   --primary-foreground: #ffffff;
+  /* A faint wash of the primary ink, for surfaces that sit ON the canvas
+     rather than replacing it (the operation band, the deploy/wake notices,
+     the visual-editor drag state). Deliberately an alpha of `--foreground`
+     rather than a new hex, so it inverts with the theme by construction and
+     stays inside the black-and-white system. */
+  --primary-subtle: rgba(0, 0, 0, 0.045);
+  --primary-subtle-foreground: #000000;
   --secondary: #ffffff;         /* Pure White — secondary surface     */
   --secondary-foreground: #000000;
   --muted: #f7f2f0;             /* recessed neutral                   */
@@ -91,6 +111,7 @@
   --accent: #f7f2f0;
   --accent-foreground: #000000;
   --destructive: #ed3500;       /* Vivid Orange-Red                   */
+  --destructive-foreground: #ffffff;
   --border: rgba(0, 0, 0, 0.06);
   --input: rgba(0, 0, 0, 0.08);
   --ring: #000000;              /* Pure Black focus                   */
@@ -134,7 +155,16 @@
   --popover: #141414;
   --popover-foreground: #ffffff;
   --primary: #ffffff;
-  --primary-foreground: #ffffff;
+  /* ⚠️ MUST BE BLACK, NOT WHITE. `--primary` is white in this theme, so
+     `--primary-foreground: #ffffff` made every `bg-primary
+     text-primary-foreground` control — the send button, the deploy CTA, the
+     composer's primary action — white text on a white fill, i.e. invisible.
+     The light theme pairs black-on-white; this is that pair inverted. */
+  --primary-foreground: #000000;
+  /* Same wash, inverted. `--primary` is white in the dark theme, so a
+     white-alpha tint is the theme-consistent equivalent. */
+  --primary-subtle: rgba(255, 255, 255, 0.07);
+  --primary-subtle-foreground: #ffffff;
   --secondary: #1c1c1c;
   --secondary-foreground: #ffffff;
   --muted: #1c1c1c;
@@ -142,6 +172,7 @@
   --accent: #1c1c1c;
   --accent-foreground: #ffffff;
   --destructive: #ed3500;
+  --destructive-foreground: #ffffff;
   --border: rgba(255, 255, 255, 0.08);
   --input: rgba(255, 255, 255, 0.12);
   --ring: #ffffff;
@@ -153,7 +184,8 @@
   --sidebar: #0a0a0a;
   --sidebar-foreground: #ffffff;
   --sidebar-primary: #ffffff;
-  --sidebar-primary-foreground: #ffffff;
+  /* Same inversion as `--primary-foreground` above. */
+  --sidebar-primary-foreground: #000000;
   --sidebar-accent: #1c1c1c;
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: rgba(255, 255, 255, 0.08);

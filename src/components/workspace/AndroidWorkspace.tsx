@@ -840,7 +840,7 @@ export function AndroidWorkspace({ project }: { project: VcaasProject }) {
                         value={codeSearch}
                         onChange={(event) => setCodeSearch(event.target.value)}
                         placeholder="Search files"
-                        className="h-8 w-full rounded-lg border border-[var(--clay-line)] bg-[var(--clay-sunken)] pl-8 pr-2 text-xs shadow-[var(--clay-well-1)] outline-none focus:border-ring"
+                        className="h-8 w-full rounded-lg border border-[var(--clay-line)] bg-[var(--clay-sunken)] pl-8 pr-2 text-xs shadow-[var(--clay-well-1)] outline-none focus-visible:border-ring"
                         aria-label="Search source files"
                       />
                     </label>
@@ -965,7 +965,7 @@ export function AndroidWorkspace({ project }: { project: VcaasProject }) {
               </ul>
             ) : null}
             {buildCapability?.build.warnings.length ? (
-              <p className="text-xs text-warning dark:text-warning">
+              <p className="text-xs text-warning">
                 {buildCapability.build.warnings.join(" ")}
               </p>
             ) : null}

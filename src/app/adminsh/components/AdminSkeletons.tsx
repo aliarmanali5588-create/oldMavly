@@ -251,10 +251,12 @@ export function UsersSkeleton() {
  * PROJECTS — projects/page.tsx
  *
  * ⚠️ DIFFERENT FROM USERS ON PURPOSE. This page uses gap-3.5 and p-4 rounded-xl
- * for its KPI cards, a status TAB GROUP instead of a heading, a plain
- * overflow-x-auto table (no rounded-xl wrapper), py-3.5 rows, and a
+ * for its KPI cards, a status TAB GROUP instead of a heading, py-2.5 rows and a
  * "Showing x to y of n projects" footer. A skeleton that reused the Users
  * geometry would shift on load — which is the defect being fixed.
+ *
+ * The table chrome is now the same rounded-xl wrapper the Users table uses, so
+ * the two skeletons no longer disagree about the table's own frame.
  * ═══════════════════════════════════════════════════════════════════════════ */
 export function ProjectsSkeleton() {
   return (
@@ -291,11 +293,11 @@ export function ProjectsSkeleton() {
           </div>
         </div>
 
-        {/* 3. Table — 8 columns, plain overflow-x-auto, py-3.5 rows */}
-        <div className="overflow-x-auto">
+        {/* 3. Table — 8 columns, rounded wrapper, py-2.5 rows */}
+        <div className="overflow-x-auto rounded-xl border border-[var(--clay-line)] bg-card shadow-[var(--clay-elev-1)]">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-[var(--clay-line)]">
+              <tr className="bg-[var(--clay-sunken)] border-b border-[var(--clay-line)]">
                 {[
                   "Project",
                   "Owner",
@@ -315,24 +317,24 @@ export function ProjectsSkeleton() {
             <tbody className="divide-y divide-[var(--clay-line)]">
               {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((row) => (
                 <tr key={row}>
-                  <td className="py-3.5">
+                  <td className="py-2.5 pl-4">
                     <div className="space-y-1.5">
                       <Bar className="h-3 w-32" />
                       <Bar className="h-2.5 w-40" />
                     </div>
                   </td>
-                  <td className="py-3.5">
+                  <td className="py-2.5">
                     <div className="space-y-1.5">
                       <Bar className="h-3 w-24" />
                       <Bar className="h-2.5 w-32" />
                     </div>
                   </td>
-                  <td className="py-3.5"><Bar className="h-4 w-24 rounded" /></td>
-                  <td className="py-3.5"><Bar className="h-4 w-20 rounded mx-auto" /></td>
-                  <td className="py-3.5"><Bar className="h-3 w-28" /></td>
-                  <td className="py-3.5"><Bar className="h-3 w-16 ml-auto" /></td>
-                  <td className="py-3.5"><Bar className="h-3 w-24 ml-auto" /></td>
-                  <td className="py-3.5">
+                  <td className="py-2.5"><Bar className="h-4 w-24 rounded" /></td>
+                  <td className="py-2.5"><Bar className="h-4 w-20 rounded mx-auto" /></td>
+                  <td className="py-2.5"><Bar className="h-3 w-28" /></td>
+                  <td className="py-2.5"><Bar className="h-3 w-16 ml-auto" /></td>
+                  <td className="py-2.5"><Bar className="h-3 w-24 ml-auto" /></td>
+                  <td className="py-2.5 pr-4">
                     <div className="flex items-center justify-end gap-1">
                       <Bar className="h-6 w-14 rounded-md" />
                       <Bar className="h-4 w-4 rounded" />

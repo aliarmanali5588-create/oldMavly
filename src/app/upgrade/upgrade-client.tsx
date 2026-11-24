@@ -6,6 +6,7 @@ import Image from "next/image";
 import { ArrowLeft, Sparkles, CreditCard, ExternalLink, ShieldAlert } from "lucide-react";
 import {
   PricingSection,
+  formatINR,
   type PricingPlan,
 } from "@/components/home/PricingSection";
 import { AuthNav } from "@/components/auth/AuthNav";
@@ -43,7 +44,7 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
               href={userEmail ? "/dashboard" : "/"}
               className="flex items-center gap-2.5 group select-none"
             >
-              <div className="w-8 h-8 rounded-xl overflow-hidden bg-card shadow-[var(--clay-elev-1)] p-0.5 border border-[var(--clay-line)] flex items-center justify-center transition-transform duration-200 clay-press">
+              <div className="w-8 h-8 rounded-xl overflow-hidden bg-card shadow-[var(--clay-elev-1)] p-0.5 border border-[var(--clay-line)] flex items-center justify-center clay-press">
                 <Image
                   src="/applogo/applogo.png"
                   alt="Mavly Logo"
@@ -62,9 +63,9 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
             <nav className="hidden sm:flex items-center gap-4 text-xs font-medium text-muted-foreground">
               <Link
                 href={userEmail ? "/dashboard" : "/"}
-                className="hover:text-black transition-colors flex items-center gap-1.5"
+                className="hover:text-foreground transition-colors flex items-center gap-1.5"
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{userEmail ? "Dashboard" : "Home"}</span>
               </Link>
               <span className="text-muted-foreground">/</span>
@@ -98,7 +99,7 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
           <div className="p-6 sm:p-8 rounded-3xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
             <div className="max-w-xl">
               <div className="flex items-center gap-2 mb-2">
-                <Sparkles className="w-4 h-4 text-black" />
+                <Sparkles className="w-4 h-4 text-foreground" aria-hidden="true" />
                 <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   On-Demand AI Credits
                 </span>
@@ -115,7 +116,7 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
               className="mavly-btn-primary px-5 py-3 text-xs font-semibold shrink-0"
             >
               <span>Explore credit packs</span>
-              <CreditCard className="w-3.5 h-3.5 shrink-0" />
+              <CreditCard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </Link>
           </div>
         </section>
@@ -131,7 +132,7 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
         <DialogContent className="max-w-md bg-card p-6 sm:p-8 rounded-3xl border border-[var(--clay-line)] shadow-[var(--clay-float)]">
           <DialogHeader>
             <div className="w-10 h-10 rounded-2xl bg-warning-subtle border border-warning/25 flex items-center justify-center text-warning-subtle-foreground mb-2">
-              <ShieldAlert className="w-5 h-5" />
+              <ShieldAlert className="w-5 h-5" aria-hidden="true" />
             </div>
             <DialogTitle className="text-xl font-bold tracking-tight text-foreground">
               Checkout Not Yet Configured
@@ -143,14 +144,14 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="my-4 p-3.5 rounded-xl bg-[var(--clay-base)] border border-[var(--clay-line)] text-xs text-foreground space-y-1.5">
+          <div className="clay-inset-panel my-4 p-3.5 text-xs text-foreground space-y-1.5">
             <div className="flex justify-between font-medium">
               <span>Selected Tier:</span>
               <span className="font-bold text-foreground">{selectedPlanForNotice?.name}</span>
             </div>
             <div className="flex justify-between font-medium">
               <span>Base Monthly Price:</span>
-              <span>₹{selectedPlanForNotice?.monthlyPrice} / month</span>
+              <span>{formatINR(selectedPlanForNotice?.monthlyPrice ?? 0)} / month</span>
             </div>
             <p className="text-[11px] text-muted-foreground pt-1 border-t border-[var(--clay-line)]">
               To request early access or volume agency billing, please contact our team directly.
@@ -171,7 +172,7 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
                 href={`mailto:billing@mavly.xyz?subject=Mavly%20Plan%20Upgrade%20Inquiry%20-%20${encodeURIComponent(selectedPlanForNotice?.name || "")}`}
               >
                 <span>Contact Sales</span>
-                <ExternalLink className="w-3 h-3 ml-1" />
+                <ExternalLink className="w-3 h-3 ml-1" aria-hidden="true" />
               </a>
             </Button>
           </div>
@@ -183,13 +184,13 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4">
           <p>© {new Date().getFullYear()} Mavly. All rights reserved.</p>
           <div className="flex items-center gap-5">
-            <Link href="/support" className="text-muted-foreground hover:text-black transition-colors">
+            <Link href="/support" className="text-muted-foreground hover:text-foreground transition-colors">
               Help &amp; Support
             </Link>
-            <Link href="/terms" className="text-muted-foreground hover:text-black transition-colors">
+            <Link href="/terms" className="text-muted-foreground hover:text-foreground transition-colors">
               Terms
             </Link>
-            <Link href="/privacy" className="text-muted-foreground hover:text-black transition-colors">
+            <Link href="/privacy" className="text-muted-foreground hover:text-foreground transition-colors">
               Privacy
             </Link>
           </div>

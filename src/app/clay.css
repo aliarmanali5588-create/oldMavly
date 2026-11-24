@@ -610,6 +610,61 @@
   [data-slot="button"]:active:not(:disabled) {
     box-shadow: var(--clay-well-2); }
 
+  /* ── FOCUS SAFETY NET ──────────────────────────────────────────────
+     `@layer base` removes the browser's focus ring globally so the clay
+     primitives can draw their own. That only holds for elements that
+     actually carry a `data-slot` (the shadcn primitives) or one of the
+     `.mavly-btn-*` classes. Every hand-written <button>, <a>, <input>,
+     <select> and <textarea> in the product carries neither, so it got
+     `outline: none` and nothing in its place — keyboard focus was
+     invisible on the majority of the interface.
+
+     This restores a ring for exactly those elements, and only those.
+     It sits in `@layer components`, so anything that already draws its
+     own focus treatment — a Tailwind `focus-visible:*` utility, or a
+     `data-slot` rule above — still wins. Nothing is double-ringed.
+
+     `outline` is used rather than `box-shadow` deliberately: it does not
+     join the shadow stack, so it cannot clobber a resting elevation the
+     element already carries.
+
+     ⚠️ `:not([class*="focus-visible:"])` is what keeps this from double-
+     ringing. About a dozen hand-written controls already draw their own
+     clay focus ring with a `focus-visible:shadow-[…]` utility; an outline
+     on top of that reads as a heavy double border. Any element that
+     declares its own focus treatment is therefore left alone, and this
+     rule only catches the ones that would otherwise have no focus
+     indicator at all.
+
+     ⚠️ NO `.dark` OVERRIDE IS NEEDED. `--clay-ink` is already redefined to
+     white in the dark block above, so this one declaration inverts with
+     the theme on its own. */
+  :where(
+    button,
+    a[href],
+    input,
+    select,
+    textarea,
+    summary,
+    [tabindex]:not([tabindex="-1"]),
+    [role="button"],
+    [role="tab"],
+    [role="menuitem"],
+    [role="option"],
+    [role="switch"],
+    [role="checkbox"]
+  ):not([data-slot]):not(.mavly-btn-primary):not(.mavly-btn-secondary):not([class*="focus-visible:"]):focus-visible {
+    outline-style: solid;
+    outline-width: 2px;
+    outline-offset: 2px;
+    /* ⚠️ `outline-color` MUST be declared separately. Tailwind's preflight sets
+       `outline-color` on `*` at a specificity this `:where()` selector cannot
+       beat, so a `2px solid var(--clay-ink)` shorthand loses its colour and the
+       ring renders in the default `--ring` grey. Declaring the longhands here
+       wins the colour back. */
+    outline-color: var(--clay-ink);
+  }
+
   /* ── CARDS ─────────────────────────────────────────────────────────
      An independent clay object. It has its own volume and its own
      shadow; it is not an extrusion of the page behind it.              */

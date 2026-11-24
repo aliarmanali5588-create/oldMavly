@@ -34,8 +34,8 @@ test("the diagnostic authenticates with the server-only tick secret", () => {
   assert.match(route, /UNAUTHORIZED/);
 });
 
-test("the diagnostic is limited to a real worker host", () => {
-  assert.match(route, /process\.env\.VERCEL_ENV !== "production"/);
+test("the diagnostic is limited to the Railway worker runtime", () => {
+  assert.match(route, /if \(process\.env\.VERCEL_ENV\) return false/);
   assert.match(route, /isSelfHostedWorkerExecution/);
 });
 
@@ -84,11 +84,12 @@ test("the registered diagnostic authenticates before proxying", () => {
   assert.match(handler, /UNAUTHORIZED/);
 });
 
-test("the supervisor maps its runtime mode onto the tick client vocabulary", () => {
-  // `readWorkerConfiguration` accepts local|remote and throws for `runtime`.
-  assert.match(
-    supervisor,
-    /mode: supervisor\.mode === "remote" \? "remote" : "local"/,
-  );
+test("the supervisor has no legacy remote dispatcher path", () => {
+  assert.match(supervisor, /const mode = "runtime"/);
+  assert.match(supervisor, /throw new Error\("legacy_remote_dispatch_disabled"\)/);
+  assert.match(supervisor, /readWorkerConfiguration\(process\.env\)/);
+  assert.doesNotMatch(supervisor, /runRemoteDispatcher/);
+  assert.doesNotMatch(poller, /runRemoteDispatcher/);
+  assert.doesNotMatch(poller, /MAVLY_GENERATION_WORKER_ORIGIN\?\.trim\(\) \? "remote"/);
 });
 

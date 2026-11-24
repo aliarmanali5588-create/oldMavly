@@ -36,9 +36,9 @@ import {
  *
  * ⚠️ EXACTLY ONE AUTHORITATIVE CONSUMER. The durable queue's claim uses
  * `FOR UPDATE SKIP LOCKED` and a lease fence, so a stray overlap cannot corrupt a
- * run, but two live workers still double provider spend. `MAVLY_WORKER_MODE` is
- * either `runtime` (this file owns execution) or `remote` (the legacy dispatcher
- * calls the Vercel tick and this file starts no Next.js process). Never both.
+ * run, but two live workers still double provider spend. This supervisor is the
+ * only generation execution entrypoint: `MAVLY_WORKER_MODE`, when set, must be
+ * `runtime` and any legacy remote origin is refused at startup.
  *
  * ⚠️ BOUNDED, NOT UNBOUNDED. Each tick is one job inside the pipeline's existing
  * 240 s budget; the scheduler allows at most `MAVLY_WORKER_MAX_IN_FLIGHT`
@@ -63,8 +63,11 @@ const SHUTDOWN_EXIT_MS = 25_000;
 
 function readSupervisorConfig(env = process.env) {
   const rawMode = (env.MAVLY_WORKER_MODE ?? "").trim().toLowerCase();
-  const mode = rawMode || (env.MAVLY_GENERATION_WORKER_ORIGIN?.trim() ? "remote" : "runtime");
-  if (mode !== "runtime" && mode !== "remote") throw new Error("invalid_worker_mode");
+  if (rawMode && rawMode !== "runtime") throw new Error("invalid_worker_mode");
+  if (env.MAVLY_GENERATION_WORKER_ORIGIN?.trim()) {
+    throw new Error("legacy_remote_dispatch_disabled");
+  }
+  const mode = "runtime";
 
   const port = Number(env.PORT ?? "8080");
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
@@ -180,33 +183,22 @@ async function run() {
    * of looking like an empty queue.
    */
   if (
-    supervisor.mode === "runtime" &&
-    ((process.env.MAVLY_GENERATION_WORKER_EXECUTION ?? "").trim().toLowerCase() !== "runtime" ||
-      process.env.NODE_ENV !== "production")
+    (process.env.MAVLY_GENERATION_WORKER_EXECUTION ?? "").trim().toLowerCase() !== "runtime" ||
+    process.env.NODE_ENV !== "production"
   ) {
     throw new Error("missing_worker_execution_marker");
   }
 
-  /**
-   * ⚠️ MODE VOCABULARY MISMATCH. The supervisor thinks in `runtime`/`remote`,
-   * but the tick client (`readWorkerConfiguration`) accepts `local`/`remote` and
-   * throws `invalid_worker_mode` for anything else. Passing `runtime` straight
-   * through aborted startup before the health server listened, so the service
-   * could neither tick nor serve `/health` or `/provider-check`. `runtime` means
-   * "tick the loopback app", which is exactly the client's `local` mode.
-   */
-  const configuration = readWorkerConfiguration(process.env, {
-    mode: supervisor.mode === "remote" ? "remote" : "local",
-  });
+  /** The tick client only targets the Railway loopback app. */
+  const configuration = readWorkerConfiguration(process.env);
 
   /**
-   * ⚠️ ONE PORT, ONE TRUTH. In runtime mode the child listens on
-   * `supervisor.internalPort`, but `readWorkerConfiguration` prefers
-   * `MAVLY_WORKER_INTERNAL_ORIGIN` when it is set. If the two disagree the
-   * scheduler would tick a port nothing listens on and every tick would look
-   * like an outage. Fail at startup instead of looping.
+   * ⚠️ ONE PORT, ONE TRUTH. The child listens on `supervisor.internalPort`, but
+   * `readWorkerConfiguration` prefers `MAVLY_WORKER_INTERNAL_ORIGIN` when it is
+   * set. If the two disagree the scheduler would tick a port nothing listens on
+   * and every tick would look like an outage. Fail at startup instead of looping.
    */
-  if (supervisor.mode === "runtime" && process.env.MAVLY_WORKER_INTERNAL_ORIGIN?.trim()) {
+  if (process.env.MAVLY_WORKER_INTERNAL_ORIGIN?.trim()) {
     const declaredPort = Number(new URL(configuration.origin).port || "80");
     if (declaredPort !== supervisor.internalPort) {
       throw new Error("internal_origin_port_mismatch");
@@ -220,8 +212,7 @@ async function run() {
 
   const healthExtra = () => ({
     mode: supervisor.mode,
-    nextServer:
-      supervisor.mode === "remote" ? "not_applicable" : childReady ? "up" : "down",
+    nextServer: childReady ? "up" : "down",
   });
 
   /**
@@ -263,7 +254,7 @@ async function run() {
       );
       return;
     }
-    if (supervisor.mode !== "runtime" || !childReady) {
+    if (!childReady) {
       response.writeHead(503, {
         "cache-control": "no-store",
         "content-type": "application/json; charset=utf-8",
@@ -271,11 +262,8 @@ async function run() {
       response.end(
         JSON.stringify({
           ok: false,
-          code: supervisor.mode !== "runtime" ? "REMOTE_MODE" : "NEXT_NOT_READY",
-          error:
-            supervisor.mode !== "runtime"
-              ? "This dispatcher runs in remote mode; diagnose the remote runtime instead."
-              : "The loopback app is not ready yet.",
+          code: "NEXT_NOT_READY",
+          error: "The loopback app is not ready yet.",
         }),
       );
       return;
@@ -339,17 +327,11 @@ async function run() {
     timeoutMs: SCHEMA_CHECK_TIMEOUT_MS,
   });
 
-  // In runtime mode the process is not "healthy" until the loopback app has
-  // actually answered; in remote mode there is no app to wait for.
-  const server = createHealthServer(
-    state,
-    healthExtra,
-    () => supervisor.mode === "remote" || childReady,
-    {
-      "/provider-check": providerCheckHandler,
-      "/schema-check": schemaCheckHandler,
-    },
-  );
+  // The process is not "healthy" until the loopback app has actually answered.
+  const server = createHealthServer(state, healthExtra, () => childReady, {
+    "/provider-check": providerCheckHandler,
+    "/schema-check": schemaCheckHandler,
+  });
   let closeServerPromise;
   const closeServer = () => {
     if (!server.listening) return Promise.resolve();
@@ -398,73 +380,70 @@ async function run() {
     server.listen(supervisor.port, "0.0.0.0", resolve);
   });
 
-  let startNext;
-  if (supervisor.mode === "runtime") {
-    startNext = async () => {
+  const startNext = async () => {
+    if (stopping) return;
+    let child;
+    try {
+      child = spawnNext(supervisor);
+    } catch (error) {
+      log("generation_worker.next_spawn_failed", {
+        reason: error instanceof Error ? error.message : "unknown_error",
+      });
+      process.exitCode = 1;
+      shutdown("startup_failed", 1);
+      return;
+    }
+    currentChild = child;
+    childReady = false;
+
+    child.once("exit", (code, signal) => {
+      childReady = false;
+      currentChild = null;
       if (stopping) return;
-      let child;
-      try {
-        child = spawnNext(supervisor);
-      } catch (error) {
-        log("generation_worker.next_spawn_failed", {
-          reason: error instanceof Error ? error.message : "unknown_error",
+      log("generation_worker.next_exited", { code, signal, restarts: childRestarts });
+      if (childRestarts >= MAX_CHILD_RESTARTS) {
+        log("generation_worker.next_restart_exhausted", {
+          restarts: childRestarts,
         });
         process.exitCode = 1;
-        shutdown("startup_failed", 1);
+        shutdown("next_restart_exhausted", 1);
         return;
       }
-      currentChild = child;
-      childReady = false;
-
-      child.once("exit", (code, signal) => {
-        childReady = false;
-        currentChild = null;
-        if (stopping) return;
-        log("generation_worker.next_exited", { code, signal, restarts: childRestarts });
-        if (childRestarts >= MAX_CHILD_RESTARTS) {
-          log("generation_worker.next_restart_exhausted", {
-            restarts: childRestarts,
-          });
-          process.exitCode = 1;
-          shutdown("next_restart_exhausted", 1);
-          return;
-        }
-        const backoffMs = Math.min(30_000, 1_000 * 2 ** childRestarts);
-        childRestarts += 1;
-        void wait(backoffMs, shutdownController.signal).then((alive) => {
-          if (alive) void startNext();
-        });
+      const backoffMs = Math.min(30_000, 1_000 * 2 ** childRestarts);
+      childRestarts += 1;
+      void wait(backoffMs, shutdownController.signal).then((alive) => {
+        if (alive) void startNext();
       });
+    });
 
-      const ready = await waitForNextReady(
-        supervisor,
-        shutdownController.signal,
-        () => currentChild === child && child.exitCode === null,
-      );
-      if (!ready) {
-        if (!stopping) {
-          log("generation_worker.next_not_ready", {});
-          child.kill("SIGTERM");
-        }
-        return;
+    const ready = await waitForNextReady(
+      supervisor,
+      shutdownController.signal,
+      () => currentChild === child && child.exitCode === null,
+    );
+    if (!ready) {
+      if (!stopping) {
+        log("generation_worker.next_not_ready", {});
+        child.kill("SIGTERM");
       }
-      childReady = true;
-      childRestarts = 0;
-      log("generation_worker.next_ready", {
-        internalPort: supervisor.internalPort,
-        server: existsSync(STANDALONE_SERVER) ? "standalone" : "next_start",
-      });
-    };
+      return;
+    }
+    childReady = true;
+    childRestarts = 0;
+    log("generation_worker.next_ready", {
+      internalPort: supervisor.internalPort,
+      server: existsSync(STANDALONE_SERVER) ? "standalone" : "next_start",
+    });
+  };
 
-    await startNext();
-    if (stopping) return;
-  }
+  await startNext();
+  if (stopping) return;
 
   log("generation_worker.started", {
     mode: supervisor.mode,
     pollIntervalMs: configuration.pollIntervalMs,
     maxInFlightTicks: configuration.maxInFlight,
-    nextServer: supervisor.mode === "runtime" ? "loopback" : "disabled",
+    nextServer: "loopback",
   });
 
   await startScheduler(configuration, state, shutdownController);

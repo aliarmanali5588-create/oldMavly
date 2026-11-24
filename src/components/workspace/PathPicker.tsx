@@ -365,7 +365,7 @@ export function PathPicker({
                 placeholder="/"
                 spellCheck={false}
                 autoComplete="off"
-                className="text-muted-foreground placeholder:text-muted-foreground/60 min-w-0 flex-1 bg-transparent px-1 font-mono text-xs focus:outline-none disabled:opacity-60"
+                className="text-muted-foreground placeholder:text-muted-foreground/60 min-w-0 flex-1 bg-transparent px-1 font-mono text-xs disabled:opacity-60"
             />
 
             <Button

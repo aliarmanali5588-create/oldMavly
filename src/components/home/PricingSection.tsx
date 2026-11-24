@@ -297,7 +297,7 @@ export function PricingSection({
                 className={`px-4 py-2 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer focus-visible:outline-none ${
                   billingCycle === "monthly"
                     ? "bg-primary text-primary-foreground shadow-[var(--clay-elev-ink-1)]"
-                    : "text-foreground hover:text-black"
+                    : "text-foreground hover:text-foreground"
                 }`}
               >
                 Monthly
@@ -311,7 +311,7 @@ export function PricingSection({
                 className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer focus-visible:outline-none ${
                   billingCycle === "yearly"
                     ? "bg-primary text-primary-foreground shadow-[var(--clay-elev-ink-1)]"
-                    : "text-foreground hover:text-black"
+                    : "text-foreground hover:text-foreground"
                 }`}
               >
                 <span>Yearly</span>
@@ -520,8 +520,16 @@ export function PricingSection({
                         {item.description}
                       </p>
 
-                      <div className="mt-4 flex items-baseline gap-1">
-                        <span className="text-2xl font-black text-foreground tracking-tight">
+                      {/* The price is subordinate to the plan name. Rendering
+                          both at `text-2xl font-black` made "Agency / Custom"
+                          and "Custom / Custom pricing" read as two stacked
+                          headings. The paid-tier cards above already establish
+                          label → name → price, so this follows that scale. */}
+                      <div className="mt-4 flex items-baseline gap-1.5">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          Pricing
+                        </span>
+                        <span className="text-sm font-bold text-foreground tracking-tight">
                           {item.priceDisplay}
                         </span>
                       </div>

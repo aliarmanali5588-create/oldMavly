@@ -204,7 +204,7 @@ export default function AuditLogsPage() {
                   setSource(event.target.value);
                   setPage(0);
                 }}
-                className="h-8 px-2.5 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus:bg-card focus:outline-none focus:ring-1 focus:ring-black shadow-[var(--clay-well-1)]"
+                className="h-8 px-2.5 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black shadow-[var(--clay-well-1)]"
               >
                 <option value="all">All sources</option>
                 <option value="console">Admin console</option>
@@ -237,7 +237,7 @@ export default function AuditLogsPage() {
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full text-left text-xs [&_th]:pr-4 [&_td]:pr-4 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
                 <thead>
                   <tr className="border-b border-[var(--clay-line)] text-muted-foreground font-semibold uppercase text-[10px]">
                     <th className="pb-3">Recorded</th>

@@ -11,7 +11,7 @@ No value is recorded here. A secret is named, never printed.
 | Target | What runs there | Trust boundary |
 |---|---|---|
 | **Vercel** | Mavly's Next.js app, API routes, admin console, generation admission | Holds platform server secrets |
-| **Platform worker** | Railway service → same app on loopback → authenticated tick → durable `project_runs` queue. Legacy mode dispatches to the Vercel tick instead. | Holds Supabase service-role, OpenRouter and `CRON_SECRET` in `runtime` mode; never the Railway/Cloudflare control-plane tokens |
+| **Platform worker** | Railway service → same app on loopback → authenticated tick → durable `project_runs` queue; no Vercel, AWS or Render execution target | Holds Supabase service-role, OpenRouter and `CRON_SECRET`; never the Railway/Cloudflare control-plane tokens |
 | **Railway control plane** | Mavly server → Railway API | Control-plane credential, server-only |
 | **Railway customer runtime** | One customer's frontend/backend/API/worker service | Never receives a Mavly platform secret |
 | **Cloudflare** | DNS, wildcard tenant hosts, custom domains | Zone-scoped DNS token |
@@ -33,7 +33,7 @@ No value is recorded here. A secret is named, never printed.
 | `MAVLY_MAX_PROVIDER_ATTEMPTS_PER_RUN` | 4–40 provider attempts per run | no | no |
 | `MAVLY_INTEGRATION_ENCRYPTION_KEY` | AES-256-GCM for GitHub/Figma/Supabase tokens | if integrations used | **yes** |
 | `MAVLY_PROJECT_SECRETS_ENCRYPTION_KEY` | AES-256-GCM for project secrets | if secrets used | **yes** |
-| `CRON_SECRET` | Authenticates the Railway dispatcher at the production worker tick | yes, in production | **yes** |
+| `CRON_SECRET` | Authenticates the Railway worker's loopback tick and diagnostics | yes, in production | **yes** |
 | `MAVLY_VERCEL_DEPLOYMENTS_ENABLED` | Retired customer Vercel publishing; setting it no longer enables a path | no | no |
 | `VERCEL_API_TOKEN` | Legacy customer Vercel REST credential; not used by active customer publishing | no active runtime use | **yes** |
 | `VERCEL_TEAM_ID` | Vercel Sandbox/Android build context where configured; legacy customer deployment metadata | only for those sandbox/build features | no |
@@ -107,19 +107,15 @@ All are off unless set, and all cohort values must be explicit project ids —
 
 ---
 
-## Platform worker (Railway execution; legacy remote dispatch)
+## Platform worker (Railway-only execution)
 
-Two modes, never both:
-
-- **`runtime` (target):** the Railway service builds this app, binds it to
-  `127.0.0.1`, and calls the tick route over loopback. Generation executes on
-  Railway.
-- **`remote` (legacy rollback):** the service only dispatches to the Vercel
-  Production tick over HTTPS.
+The Railway service builds this app, binds it to `127.0.0.1`, and calls the tick
+route over loopback. Generation executes only on Railway. `MAVLY_WORKER_MODE`
+must be `runtime`; a legacy remote origin or any other value fails startup.
 
 | Variable | Purpose | Required | Secret |
 |---|---|---|---|
-| `MAVLY_WORKER_MODE` | `runtime` or `remote` | yes on Railway | no |
+| `MAVLY_WORKER_MODE` | `runtime` only | yes on Railway | no |
 | `MAVLY_GENERATION_WORKER_EXECUTION` | `runtime`; authorizes a self-hosted tick | yes in runtime mode | no |
 | `PORT` | Supervisor liveness endpoint | provider-set | no |
 | `MAVLY_WORKER_INTERNAL_PORT` | Loopback app port (default 3100) | no | no |
@@ -130,7 +126,6 @@ Two modes, never both:
 | `SUPABASE_SERVICE_ROLE_KEY` | Lease-fenced queue access, credit settlement, verification, cleanup | yes | **yes** |
 | `OPENROUTER_API_KEY` | Production website/Android generation and planned image stage | yes | **yes** |
 | `RAILWAY_PROJECT_ID`, `RAILWAY_ENVIRONMENT_ID`, `RAILWAY_SERVICE_ID`, `RAILWAY_DEPLOYMENT_ID` | Railway-provided runtime identity for the model-verification record | provider-set | no |
-| `MAVLY_GENERATION_WORKER_ORIGIN` | Legacy remote target: HTTPS origin of the Vercel Production app | only in remote mode | no |
 
 Copy the generation-side feature flags and the integration/project-secret
 encryption keys the enabled phases need; a missing key makes that stage fail
@@ -293,8 +288,8 @@ generated app's own build config. It is intentionally absent from `.env.example`
       `MAVLY_GENERATION_WORKER_EXECUTION=runtime`, `CRON_SECRET`,
       `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`,
       `OPENROUTER_API_KEY`, and `railway.generation-worker.json`.
-- [ ] Vercel Production: the platform variables plus `CRON_SECRET` for the
-      preserved remote rollback path.
+- [ ] Vercel Production: platform variables only; the worker tick route must
+      refuse every Vercel process.
 - [ ] Supabase: migrations applied in order; the service-role key is scoped to
       the platform project only, including migration 68 before the model status
       gate is enabled.

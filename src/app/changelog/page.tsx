@@ -152,7 +152,7 @@ export default function ChangelogPage() {
                 <span>Verified in repository codebase</span>
                 <Link
                   href="/docs"
-                  className="font-semibold text-black hover:underline inline-flex items-center gap-1"
+                  className="font-semibold text-foreground hover:underline inline-flex items-center gap-1"
                 >
                   <span>Related Documentation</span>
                   <ArrowRight className="w-3 h-3" />

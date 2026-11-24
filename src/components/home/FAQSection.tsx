@@ -45,7 +45,7 @@ export function FAQSection() {
           <a
             href="#pricing"
             onClick={(e) => e.stopPropagation()}
-            className="underline font-semibold text-foreground hover:text-black transition-colors"
+            className="underline font-semibold text-foreground hover:text-foreground transition-colors"
           >
             Pricing section
           </a>{" "}
@@ -94,7 +94,7 @@ export function FAQSection() {
                     aria-expanded={isOpen}
                     aria-controls={panelId}
                     onClick={() => toggleItem(idx)}
-                    className="w-full py-5 px-6 text-left flex items-center justify-between gap-4 font-bold text-sm sm:text-base text-foreground hover:text-foreground active:bg-[var(--clay-sunken)] transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 rounded-2xl"
+                    className="w-full py-5 px-6 text-left flex items-center justify-between gap-4 font-bold text-sm sm:text-base text-foreground hover:bg-[var(--clay-sunken)]/60 active:bg-[var(--clay-sunken)] transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 rounded-2xl"
                   >
                     <span className="pr-2">{faq.q}</span>
                     <div

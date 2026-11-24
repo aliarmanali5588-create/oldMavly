@@ -58,25 +58,25 @@ export function HomeFooter() {
               <nav className="flex flex-col gap-2.5">
                 <Link
                   href="/features"
-                  className="text-muted-foreground hover:text-black transition-colors"
+                  className="text-muted-foreground hover:text-foreground transition-colors"
                 >
                   Features
                 </Link>
                 <Link
                   href="/pricing"
-                  className="text-muted-foreground hover:text-black transition-colors"
+                  className="text-muted-foreground hover:text-foreground transition-colors"
                 >
                   Pricing
                 </Link>
                 <Link
                   href="/integrations"
-                  className="text-muted-foreground hover:text-black transition-colors"
+                  className="text-muted-foreground hover:text-foreground transition-colors"
                 >
                   Integrations
                 </Link>
                 <Link
                   href="/changelog"
-                  className="text-muted-foreground hover:text-black transition-colors"
+                  className="text-muted-foreground hover:text-foreground transition-colors"
                 >
                   Changelog
                 </Link>
@@ -91,25 +91,25 @@ export function HomeFooter() {
               <nav className="flex flex-col gap-2.5">
                 <Link
                   href="/docs"
-                  className="text-muted-foreground hover:text-black transition-colors"
+                  className="text-muted-foreground hover:text-foreground transition-colors"
                 >
                   Documentation
                 </Link>
                 <Link
                   href="/tutorials"
-                  className="text-muted-foreground hover:text-black transition-colors"
+                  className="text-muted-foreground hover:text-foreground transition-colors"
                 >
                   Tutorials
                 </Link>
                 <Link
                   href="/blog"
-                  className="text-muted-foreground hover:text-black transition-colors"
+                  className="text-muted-foreground hover:text-foreground transition-colors"
                 >
                   Blog
                 </Link>
                 <Link
                   href="/faq"
-                  className="text-muted-foreground hover:text-black transition-colors"
+                  className="text-muted-foreground hover:text-foreground transition-colors"
                 >
                   FAQs
                 </Link>
@@ -124,19 +124,19 @@ export function HomeFooter() {
               <nav className="flex flex-col gap-2.5">
                 <Link
                   href="/about"
-                  className="text-muted-foreground hover:text-black transition-colors"
+                  className="text-muted-foreground hover:text-foreground transition-colors"
                 >
                   About Mavly
                 </Link>
                 <Link
                   href="/contact"
-                  className="text-muted-foreground hover:text-black transition-colors"
+                  className="text-muted-foreground hover:text-foreground transition-colors"
                 >
                   Contact
                 </Link>
                 <Link
                   href="/careers"
-                  className="text-muted-foreground hover:text-black transition-colors"
+                  className="text-muted-foreground hover:text-foreground transition-colors"
                 >
                   Careers
                 </Link>
@@ -151,19 +151,19 @@ export function HomeFooter() {
               <nav className="flex flex-col gap-2.5">
                 <Link
                   href="/support"
-                  className="text-muted-foreground hover:text-black transition-colors font-medium"
+                  className="text-muted-foreground hover:text-foreground transition-colors font-medium"
                 >
                   Help &amp; Support
                 </Link>
                 <Link
                   href="/terms"
-                  className="text-muted-foreground hover:text-black transition-colors"
+                  className="text-muted-foreground hover:text-foreground transition-colors"
                 >
                   Terms of Service
                 </Link>
                 <Link
                   href="/privacy"
-                  className="text-muted-foreground hover:text-black transition-colors"
+                  className="text-muted-foreground hover:text-foreground transition-colors"
                 >
                   Privacy Policy
                 </Link>

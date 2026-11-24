@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -41,6 +41,31 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
     PROVISIONAL_CREDIT_PACKAGES.find((pkg) => pkg.id === selectedPackageId) ||
     PROVISIONAL_CREDIT_PACKAGES[0];
 
+  /**
+   * Arrow keys move the selection and the focus together, the way a native
+   * radio group behaves. Without this a keyboard user had to Tab through all
+   * ten packages to reach the last one.
+   */
+  const handlePackageKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step =
+      event.key === "ArrowRight" || event.key === "ArrowDown"
+        ? 1
+        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+          ? -1
+          : 0;
+    if (step === 0) return;
+
+    event.preventDefault();
+    const currentIndex = PROVISIONAL_CREDIT_PACKAGES.findIndex(
+      (pkg) => pkg.id === selectedPackageId,
+    );
+    const total = PROVISIONAL_CREDIT_PACKAGES.length;
+    const nextIndex = (currentIndex + step + total) % total;
+    const nextPackage = PROVISIONAL_CREDIT_PACKAGES[nextIndex];
+    setSelectedPackageId(nextPackage.id);
+    document.getElementById(`credit-pack-${nextPackage.id}`)?.focus();
+  };
+
   return (
     <div className="min-h-screen bg-[var(--clay-base)] text-foreground flex flex-col mavly-page-enter">
       {/* Top Header */}
@@ -71,9 +96,9 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
             <nav className="hidden sm:flex items-center gap-4 text-xs font-medium text-muted-foreground">
               <Link
                 href={userEmail ? "/dashboard" : "/"}
-                className="hover:text-black transition-colors flex items-center gap-1.5"
+                className="hover:text-foreground transition-colors flex items-center gap-1.5"
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{userEmail ? "Dashboard" : "Home"}</span>
               </Link>
               <span className="text-muted-foreground">/</span>
@@ -106,7 +131,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
             {/* Account Status / Actual Balance Notice */}
             <div className="p-4 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-1)]">
               <div className="flex items-center gap-2 mb-1.5">
-                <Coins className="w-4 h-4 text-muted-foreground" />
+                <Coins className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
                 <span className="text-xs font-bold text-foreground uppercase tracking-wide">
                   Account Status
                 </span>
@@ -130,7 +155,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
             {/* Provisional Pricing Disclosure */}
             <div className="p-4 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-1)]">
               <div className="flex items-center gap-2 mb-1.5">
-                <Info className="w-4 h-4 text-muted-foreground" />
+                <Info className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
                 <span className="text-xs font-bold text-foreground uppercase tracking-wide">
                   Provisional Pricing Notice
                 </span>
@@ -149,16 +174,17 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
         <div className="mb-14">
           <div className="flex items-center justify-between mb-4 px-1">
             <h2 className="text-sm font-bold text-foreground uppercase tracking-wider">
-              Available Packages (10)
+              Available Packages ({PROVISIONAL_CREDIT_PACKAGES.length})
             </h2>
             <span className="text-xs text-muted-foreground">
-              Click a card to select
+              Select a card to review
             </span>
           </div>
 
           <div
             role="radiogroup"
             aria-label="Credit packages"
+            onKeyDown={handlePackageKeyDown}
             className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 sm:gap-5 items-stretch"
           >
             {PROVISIONAL_CREDIT_PACKAGES.map((pkg) => {
@@ -167,6 +193,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
               return (
                 <div
                   key={pkg.id}
+                  id={`credit-pack-${pkg.id}`}
                   onClick={() => setSelectedPackageId(pkg.id)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
@@ -176,12 +203,12 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
                   }}
                   role="radio"
                   aria-checked={isSelected}
-                  tabIndex={0}
+                  tabIndex={isSelected ? 0 : -1}
                   className={`clay-card-interactive p-5 rounded-3xl bg-card flex flex-col justify-between cursor-pointer select-none outline-none transition-[box-shadow,border-color] duration-200 ease-[cubic-bezier(0.22,0.61,0.36,1)] ${
                     isSelected
                       ? "border border-[var(--clay-line-strong)] shadow-[var(--clay-elev-4)] focus-visible:shadow-[var(--clay-elev-4),var(--clay-focus)]"
                       : "border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] hover:border-[var(--clay-line-strong)] focus-visible:shadow-[var(--clay-elev-2),var(--clay-focus)]"
-                  } active:shadow-[var(--clay-well-2)]`}
+                  }`}
                 >
                   {/* Top: Package Identifier & Selected Indicator */}
                   <div>
@@ -191,7 +218,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
                       </span>
                       {isSelected ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold uppercase tracking-wider shadow-[var(--clay-elev-ink-1)]">
-                          <Check className="w-2.5 h-2.5" />
+                          <Check className="w-3 h-3" aria-hidden="true" />
                           <span>Selected</span>
                         </span>
                       ) : (
@@ -236,19 +263,14 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
                       </span>
                     </div>
 
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedPackageId(pkg.id);
-                      }}
+                    <span
+                      aria-hidden="true"
                       className={`w-full py-2.5 px-3 text-xs font-semibold ${
                         isSelected ? "mavly-btn-primary" : "mavly-btn-secondary"
                       }`}
                     >
                       {isSelected ? "Selected" : "Select package"}
-                    </button>
+                    </span>
                   </div>
                 </div>
               );
@@ -266,7 +288,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
               <h3 className="text-2xl font-black text-foreground tracking-tight flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span>{selectedPackage.name}</span>
                 <span className="text-base font-normal text-muted-foreground">·</span>
-                <span className="inline-flex items-center gap-1.5 text-xl font-bold text-foreground">
+                <span className="inline-flex items-baseline gap-1.5 text-xl font-bold text-foreground">
                   <Image
                     src="/svg/credit.webp"
                     alt=""
@@ -288,7 +310,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
               <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
                 Provisional Amount
               </span>
-              <span className="text-3xl font-black text-foreground tracking-tight">
+              <span className="block text-3xl font-black text-foreground tracking-tight leading-none">
                 {formatINR(selectedPackage.priceINR)}
               </span>
               <span className="text-[11px] text-muted-foreground block mt-0.5">
@@ -300,7 +322,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
           {/* Checkout Status Notice */}
           <div className="mt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="clay-subpanel flex items-start gap-2.5 max-w-lg p-3.5">
-              <Info className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
+              <Info className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" aria-hidden="true" />
               <p className="text-xs text-muted-foreground leading-relaxed">
                 <strong className="text-foreground">Checkout status:</strong> Automated payment gateway integration (Razorpay / Stripe) is currently in development. You will not be charged.
               </p>
@@ -311,7 +333,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
               onClick={() => setShowCheckoutModal(true)}
               className="mavly-btn-primary px-6 py-3 text-xs font-semibold w-full sm:w-auto shrink-0"
             >
-              <CreditCard className="w-3.5 h-3.5" />
+              <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Purchase {selectedPackage.name}</span>
             </button>
           </div>
@@ -326,7 +348,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
               className="font-semibold text-foreground hover:underline inline-flex items-center gap-1"
             >
               <span>Explore Mavly subscription plans</span>
-              <ArrowLeft className="w-3 h-3 rotate-180" />
+              <ArrowLeft className="w-3 h-3 rotate-180" aria-hidden="true" />
             </Link>
           </p>
         </div>
@@ -340,7 +362,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
         <DialogContent className="max-w-md bg-card p-6 sm:p-8 rounded-3xl border border-[var(--clay-line)] shadow-[var(--clay-float)]">
           <DialogHeader>
             <div className="w-10 h-10 rounded-2xl bg-warning-subtle border border-warning/25 shadow-[var(--clay-elev-1)] flex items-center justify-center text-warning-subtle-foreground mb-2">
-              <ShieldAlert className="w-5 h-5" />
+              <ShieldAlert className="w-5 h-5" aria-hidden="true" />
             </div>
             <DialogTitle className="text-xl font-bold tracking-tight text-foreground">
               Payment Gateway Offline
@@ -403,7 +425,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
                 href={`mailto:billing@mavly.xyz?subject=Mavly%20Credit%20Top-up%20Inquiry%20-%20${encodeURIComponent(selectedPackage.name)}`}
               >
                 <span>Contact Sales</span>
-                <ExternalLink className="w-3 h-3 ml-1" />
+                <ExternalLink className="w-3 h-3 ml-1" aria-hidden="true" />
               </a>
             </Button>
           </div>
@@ -415,13 +437,13 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4">
           <p>© {new Date().getFullYear()} Mavly. All rights reserved.</p>
           <div className="flex items-center gap-5">
-            <Link href="/support" className="text-muted-foreground hover:text-black transition-colors">
+            <Link href="/support" className="text-muted-foreground hover:text-foreground transition-colors">
               Help &amp; Support
             </Link>
-            <Link href="/terms" className="text-muted-foreground hover:text-black transition-colors">
+            <Link href="/terms" className="text-muted-foreground hover:text-foreground transition-colors">
               Terms
             </Link>
-            <Link href="/privacy" className="text-muted-foreground hover:text-black transition-colors">
+            <Link href="/privacy" className="text-muted-foreground hover:text-foreground transition-colors">
               Privacy
             </Link>
           </div>

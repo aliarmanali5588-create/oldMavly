@@ -236,7 +236,7 @@ function AnnouncementSettingsCard({
             onChange={(event) => setMessage(event.target.value)}
             placeholder="Type your announcement message here..."
             rows={4}
-            className="w-full resize-y min-h-24 px-3 py-2.5 text-sm rounded-lg bg-card border border-[var(--clay-line)] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-black"
+            className="w-full resize-y min-h-24 px-3 py-2.5 text-sm rounded-lg bg-card border border-[var(--clay-line)] text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
           />
           <div className="flex justify-between gap-3 text-[10px] text-muted-foreground font-mono">
             <span>Leading and trailing whitespace is trimmed when saved.</span>
@@ -254,7 +254,7 @@ function AnnouncementSettingsCard({
           <select
             value={enabled ? "true" : "false"}
             onChange={(event) => setEnabled(event.target.value === "true")}
-            className="h-8 px-2.5 text-xs rounded-lg bg-card border border-[var(--clay-line)] text-foreground focus:outline-none focus:ring-1 focus:ring-black"
+            className="h-8 px-2.5 text-xs rounded-lg bg-card border border-[var(--clay-line)] text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
             aria-label="Public announcement status"
           >
             <option value="true">Enabled</option>
@@ -339,7 +339,7 @@ function SettingField({ row, onSaved }: { row: AdminSettingRow; onSaved: () => v
             <select
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
-              className="h-8 px-2.5 text-xs rounded-lg bg-card border border-[var(--clay-line)] text-foreground focus:outline-none focus:ring-1 focus:ring-black"
+              className="h-8 px-2.5 text-xs rounded-lg bg-card border border-[var(--clay-line)] text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
             >
               <option value="true">Enabled</option>
               <option value="false">Disabled</option>
@@ -349,7 +349,7 @@ function SettingField({ row, onSaved }: { row: AdminSettingRow; onSaved: () => v
               type={row.kind === "integer" ? "number" : "text"}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
-              className="h-8 w-40 px-2.5 text-xs rounded-lg bg-card border border-[var(--clay-line)] text-foreground font-mono focus:outline-none focus:ring-1 focus:ring-black"
+              className="h-8 w-40 px-2.5 text-xs rounded-lg bg-card border border-[var(--clay-line)] text-foreground font-mono focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
             />
           )}
           <PrimaryButton onClick={save} disabled={!dirty || mutation.pending} icon={<Save className="w-3 h-3" />}>

@@ -44,7 +44,7 @@ export function TransactionsTable() {
             disabled
             placeholder="Billing search unavailable"
             aria-label="Billing search unavailable"
-            className="w-full h-8 pl-8 pr-3 text-xs rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-muted-foreground placeholder:text-muted-foreground cursor-not-allowed shadow-[var(--clay-well-1)]"
+            className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-muted-foreground placeholder:text-muted-foreground cursor-not-allowed shadow-[var(--clay-well-1)]"
           />
         </div>
 
@@ -52,7 +52,7 @@ export function TransactionsTable() {
           type="button"
           disabled
           title="There are no billing records to export"
-          className="flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--clay-line)] text-xs font-semibold text-muted-foreground cursor-not-allowed"
+          className="flex items-center gap-1 h-8 px-3 rounded-lg border border-[var(--clay-line)] text-xs font-semibold text-muted-foreground cursor-not-allowed"
         >
           <Download className="w-3.5 h-3.5 text-muted-foreground" />
           <span>Export CSV</span>

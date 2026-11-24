@@ -89,7 +89,7 @@ export default function BillingAdminPage() {
                 disabled
                 placeholder="No billing source to search"
                 aria-label="Billing search unavailable"
-                className="w-full h-8 pl-8 pr-3 text-xs rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-muted-foreground placeholder:text-muted-foreground cursor-not-allowed shadow-[var(--clay-well-1)]"
+                className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-muted-foreground placeholder:text-muted-foreground cursor-not-allowed shadow-[var(--clay-well-1)]"
               />
             </div>
 
@@ -97,7 +97,7 @@ export default function BillingAdminPage() {
               value="unavailable"
               disabled
               title="Platform transaction statuses are unavailable"
-              className="h-8 px-2.5 text-xs font-medium bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl text-muted-foreground cursor-not-allowed shadow-[var(--clay-well-1)]"
+              className="h-8 px-2.5 text-xs font-medium bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-lg text-muted-foreground cursor-not-allowed shadow-[var(--clay-well-1)]"
             >
               <option value="unavailable">Statuses unavailable</option>
             </select>
@@ -106,7 +106,7 @@ export default function BillingAdminPage() {
               type="button"
               disabled
               title="There are no verified Mavly billing records to export"
-              className="h-8 px-3 rounded-xl border border-[var(--clay-line)] bg-card text-xs font-semibold text-muted-foreground flex items-center gap-1.5 cursor-not-allowed opacity-60"
+              className="h-8 px-3 rounded-lg border border-[var(--clay-line)] bg-card text-xs font-semibold text-muted-foreground flex items-center gap-1.5 cursor-not-allowed opacity-60"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export CSV</span>

@@ -223,7 +223,7 @@ export default function UsersAdminPage() {
                   setSearchQuery(event.target.value);
                   setCurrentPage(1);
                 }}
-                className="w-full h-8 pl-8 pr-3 text-xs rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus:bg-card focus:outline-none focus:ring-2 focus:ring-black shadow-[var(--clay-well-1)]"
+                className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground placeholder:text-muted-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black shadow-[var(--clay-well-1)]"
               />
             </div>
 
@@ -231,7 +231,7 @@ export default function UsersAdminPage() {
               value="unavailable"
               disabled
               title="Mavly subscription plans are not stored"
-              className="h-8 px-2.5 text-xs font-medium bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl text-muted-foreground cursor-not-allowed shadow-[var(--clay-well-1)]"
+              className="h-8 px-2.5 text-xs font-medium bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-lg text-muted-foreground cursor-not-allowed shadow-[var(--clay-well-1)]"
             >
               <option value="unavailable">Plans unavailable</option>
             </select>
@@ -242,7 +242,7 @@ export default function UsersAdminPage() {
                 setStatusFilter(event.target.value);
                 setCurrentPage(1);
               }}
-              className="h-8 px-2.5 text-xs font-medium bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-black cursor-pointer shadow-[var(--clay-well-1)]"
+              className="h-8 px-2.5 text-xs font-medium bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-lg text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black cursor-pointer shadow-[var(--clay-well-1)]"
             >
               <option value="all">All Statuses</option>
               <option value="not_banned">Not Banned</option>
@@ -253,7 +253,7 @@ export default function UsersAdminPage() {
               type="button"
               disabled
               title="Invitations are not implemented"
-              className="h-8 px-3 rounded-xl bg-primary text-white/70 font-bold text-xs flex items-center gap-1.5 opacity-60 cursor-not-allowed shadow-[var(--clay-elev-ink-1)]"
+              className="h-8 px-3 rounded-lg bg-primary text-white font-semibold text-xs flex items-center gap-1.5 opacity-50 cursor-not-allowed shadow-[var(--clay-elev-ink-1)]"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Invite Member</span>
@@ -463,7 +463,7 @@ export default function UsersAdminPage() {
                   maxLength={500}
                   rows={2}
                   placeholder="Why is this account being restricted?"
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus:bg-card focus:outline-none focus:ring-2 focus:ring-black resize-none"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black resize-none"
                 />
                 <span className="text-[10px] text-muted-foreground font-mono">
                   {statusReason.length}/500

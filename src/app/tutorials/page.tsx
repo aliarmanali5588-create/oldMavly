@@ -186,11 +186,11 @@ export default function TutorialsPage() {
             <span>LEARN BY BUILDING</span>
           </div>
 
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.1]">
+          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.1] text-balance">
             Build your first website, one step at a time.
           </h1>
 
-          <p className="text-base sm:text-lg text-muted-foreground leading-relaxed font-normal max-w-2xl mx-auto">
+          <p className="text-base sm:text-lg text-muted-foreground leading-relaxed font-normal max-w-2xl mx-auto text-pretty">
             Follow practical guides for turning a website idea into a project you can review and refine in Mavly.
           </p>
         </div>
@@ -202,10 +202,14 @@ export default function TutorialsPage() {
               key={cat}
               type="button"
               onClick={() => setActiveCategory(cat)}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-all cursor-pointer ${
+              aria-pressed={activeCategory === cat}
+              /* Transparent border on the selected chip keeps its box identical
+                 to its bordered neighbours — without it the active filter was
+                 2px shorter and the row jumped on every click. */
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl border transition-[box-shadow,background-color,color] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 ${
                 activeCategory === cat
-                  ? "bg-black text-white shadow-[var(--clay-elev-1)]"
-                  : "bg-card text-muted-foreground hover:text-black border border-[var(--clay-line)]"
+                  ? "bg-black text-white border-transparent shadow-[var(--clay-elev-1)]"
+                  : "bg-card text-muted-foreground hover:text-foreground border-[var(--clay-line)] hover:border-[var(--clay-line-strong)]"
               }`}
             >
               {cat}
@@ -215,97 +219,122 @@ export default function TutorialsPage() {
 
         {/* Tutorial Guides List */}
         <div className="max-w-4xl mx-auto space-y-6">
-          {filtered.map((tut) => {
-            const isExpanded = expandedId === tut.id;
-            return (
-              <div
-                key={tut.id}
-                className="rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] overflow-hidden transition-all"
-              >
-                {/* Accordion Header */}
-                <button
-                  type="button"
-                  onClick={() => setExpandedId(isExpanded ? "" : tut.id)}
-                  className="w-full p-6 text-left flex items-start justify-between gap-4 cursor-pointer hover:bg-[var(--clay-sunken)] transition-colors"
+          {filtered.length === 0 ? (
+            /* Filtering to an empty category used to leave a blank column with
+               no explanation. */
+            <div className="p-8 text-center bg-card rounded-2xl border border-[var(--clay-line)] text-muted-foreground text-xs shadow-[var(--clay-elev-1)]">
+              No tutorials in this category yet.
+            </div>
+          ) : (
+            filtered.map((tut) => {
+              const isExpanded = expandedId === tut.id;
+              const panelId = `tutorial-panel-${tut.id}`;
+              return (
+                <div
+                  key={tut.id}
+                  className={`rounded-2xl bg-card border shadow-[var(--clay-elev-2)] overflow-hidden transition-[box-shadow,border-color] ${
+                    isExpanded
+                      ? "border-[var(--clay-line-strong)]"
+                      : "border-[var(--clay-line)]"
+                  }`}
                 >
-                  <div className="space-y-1.5 flex-1">
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground font-medium">
-                      <span>{tut.category}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{tut.difficulty}</span>
-                    </div>
-                    <h3 className="text-lg font-bold text-foreground">{tut.title}</h3>
-                    <p className="text-xs text-muted-foreground leading-relaxed">{tut.intro}</p>
-                  </div>
-
-                  <div className="p-2 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-muted-foreground shrink-0 shadow-[var(--clay-well-1)]">
-                    <ChevronDown
-                      className={`w-4 h-4 transition-transform ${
-                        isExpanded ? "rotate-180" : ""
-                      }`}
-                    />
-                  </div>
-                </button>
-
-                {/* Expanded Details */}
-                {isExpanded && (
-                  <div className="px-6 pb-6 pt-2 border-t border-[var(--clay-line)] space-y-6 text-xs text-foreground">
-                    {/* Prerequisites */}
-                    <div className="p-4 rounded-xl bg-[var(--clay-base)] border border-[var(--clay-line)] space-y-2">
-                      <span className="font-bold text-foreground block text-[11px] uppercase tracking-wider">
-                        Prerequisites
-                      </span>
-                      <ul className="space-y-1 list-disc list-inside text-muted-foreground">
-                        {tut.prerequisites.map((req, i) => (
-                          <li key={i}>{req}</li>
-                        ))}
-                      </ul>
+                  {/* Accordion Header */}
+                  <button
+                    type="button"
+                    onClick={() => setExpandedId(isExpanded ? "" : tut.id)}
+                    aria-expanded={isExpanded}
+                    aria-controls={panelId}
+                    /* The hover wash used to cover the whole header including the
+                       sunken chevron tile, so the tile's own well disappeared on
+                       hover. `group` lets the chevron react on its own. */
+                    className="group w-full p-6 text-left flex items-start justify-between gap-4 cursor-pointer hover:bg-[var(--clay-sunken)]/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2"
+                  >
+                    <div className="space-y-1.5 flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground font-medium">
+                        <span>{tut.category}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{tut.difficulty}</span>
+                      </div>
+                      <h3 className="text-lg font-bold text-foreground text-balance">{tut.title}</h3>
+                      <p className="text-xs text-muted-foreground leading-relaxed text-pretty">{tut.intro}</p>
                     </div>
 
-                    {/* Ordered Steps */}
-                    <div className="space-y-3">
-                      <span className="font-bold text-foreground block text-[11px] uppercase tracking-wider">
-                        Step-by-Step Instructions
-                      </span>
+                    <div className="p-2 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-muted-foreground shrink-0 shadow-[var(--clay-well-1)] transition-colors group-hover:text-foreground">
+                      <ChevronDown
+                        className={`w-4 h-4 transition-transform ${
+                          isExpanded ? "rotate-180" : ""
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </button>
+
+                  {/* Expanded Details */}
+                  {isExpanded && (
+                    <div
+                      id={panelId}
+                      className="px-6 pb-6 pt-2 border-t border-[var(--clay-line)] space-y-6 text-xs text-foreground"
+                    >
+                      {/* Prerequisites. This was `bg-[var(--clay-base)]`, which
+                          is the page plane and almost identical to the card it
+                          sits in, so the well had no visible edge. The sunken
+                          token is the real recessed surface. */}
+                      <div className="p-4 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] space-y-2">
+                        <span className="font-bold text-foreground block text-[11px] uppercase tracking-wider">
+                          Prerequisites
+                        </span>
+                        <ul className="space-y-1 list-disc list-inside text-muted-foreground">
+                          {tut.prerequisites.map((req, i) => (
+                            <li key={i}>{req}</li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      {/* Ordered Steps */}
                       <div className="space-y-3">
-                        {tut.steps.map((s) => (
-                          <div
-                            key={s.stepNumber}
-                            className="p-3.5 rounded-xl bg-card border border-[var(--clay-line)] space-y-1 shadow-[var(--clay-elev-1)]"
-                          >
-                            <p className="font-bold text-foreground">
-                              Step {s.stepNumber}: {s.instruction}
-                            </p>
-                            <p className="text-muted-foreground leading-relaxed">{s.detail}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Expected Outcome */}
-                    <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-success-subtle border border-success/25 text-success-subtle-foreground">
-                      <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" />
-                      <div>
-                        <span className="font-bold block">Expected Outcome:</span>
-                        <p className="text-success-subtle-foreground text-xs mt-0.5">{tut.outcome}</p>
-                      </div>
-                    </div>
-
-                    {/* Warning if any */}
-                    {tut.warnings && (
-                      <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-warning-subtle border border-warning/25 text-warning-subtle-foreground">
-                        <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
-                        <div>
-                          <span className="font-bold block">Important Notice:</span>
-                          <p className="text-warning-subtle-foreground text-xs mt-0.5">{tut.warnings}</p>
+                        <span className="font-bold text-foreground block text-[11px] uppercase tracking-wider">
+                          Step-by-Step Instructions
+                        </span>
+                        <div className="space-y-3">
+                          {tut.steps.map((s) => (
+                            <div
+                              key={s.stepNumber}
+                              className="p-3.5 rounded-xl bg-card border border-[var(--clay-line)] space-y-1 shadow-[var(--clay-elev-1)]"
+                            >
+                              <p className="font-bold text-foreground">
+                                Step {s.stepNumber}: {s.instruction}
+                              </p>
+                              <p className="text-muted-foreground leading-relaxed text-pretty">{s.detail}</p>
+                            </div>
+                          ))}
                         </div>
                       </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+
+                      {/* Expected Outcome */}
+                      <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-success-subtle border border-success/25 text-success-subtle-foreground">
+                        <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" aria-hidden="true" />
+                        <div>
+                          <span className="font-bold block">Expected Outcome:</span>
+                          <p className="text-success-subtle-foreground text-xs mt-0.5 text-pretty">{tut.outcome}</p>
+                        </div>
+                      </div>
+
+                      {/* Warning if any */}
+                      {tut.warnings && (
+                        <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-warning-subtle border border-warning/25 text-warning-subtle-foreground">
+                          <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
+                          <div>
+                            <span className="font-bold block">Important Notice:</span>
+                            <p className="text-warning-subtle-foreground text-xs mt-0.5 text-pretty">{tut.warnings}</p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
         </div>
 
         {/* CTA to Builder */}

@@ -39,11 +39,11 @@ export default function FeaturesPage() {
             <span>THE MAVLY BUILDER</span>
           </div>
 
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.1]">
+          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.1] text-balance">
             From your idea to a website, with AI.
           </h1>
 
-          <p className="text-base sm:text-lg text-muted-foreground leading-relaxed font-normal max-w-2xl mx-auto">
+          <p className="text-base sm:text-lg text-muted-foreground leading-relaxed font-normal max-w-2xl mx-auto text-pretty">
             Describe what you want to build, shape the result in your workspace, and refine your website with an AI-assisted workflow.
           </p>
 
@@ -78,7 +78,10 @@ export default function FeaturesPage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+          {/* Five columns only from `lg`. At `md` five columns left roughly
+              140px per card, so the step titles wrapped to three lines and the
+              descriptions to six; two columns read cleanly at that width. */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             {[
               {
                 step: "01",
@@ -115,7 +118,7 @@ export default function FeaturesPage() {
               return (
                 <div
                   key={item.step}
-                  className="p-6 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] flex flex-col justify-between"
+                  className="p-6 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] flex flex-col"
                 >
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
@@ -126,7 +129,7 @@ export default function FeaturesPage() {
                         <Icon className="w-4 h-4 text-foreground" />
                       </div>
                     </div>
-                    <h3 className="text-base font-bold text-foreground">{item.title}</h3>
+                    <h3 className="text-base font-bold text-foreground text-balance">{item.title}</h3>
                     <p className="text-xs text-muted-foreground leading-relaxed font-normal">
                       {item.desc}
                     </p>
@@ -292,16 +295,19 @@ export default function FeaturesPage() {
 
         {/* 6. Final CTA */}
         <div className="p-8 sm:p-14 rounded-3xl bg-black text-white text-center space-y-6 shadow-[var(--clay-elev-ink-1)]">
-          <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight">
+          <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-balance">
             Your next website starts with an idea.
           </h2>
-          <p className="text-xs sm:text-sm text-muted-foreground max-w-xl mx-auto leading-relaxed">
+          {/* `text-muted-foreground` is 62% black in the light theme, so on this
+              ink panel it rendered almost invisible. `text-white/70` is the
+              repo's existing on-ink body tone. */}
+          <p className="text-xs sm:text-sm text-white/70 max-w-xl mx-auto leading-relaxed text-pretty">
             Join thousands of creators turning concepts into live, responsive websites without touching complex build tooling.
           </p>
           <div>
             <Link
               href="/dashboard"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-card text-black font-bold text-xs sm:text-sm border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] hover:border-[var(--clay-line-strong)] clay-press transition-[box-shadow,border-color,background-color]"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-card text-foreground font-bold text-xs sm:text-sm border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] hover:border-[var(--clay-line-strong)] clay-press transition-[box-shadow,border-color,background-color]"
             >
               <span>Launch Builder</span>
               <ArrowRight className="w-4 h-4" />

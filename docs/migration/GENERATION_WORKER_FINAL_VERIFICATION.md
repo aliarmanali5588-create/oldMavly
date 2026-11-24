@@ -11,9 +11,9 @@ servers and tests.
 | Railway service definition (Dockerfile builder, `/health`, 60 s) | `railway.generation-worker.json` |
 | Multi-stage image shipping the standalone Next.js server, non-root | `workers/Dockerfile` |
 | Supervisor: loopback app, readiness, child restarts, bounded ticks, graceful shutdown | `workers/supervisor.mjs` |
-| Tick client: local/remote modes, metrics, bounded concurrency | `workers/generation-poller.mjs` |
-| Route authorization: Vercel production **or** explicit self-hosted marker | `src/app/api/internal/generation-worker/tick/route.ts` |
-| Execution marker + config | `src/lib/generation/worker-config.ts` |
+| Tick client: loopback-only target, metrics, bounded concurrency | `workers/generation-poller.mjs` |
+| Route authorization: explicit self-hosted runtime marker only; all Vercel processes refused | `src/app/api/internal/generation-worker/tick/route.ts` |
+| Execution marker + config + explicit `railway-generation-worker` identity | `src/lib/generation/worker-config.ts` |
 
 Execution flow:
 
@@ -71,12 +71,8 @@ Vercel platform API → Supabase project_runs (durable admission)
 
 ## Rollback
 
-Set `MAVLY_WORKER_MODE=remote`, restore `MAVLY_GENERATION_WORKER_ORIGIN` to the
-Vercel production origin, remove `MAVLY_GENERATION_WORKER_EXECUTION`, redeploy —
-or stop the Railway service and start the previous dispatcher. The Vercel tick
-route is unchanged and remains the rollback path until Railway execution is
-independently verified and the rollback window closes.
-
-Retiring the Vercel route requires: live Railway execution verified, one full
-rollback window with no regression, and an explicit decision recorded in
-`CUSTOMER_MIGRATION_STATUS.md`.
+There is no Vercel execution rollback: the remote dispatcher and remote origin
+were removed, and the tick route refuses every Vercel process. Recovery is
+operational only — stop and restart the Railway service, or scale it down to
+pause. Expired leases are recovered and verified checkpoints are preserved; no
+queue row is edited and no generation job is redirected to another host.

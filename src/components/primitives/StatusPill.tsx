@@ -63,7 +63,7 @@ export function StatusPill({
         <span aria-hidden className="relative grid size-1.5 shrink-0 place-items-center">
           {pulse ? (
             <span
-              className={cn("absolute size-1.5 animate-ping rounded-full opacity-70", DOTS[tone])}
+              className={cn("absolute size-1.5 animate-ping rounded-full opacity-70 motion-reduce:animate-none", DOTS[tone])}
             />
           ) : null}
           <span className={cn("size-1.5 rounded-full", DOTS[tone])} />

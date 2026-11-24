@@ -127,8 +127,13 @@ export function SupportClient({ profile }: SupportClientProps) {
               </span>
             </Link>
 
-            <nav className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-              <span className="text-muted-foreground">/</span>
+            <nav
+              aria-label="Breadcrumb"
+              className="flex items-center gap-2 text-xs font-medium text-muted-foreground"
+            >
+              <span aria-hidden="true" className="text-muted-foreground">
+                /
+              </span>
               <span className="text-foreground font-semibold">Support</span>
             </nav>
           </div>
@@ -239,8 +244,8 @@ export function SupportClient({ profile }: SupportClientProps) {
                     <button
                       type="button"
                       onClick={() => handleCopy(channel.email)}
-                      className="px-2.5 py-1.5 rounded-lg bg-card border border-[var(--clay-line)] text-xs font-medium text-foreground hover:text-black hover:bg-[var(--clay-sunken)] shadow-[var(--clay-elev-1)] clay-press transition-all flex items-center gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--clay-brand)]"
-                      aria-label={`Copy ${channel.email} to clipboard`}
+                      className="inline-flex min-h-9 items-center gap-1.5 px-2.5 py-2 rounded-lg bg-card border border-[var(--clay-line)] text-xs font-medium text-foreground hover:bg-[var(--clay-sunken)] shadow-[var(--clay-elev-1)] clay-press transition-[box-shadow,background-color] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--clay-brand)]"
+                      aria-label={isCopied ? `${channel.email} copied to clipboard` : `Copy ${channel.email} to clipboard`}
                     >
                       {isCopied ? (
                         <>
@@ -374,13 +379,13 @@ export function SupportClient({ profile }: SupportClientProps) {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
           <p>© {new Date().getFullYear()} Mavly. All rights reserved.</p>
           <div className="flex items-center gap-5">
-            <Link href="/" className="text-muted-foreground hover:text-black transition-colors">
+            <Link href="/" className="text-muted-foreground hover:text-foreground transition-colors">
               Home
             </Link>
-            <Link href="/terms" className="text-muted-foreground hover:text-black transition-colors">
+            <Link href="/terms" className="text-muted-foreground hover:text-foreground transition-colors">
               Terms
             </Link>
-            <Link href="/privacy" className="text-muted-foreground hover:text-black transition-colors">
+            <Link href="/privacy" className="text-muted-foreground hover:text-foreground transition-colors">
               Privacy
             </Link>
           </div>

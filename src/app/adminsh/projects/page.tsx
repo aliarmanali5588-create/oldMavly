@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { AdminShell } from "../components/AdminShell";
+import { Badge, SegmentedFilter } from "../components/console-ui";
 import type {
   AdminProjectDirectoryResponse,
   AdminProjectDirectoryRow,
@@ -25,12 +26,12 @@ import type {
 
 const PROJECTS_PER_PAGE = 10;
 
-const STATUS_FILTERS: Array<{ value: AdminProjectGenerationStatus; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "queued", label: "Queued" },
-  { value: "running", label: "Running" },
-  { value: "completed", label: "Completed" },
-  { value: "failed", label: "Failed" },
+const STATUS_FILTERS: ReadonlyArray<{ id: AdminProjectGenerationStatus; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "queued", label: "Queued" },
+  { id: "running", label: "Running" },
+  { id: "completed", label: "Completed" },
+  { id: "failed", label: "Failed" },
 ];
 
 function formatDate(value: string | null) {
@@ -133,29 +134,28 @@ export default function ProjectsAdminPage() {
    */
   const publicationMissing = directory?.publicationState === "schema_missing";
 
+  /**
+   * ⚠️ THE SAME RUN MUST READ THE SAME WAY ON EVERY PAGE.
+   *
+   * This badge used to be hand-rolled with `rounded` and a different tone map
+   * from the generation stream's. It now renders through the shared `Badge`,
+   * with the monitor's tone mapping, so a `queued` project and a `queued` run
+   * are the same pill.
+   */
   const getStatusBadge = (status: AdminProjectDirectoryRow["generationStatus"]) => {
-    const label = status === "no_run"
-      ? "No run"
-      : status.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
-    const isFailure = status === "failed" || status === "interrupted";
-    const isActive = status === "queued" || status === "running";
-    const isCompleted = status === "completed";
-    return (
-      <span
-        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium border font-mono ${
-          isFailure
-            ? "bg-destructive-subtle text-destructive-subtle-foreground border-destructive/25"
-            : isActive
-              ? "bg-[var(--clay-sunken)] text-foreground border-[var(--clay-line)]"
-              : isCompleted
-                ? "bg-success-subtle text-success-subtle-foreground border-success/25"
-                : "bg-[var(--clay-sunken)] text-muted-foreground border-[var(--clay-line)]"
-        }`}
-      >
-        <span className={`w-1.5 h-1.5 rounded-full ${isFailure ? "bg-destructive" : isActive ? "bg-warning" : isCompleted ? "bg-success" : "bg-muted-foreground"}`} />
-        {label}
-      </span>
-    );
+    const label =
+      status === "no_run"
+        ? "No run"
+        : status.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+    const tone =
+      status === "failed" || status === "interrupted"
+        ? "danger"
+        : status === "running"
+          ? "warning"
+          : status === "completed"
+            ? "positive"
+            : "neutral";
+    return <Badge tone={tone}>{label}</Badge>;
   };
 
   const copyProjectId = async (id: string) => {
@@ -221,25 +221,14 @@ export default function ProjectsAdminPage() {
 
       <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[var(--clay-line)]">
-          <div className="flex flex-wrap items-center gap-1 bg-[var(--clay-sunken)] p-0.5 rounded-lg border border-[var(--clay-line)] text-xs shadow-[var(--clay-well-1)]">
-            {STATUS_FILTERS.map(({ value, label }) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => {
-                  setStatusFilter(value);
-                  setCurrentPage(1);
-                }}
-                className={`px-3 py-1 rounded-md text-xs transition-all ${
-                  statusFilter === value
-                    ? "bg-card text-foreground shadow-[var(--clay-elev-1)] font-semibold"
-                    : "text-muted-foreground hover:text-foreground font-medium"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <SegmentedFilter
+            options={STATUS_FILTERS}
+            value={statusFilter}
+            onChange={(value) => {
+              setStatusFilter(value);
+              setCurrentPage(1);
+            }}
+          />
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative w-full sm:w-60">
@@ -253,7 +242,7 @@ export default function ProjectsAdminPage() {
                   setSearchQuery(event.target.value);
                   setCurrentPage(1);
                 }}
-                className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground placeholder:text-muted-foreground focus:bg-card focus:outline-none focus:ring-1 focus:ring-black shadow-[var(--clay-well-1)]"
+                className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground placeholder:text-muted-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black shadow-[var(--clay-well-1)]"
               />
             </div>
 
@@ -265,7 +254,7 @@ export default function ProjectsAdminPage() {
                   setVisibilityFilter(event.target.value);
                   setCurrentPage(1);
                 }}
-                className="h-8 appearance-none pl-2.5 pr-7 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus:bg-card focus:outline-none shadow-[var(--clay-well-1)]"
+                className="h-8 appearance-none pl-2.5 pr-7 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black cursor-pointer shadow-[var(--clay-well-1)]"
               >
                 <option value="all">All Visibility</option>
                 <option value="custom_domain">Verified Mavly Domain</option>
@@ -309,18 +298,18 @@ export default function ProjectsAdminPage() {
           </div>
         )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+        <div className="overflow-x-auto rounded-xl border border-[var(--clay-line)] bg-card shadow-[var(--clay-elev-1)]">
+          <table className="w-full text-left text-xs [&_th]:pr-4 [&_td]:pr-4 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
             <thead>
-              <tr className="border-b border-[var(--clay-line)] text-muted-foreground font-semibold uppercase text-[10px]">
-                <th className="pb-3">Project Title &amp; ID</th>
-                <th className="pb-3">Workspace Owner</th>
-                <th className="pb-3">Model Engine</th>
-                <th className="pb-3 text-center">Generation Status</th>
-                <th className="pb-3">Visibility / URL</th>
-                <th className="pb-3 text-right">Routes</th>
-                <th className="pb-3 text-right">Last Updated</th>
-                <th className="pb-3 text-right">Actions</th>
+              <tr className="bg-[var(--clay-sunken)] border-b border-[var(--clay-line)] text-muted-foreground font-bold uppercase tracking-wider text-[10px]">
+                <th className="py-2.5 pl-4">Project Title &amp; ID</th>
+                <th className="py-2.5">Workspace Owner</th>
+                <th className="py-2.5">Model Engine</th>
+                <th className="py-2.5 text-center">Generation Status</th>
+                <th className="py-2.5">Visibility / URL</th>
+                <th className="py-2.5 text-right">Routes</th>
+                <th className="py-2.5 text-right">Last Updated</th>
+                <th className="py-2.5 text-right pr-4">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--clay-line)]">
@@ -335,13 +324,13 @@ export default function ProjectsAdminPage() {
                   const publishedUrl = safeHttpsUrl(project.publishedUrl);
                   return (
                     <tr key={project.id} className="hover:bg-[var(--clay-sunken)] transition-colors">
-                      <td className="py-3.5">
+                      <td className="py-2.5 pl-4">
                         <div className="flex items-center gap-1.5">
                           <p className="font-semibold text-foreground">{project.name ?? "Name not recorded"}</p>
                           <button
                             type="button"
                             onClick={() => void copyProjectId(project.id)}
-                            className="p-1 text-muted-foreground hover:text-black transition-colors"
+                            className="p-1 text-muted-foreground hover:text-foreground transition-colors"
                             title="Copy ID"
                           >
                             <Copy className="w-3 h-3" />
@@ -349,17 +338,17 @@ export default function ProjectsAdminPage() {
                         </div>
                         <p data-selectable="true" className="text-[10px] font-mono text-muted-foreground">{project.id}</p>
                       </td>
-                      <td className="py-3.5">
+                      <td className="py-2.5">
                         <p className="font-medium text-foreground">{project.owner ?? "Name not recorded"}</p>
                         <p className="text-[11px] text-muted-foreground">{project.ownerEmail ?? "No email recorded"}</p>
                       </td>
-                      <td className="py-3.5">
+                      <td className="py-2.5">
                         <span className="font-mono text-[11px] text-foreground bg-[var(--clay-sunken)] px-2 py-0.5 rounded border border-[var(--clay-line)]">
                           {project.model ?? "Not recorded"}
                         </span>
                       </td>
-                      <td className="py-3.5 text-center">{getStatusBadge(project.generationStatus)}</td>
-                      <td className="py-3.5">
+                      <td className="py-2.5 text-center">{getStatusBadge(project.generationStatus)}</td>
+                      <td className="py-2.5">
                         {publishedUrl ? (
                           <a
                             href={publishedUrl}
@@ -381,11 +370,11 @@ export default function ProjectsAdminPage() {
                           </span>
                         )}
                       </td>
-                      <td className="py-3.5 text-right font-mono text-muted-foreground" title="Route counts are not persisted">
+                      <td className="py-2.5 text-right font-mono text-muted-foreground" title="Route counts are not persisted">
                         Not recorded
                       </td>
-                      <td className="py-3.5 text-right text-muted-foreground whitespace-nowrap">{formatDate(project.updatedAt)}</td>
-                      <td className="py-3.5 text-right">
+                      <td className="py-2.5 text-right text-muted-foreground whitespace-nowrap">{formatDate(project.updatedAt)}</td>
+                      <td className="py-2.5 text-right pr-4">
                         <div className="flex items-center justify-end gap-1">
                           <button
                             type="button"

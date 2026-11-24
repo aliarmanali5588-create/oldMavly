@@ -93,7 +93,7 @@ have. They were **not** performed and must not be reported as done:
 
 | Area | Rollback available? |
 |---|---|
-| Generation worker | **Yes, by design** — set `MAVLY_WORKER_MODE=remote` and restore the Vercel origin; the Vercel tick route is unchanged |
+| Generation worker | **Operational only** — restart or scale the single Railway service; no Vercel/AWS/Render execution fallback exists, and leases/checkpoints recover on resume |
 | Customer hosting | Yes per project — previous Railway deployment id is stored; a Vercel/shared row is not modified by a failed Railway attempt |
 | Customer database | **Not yet applicable** — no migration performed; no provider change exists |
 | Mavly platform | Unchanged — still Vercel + Supabase |

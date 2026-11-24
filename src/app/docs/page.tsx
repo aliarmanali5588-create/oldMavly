@@ -33,11 +33,11 @@ export default function DocsPage() {
             <span>MAVLY DOCUMENTATION</span>
           </div>
 
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.1]">
+          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.1] text-balance">
             Everything you need to get started with Mavly.
           </h1>
 
-          <p className="text-base sm:text-lg text-muted-foreground leading-relaxed font-normal max-w-2xl mx-auto">
+          <p className="text-base sm:text-lg text-muted-foreground leading-relaxed font-normal max-w-2xl mx-auto text-pretty">
             Learn the basics, configure your workspace, connect supported services, and understand the current website-building workflow.
           </p>
         </div>
@@ -50,20 +50,24 @@ export default function DocsPage() {
               <span className="font-bold uppercase tracking-wider text-muted-foreground text-[10px]">
                 Documentation Index
               </span>
+              {/* `text-foreground hover:text-foreground` was a dead hover: in the
+                  light theme `--foreground` IS #000000, so the label never
+                  changed. Resting muted → ink on hover reads as a real
+                  affordance and matches the footer's link treatment. */}
               <nav className="flex flex-col gap-2 font-medium">
-                <a href="#getting-started" className="text-foreground hover:text-black py-1">
+                <a href="#getting-started" className="text-muted-foreground hover:text-foreground py-1 transition-colors">
                   1. Getting Started
                 </a>
-                <a href="#workspace-guide" className="text-foreground hover:text-black py-1">
+                <a href="#workspace-guide" className="text-muted-foreground hover:text-foreground py-1 transition-colors">
                   2. Workspace Guide
                 </a>
-                <a href="#integrations" className="text-foreground hover:text-black py-1">
+                <a href="#integrations" className="text-muted-foreground hover:text-foreground py-1 transition-colors">
                   3. Integrations Setup
                 </a>
-                <a href="#credits-plans" className="text-foreground hover:text-black py-1">
+                <a href="#credits-plans" className="text-muted-foreground hover:text-foreground py-1 transition-colors">
                   4. Credits &amp; Plans
                 </a>
-                <a href="#troubleshooting" className="text-foreground hover:text-black py-1">
+                <a href="#troubleshooting" className="text-muted-foreground hover:text-foreground py-1 transition-colors">
                   5. Troubleshooting
                 </a>
               </nav>
@@ -74,7 +78,7 @@ export default function DocsPage() {
               <p className="text-muted-foreground text-[11px] leading-relaxed">
                 Our support team is available at <code>support@mavly.xyz</code>.
               </p>
-              <Link href="/support" className="text-black font-semibold hover:underline block pt-1">
+              <Link href="/support" className="text-foreground font-semibold hover:underline block pt-1">
                 Open Support Center →
               </Link>
             </div>
@@ -103,7 +107,7 @@ export default function DocsPage() {
                 <div className="p-5 rounded-xl bg-card border border-[var(--clay-line)] space-y-2 shadow-[var(--clay-elev-1)]">
                   <h3 className="font-bold text-foreground text-sm">Step 2: Open the Workspace</h3>
                   <p className="text-xs text-muted-foreground">
-                    Navigate to your <Link href="/dashboard" className="text-black font-semibold hover:underline">Dashboard</Link>. Click &quot;New Project&quot; to launch an empty canvas with the AI prompt bar initialized.
+                    Navigate to your <Link href="/dashboard" className="text-foreground font-semibold hover:underline">Dashboard</Link>. Click &quot;New Project&quot; to launch an empty canvas with the AI prompt bar initialized.
                   </p>
                 </div>
 

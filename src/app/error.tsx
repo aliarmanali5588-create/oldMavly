@@ -32,7 +32,7 @@ export default function Error({
         <div className="mb-4 flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-full bg-destructive-subtle shadow-[var(--clay-well-1)]">
             <svg
-              className="h-5 w-5 text-destructive dark:text-destructive"
+              className="h-5 w-5 text-destructive"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -49,7 +49,7 @@ export default function Error({
             <h2 className="text-lg font-semibold text-destructive-subtle-foreground">
               Something went wrong
             </h2>
-            <p className="text-sm text-destructive dark:text-destructive">
+            <p className="text-sm text-destructive">
               An error occurred in this section
             </p>
           </div>
@@ -95,7 +95,7 @@ export default function Error({
             </button>
           </div>
           {copied && (
-            <p className="mt-2 text-center text-sm font-medium text-success dark:text-success">
+            <p className="mt-2 text-center text-sm font-medium text-success">
               Copied!
             </p>
           )}
@@ -104,19 +104,19 @@ export default function Error({
         <div className="flex flex-col gap-2">
           <button
             onClick={() => reset()}
-            className="w-full rounded-md bg-destructive px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-destructive focus:outline-none focus:ring-2 focus:ring-destructive focus:ring-offset-2"
+            className="w-full rounded-md bg-destructive px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-destructive/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive focus-visible:ring-offset-2"
           >
             Try again
           </button>
           <button
             onClick={() => window.history.back()}
-            className="w-full rounded-md border border-destructive/40 bg-card px-4 py-2 text-sm font-medium text-destructive-subtle-foreground transition-colors hover:bg-destructive-subtle focus:outline-none focus:ring-2 focus:ring-destructive focus:ring-offset-2 dark:border-destructive/40 dark:bg-transparent dark:hover:bg-destructive/10 shadow-[var(--clay-elev-1)]"
+            className="w-full rounded-md border border-destructive/40 bg-card px-4 py-2 text-sm font-medium text-destructive-subtle-foreground transition-colors hover:bg-destructive-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive focus-visible:ring-offset-2 dark:border-destructive/40 dark:bg-transparent dark:hover:bg-destructive/10 shadow-[var(--clay-elev-1)]"
           >
             Go back
           </button>
           <button
             onClick={() => setShowDetails(!showDetails)}
-            className="w-full rounded-md border border-destructive/40 bg-card px-4 py-2 text-sm font-medium text-destructive-subtle-foreground transition-colors hover:bg-destructive-subtle focus:outline-none focus:ring-2 focus:ring-destructive focus:ring-offset-2 dark:border-destructive/40 dark:bg-transparent dark:hover:bg-destructive/10 shadow-[var(--clay-elev-1)]"
+            className="w-full rounded-md border border-destructive/40 bg-card px-4 py-2 text-sm font-medium text-destructive-subtle-foreground transition-colors hover:bg-destructive-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive focus-visible:ring-offset-2 dark:border-destructive/40 dark:bg-transparent dark:hover:bg-destructive/10 shadow-[var(--clay-elev-1)]"
           >
             {showDetails ? "Hide details" : "Show details"}
           </button>

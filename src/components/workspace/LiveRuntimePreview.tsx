@@ -79,7 +79,7 @@ function isPending(session: RuntimeSandboxView | null): boolean {
 
 function checkTone(status: string): string {
   if (status === "passed") return "text-success";
-  if (status === "failed") return "text-destructive dark:text-destructive";
+  if (status === "failed") return "text-destructive";
   if (status === "pending") return "text-foreground";
   return "text-muted-foreground";
 }
@@ -341,7 +341,7 @@ export function LiveRuntimePreview({
               type="button"
               onClick={() => void runBuild()}
               disabled={building}
-              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-muted-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-50 dark:hover:bg-foreground shadow-[var(--clay-well-1)]"
+              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-muted-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-50 shadow-[var(--clay-well-1)]"
             >
               {building ? <Loader2 className="h-3 w-3 animate-spin" /> : null} Build
             </button>
@@ -350,7 +350,7 @@ export function LiveRuntimePreview({
             <button
               type="button"
               onClick={() => setLogsOpen(false)}
-              className="rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-muted-foreground hover:bg-[var(--clay-sunken)] dark:hover:bg-foreground shadow-[var(--clay-well-1)]"
+              className="rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-muted-foreground hover:bg-[var(--clay-sunken)] shadow-[var(--clay-well-1)]"
             >
               Hide logs
             </button>
@@ -359,7 +359,7 @@ export function LiveRuntimePreview({
               type="button"
               onClick={() => void refreshLogs()}
               disabled={!session}
-              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-muted-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-50 dark:hover:bg-foreground shadow-[var(--clay-well-1)]"
+              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-muted-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-50 shadow-[var(--clay-well-1)]"
             >
               <FileTerminal className="h-3 w-3" /> Logs
             </button>
@@ -369,7 +369,7 @@ export function LiveRuntimePreview({
               type="button"
               onClick={() => void invoke("start")}
               disabled={unsupported}
-              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-foreground hover:bg-[var(--clay-sunken)] disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-foreground shadow-[var(--clay-well-1)]"
+              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-foreground hover:bg-[var(--clay-sunken)] disabled:cursor-not-allowed disabled:opacity-50 shadow-[var(--clay-well-1)]"
             >
               <Play className="h-3 w-3" /> Start live preview
             </button>
@@ -378,7 +378,7 @@ export function LiveRuntimePreview({
             <button
               type="button"
               onClick={() => void invoke("restart")}
-              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-foreground hover:bg-[var(--clay-sunken)] dark:hover:bg-foreground shadow-[var(--clay-well-1)]"
+              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-foreground hover:bg-[var(--clay-sunken)] shadow-[var(--clay-well-1)]"
             >
               <RotateCw className="h-3 w-3" /> Restart
             </button>
@@ -389,7 +389,7 @@ export function LiveRuntimePreview({
               onClick={() => void syncChanges()}
               disabled={syncing || busy}
               title="Copy the current saved files into the running preview"
-              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-50 dark:hover:bg-foreground shadow-[var(--clay-well-1)]"
+              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-50 shadow-[var(--clay-well-1)]"
             >
               {syncing ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />} Sync
             </button>
@@ -398,7 +398,7 @@ export function LiveRuntimePreview({
             <button
               type="button"
               onClick={() => void invoke("stop")}
-              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-foreground hover:bg-[var(--clay-sunken)] dark:hover:bg-foreground shadow-[var(--clay-well-1)]"
+              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-foreground hover:bg-[var(--clay-sunken)] shadow-[var(--clay-well-1)]"
             >
               <Square className="h-3 w-3" /> Stop
             </button>
@@ -408,7 +408,7 @@ export function LiveRuntimePreview({
             <button
               type="button"
               onClick={() => setFrameNonce((value) => value + 1)}
-              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-muted-foreground hover:bg-[var(--clay-sunken)] dark:hover:bg-foreground shadow-[var(--clay-well-1)]"
+              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-muted-foreground hover:bg-[var(--clay-sunken)] shadow-[var(--clay-well-1)]"
             >
               <RotateCw className="h-3 w-3" /> Refresh
             </button>
@@ -418,7 +418,7 @@ export function LiveRuntimePreview({
               href={session.previewUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-muted-foreground hover:bg-[var(--clay-sunken)] dark:hover:bg-foreground shadow-[var(--clay-well-1)]"
+              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-muted-foreground hover:bg-[var(--clay-sunken)] shadow-[var(--clay-well-1)]"
             >
               <ExternalLink className="h-3 w-3" /> Open
             </a>

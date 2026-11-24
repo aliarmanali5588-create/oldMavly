@@ -1,8 +1,9 @@
 # Generation worker migration — Vercel tick → Railway execution
 
-**Status: implemented in code; not live-verified.** No Railway deploy, npm
-install, `next build`, tick, or generation run was executed while producing this
-change (`AGENTS.md` forbids agent-run verification).
+**Status: Railway-only execution implemented in code; not live-verified.** No
+Railway deploy, npm install, `next build`, tick, or generation run was executed
+while producing this change (`AGENTS.md` forbids agent-run verification). The
+former `remote` Vercel-tick rollback path has been removed.
 
 ## Before and after
 
@@ -33,23 +34,24 @@ Generation **executes on Railway**. Vercel keeps the platform API and the
 admission path. No business logic forked: the same route, worker module and
 pipeline run on the other host.
 
-### Legacy mode is preserved
+### Legacy mode is removed
 
-`MAVLY_WORKER_MODE=remote` (or `MAVLY_GENERATION_WORKER_ORIGIN` without a mode)
-keeps the old topology working, because the Vercel tick route is unchanged except
-for one extra authorized-host branch. That is the rollback path.
+`MAVLY_WORKER_MODE=remote` and `MAVLY_GENERATION_WORKER_ORIGIN` no longer select
+an execution target. The supervisor refuses a legacy origin at startup, the tick
+client accepts only the loopback app, and the tick/provider routes refuse every
+Vercel process. There is no AWS, Render or Vercel generation fallback.
 
 ## What changed
 
 | File | Change |
 |---|---|
 | `workers/supervisor.mjs` | **New.** Runs the Next.js **standalone server** on loopback, waits for readiness, supervises the child process, drives bounded ticks, serves `/health`, handles `SIGTERM` |
-| `workers/generation-poller.mjs` | Rewritten as a reusable tick client with `local` (loopback) and `remote` (legacy HTTPS) modes; metrics counters; still runnable standalone for remote mode |
+| `workers/generation-poller.mjs` | Railway loopback-only tick client; metrics, bounded concurrency and no standalone remote dispatcher |
 | `workers/Dockerfile` | Multi-stage build; ships the traced standalone server + `.next/static` + `public`; non-root; `CMD node workers/supervisor.mjs` |
 | `railway.generation-worker.json` | Same Dockerfile builder; health check `/health`, 60 s timeout |
 | `.dockerignore` | **New.** Keeps `.env*`, `.next`, `node_modules`, tests and git out of the image |
-| `src/app/api/internal/generation-worker/tick/route.ts` | Authorizes either Vercel production (unchanged) or an explicitly declared self-hosted runtime; still requires the constant-time bearer secret |
-| `src/lib/generation/worker-config.ts` | Adds `MAVLY_GENERATION_WORKER_EXECUTION` and `isSelfHostedWorkerExecution`; admission behavior unchanged |
+| `src/app/api/internal/generation-worker/tick/route.ts` | Authorizes only an explicitly declared self-hosted runtime; every Vercel process is refused; still requires the constant-time bearer secret |
+| `src/lib/generation/worker-config.ts` | Adds `MAVLY_GENERATION_WORKER_EXECUTION`, `isSelfHostedWorkerExecution` and the explicit `railway-generation-worker` identity; admission behavior unchanged |
 
 No migration is required for this change. The queue, lease, checkpoint, retry,
 credit and snapshot schema are untouched.
@@ -86,16 +88,11 @@ healthy.
 
 ## Single-consumer rule (mandatory)
 
-Run **one** generation-execution service:
-
-- `MAVLY_WORKER_MODE=runtime` → this service executes. It must not also point at
-  a Vercel tick.
-- `MAVLY_WORKER_MODE=remote` → this service only dispatches to Vercel; it starts
-  no app.
-
-Before switching to `runtime`, stop/scale away any other Railway dispatcher.
-The database fence prevents corruption, but two live consumers double provider
-spend and make credit/usage reconciliation confusing.
+Run **one** Railway generation-execution service. `MAVLY_WORKER_MODE` must be
+`runtime`; a legacy remote origin or any other mode fails startup. No Vercel
+process may execute the tick. Before deploying, stop/scale away any other
+dispatcher. The database fence prevents corruption, but two live consumers
+double provider spend and make credit/usage reconciliation confusing.
 
 ## Required Railway worker variables
 
@@ -103,7 +100,7 @@ Core: `RAILWAY`-owned? No — these belong to the worker service:
 
 | Variable | Required | Notes |
 |---|---|---|
-| `MAVLY_WORKER_MODE` | yes (`runtime`) | `remote` is legacy |
+| `MAVLY_WORKER_MODE` | yes (`runtime`) | Any other value fails startup; no remote fallback |
 | `MAVLY_GENERATION_WORKER_EXECUTION` | yes (`runtime`) | Route refuses a self-hosted process without it |
 | `CRON_SECRET` | yes | ≥ 32 random chars; server-only |
 | `NEXT_PUBLIC_SUPABASE_URL` | yes | Also needed by `next build` |
@@ -131,30 +128,25 @@ fail truthfully; it does not fabricate a result.
    phase's marker).
 2. Create/replace the Railway generation service from this repository with
    Config-as-Code `railway.generation-worker.json`.
-3. Set variables with `MAVLY_WORKER_MODE=remote` first, plus
-   `MAVLY_GENERATION_WORKER_ORIGIN` and the legacy secrets. Deploy and confirm
-   `/health` and `generation_worker.started` — this proves the image and network
-   path without changing execution.
+3. Set `MAVLY_WORKER_MODE=runtime`,
+   `MAVLY_GENERATION_WORKER_EXECUTION=runtime` and the Railway worker secrets;
+   do not set a legacy remote origin. Deploy.
 4. **Stop any other dispatcher.** Confirm `project_runs` is not being claimed by
    two services.
-5. Change `MAVLY_WORKER_MODE=runtime`, set
-   `MAVLY_GENERATION_WORKER_EXECUTION=runtime`, and remove
-   `MAVLY_GENERATION_WORKER_ORIGIN` from this service. Redeploy.
-6. Confirm logs: `generation_worker.next_ready`, `generation_worker.started`
+5. Confirm logs: `generation_worker.next_ready`, `generation_worker.started`
    (`mode: runtime`), then `generation_worker.tick_finished`.
-7. Queue one test generation for an internal project. Confirm: the run row
+6. Queue one test generation for an internal project. Confirm: the run row
    advances through its normal stages, provider usage is recorded, the workspace
    receives files, a credit hold (if enabled) settles or releases exactly as
    before, and no second attempt appears.
-8. Leave the Vercel tick route deployed but unused. It is the rollback path.
+7. Confirm the Vercel tick route returns `401 UNAUTHORIZED` when called with the
+   shared secret from Vercel; Vercel is no longer an execution host.
 
 ## Rollback
 
-Set `MAVLY_WORKER_MODE=remote`, restore `MAVLY_GENERATION_WORKER_ORIGIN` to the
-Vercel production origin, remove `MAVLY_GENERATION_WORKER_EXECUTION`, and
-redeploy — or scale the worker service down and start the previous dispatcher.
-Existing leases expire and are recovered; checkpoints are preserved. No queue
-row is edited.
+There is no generation-execution rollback to Vercel, AWS or Render. Stop or
+restart the Railway service; expired leases are recovered and checkpoints are
+preserved. No queue row is edited and no run is redirected to another host.
 
 ## Unverified
 
@@ -162,6 +154,6 @@ row is edited.
   tick, or generation was executed.
 - The runtime-mode authorization branch and `MAVLY_WORKER_MAX_IN_FLIGHT` parsing
   are covered only by static inspection.
-- The production Vercel tick, the legacy dispatcher and the new supervisor have
-  never run simultaneously in a test.
+- The Railway-only authorization gate has never been exercised against a live
+  Vercel or Railway deployment.
 - A human must run typecheck, lint, tests and build before merge.

@@ -417,15 +417,15 @@ function TreeRow({
         <button
           onClick={() => toggle(node.path)}
           style={{ paddingLeft: pad }}
-          className="w-full flex items-center gap-1.5 pr-2 py-1 rounded-md text-[13px] text-foreground hover:bg-[var(--clay-sunken)] dark:hover:bg-foreground/70 transition-colors group"
+          className="w-full flex items-center gap-1.5 pr-2 py-1 rounded-md text-[13px] text-foreground hover:bg-[var(--clay-sunken)] transition-colors group"
         >
           <ChevronRight
             className={`w-3.5 h-3.5 text-muted-foreground shrink-0 transition-transform ${isOpen ? "rotate-90" : ""}`}
           />
           {isOpen ? (
-            <FolderOpen className="w-3.5 h-3.5 text-muted-foreground dark:text-muted-foreground shrink-0" />
+            <FolderOpen className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
           ) : (
-            <Folder className="w-3.5 h-3.5 text-muted-foreground dark:text-muted-foreground shrink-0" />
+            <Folder className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
           )}
           <span className="truncate">{node.name}</span>
         </button>
@@ -456,7 +456,7 @@ function TreeRow({
       className={`w-full flex items-center gap-1.5 pr-2 py-1 rounded-md text-[13px] transition-colors ${
         isSelected
           ? "bg-[var(--clay-sunken-deep)]/70 text-foreground font-medium"
-          : "text-muted-foreground hover:bg-[var(--clay-sunken)] dark:hover:bg-foreground/70"
+          : "text-muted-foreground hover:bg-[var(--clay-sunken)]"
       }`}
     >
       {iconForFile(node.path)}
@@ -898,7 +898,7 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, sourceRevisi
           )}
           <button
             onClick={() => fetchCode(true)}
-            className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs font-medium text-muted-foreground border border-[var(--clay-line)] hover:bg-[var(--clay-sunken)] dark:hover:bg-foreground transition-colors shadow-[var(--clay-well-1)]"
+            className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs font-medium text-muted-foreground border border-[var(--clay-line)] hover:bg-[var(--clay-sunken)] transition-colors shadow-[var(--clay-well-1)]"
             title={"Refresh"}
           >
             <RefreshCw className="w-3.5 h-3.5" /> {"Refresh"}
@@ -923,7 +923,7 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, sourceRevisi
               {search && (
                 <button
                   onClick={() => setSearch("")}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-muted-foreground hover:text-muted-foreground dark:hover:text-muted-foreground"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-muted-foreground hover:text-foreground transition-colors"
                   title="Clear"
                 >
                   <X className="w-3.5 h-3.5" />

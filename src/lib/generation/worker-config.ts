@@ -1,9 +1,11 @@
 /**
  * Platform-wide generation worker configuration.
  *
- * Production deployments dispatch eligible runs to the durable queue. A
- * dedicated Railway dispatcher invokes the bounded Vercel tick endpoint;
- * worker execution and all queue access remain in the existing application.
+ * Mavly's Vercel platform writes production admissions to the durable
+ * `project_runs` queue. Only the Railway generation-worker service executes
+ * those runs: it starts this same Next.js app on loopback and invokes the
+ * authenticated tick route locally. There is no AWS, Render or Vercel dispatch
+ * target and no host-selection flag.
  *
  * ⚠️ THE EXECUTION MODEL IS BOUNDED AND RESUMABLE, NOT LONG-LIVED.
  * One invocation claims exactly one job, executes the existing generation
@@ -13,19 +15,9 @@
  * verified checkpoints intact; the next tick resumes the remaining paths. No
  * run state, lease fence, retry policy or credit settlement changes.
  *
- * ⚠️ TWO EXECUTION HOSTS ARE SUPPORTED, NEVER AT ONCE.
- *
- *   1. `runtime` (Phase 15): the Railway worker service builds this Next.js app,
- *      starts it on loopback only, and invokes the same authenticated tick route
- *      locally. Generation executes on Railway; Vercel keeps only the platform
- *      API. This is the target architecture.
- *   2. `remote` (legacy): the Railway dispatcher invokes the production Vercel
- *      tick over HTTPS. This is preserved, unchanged, so the transition can be
- *      verified and rolled back by stopping one Railway service — never by
- *      running two workers against the same queue.
- *
- * `project_runs` fencing makes an accidental overlap non-corrupting, but it is
- * still two consumers of one queue; the runbook requires exactly one.
+ * The worker identity is explicit so queue rows, leases and diagnostics identify
+ * the Railway runtime instead of a removed legacy worker. `project_runs` fencing
+ * remains the authority for leases and recovery; no schema change is required.
  */
 
 import { sanitizeWorkerId } from "./leases";
@@ -44,6 +36,8 @@ export const CRON_SECRET_ENV = "CRON_SECRET";
  */
 export const WORKER_EXECUTION_ENV = "MAVLY_GENERATION_WORKER_EXECUTION";
 export const WORKER_EXECUTION_RUNTIME = "runtime";
+/** Explicit, log-safe identity written with claims and worker diagnostics. */
+export const GENERATION_WORKER_ID = "railway-generation-worker";
 
 export type WorkerConfigProblem = "missing_service_role" | "missing_supabase_url";
 
@@ -69,7 +63,7 @@ export function parseWorkerConfig(env: WorkerEnvironment): GenerationWorkerConfi
   return {
     requested: true,
     ready: problems.length === 0,
-    workerId: sanitizeWorkerId("platform-generation-worker"),
+    workerId: sanitizeWorkerId(GENERATION_WORKER_ID),
     production: env.NODE_ENV === "production" && productionRuntime,
     problems,
   };

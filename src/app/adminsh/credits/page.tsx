@@ -296,7 +296,7 @@ export default function CreditsAdminPage() {
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full text-left text-xs [&_th]:pr-4 [&_td]:pr-4 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
                 <thead>
                   <tr className="border-b border-[var(--clay-line)] text-muted-foreground font-semibold uppercase text-[10px]">
                     <th className="pb-3">Ledger ID</th>
@@ -709,7 +709,7 @@ function AdjustCreditsModal({
             <select
               value={direction}
               onChange={(event) => setDirection(event.target.value as "add" | "remove")}
-              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus:outline-none focus:bg-card shadow-[var(--clay-well-1)]"
+              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
             >
               <option value="add">Add credits</option>
               <option value="remove">Remove credits</option>
@@ -723,7 +723,7 @@ function AdjustCreditsModal({
               step="1"
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
-              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus:outline-none focus:bg-card font-mono shadow-[var(--clay-well-1)]"
+              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card font-mono shadow-[var(--clay-well-1)]"
             />
           </div>
         </div>
@@ -735,7 +735,7 @@ function AdjustCreditsModal({
           <select
             value={mode}
             onChange={(event) => setMode(event.target.value as "grant" | "admin_adjustment")}
-            className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus:outline-none focus:bg-card shadow-[var(--clay-well-1)]"
+            className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
           >
             <option value="grant">Grant (promotional or goodwill)</option>
             <option value="admin_adjustment">Adjustment (correction)</option>
@@ -754,7 +754,7 @@ function AdjustCreditsModal({
             value={reason}
             onChange={(event) => setReason(event.target.value)}
             maxLength={500}
-            className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus:outline-none focus:bg-card shadow-[var(--clay-well-1)]"
+            className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
             placeholder="e.g. VIP onboarding gift, or compensation for a failed run"
           />
           <p className="text-[11px] text-muted-foreground mt-1">

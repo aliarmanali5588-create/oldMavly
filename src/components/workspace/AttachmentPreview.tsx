@@ -64,7 +64,7 @@ const KIND_STYLE: Record<AttachmentKind, { Icon: typeof FileIcon; plate: string;
     image: { Icon: FileImageIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-foreground" },
     video: { Icon: FileVideoIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-foreground" },
     audio: { Icon: FileAudioIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-muted-foreground" },
-    pdf: { Icon: FileTextIcon, plate: "bg-destructive/10", glyph: "text-destructive dark:text-destructive" },
+    pdf: { Icon: FileTextIcon, plate: "bg-destructive/10", glyph: "text-destructive" },
     sheet: { Icon: FileSpreadsheetIcon, plate: "bg-success/10", glyph: "text-success" },
     doc: { Icon: FileTextIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-foreground" },
     slides: { Icon: PresentationIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-muted-foreground" },
@@ -74,7 +74,7 @@ const KIND_STYLE: Record<AttachmentKind, { Icon: typeof FileIcon; plate: string;
     archive: { Icon: FileArchiveIcon, plate: "bg-warning/10", glyph: "text-warning" },
     model3d: { Icon: BoxIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-foreground" },
     font: { Icon: TypeIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-foreground" },
-    design: { Icon: PaletteIcon, plate: "bg-destructive/10", glyph: "text-destructive dark:text-destructive" },
+    design: { Icon: PaletteIcon, plate: "bg-destructive/10", glyph: "text-destructive" },
     file: { Icon: FileIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-muted-foreground " },
 };
 

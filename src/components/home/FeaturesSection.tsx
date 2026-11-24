@@ -113,7 +113,11 @@ export function FeaturesSection() {
           <h3 className="text-2xl sm:text-3xl font-bold tracking-tight">
             Ready to bring your ideas to life?
           </h3>
-          <p className="mt-2 text-sm text-muted-foreground max-w-lg mx-auto">
+          {/* ⚠️ `text-white/70`, NOT `text-muted-foreground`. This panel is
+              `bg-black`, and `--muted-foreground` is 62%-black in the light
+              theme — so the sentence was near-invisible on the black card. The
+              same bug was fixed on /features, /about and /careers. */}
+          <p className="mt-2 text-sm text-white/70 max-w-lg mx-auto">
             Build your first website in minutes. Type a prompt, watch it come together, and publish with one click.
           </p>
           <Link

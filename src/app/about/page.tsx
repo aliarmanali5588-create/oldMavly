@@ -31,11 +31,11 @@ export default function AboutPage() {
             <span>ABOUT MAVLY</span>
           </div>
 
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.1]">
+          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.1] text-balance">
             We don&apos;t make websites. We make memories.
           </h1>
 
-          <p className="text-base sm:text-lg text-muted-foreground leading-relaxed font-normal max-w-2xl mx-auto">
+          <p className="text-base sm:text-lg text-muted-foreground leading-relaxed font-normal max-w-2xl mx-auto text-pretty">
             Mavly helps turn website ideas into something people can see, shape, and share through an AI-assisted website-building workflow.
           </p>
 
@@ -107,7 +107,12 @@ export default function AboutPage() {
             </div>
             <div className="space-y-2">
               <span className="font-bold text-foreground text-sm block">3. Safe Iteration</span>
- point-in-time restore snapshots ensure you can experiment boldly without ever losing previous working states.
+              {/* This paragraph lost its wrapper in an earlier refactor, so it
+                  rendered as bare text: full-strength ink at the grid's size
+                  while principles 1 and 2 were muted. Restored to match. */}
+              <p className="text-muted-foreground leading-relaxed">
+                Point-in-time restore snapshots ensure you can experiment boldly without ever losing previous working states.
+              </p>
             </div>
           </div>
         </div>
@@ -137,16 +142,19 @@ export default function AboutPage() {
 
         {/* Final CTA */}
         <div className="p-8 sm:p-14 rounded-3xl bg-black text-white text-center space-y-6 max-w-5xl mx-auto shadow-[var(--clay-elev-ink-1)]">
-          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-balance">
             Have an idea? Start building with Mavly.
           </h2>
-          <p className="text-xs sm:text-sm text-muted-foreground max-w-lg mx-auto leading-relaxed">
+          {/* `text-muted-foreground` is 62% black in the light theme and was
+              invisible on this ink panel; `text-white/70` is the repo's
+              existing on-ink body tone. */}
+          <p className="text-xs sm:text-sm text-white/70 max-w-lg mx-auto leading-relaxed text-pretty">
             Create your first website today. Free starter credits included with every new account.
           </p>
           <div>
             <Link
               href="/dashboard"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-card text-black font-bold text-xs sm:text-sm border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] hover:border-[var(--clay-line-strong)] clay-press transition-[box-shadow,border-color,background-color]"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-card text-foreground font-bold text-xs sm:text-sm border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] hover:border-[var(--clay-line-strong)] clay-press transition-[box-shadow,border-color,background-color]"
             >
               <span>Launch Builder</span>
               <ArrowRight className="w-4 h-4" />

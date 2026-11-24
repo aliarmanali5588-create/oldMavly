@@ -8,6 +8,7 @@ import {
   Loader2,
   RefreshCw,
   Search,
+  X,
   XCircle,
 } from "lucide-react";
 
@@ -81,7 +82,7 @@ export function StatCard({
     tone === "positive"
       ? "text-success"
       : tone === "negative"
-        ? "text-foreground"
+        ? "text-destructive-subtle-foreground"
         : tone === "warning"
           ? "text-warning-subtle-foreground"
           : "text-foreground";
@@ -108,12 +109,21 @@ export function StatCard({
 
 // ──────────────────────────────── badges ────────────────────────────────────
 
+/**
+ * ⚠️ `negative` AND `danger` USED TO BE BYTE-IDENTICAL TO `neutral`.
+ *
+ * Both mapped to the sunken/foreground/line triple, so a failed audit outcome
+ * (`tone="danger"`) and a `down` service check rendered exactly like an unknown
+ * one — the tone carried no information. They now use the destructive-subtle
+ * pair, which is the same treatment the generation stream already gives a
+ * failed run, so "this went wrong" reads the same everywhere in the console.
+ */
 const TONE_CLASS: Record<string, string> = {
   neutral: "bg-[var(--clay-sunken)] text-foreground border-[var(--clay-line)]",
   positive: "bg-success-subtle text-success-subtle-foreground border-success/25",
-  negative: "bg-[var(--clay-sunken)] text-foreground border-[var(--clay-line)]",
+  negative: "bg-destructive-subtle text-destructive-subtle-foreground border-destructive/25",
   warning: "bg-warning-subtle text-warning-subtle-foreground border-warning/25",
-  danger: "bg-[var(--clay-sunken)] text-foreground border-[var(--clay-line)]",
+  danger: "bg-destructive-subtle text-destructive-subtle-foreground border-destructive/25",
 };
 
 export function Badge({
@@ -244,7 +254,7 @@ export function SearchField({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
-        className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground placeholder:text-muted-foreground focus:bg-card focus:outline-none focus:ring-1 focus:ring-black shadow-[var(--clay-well-1)]"
+        className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground placeholder:text-muted-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black shadow-[var(--clay-well-1)]"
       />
     </div>
   );
@@ -266,7 +276,8 @@ export function SegmentedFilter<T extends string>({
           key={option.id}
           type="button"
           onClick={() => onChange(option.id)}
-          className={`px-3 py-1 rounded-md text-xs transition-all ${
+          aria-pressed={value === option.id}
+          className={`px-3 py-1 rounded-md text-xs transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black ${
             value === option.id
               ? "bg-card text-foreground shadow-[var(--clay-elev-1)] font-semibold"
               : "text-muted-foreground hover:text-foreground font-medium"
@@ -302,7 +313,7 @@ export function PrimaryButton({
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-primary hover:bg-[var(--clay-brand-hover)] rounded-lg transition-colors shadow-[var(--clay-elev-ink-1)] disabled:opacity-50 disabled:cursor-not-allowed"
+      className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-primary hover:bg-[var(--clay-brand-hover)] rounded-lg transition-colors shadow-[var(--clay-elev-ink-1)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
     >
       {icon}
       {children}
@@ -329,7 +340,7 @@ export function SecondaryButton({
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-foreground bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken-deep)] border border-[var(--clay-line)] rounded-lg transition-colors shadow-[var(--clay-well-1)] disabled:opacity-50 disabled:cursor-not-allowed"
+      className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-medium text-foreground bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken-deep)] border border-[var(--clay-line)] rounded-lg transition-colors shadow-[var(--clay-well-1)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
     >
       {icon}
       {children}
@@ -356,7 +367,7 @@ export function Pagination({
 
   return (
     <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-3 border-t border-[var(--clay-line)] text-[11px] text-muted-foreground">
-      <span className="font-mono">
+      <span className="font-mono tabular-nums">
         {total === 0 ? "No rows" : `${first.toLocaleString()}–${last.toLocaleString()} of ${total.toLocaleString()}`}
       </span>
       <div className="flex items-center gap-2">
@@ -364,19 +375,21 @@ export function Pagination({
           type="button"
           onClick={() => onPageChange(Math.max(0, page - 1))}
           disabled={page <= 0 || loading}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--clay-sunken)] border border-[var(--clay-line)] hover:bg-[var(--clay-sunken-deep)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          aria-label="Previous page"
+          className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-[var(--clay-sunken)] border border-[var(--clay-line)] hover:bg-[var(--clay-sunken-deep)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
         >
           <ChevronLeft className="w-3 h-3" />
           Prev
         </button>
-        <span className="font-mono">
+        <span className="font-mono tabular-nums">
           {page + 1} / {pageCount}
         </span>
         <button
           type="button"
           onClick={() => onPageChange(page + 1)}
           disabled={page + 1 >= pageCount || loading}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--clay-sunken)] border border-[var(--clay-line)] hover:bg-[var(--clay-sunken-deep)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          aria-label="Next page"
+          className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-[var(--clay-sunken)] border border-[var(--clay-line)] hover:bg-[var(--clay-sunken-deep)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
         >
           Next
           <ChevronRight className="w-3 h-3" />
@@ -401,12 +414,36 @@ export function Modal({
   children: React.ReactNode;
   maxWidth?: string;
 }) {
+  /**
+   * Escape closes the dialog and focus moves into it on open. Without the
+   * second part a keyboard user lands behind the scrim: the panel is the last
+   * thing in the DOM, so Tab from the trigger walks the whole page first.
+   */
+  const panelRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    panelRef.current?.focus();
+  }, []);
+
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--clay-scrim)] backdrop-blur-[3px] animate-in fade-in">
       <div
-        className={`bg-card rounded-2xl w-full ${maxWidth} border border-[var(--clay-line)] shadow-[var(--clay-float)] p-6 relative space-y-4 max-h-[90vh] overflow-y-auto`}
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
+        className={`bg-card rounded-2xl w-full ${maxWidth} border border-[var(--clay-line)] shadow-[var(--clay-float)] p-6 relative space-y-4 max-h-[90vh] overflow-y-auto focus-visible:outline-none`}
       >
-        <div className="flex items-center justify-between pb-3 border-b border-[var(--clay-line)]">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--clay-line)]">
           <div className="flex items-center gap-2 min-w-0">
             {icon}
             <h3 className="text-sm font-bold text-foreground truncate">{title}</h3>
@@ -414,10 +451,10 @@ export function Modal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-muted-foreground hover:text-black shrink-0"
+            className="p-1 -m-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-[var(--clay-sunken)] transition-colors shrink-0"
             aria-label="Close"
           >
-            ✕
+            <X className="w-4 h-4" />
           </button>
         </div>
         {children}

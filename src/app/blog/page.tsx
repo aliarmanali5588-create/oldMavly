@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   X,
@@ -83,6 +83,26 @@ export default function BlogPage() {
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [readingPost, setReadingPost] = useState<BlogPost | null>(null);
 
+  /* The reader is a full-screen overlay, so the page behind it must not scroll
+     and Escape must close it. Without the key handler the only way out of the
+     article was the two buttons. */
+  useEffect(() => {
+    if (!readingPost) return;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setReadingPost(null);
+    };
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [readingPost]);
+
   const categories = ["All", "Prompting", "Engineering", "Workflow"];
 
   const filteredPosts = BLOG_POSTS.filter(
@@ -99,11 +119,11 @@ export default function BlogPage() {
             <span>IDEAS AND UPDATES</span>
           </div>
 
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.1]">
+          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.1] text-balance">
             Notes on building websites with AI.
           </h1>
 
-          <p className="text-base sm:text-lg text-muted-foreground leading-relaxed font-normal max-w-2xl mx-auto">
+          <p className="text-base sm:text-lg text-muted-foreground leading-relaxed font-normal max-w-2xl mx-auto text-pretty">
             Practical ideas, product learnings, and updates from the Mavly website-building workflow.
           </p>
         </div>
@@ -115,10 +135,14 @@ export default function BlogPage() {
               key={cat}
               type="button"
               onClick={() => setSelectedCategory(cat)}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-all cursor-pointer ${
+              aria-pressed={selectedCategory === cat}
+              /* The selected chip carries a transparent border so it keeps the
+                 same box as its bordered neighbours; without it the active
+                 filter was 2px shorter and jumped on every click. */
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl border transition-[box-shadow,background-color,color] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 ${
                 selectedCategory === cat
-                  ? "bg-black text-white shadow-[var(--clay-elev-1)]"
-                  : "bg-card text-muted-foreground hover:text-black border border-[var(--clay-line)]"
+                  ? "bg-black text-white border-transparent shadow-[var(--clay-elev-1)]"
+                  : "bg-card text-muted-foreground hover:text-foreground border-[var(--clay-line)] hover:border-[var(--clay-line-strong)]"
               }`}
             >
               {cat}
@@ -128,77 +152,97 @@ export default function BlogPage() {
 
         {/* Blog Posts Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-5xl mx-auto">
-          {filteredPosts.map((post) => (
-            <article
-              key={post.id}
-              className="p-8 rounded-3xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] hover:border-[var(--clay-line-strong)] transition-all flex flex-col justify-between space-y-6"
-            >
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-xs text-muted-foreground font-medium">
-                  <span>{post.category}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{post.date}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{post.readTime}</span>
+          {filteredPosts.length === 0 ? (
+            /* Every category currently has posts, but a filtered surface that
+               renders nothing at all reads as a broken page. The FAQ page
+               already answers this case with the same card. */
+            <div className="md:col-span-2 p-8 text-center bg-card rounded-2xl border border-[var(--clay-line)] text-muted-foreground text-xs shadow-[var(--clay-elev-1)]">
+              No articles in this category yet.
+            </div>
+          ) : (
+            filteredPosts.map((post) => (
+              <article
+                key={post.id}
+                className="p-8 rounded-3xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] hover:border-[var(--clay-line-strong)] transition-[box-shadow,border-color] flex flex-col justify-between space-y-6"
+              >
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground font-medium">
+                    <span>{post.category}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{post.date}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{post.readTime}</span>
+                  </div>
+
+                  <h2 className="text-xl font-bold text-foreground tracking-tight leading-snug text-balance">
+                    {post.title}
+                  </h2>
+
+                  <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed font-normal text-pretty">
+                    {post.excerpt}
+                  </p>
                 </div>
 
-                <h2 className="text-xl font-bold text-foreground tracking-tight leading-snug">
-                  {post.title}
-                </h2>
-
-                <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed font-normal">
-                  {post.excerpt}
-                </p>
-              </div>
-
-              <div className="pt-4 border-t border-[var(--clay-line)] flex items-center justify-between">
-                <button
-                  type="button"
-                  onClick={() => setReadingPost(post)}
-                  className="text-xs font-bold text-black hover:underline inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <span>Read Article</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-                <span className="text-[11px] text-muted-foreground">Engineering Blog</span>
-              </div>
-            </article>
-          ))}
+                <div className="pt-4 border-t border-[var(--clay-line)] flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setReadingPost(post)}
+                    className="text-xs font-bold text-foreground hover:underline underline-offset-4 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Read Article</span>
+                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  <span className="text-[11px] text-muted-foreground">Engineering Blog</span>
+                </div>
+              </article>
+            ))
+          )}
         </div>
 
         {/* Article Reader Modal */}
         {readingPost && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="blog-reader-title"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200"
+          >
             <div className="bg-card rounded-3xl max-w-2xl w-full max-h-[85vh] overflow-y-auto border border-[var(--clay-line)] shadow-[var(--clay-float)] p-6 sm:p-8 relative space-y-6">
+              {/* `p-2` around a 20px icon gave a 32px target, under the ~36px
+                  mobile floor; the extra padding also keeps the glyph clear of
+                  the title's `pr-8` gutter. */}
               <button
                 type="button"
                 onClick={() => setReadingPost(null)}
-                className="absolute top-6 right-6 p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-[var(--clay-sunken)] transition-colors"
+                className="absolute top-5 right-5 grid size-9 place-items-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-[var(--clay-sunken)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2"
                 aria-label="Close article"
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
 
               <div className="space-y-2">
-                <div className="flex items-center gap-2 text-xs text-muted-foreground font-medium">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground font-medium">
                   <span>{readingPost.category}</span>
                   <span aria-hidden="true">·</span>
                   <span>{readingPost.date}</span>
                   <span aria-hidden="true">·</span>
                   <span>{readingPost.readTime}</span>
                 </div>
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-tight leading-snug pr-8">
+                <h2
+                  id="blog-reader-title"
+                  className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-tight leading-snug pr-10 text-balance"
+                >
                   {readingPost.title}
                 </h2>
               </div>
 
               <div className="space-y-4 text-xs sm:text-sm text-foreground leading-relaxed border-t border-[var(--clay-line)] pt-6">
                 {readingPost.content.map((paragraph, idx) => (
-                  <p key={idx}>{paragraph}</p>
+                  <p key={idx} className="text-pretty">{paragraph}</p>
                 ))}
               </div>
 
-              <div className="pt-4 border-t border-[var(--clay-line)] flex items-center justify-between">
+              <div className="pt-4 border-t border-[var(--clay-line)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <span className="text-xs text-muted-foreground">Written by the Mavly Engineering Team</span>
                 <button
                   type="button"

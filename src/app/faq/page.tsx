@@ -194,7 +194,7 @@ export default function FaqPage() {
               placeholder="Search questions or keywords (e.g. GitHub, credits, preview)..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-11 pr-4 py-3 text-xs sm:text-sm bg-card border border-[var(--clay-line)] rounded-2xl focus:outline-none focus:ring-2 focus:ring-black/10 text-foreground shadow-[var(--clay-elev-1)]"
+              className="w-full pl-11 pr-4 py-3 text-xs sm:text-sm bg-card border border-[var(--clay-line)] rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/10 text-foreground shadow-[var(--clay-elev-1)]"
             />
           </div>
 
@@ -207,7 +207,7 @@ export default function FaqPage() {
                 className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-all cursor-pointer ${
                   selectedCategory === cat
                     ? "bg-black text-white shadow-[var(--clay-elev-ink-1)]"
-                    : "bg-card text-muted-foreground hover:text-black border border-[var(--clay-line)]"
+                    : "bg-card text-muted-foreground hover:text-foreground border border-[var(--clay-line)]"
                 }`}
               >
                 {cat}
@@ -259,7 +259,7 @@ export default function FaqPage() {
                         <div className="pt-1">
                           <Link
                             href={item.relatedLink.href}
-                            className="font-bold text-black hover:underline inline-flex items-center gap-1 text-xs"
+                            className="font-bold text-foreground hover:underline inline-flex items-center gap-1 text-xs"
                           >
                             <span>{item.relatedLink.label}</span>
                             <ArrowRight className="w-3.5 h-3.5" />

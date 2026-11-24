@@ -475,7 +475,7 @@ function FileBlock({
                     )}
                     {file.additions > 0 && file.deletions > 0 && " "}
                     {file.deletions > 0 && (
-                        <span className="text-destructive dark:text-destructive">−{file.deletions}</span>
+                        <span className="text-destructive">−{file.deletions}</span>
                     )}
                 </span>
             </button>

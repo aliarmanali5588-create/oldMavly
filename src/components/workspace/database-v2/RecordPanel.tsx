@@ -239,7 +239,7 @@ export function RecordPanel({
                     {writer.error ? <pre className="text-destructive bg-destructive-subtle rounded p-2 font-mono text-xs whitespace-pre-wrap">{writer.error}</pre> : null}
                     <div className="flex items-center gap-2">
                         {row ? (
-                            <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => onDelete(row)}>
+                            <Button variant="ghost" className="text-destructive hover:text-destructive/70" onClick={() => onDelete(row)}>
                                 <Trash2Icon className="size-4" aria-hidden />
                                 {t("engineV2.database.deleteRow")}
                             </Button>

@@ -199,7 +199,7 @@ export default function AnnouncementsPage() {
                   setKind(event.target.value);
                   setPage(0);
                 }}
-                className="h-8 px-2.5 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus:bg-card focus:outline-none focus:ring-1 focus:ring-black shadow-[var(--clay-well-1)]"
+                className="h-8 px-2.5 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black shadow-[var(--clay-well-1)]"
               >
                 <option value="all">All types</option>
                 {ANNOUNCEMENT_KINDS.map((entry) => (
@@ -477,7 +477,7 @@ function AnnouncementForm({
             onChange={(event) => setTitle(event.target.value)}
             maxLength={160}
             required
-            className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus:outline-none focus:bg-card shadow-[var(--clay-well-1)]"
+            className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
             placeholder="Scheduled maintenance on Saturday"
           />
         </div>
@@ -490,7 +490,7 @@ function AnnouncementForm({
             onChange={(event) => setBody(event.target.value)}
             maxLength={4000}
             required
-            className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus:outline-none focus:bg-card shadow-[var(--clay-well-1)]"
+            className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
             placeholder="What is changing, when, and what the reader should do."
           />
           <p className="text-[10px] text-muted-foreground mt-1">{body.length} / 4000</p>
@@ -502,7 +502,7 @@ function AnnouncementForm({
             <select
               value={kind}
               onChange={(event) => setKind(event.target.value as AnnouncementKind)}
-              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus:outline-none focus:bg-card shadow-[var(--clay-well-1)]"
+              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
             >
               {ANNOUNCEMENT_KINDS.map((entry) => (
                 <option key={entry} value={entry}>
@@ -516,7 +516,7 @@ function AnnouncementForm({
             <select
               value={status}
               onChange={(event) => setStatus(event.target.value as AnnouncementStatus)}
-              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus:outline-none focus:bg-card shadow-[var(--clay-well-1)]"
+              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
             >
               <option value="draft">Draft</option>
               <option value="published">Published</option>
@@ -532,7 +532,7 @@ function AnnouncementForm({
             value={targetPlan}
             onChange={(event) => setTargetPlan(event.target.value)}
             maxLength={80}
-            className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus:outline-none focus:bg-card shadow-[var(--clay-well-1)]"
+            className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
             placeholder="All Plans"
           />
           <p className="text-[10px] text-muted-foreground mt-1">
@@ -547,7 +547,7 @@ function AnnouncementForm({
               type="datetime-local"
               value={startsAt}
               onChange={(event) => setStartsAt(event.target.value)}
-              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus:outline-none focus:bg-card shadow-[var(--clay-well-1)]"
+              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
             />
           </div>
           <div>
@@ -556,7 +556,7 @@ function AnnouncementForm({
               type="datetime-local"
               value={expiresAt}
               onChange={(event) => setExpiresAt(event.target.value)}
-              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus:outline-none focus:bg-card shadow-[var(--clay-well-1)]"
+              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
             />
           </div>
         </div>
