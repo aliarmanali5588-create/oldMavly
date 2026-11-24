@@ -142,14 +142,14 @@ fail truthfully; it does not fabricate a result.
 2. Apply migration 71 after migration 70 through the normal approved process;
    confirm `generation_worker_schema_version()` returns at least 71. Confirm the
    existing account-restriction and enabled-phase markers as usual.
-3. Generate a new ≥32-character URL-safe claim secret. Set
-   `MAVLY_WORKER_MODE=runtime`,
+3. Generate a new ≥32-character URL-safe claim secret using the secret-safe
+   procedure in `docs/runbooks/generation-worker.md`; keep the raw value only in
+   the Railway service's masked environment. Set `MAVLY_WORKER_MODE=runtime`,
    `MAVLY_GENERATION_WORKER_EXECUTION=runtime`, all four provider identity IDs,
-   and the Railway-only claim secret. In a privileged database session, insert
-   its SHA-256 hash into
-   `mavly_private.generation_worker_claim_authorization` as documented in
-   `docs/runbooks/generation-worker.md`. Do not set the claim secret on Vercel or
-   an AWS/legacy worker. Do not set a legacy remote origin.
+   and `MAVLY_GENERATION_WORKER_CLAIM_SECRET` on Railway only. In a privileged
+   database session, insert only the secret's SHA-256 hash into
+   `mavly_private.generation_worker_claim_authorization`. Do not set the claim
+   secret on Vercel or an AWS/legacy worker. Do not set a legacy remote origin.
 4. Create/replace the Railway generation service from this repository with
    Config-as-Code `railway.generation-worker.json`, then deploy.
 5. Confirm logs: `generation_worker.next_ready`, `generation_worker.started`
@@ -161,6 +161,22 @@ fail truthfully; it does not fabricate a result.
    before, and no second attempt appears.
 7. Confirm the Vercel tick route returns `401 UNAUTHORIZED` when called with the
    shared secret from Vercel; Vercel is no longer an execution host.
+
+### Cutover failure triage
+
+- `generation_worker.startup_failed` with reason
+  `worker_claim_secret_missing`: the supervisor stopped before any database or
+  generation write because `MAVLY_GENERATION_WORKER_CLAIM_SECRET` is absent or
+  shorter than 32 characters on Railway. Provision the exact secret and its
+  matching hash; do not remove or weaken the startup check.
+- Tick unavailable with reason `schema_outdated`: migration 71 is not applied or
+  the marker is below 71. Apply the approved migration and restart the worker.
+- Tick unavailable with reason `worker_claim_not_provisioned`: migration 71 is
+  applied, but `mavly_private.generation_worker_claim_authorization` has no row.
+  Seed only the SHA-256 hash of the exact Railway secret.
+- Tick unavailable with reason `worker_claim_unauthorized`: the hash does not
+  match the configured secret, or the worker identity/proof was rejected. Rotate
+  or reseed both sides together; never bypass the claim RPC.
 
 ## Rollback
 

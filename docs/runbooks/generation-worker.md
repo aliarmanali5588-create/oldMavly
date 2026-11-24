@@ -53,22 +53,51 @@ refuses claims until both its schema preflight and the claim-proof setup succeed
 The fixed claim identity is `railway-generation-worker`; it is not supplied by an
 environment variable or request. The database claim RPC additionally requires
 the secret proof stored only as a SHA-256 hash in the private
-`mavly_private.generation_worker_claim_authorization` table. Provision the same
-random secret in the Railway service and hash it in a privileged database
-session after applying migration 71:
+`mavly_private.generation_worker_claim_authorization` table.
+
+Generate the secret on a trusted operator workstation, without printing it:
+
+```bash
+umask 077
+claim_file="$(mktemp "${TMPDIR:-/tmp}/mavly-worker-claim.XXXXXX")"
+openssl rand -hex 48 | tr -d '\n' > "$claim_file"
+wc -c < "$claim_file"
+claim_hash="$(openssl dgst -sha256 -r "$claim_file" | awk '{print $1}')"
+printf 'Hash to seed (64 hex chars, not a secret): %s\n' "$claim_hash"
+```
+
+The length output must be at least 32 (96 for this command). Copy the file's
+contents directly into the Railway service's masked
+`MAVLY_GENERATION_WORKER_CLAIM_SECRET` variable; do not `cat` it into a shared
+terminal, CI log, repository file or ticket. After applying migration 71, seed
+only the hash in a privileged database session:
 
 ```sql
 insert into mavly_private.generation_worker_claim_authorization (singleton, secret_sha256)
-values (true, encode(sha256(convert_to('<RAILWAY_ONLY_SECRET>', 'UTF8')), 'hex'))
+values (true, '<claim_hash_from_above>')
 on conflict (singleton) do update
 set secret_sha256 = excluded.secret_sha256, updated_at = now();
 ```
 
-Generate a random URL-safe secret with at least 32 characters. Replace the
-placeholder only in the approved secret-management workflow; never save the
-literal in the repository, a migration, or a ticket. Do not configure this
-secret on Vercel or an AWS/legacy worker. The separate `CRON_SECRET`
-continues to authenticate the loopback HTTP tick.
+Confirm the marker and that one authorization row exists; the private table is
+not readable by `service_role`:
+
+```sql
+select public.generation_worker_schema_version();
+select singleton, updated_at from mavly_private.generation_worker_claim_authorization;
+```
+
+Remove the local secret file after the Railway variable is saved:
+
+```bash
+rm -f "$claim_file"
+unset claim_hash claim_file
+```
+
+If a different secret is already present on Railway or in the database, rotate
+both together; a hash produced from a previous secret will fail closed. Do not
+configure this secret on Vercel or an AWS/legacy worker. The separate
+`CRON_SECRET` continues to authenticate the loopback HTTP tick.
 
 The Railway credential is authoritative for production generation. The
 diagnostic uses that credential,
@@ -243,11 +272,14 @@ worker evidence.
 
 | Symptom | Likely cause | Action |
 |---|---|---|
-| Container exits at startup | Missing/weak `CRON_SECRET`, missing `MAVLY_GENERATION_WORKER_EXECUTION`, invalid `PORT`/internal port, or Next binary missing | Fix variables; never copy control-plane secrets into this service |
+| Container exits at startup | Missing/weak `CRON_SECRET`, missing `MAVLY_GENERATION_WORKER_EXECUTION`, missing/short `MAVLY_GENERATION_WORKER_CLAIM_SECRET`, invalid `PORT`/internal port, or Next binary missing | Fix variables; never copy control-plane secrets into this service |
+| `generation_worker.startup_failed` reason `worker_claim_secret_missing` | `MAVLY_GENERATION_WORKER_CLAIM_SECRET` is absent or shorter than 32 characters on Railway | Provision the secret and matching database hash with the procedure above; do not bypass the proof check |
+| Tick `unavailable` reason `worker_claim_not_provisioned` (database error `WORKER_CLAIM_NOT_CONFIGURED`) | Migration 71 is applied, but no hash is seeded in `mavly_private.generation_worker_claim_authorization` | Seed the SHA-256 hash of the exact Railway secret in a privileged database session |
+| Tick `unavailable` reason `schema_outdated` | Migration 71 not applied or marker below 71 | Apply migration 71 through the approved process, then restart the worker |
 | Healthy process, every tick `401` | Marker or `NODE_ENV` wrong, secret mismatch, or the app started without the marker | Set `MAVLY_GENERATION_WORKER_EXECUTION=runtime`, `NODE_ENV=production`, and one exact `CRON_SECRET` |
 | `/health` 503 | App not ready, stopping, or no activity for 10 min | Check `generation_worker.next_*` logs and the loopback port |
 | Logs show `next_not_ready` | Build output or env missing, or the app failed to bind | Inspect app stderr; confirm the image built and `NEXT_PUBLIC_*` values were present at build |
-| Runs stay `queued` | Worker stopped/unhealthy, or schema preflight `unavailable` | Check `/health`, startup logs and migrations 16/32/49 |
+| Runs stay `queued` | Worker stopped/unhealthy, or schema preflight `unavailable` | Check `/health`, startup logs and migrations 16/32/49/71 |
 | Tick `unavailable` | Supabase credentials or schema marker missing | Fix worker variables/migrations |
 | Runs enter `retry_wait` | Retryable provider/timeout/persistence failure | Bounded retries resume from checkpoints; inspect safe run error metadata |
 | Chat completion returns HTTP 401 while `/provider-check` succeeds | The key check validates `/api/v1/key`, not the specific chat-completion response path | Inspect the failure-only `generation.provider_response_diagnostic` event for model, phase, sanitized error and allowlisted response-origin headers. An OpenRouter-specific request ID can be correlated with OpenRouter support/activity; `server`, `via` and generic request IDs are clues, not proof of origin. Missing IDs do not establish that an intermediary generated the response. |
