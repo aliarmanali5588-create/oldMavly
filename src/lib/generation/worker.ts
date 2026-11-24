@@ -39,6 +39,7 @@ import {
   insertMessage,
   isStoreFailure,
   recoverExpiredGenerationLeases,
+  recoverOrphanedQueuedRuns,
   renewWorkerLease,
   scheduleGenerationRetry,
 } from "@/lib/mavly/store";
@@ -58,6 +59,7 @@ import {
 import { androidBuildConfig } from "@/lib/android/build-config";
 import {
   LEASE_RENEW_INTERVAL_MS,
+  ORPHANED_RUN_STALE_SECONDS,
   WORKER_LEASE_SECONDS,
 } from "./leases";
 import {
@@ -156,6 +158,19 @@ export async function runGenerationWorkerOnce(
   }
 
   const recovered = await recoverExpired(client, config);
+
+  /**
+   * ⚠️ ORPHANED QUEUED RUNS ARE RECOVERED HERE, BEFORE THE VERIFICATION GATE.
+   * A run that no worker ever claimed has no lease, so `recoverExpired` above
+   * cannot see it. This sweep converts such a run into a terminal `interrupted`
+   * row so the owner's existing resume path works again. It must run before the
+   * gate because the gate is what creates orphans in the first place.
+   *
+   * Its own event (`generation.orphaned_run_recovered`) is emitted per run, so
+   * the count is not folded into `recovered` — the two have different meanings
+   * and an operator must be able to tell them apart in the logs.
+   */
+  await recoverOrphaned(client, config);
 
   /**
    * Retry any prior workflow-history write that was interrupted after its
@@ -606,6 +621,62 @@ async function recoverExpired(
       attempt: typeof row.attempt === "number" ? row.attempt : null,
       retryAfterSeconds:
         typeof row.retryInSeconds === "number" ? row.retryInSeconds : null,
+    });
+  }
+
+  return entries.length;
+}
+
+/**
+ * ═══ ORPHANED QUEUED-RUN RECOVERY ════════════════════════════════════════════
+ *
+ * Runs AFTER lease recovery and BEFORE any claim. A run that no worker ever
+ * claimed has no lease, so `recoverExpired` cannot see it; without this sweep it
+ * stays `queued` forever and the owner's resume answers 409 CONFLICT.
+ *
+ * ⚠️ IT RUNS BEFORE THE VERIFICATION GATE ON PURPOSE. The gate is what stops the
+ * worker from claiming, so a run orphaned BY that gate must still be recoverable
+ * while the gate is failing. Sweeping after the gate would mean the one failure
+ * mode that creates orphans is also the one that prevents repairing them.
+ *
+ * ⚠️ A MISSING MIGRATION IS NOT A TICK FAILURE. On a database without migration
+ * 70 this is a no-op; generation keeps working exactly as before.
+ */
+async function recoverOrphaned(
+  client: SupabaseClient,
+  config: GenerationWorkerConfig,
+): Promise<number> {
+  const recovered = await recoverOrphanedQueuedRuns(client, 5, ORPHANED_RUN_STALE_SECONDS);
+  if (isStoreFailure(recovered)) {
+    /**
+     * `MIGRATION_REQUIRED` is an expected, benign state on a database that has
+     * not applied migration 70. Anything else is a real store problem and is
+     * reported, but neither stops the tick: the queue must keep moving.
+     */
+    if (recovered.code !== "MIGRATION_REQUIRED") {
+      emitGenerationEvent("generation.worker_error", {
+        workerId: config.workerId,
+        reason: "orphaned_recovery_failed",
+      });
+    }
+    return 0;
+  }
+
+  const record =
+    recovered.data && typeof recovered.data === "object" && !Array.isArray(recovered.data)
+      ? (recovered.data as Record<string, unknown>)
+      : {};
+  const entries = Array.isArray(record.recovered) ? record.recovered : [];
+
+  for (const entry of entries) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const row = entry as Record<string, unknown>;
+    emitGenerationEvent("generation.orphaned_run_recovered", {
+      runId: typeof row.runId === "string" ? row.runId : null,
+      projectId: typeof row.projectId === "string" ? row.projectId : null,
+      workerId: config.workerId,
+      status: typeof row.status === "string" ? row.status : null,
+      reason: typeof row.reason === "string" ? row.reason : null,
     });
   }
 

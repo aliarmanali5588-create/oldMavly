@@ -23,6 +23,7 @@ export const GENERATION_EVENTS = [
   "generation.checkpoint",
   "generation.retry_scheduled",
   "generation.lease_recovered",
+  "generation.orphaned_run_recovered",
   "generation.lease_lost",
   "generation.completed",
   "generation.failed",

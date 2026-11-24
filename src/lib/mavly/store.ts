@@ -1397,6 +1397,52 @@ export async function recoverExpiredGenerationLeases(
   return { ok: true, data };
 }
 
+/**
+ * ═══ THE NEVER-CLAIMED GAP ═══════════════════════════════════════════════════
+ *
+ * `recoverExpiredGenerationLeases` above recovers a run whose lease EXPIRED. It
+ * requires a lease, so a run that no worker ever claimed is invisible to it.
+ *
+ * That is the state a run reaches when the worker refuses to claim — for
+ * example because model verification failed before `claimWorkerJob` ran. The run
+ * sits in `queued` with `lease_token IS NULL`, `isRunActive()` reports it active
+ * because it is worker-dispatched, and every resume answers 409 CONFLICT.
+ *
+ * This RPC converts such a run into a terminal `interrupted` row, which is the
+ * state the existing owner resume path already accepts. It is service-role only
+ * and never touches a leased, claimed, retry-scheduled or cancelled run.
+ *
+ * ⚠️ A MISSING FUNCTION IS NOT AN ERROR HERE. This is a recovery sweep; on a
+ * database without migration 70 it must be a no-op that leaves the tick working,
+ * not a failure that stops generation. `MIGRATION_REQUIRED` is reported so the
+ * operator can see it, and the caller decides to continue.
+ */
+export async function recoverOrphanedQueuedRuns(
+  supabase: SupabaseClient,
+  limit = 5,
+  staleSeconds = 900,
+): Promise<StoreResult<unknown>> {
+  const { data, error } = await supabase.rpc("recover_orphaned_queued_runs", {
+    p_limit: limit,
+    p_stale_seconds: staleSeconds,
+  });
+  if (error) {
+    if (isMissingFunction(error)) {
+      return {
+        ok: false,
+        error: "Orphaned queued-run recovery is not installed.",
+        code: "MIGRATION_REQUIRED",
+      };
+    }
+    return dbError(
+      "recover orphaned queued runs",
+      error.message ?? "recovery failed",
+      error.code,
+    );
+  }
+  return { ok: true, data };
+}
+
 export type RetrySchedule =
   | { status: "retry"; retryAfterSeconds: number; retryAt: string | null; attempt: number }
   | { status: "dead_letter"; attempt: number; maxAttempts: number }

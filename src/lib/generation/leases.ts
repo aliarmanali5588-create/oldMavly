@@ -25,6 +25,21 @@ export const LEASE_RENEW_INTERVAL_MS = 120_000;
 export const RETRY_BASE_SECONDS = 15;
 export const RETRY_MAX_SECONDS = 300;
 
+/**
+ * ═══ WHEN A QUEUED RUN IS DECLARED ORPHANED ══════════════════════════════════
+ *
+ * A worker-dispatched run with NO lease that has been sitting in `queued` this
+ * long was never going to be claimed. A healthy worker claims within one tick
+ * (the pipeline budget is 240 s and the poll interval is seconds), so 15 minutes
+ * is far beyond any legitimate claim latency.
+ *
+ * ⚠️ THIS IS MIRRORED IN MIGRATION 70, which clamps to 300–86400 s. It must stay
+ * comfortably above `WORKER_LEASE_SECONDS` so a run that IS leased is never
+ * mistaken for an orphan — though the SQL also requires `lease_token is null`,
+ * so the two guards are independent.
+ */
+export const ORPHANED_RUN_STALE_SECONDS = 900;
+
 export function clampLeaseSeconds(value: number | null | undefined): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return WORKER_LEASE_SECONDS;
   return Math.trunc(Math.max(MIN_LEASE_SECONDS, Math.min(MAX_LEASE_SECONDS, value)));

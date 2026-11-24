@@ -83,6 +83,7 @@ import {
   type EnrollmentReasonCode,
 } from "@/lib/managed-backend/enrollment";
 import { generationWorkerConfig } from "@/lib/generation/worker-config";
+import { isOrphanedQueuedRun } from "@/lib/generation/run-recovery";
 import {
   creditAdmissionForProject,
   creditsProblemMessage,
@@ -130,6 +131,7 @@ import {
   listProjects,
   listRunActivity,
   listRunBatches,
+  recoverOrphanedQueuedRuns,
   resumeRun,
   updateProject,
   writeFiles,
@@ -294,10 +296,16 @@ function stageOf(run: RunRow | null): PublicRunStage | null {
 }
 
 /**
- * ⚠️ A WORKER-DISPATCHED JOB IS NEVER DECLARED STALE BY THE USER PATH. Its
- * lease and the service-role recovery RPC are authoritative, and a queued
- * worker job must survive a backlog. Only the inline `after()` path keeps the
- * heartbeat heuristic, because it has no lease.
+ * ⚠️ A WORKER-DISPATCHED JOB IS NOT DECLARED STALE BY THE USER PATH — WITH ONE
+ * EXCEPTION. Its lease and the service-role recovery RPCs are authoritative, and
+ * a queued worker job must survive a backlog. Only the inline `after()` path
+ * keeps the heartbeat heuristic, because it has no lease.
+ *
+ * ⚠️ THE EXCEPTION IS AN ORPHAN. A run that no worker ever claimed has no lease
+ * to be authoritative about, and the old rule reported it active forever, so
+ * every resume answered 409 CONFLICT. `isOrphanedQueuedRun` is the narrow,
+ * evidence-based test for that state; the transition itself is still made by the
+ * service-role-only recovery RPC, never by this path.
  */
 function isWorkerDispatched(run: RunRow | null): boolean {
   return run?.dispatch_mode === "worker";
@@ -308,15 +316,27 @@ function isRunActive(run: RunRow | null): boolean {
   if (!run || run.finished_at) return false;
   const stage = stageOf(run);
   if (!stage || !ACTIVE_STAGES.has(stage)) return false;
-  if (isWorkerDispatched(run)) return true;
+  if (isWorkerDispatched(run)) {
+    /**
+     * A leased or recently-progressing worker run is active. An orphaned one is
+     * not: it is recoverable, and the user must be able to resume it.
+     */
+    return !isOrphanedQueuedRun(run);
+  }
   const last = Date.parse(run.heartbeat_at ?? run.started_at);
   return Number.isFinite(last) && Date.now() - last < RUN_STALE_MS;
 }
 
 function isRunStale(run: RunRow | null): boolean {
-  if (!run || run.finished_at || isWorkerDispatched(run)) return false;
+  if (!run || run.finished_at) return false;
   const stage = stageOf(run);
   if (!stage || !ACTIVE_STAGES.has(stage)) return false;
+  /**
+   * An orphaned worker run is stale in the sense that matters here: no worker
+   * owns it. It is reported stale so the owner can resume, and the recovery RPC
+   * performs the terminal write.
+   */
+  if (isWorkerDispatched(run)) return isOrphanedQueuedRun(run);
   const last = Date.parse(run.heartbeat_at ?? run.started_at);
   return Number.isFinite(last) && Date.now() - last >= RUN_STALE_MS;
 }
@@ -324,6 +344,36 @@ function isRunStale(run: RunRow | null): boolean {
 /** Close an abandoned run once, so it cannot remain "generating" forever. */
 async function interruptIfStale(run: RunRow | null): Promise<RunRow | null> {
   if (!run || !isRunStale(run)) return run;
+
+  /**
+   * ⚠️ AN ORPHANED WORKER RUN IS CLOSED BY THE SERVICE-ROLE RPC, NOT BY THIS
+   * PATH. `finishRun` writes through the caller's session client, and the credit
+   * run-state guard rejects a stage change from a non-service-role caller on a
+   * credit-enforced project (`guard_credit_project_run_state`, migration 32).
+   * Routing the orphan through the trusted recovery RPC keeps that guard intact
+   * instead of weakening it, and it is the same operation the worker sweep uses.
+   *
+   * The RPC is bounded and idempotent: if another process already recovered the
+   * run, it simply matches nothing and the re-read below returns the real row.
+   */
+  if (isWorkerDispatched(run)) {
+    const workerClient = createSupabaseWorkerClient();
+    if (workerClient) {
+      const recovered = await recoverOrphanedQueuedRuns(workerClient, 10);
+      if (!isStoreFailure(recovered)) {
+        const fresh = await getRun(run.project_id, run.id);
+        if (!isStoreFailure(fresh) && fresh.data) return fresh.data;
+      }
+    }
+    /**
+     * The recovery RPC is unavailable (not applied, or no service-role client).
+     * Report the run as it is rather than inventing a terminal state: the owner
+     * still gets an honest answer, and the worker sweep will repair it once the
+     * database has migration 70.
+     */
+    return run;
+  }
+
   const changed = await finishRun(
     run.id,
     "error",
