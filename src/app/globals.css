@@ -711,3 +711,114 @@ body::-webkit-scrollbar {
   width: 0;
   height: 0;
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   AMBIENT TYPOGRAPHY BACKGROUND
+   ──────────────────────────────────────────────────────────────────────────
+   A decorative texture of scattered glyphs behind the public marketing
+   pages. Purely presentational: it never receives pointer events, never
+   animates, and is hidden from assistive technology.
+
+   Stacking model (all three layers are required for this to work):
+
+     1. body          → the plane (warm white + soft wash), painted first
+     2. this layer    → z-index:-1 inside the host's stacking context, so it
+                        paints above the host's own background but below every
+                        in-flow descendant
+     3. page content  → normal flow, untouched
+
+   The host establishes the stacking context with `isolation: isolate`. That
+   is what lets a negative z-index child sit above the page plane while
+   staying behind the content, with no z-index changes to any existing
+   component.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+.mavly-ambient-host {
+  position: relative;
+  isolation: isolate;
+}
+
+/*
+  The marketing shells and their sections each paint an opaque
+  `bg-[var(--clay-base)]` — the same colour as the body plane. Left alone,
+  that opaque fill would sit on top of the texture and hide it completely.
+
+  Scoped deliberately to the page-plane elements only: the host itself, plus
+  `section` and `footer` descendants. Small recessed wells that happen to use
+  the same utility (the contact/docs/tutorials info boxes) are `div`s, so they
+  keep their fill and their appearance is untouched. Cards, panels, the
+  translucent blurred navbar and every other surface are unaffected.
+
+  The fill being removed is the same colour the body already paints, so the
+  rendered plane colour is unchanged — only the texture now shows through it.
+*/
+.mavly-ambient-host[class*="bg-[var(--clay-base)]"],
+.mavly-ambient-host section[class*="bg-[var(--clay-base)]"],
+.mavly-ambient-host footer[class*="bg-[var(--clay-base)]"] {
+  background-color: transparent;
+}
+
+.mavly-ambient-layer {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  /* Never let the decorative layer contribute to scroll extent. */
+  contain: paint;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.mavly-ambient-glyph {
+  position: absolute;
+  display: block;
+  line-height: 1;
+  white-space: nowrap;
+  font-family: var(--font-dm-sans), "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: var(--ambient-size, 1.25rem);
+  font-variant-numeric: normal;
+  letter-spacing: 0;
+  /* Neutral ink: black on the light plane, white in dark mode. */
+  color: var(--foreground);
+  opacity: var(--ambient-opacity, 0.05);
+  transform: translate(-50%, -50%) rotate(var(--ambient-rotate, 0deg));
+  /* Static by design — nothing to reduce for prefers-reduced-motion. */
+  will-change: auto;
+}
+
+/* Phones: thinner field and smaller type, so the texture stays a whisper. */
+@media (max-width: 767px) {
+  .mavly-ambient-glyph {
+    font-size: calc(var(--ambient-size, 1.25rem) * 0.66);
+  }
+
+  .mavly-ambient-glyph[data-ambient-mobile="hide"] {
+    display: none;
+  }
+}
+
+/* Tablets: trim the field slightly without changing the character mix. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .mavly-ambient-glyph {
+    font-size: calc(var(--ambient-size, 1.25rem) * 0.84);
+  }
+}
+
+/*
+  Belt and braces: if a user has asked for reduced motion, the layer is
+  already static, but we also drop it to its quietest form rather than
+  removing it — it is a texture, not an animation.
+*/
+@media (prefers-reduced-motion: reduce) {
+  .mavly-ambient-layer {
+    contain: strict;
+  }
+}
+
+/* Printing should not carry the decorative texture. */
+@media print {
+  .mavly-ambient-layer {
+    display: none !important;
+  }
+}

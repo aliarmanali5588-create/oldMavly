@@ -1,5 +1,6 @@
 
 import { ScrollProgressIndicator } from "@/components/common/ScrollProgressIndicator";
+import { AmbientTypographyBackground } from "@/components/common/AmbientTypographyBackground";
 import { HomeNavigation } from "@/components/home/HomeNavigation";
 import { HeroSection } from "@/components/home/HeroSection";
 import { ProductShowcaseSection } from "@/components/home/ProductShowcaseSection";
@@ -17,7 +18,10 @@ import { HomeFooter } from "@/components/home/HomeFooter";
  */
 export default function MarketingHome() {
   return (
-    <div className="min-h-screen bg-[var(--clay-base)] text-foreground mavly-page-enter">
+    <div className="mavly-ambient-host min-h-screen bg-[var(--clay-base)] text-foreground mavly-page-enter">
+      {/* Decorative typography texture — lowest layer, never interactive. */}
+      <AmbientTypographyBackground />
+
       {/* Top Edge Neon Scroll Progress Indicator */}
       <ScrollProgressIndicator />
 
