@@ -166,6 +166,7 @@ class MemoryStore implements RuntimeSandboxStore {
   rows: RuntimeSandboxRecord[] = [];
   beginOverride: RuntimeStoreResult<BeginRuntimeSandboxAnswer> | null = null;
   updateCalls: UpdateRuntimeSandboxInput[] = [];
+  cleanupEnqueued: string[] = [];
 
   async schemaVersion(): Promise<number | null> {
     return this.version;
@@ -253,6 +254,11 @@ class MemoryStore implements RuntimeSandboxStore {
     return { ok: true, data: row };
   }
 
+  async enqueueCleanup(runtimeSandboxId: string) {
+    this.cleanupEnqueued.push(runtimeSandboxId);
+    return { ok: true as const, data: { id: runtimeSandboxId, sandboxId: "sandbox_abc123" } };
+  }
+
   async sync(input: {
     id: string;
     sourceHash: string;
@@ -285,10 +291,11 @@ interface MockProvider {
   calls: {
     create: number;
     /** The `timeoutMs` of every `create` call, in order. */
-    createTimeoutMs: number[];
+    createLifetimeMs: number[];
     write: number;
     run: string[];
     startBackground: number;
+    isRunning: number;
     destroy: number;
     denyEgress: number;
   };
@@ -319,10 +326,11 @@ function mockProvider(
   const removedPaths: string[] = [];
   const calls = {
     create: 0,
-    createTimeoutMs: [] as number[],
+    createLifetimeMs: [] as number[],
     write: 0,
     run: [] as string[],
     startBackground: 0,
+    isRunning: 0,
     destroy: 0,
     denyEgress: 0,
   };
@@ -331,13 +339,14 @@ function mockProvider(
     name: "e2b",
     async create(input) {
       calls.create += 1;
-      calls.createTimeoutMs.push(input.timeoutMs);
+      calls.createLifetimeMs.push(input.timeoutMs);
       return { ok: true, value: { sandboxId: "sandbox_abc123" } };
     },
     async connect() {
       return { ok: true, value: { sandboxId: "sandbox_abc123" } };
     },
     async isRunning() {
+      calls.isRunning += 1;
       if (runningError) {
         return {
           ok: false,
@@ -920,7 +929,13 @@ function clientStub() {
   return {} as never;
 }
 
-test("sandbox creation uses the configured create timeout instead of the lifetime budget", async () => {
+test("sandbox creation spends the lifetime budget on the provider, not the create-call deadline", async () => {
+  /**
+   * E2B `Sandbox.create({ timeoutMs })` is the SANDBOX LIFETIME, not an API-call
+   * deadline. Passing the create budget here would expire the sandbox in the
+   * middle of `npm install`. The lifetime budget belongs in `timeoutMs`; the
+   * create call itself is bounded separately by the adapter.
+   */
   const store = new MemoryStore();
   const provider = mockProvider();
   const options = deps(store, provider);
@@ -941,7 +956,7 @@ test("sandbox creation uses the configured create timeout instead of the lifetim
   });
 
   assert.equal(started.ok, true, started.message ?? "");
-  assert.deepEqual(provider.calls.createTimeoutMs, [47_000]);
+  assert.deepEqual(provider.calls.createLifetimeMs, [1_800_000]);
 });
 
 test("a supported project starts, installs, verifies readiness and is reused", async () => {
@@ -1266,6 +1281,35 @@ test("status reconciles an expired session and never reports it ready", async ()
   assert.equal(status.session?.state, "expired");
   assert.equal(status.pending, false);
   assert.equal(provider.calls.destroy, 1);
+});
+
+test("a stopping row is never finalized by a read; the cleanup outbox owns it", async () => {
+  /**
+   * L6: `stopping → expired` is not a legal transition and the lifetime sweep
+   * ignores `stopping`. A status read must therefore not finalize the row (or
+   * probe the provider for a new state); it may only make sure the cleanup job
+   * still exists.
+   */
+  const store = new MemoryStore();
+  const row = baseRecord({
+    state: "stopping",
+    expiresAt: new Date(NOW - 60_000).toISOString(),
+  });
+  store.rows.push(row);
+  const provider = mockProvider();
+
+  const status = await getRuntimeSandboxStatus({
+    client: clientStub(),
+    projectId: "demo-site",
+    projectType: "website",
+    deps: deps(store, provider),
+  });
+
+  assert.equal(status.session?.state, "stopping");
+  assert.equal(store.rows[0].state, "stopping");
+  assert.equal(provider.calls.destroy, 0);
+  assert.equal(provider.calls.isRunning, 0);
+  assert.deepEqual(store.cleanupEnqueued, [row.id]);
 });
 
 test("status reconciles a provider-expired sandbox", async () => {

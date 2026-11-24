@@ -618,71 +618,40 @@ export async function getRuntimeSandboxStatus(input: {
 
   let providerHealth: RuntimeSandboxStatus["providerHealth"] = null;
   if (record && isActiveRuntimeState(record.state)) {
-    const expired = record.expiresAt ? Date.parse(record.expiresAt) <= ctx.now() : false;
-    if (expired) {
-      const finalized = await ctx.store.update({
-        id: record.id,
-        state: "expired",
-        failureCode: record.failureCode ?? "EXPIRED",
-        failureReason: record.failureReason ?? "The sandbox reached its lifetime limit.",
-        ...(record.sandboxId
-          ? {
-              diagnostics: {
-                ...record.diagnostics,
-                cleanupIncomplete: true,
-              },
-            }
-          : {}),
-      });
-      if (!isRuntimeStoreFailure(finalized)) record = finalized.data;
+    if (record.state === "stopping") {
+      /**
+       * ═══ L6: A PENDING STOP BELONGS TO THE CLEANUP OUTBOX ═════════════════
+       *
+       * `stopping → expired` is not a legal transition, and the lifetime sweep
+       * deliberately ignores `stopping`. A read must not finalize a stop on its
+       * own either: only confirmed provider termination may move it to
+       * `stopped`. The read is limited to making sure the outbox still has the
+       * job (idempotent), so a lost enqueue cannot strand the sandbox.
+       */
       if (record.sandboxId) {
         const queued = await (ctx.store.enqueueCleanup
           ? ctx.store.enqueueCleanup(record.id)
           : enqueueRuntimeSandboxCleanup(ctx.client, record.id));
         if (isRuntimeStoreFailure(queued)) {
-          console.warn("[runtime-sandbox] expired sandbox cleanup enqueue failed");
+          console.warn("[runtime-sandbox] stopping sandbox cleanup enqueue failed");
         }
       }
-      emit(ctx, "sandbox.expired", {
-        projectId: ctx.projectId,
-        runtimeSandboxId: record.id,
-        status: "expired",
-        reason: "lifetime",
-      });
-    } else if (record.sandboxId && ctx.provider) {
-      const running = await ctx.provider.isRunning(record.sandboxId);
-      /**
-       * A provider `not_found` is expired, not "unknown". Otherwise the
-       * workspace would keep offering a ready preview whose sandbox is gone.
-       * Any OTHER provider error (timeout, rate limit, 5xx, network) is a
-       * transient outage: the row is preserved and reported as unhealthy, never
-       * destroyed by a read.
-       */
-      const gone = isRuntimeProviderOk(running)
-        ? running.value === false
-        : running.error.code === "not_found";
-      if (isRuntimeProviderOk(running)) {
-        providerHealth = { reachable: true, errorClass: null };
-      } else {
-        providerHealth = {
-          reachable: false,
-          errorClass: running.error.code,
-        };
-        if (!gone) {
-          emit(ctx, "sandbox.provider_unreachable", {
-            projectId: ctx.projectId,
-            runtimeSandboxId: record.id,
-            status: "unknown",
-            errorClass: running.error.code,
-          });
-        }
-      }
-      if (gone) {
+    } else {
+      const expired = record.expiresAt ? Date.parse(record.expiresAt) <= ctx.now() : false;
+      if (expired) {
         const finalized = await ctx.store.update({
           id: record.id,
           state: "expired",
-          failureCode: "PROVIDER_EXPIRED",
-          failureReason: "The provider sandbox is no longer running.",
+          failureCode: record.failureCode ?? "EXPIRED",
+          failureReason: record.failureReason ?? "The sandbox reached its lifetime limit.",
+          ...(record.sandboxId
+            ? {
+                diagnostics: {
+                  ...record.diagnostics,
+                  cleanupIncomplete: true,
+                },
+              }
+            : {}),
         });
         if (!isRuntimeStoreFailure(finalized)) record = finalized.data;
         if (record.sandboxId) {
@@ -690,15 +659,66 @@ export async function getRuntimeSandboxStatus(input: {
             ? ctx.store.enqueueCleanup(record.id)
             : enqueueRuntimeSandboxCleanup(ctx.client, record.id));
           if (isRuntimeStoreFailure(queued)) {
-            console.warn("[runtime-sandbox] provider-expired cleanup enqueue failed");
+            console.warn("[runtime-sandbox] expired sandbox cleanup enqueue failed");
           }
         }
         emit(ctx, "sandbox.expired", {
           projectId: ctx.projectId,
           runtimeSandboxId: record.id,
           status: "expired",
-          reason: "provider",
+          reason: "lifetime",
         });
+      } else if (record.sandboxId && ctx.provider) {
+        const running = await ctx.provider.isRunning(record.sandboxId);
+        /**
+         * A provider `not_found` is expired, not "unknown". Otherwise the
+         * workspace would keep offering a ready preview whose sandbox is gone.
+         * Any OTHER provider error (timeout, rate limit, 5xx, network) is a
+         * transient outage: the row is preserved and reported as unhealthy, never
+         * destroyed by a read.
+         */
+        const gone = isRuntimeProviderOk(running)
+          ? running.value === false
+          : running.error.code === "not_found";
+        if (isRuntimeProviderOk(running)) {
+          providerHealth = { reachable: true, errorClass: null };
+        } else {
+          providerHealth = {
+            reachable: false,
+            errorClass: running.error.code,
+          };
+          if (!gone) {
+            emit(ctx, "sandbox.provider_unreachable", {
+              projectId: ctx.projectId,
+              runtimeSandboxId: record.id,
+              status: "unknown",
+              errorClass: running.error.code,
+            });
+          }
+        }
+        if (gone) {
+          const finalized = await ctx.store.update({
+            id: record.id,
+            state: "expired",
+            failureCode: "PROVIDER_EXPIRED",
+            failureReason: "The provider sandbox is no longer running.",
+          });
+          if (!isRuntimeStoreFailure(finalized)) record = finalized.data;
+          if (record.sandboxId) {
+            const queued = await (ctx.store.enqueueCleanup
+              ? ctx.store.enqueueCleanup(record.id)
+              : enqueueRuntimeSandboxCleanup(ctx.client, record.id));
+            if (isRuntimeStoreFailure(queued)) {
+              console.warn("[runtime-sandbox] provider-expired cleanup enqueue failed");
+            }
+          }
+          emit(ctx, "sandbox.expired", {
+            projectId: ctx.projectId,
+            runtimeSandboxId: record.id,
+            status: "expired",
+            reason: "provider",
+          });
+        }
       }
     }
   }
@@ -745,6 +765,9 @@ export async function startRuntimeSandbox(input: {
       probe: ctx.probe,
       now: ctx.now,
       pollIntervalMs: ctx.pollIntervalMs,
+      traceId: ctx.traceId,
+      signal: ctx.signal,
+      deadlineAt: ctx.deadlineAt,
     },
   });
   if (!status.capability.available) {
@@ -978,7 +1001,12 @@ export async function startRuntimeSandbox(input: {
 
   const created = await ctx.provider.create({
     template: ctx.config.template,
-    timeoutMs: ctx.config.createTimeoutMs,
+    /**
+     * This is the PROVIDER SANDBOX LIFETIME, not the create-call deadline. The
+     * adapter bounds the create API call separately from `createTimeoutMs`, so a
+     * 120 s create budget can never make the sandbox expire during install.
+     */
+    timeoutMs: ctx.config.maxLifetimeSeconds * 1000,
     metadata: { mavly: "runtime-preview", purpose: "preview" },
   });
   if (!isRuntimeProviderOk(created)) {
@@ -1431,6 +1459,9 @@ export async function syncRuntimeSandbox(input: {
       probe: ctx.probe,
       now: ctx.now,
       pollIntervalMs: ctx.pollIntervalMs,
+      traceId: ctx.traceId,
+      signal: ctx.signal,
+      deadlineAt: ctx.deadlineAt,
     },
   });
   if (!status.capability.available) {
@@ -2063,7 +2094,6 @@ export async function sweepExpiredRuntimeSandboxes(input: {
   }
 
   // 3. Drain the cleanup outbox inside the wall-clock budget.
-  let claimFailed = false;
   while (now() - startedAt < budgetMs) {
     const claimed = await claimRuntimeSandboxCleanupJobs(
       input.client,
@@ -2071,7 +2101,6 @@ export async function sweepExpiredRuntimeSandboxes(input: {
     );
     if (isRuntimeStoreFailure(claimed)) {
       summary.error ??= claimed.error;
-      claimFailed = true;
       break;
     }
     if (claimed.data.length === 0) break;
@@ -2130,10 +2159,6 @@ export async function sweepExpiredRuntimeSandboxes(input: {
   if (!summary.budgetExhausted && now() - startedAt >= budgetMs) {
     summary.budgetExhausted = true;
   }
-  if (claimFailed) {
-    // The backlog read below still runs; a failed claim is surfaced separately.
-  }
-
   // 4. Backlog snapshot. Thresholds are operator-facing, not a kill switch.
   if (store.cleanupBacklog) {
     const backlog = await store.cleanupBacklog();

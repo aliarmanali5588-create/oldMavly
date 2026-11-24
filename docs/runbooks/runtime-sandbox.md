@@ -290,6 +290,9 @@ It never changes the generation run, checkpoints, images, credits or deployment 
 - Lifetime 1800 s by default (max 3600). `IDLE_SECONDS` extends activity up to the
   lifetime cap; it is not an inactivity timeout.
 - Sync 400 files / 256 KiB per file / 4 MiB total by default.
+- `CREATE_TIMEOUT_SECONDS` bounds the provider create **call**, not the sandbox.
+  The lifetime handed to the provider is always `MAX_LIFETIME_SECONDS`, so a
+  120 s create budget can never expire a sandbox in the middle of `npm install`.
 - Install 120 s, startup 60 s (fits the 300 s start route), build 240 s by default.
   Raising the install/startup limits can make the synchronous Start request time out
   on the serverless function before the sandbox reaches `ready`. The start also

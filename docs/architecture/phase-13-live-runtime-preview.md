@@ -108,7 +108,9 @@ hardening that must be enforceable in the database:
   row itself. The stored preview URL must be an exact `https://<label>.e2b.app`
   host whose label belongs to the started port.
 - `expire_runtime_sandboxes` no longer expires `stopping` rows; only confirmed
-  provider cleanup finalizes a stop, and the sweep can no longer bypass it.
+  provider cleanup finalizes a stop. The status read path follows the same rule:
+  it never probes provider liveness or writes a terminal state for a `stopping`
+  row, and only re-enqueues the idempotent cleanup job.
 - `fail_stale_runtime_sandboxes` recovers a start that stopped recording progress
   using a server-derived threshold, and `runtime_sandbox_cleanup_backlog` exposes
   the outbox state for operator alerting.

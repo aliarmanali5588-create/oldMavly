@@ -21,6 +21,7 @@ export async function createRuntimeSandboxProvider(
     apiKey: config.apiKey,
     template: config.template,
     operationTimeoutMs: config.providerOperationTimeoutMs,
+    createTimeoutMs: config.createTimeoutMs,
   });
 }
 
@@ -38,5 +39,6 @@ export async function createRuntimeSandboxCleanupProvider(
     apiKey: config.apiKey,
     template: config.template,
     operationTimeoutMs: config.providerOperationTimeoutMs,
+    createTimeoutMs: config.createTimeoutMs,
   });
 }

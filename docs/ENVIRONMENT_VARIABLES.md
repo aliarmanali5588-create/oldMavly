@@ -74,7 +74,7 @@ reported as a configuration problem — never silently accepted.
 | `MAVLY_RUNTIME_SANDBOX_PORT` | Fixed dev-server port | `5173` |
 | `MAVLY_RUNTIME_SANDBOX_MAX_LIFETIME_SECONDS` | Provider/DB lifetime | `1800` (120–3600, must exceed every phase budget) |
 | `MAVLY_RUNTIME_SANDBOX_IDLE_SECONDS` | Activity-extension window (not an inactivity timeout) | `600` |
-| `MAVLY_RUNTIME_SANDBOX_CREATE_TIMEOUT_SECONDS` | Provider create budget | `120` (max 300) |
+| `MAVLY_RUNTIME_SANDBOX_CREATE_TIMEOUT_SECONDS` | Deadline for the provider create *call* only. The sandbox lifetime handed to the provider is always `MAX_LIFETIME_SECONDS`, never this value. | `120` (max 300) |
 | `MAVLY_RUNTIME_SANDBOX_INSTALL_TIMEOUT_SECONDS` | `npm install` budget | `120` |
 | `MAVLY_RUNTIME_SANDBOX_STARTUP_TIMEOUT_SECONDS` | Readiness poll budget | `60` |
 | `MAVLY_RUNTIME_SANDBOX_PROVIDER_TIMEOUT_SECONDS` | One control-plane provider call | `20` (1–60) |

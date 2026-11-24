@@ -51,11 +51,19 @@ export interface E2bProviderOptions {
    * budgets, because they are expected to take minutes.
    */
   operationTimeoutMs?: number;
+  /**
+   * Deadline for one provider sandbox creation. It is larger than a control-plane
+   * call (the provider provisions a microVM) but still bounded, so a hung create
+   * cannot consume the whole request or sweep budget.
+   */
+  createTimeoutMs?: number;
 }
 
 const MAX_CAPTURED_CHARS = 64 * 1024;
 const DEFAULT_OPERATION_TIMEOUT_MS = 20_000;
 const MAX_OPERATION_TIMEOUT_MS = 60_000;
+const DEFAULT_CREATE_TIMEOUT_MS = 120_000;
+const MAX_CREATE_TIMEOUT_MS = 300_000;
 
 function bound(value: string | null | undefined): string {
   if (!value) return "";
@@ -140,6 +148,14 @@ export function createE2bRuntimeProvider(options: E2bProviderOptions): RuntimeSa
     MAX_OPERATION_TIMEOUT_MS,
     Math.max(1_000, Math.trunc(requestedTimeout)),
   );
+  const requestedCreateTimeout =
+    typeof options.createTimeoutMs === "number" && Number.isFinite(options.createTimeoutMs)
+      ? options.createTimeoutMs
+      : DEFAULT_CREATE_TIMEOUT_MS;
+  const createTimeoutMs = Math.min(
+    MAX_CREATE_TIMEOUT_MS,
+    Math.max(5_000, Math.trunc(requestedCreateTimeout)),
+  );
 
   /** A control-plane call: bounded by the configured per-operation deadline. */
   function opGuard<T>(operation: () => Promise<T>): Promise<RuntimeProviderResult<T>> {
@@ -169,7 +185,7 @@ export function createE2bRuntimeProvider(options: E2bProviderOptions): RuntimeSa
           metadata: create.metadata,
         });
         return { sandboxId: sandbox.sandboxId };
-      });
+      }, createTimeoutMs);
     },
 
     async connect(sandboxId, connectOptions) {

@@ -177,6 +177,14 @@ function mapRpcFailure(scope: string, error: { message?: string; code?: string }
       code: "MIGRATION_REQUIRED",
     };
   }
+  if (/SERVICE_ROLE_REQUIRED/i.test(message)) {
+    return {
+      ok: false,
+      error:
+        "Live runtime previews require the server deployment to hold SUPABASE_SERVICE_ROLE_KEY for lifecycle writes (migration 64).",
+      code: "RUNTIME_SANDBOX_NOT_CONFIGURED",
+    };
+  }
   if (error.code === "42501" || /PROJECT_FORBIDDEN/i.test(message)) {
     return { ok: false, error: "You don't have access to this project.", code: "FORBIDDEN" };
   }

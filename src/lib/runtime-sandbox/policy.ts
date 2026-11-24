@@ -163,7 +163,8 @@ export function dependencySourceProblems(
  * to a repo-relative path. A URL, a data: URL or a path outside the project is
  * not an entry this runtime can serve.
  */
-export function moduleEntryFromHtml(html: string): string | null {  const tags = html.match(/<script\b[^>]*>/gi) ?? [];
+export function moduleEntryFromHtml(html: string): string | null {
+  const tags = html.match(/<script\b[^>]*>/gi) ?? [];
   for (const tag of tags) {
     if (!/\btype\s*=\s*["']module["']/i.test(tag)) continue;
     const src = tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i);
