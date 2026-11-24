@@ -158,7 +158,11 @@ operator must:
    `POST /api/runtime/{id} { action: "ensure" }` itself.
 3. Confirm the status moves through “Preparing live preview…”, “Starting your
    preview…”, then “Live preview” — and only after readiness. While it prepares,
-   the existing static preview stays on screen.
+   the existing static preview stays on screen. Then fail a generation with no
+   usable saved preview: the header must read “Waiting for generation” with no
+   spinner, and no sandbox may be created. A failed generation that still has a
+   usable earlier preview must stay on “Static preview” with the stale notice —
+   never “Preparing…” and never an empty replacement.
 4. Open the **Logs** panel; confirm install/dev-server output is visible and
    contains no `e2b_…`, `sk-…`, bearer token, JWT or URL.
 5. Reload the page; confirm the same session is reused (no second install) and

@@ -16,6 +16,7 @@ import type {
   RuntimeSandboxStatus,
   RuntimeSandboxView,
 } from "@/lib/runtime-sandbox/types";
+import type { VcaasGenerationState, VcaasPreviewStatus } from "@/lib/vcaas-types";
 import {
   RuntimeDeviceFrame,
   type PreviewOrientation,
@@ -28,6 +29,12 @@ interface LiveRuntimePreviewProps {
   children: ReactNode;
   /** Bumped when the project's source changes, so the runtime is re-ensured. */
   refreshKey?: number;
+  /**
+   * ⚠️ BOTH WORKSPACE LAYOUTS STAY MOUNTED; the page toggles them with CSS. Only
+   * the layout the breakpoint actually shows may drive the runtime. Without this
+   * gate two instances would each ensure and poll for the same project.
+   */
+  surface?: "mobile" | "desktop";
   mobilePreview?: boolean;
   /**
    * A generation run is writing `project_files` batch by batch. The preview
@@ -37,6 +44,19 @@ interface LiveRuntimePreviewProps {
    */
   generationInProgress?: boolean;
   /**
+   * ═══ THE PROJECT'S STATE, WHICH THE RUNTIME DOES NOT OWN ═══════════════════
+   *
+   * Generation and runtime are independent processes. The static panel already
+   * receives the server's honest preview state; the runtime header needs the
+   * same facts, or it will claim to be preparing a preview for a project whose
+   * last generation failed with nothing usable saved. Both values come from
+   * `GET /vcaas/projects/{id}` and are never inferred in the browser.
+   */
+  projectState?: {
+    preview: VcaasPreviewStatus | null;
+    generation: VcaasGenerationState | null;
+  } | null;
+  /**
    * Starts a repair through the EXISTING generation pipeline. The live preview
    * never edits source itself and never calls a model; it only offers the
    * recorded failure as the next prompt after automatic recovery has stopped.
@@ -45,10 +65,22 @@ interface LiveRuntimePreviewProps {
 }
 
 const POLL_INTERVAL_MS = 2_500;
-/** Bounded status polls for a single start attempt. */
-const MAX_POLLS = 160;
+const POLL_MAX_INTERVAL_MS = 10_000;
+/** Hard cap on status polls for a single start attempt. */
+const MAX_POLLS = 120;
+/** Wall-clock cap on watching one start attempt; the server keeps working. */
+const POLL_BUDGET_MS = 5 * 60_000;
 /** Client-side safety net; the server's recovery budget is authoritative. */
 const MAX_ENSURE_REQUESTS = 6;
+
+/**
+ * Fast while a sandbox is being created, then deliberately slow: a real
+ * `npm install` can take minutes, and a status read every 2.5 s for all of it
+ * only adds load without telling the user anything sooner.
+ */
+function pollDelayMs(polls: number): number {
+  return Math.min(POLL_MAX_INTERVAL_MS, POLL_INTERVAL_MS + Math.max(0, polls - 4) * 750);
+}
 
 function isInFlight(session: RuntimeSandboxView | null): boolean {
   return (
@@ -57,58 +89,170 @@ function isInFlight(session: RuntimeSandboxView | null): boolean {
   );
 }
 
-function isRecovering(status: RuntimeSandboxStatus | null): boolean {
-  const recovery = status?.autoRecovery;
-  return !!recovery && recovery.status !== "exhausted";
-}
-
 function isExhausted(status: RuntimeSandboxStatus | null): boolean {
   return status?.autoRecovery?.status === "exhausted";
 }
 
-/**
- * Product copy only. No provider name, port, command or sandbox id — the user
- * is building a website, not operating infrastructure.
- */
-function stateLabel(input: {
-  status: RuntimeSandboxStatus | null;
-  session: RuntimeSandboxView | null;
-  pullingChanges: boolean;
-}): string {
-  const { status, session, pullingChanges } = input;
-  if (pullingChanges) return "Updating preview…";
-  if (!session) return "Preparing live preview…";
-  switch (session.state) {
-    case "provisioning":
-    case "syncing":
-    case "installing":
-      return "Preparing live preview…";
-    case "starting":
-      return "Starting your preview…";
-    case "ready":
-      return "Live preview";
-    case "stopping":
-      return "Updating preview…";
-    case "stopped":
-    case "expired":
-    case "failed":
-      return isExhausted(status) ? "Live preview unavailable" : "Updating preview…";
-    default:
-      return "Preparing live preview…";
-  }
+function recoveryScheduled(status: RuntimeSandboxStatus | null): boolean {
+  const recovery = status?.autoRecovery;
+  return !!recovery && recovery.status !== "exhausted";
 }
 
-function stateTone(input: {
-  status: RuntimeSandboxStatus | null;
+type RuntimeHeaderTone = "success" | "active" | "muted" | "warning";
+
+interface RuntimeHeader {
+  label: string;
+  tone: RuntimeHeaderTone;
+  /** True only while a request this component made, or an observed server stage, is active. */
+  spinner: boolean;
+  /** The static panel is the visible fallback right now. */
+  subtext: boolean;
+  /** No completed source exists, so no runtime may be requested. */
+  waitingForGeneration: boolean;
+}
+
+/**
+ * ═══ ONE LABEL, DERIVED FROM WHAT IS ACTUALLY HAPPENING ═════════════════════
+ *
+ * The header used to treat "no session" as "preparing", which is not a fact:
+ * after a failed attempt, for a project that cannot be provisioned, or once a
+ * client budget is spent, no request is in flight and that label lied forever.
+ * Every branch below is either a durable server state (`session.state`,
+ * `autoRecovery`) or a request this component is currently awaiting
+ * (`ensuring`, `pullingChanges`).
+ *
+ * The server has no separate "waiting for readiness" state: `starting` covers
+ * launching the dev server AND polling it, so it is labelled starting rather
+ * than inventing a readiness phase the backend does not expose.
+ */
+function resolveRuntimeHeader(input: {
+  status: RuntimeSandboxStatus;
   session: RuntimeSandboxView | null;
-}): string {
-  const { status, session } = input;
-  if (session?.state === "ready") return "bg-success";
-  if (isExhausted(status)) return "bg-warning";
-  if (!session) return "bg-muted-foreground";
-  if (session.state === "failed" || session.state === "expired") return "bg-warning";
-  if (session.state === "stopped") return "bg-muted-foreground";
-  return "bg-warning";
+  live: boolean;
+  pullingChanges: boolean;
+  ensuring: boolean;
+  pollBudgetSpent: boolean;
+  recoveryPaused: boolean;
+  generationInProgress: boolean;
+  blocksProvisioning: boolean;
+}): RuntimeHeader {
+  const {
+    status,
+    session,
+    live,
+    pullingChanges,
+    ensuring,
+    pollBudgetSpent,
+    recoveryPaused,
+    generationInProgress,
+    blocksProvisioning,
+  } = input;
+  const state = session?.state ?? null;
+  const active =
+    state === "provisioning" ||
+    state === "syncing" ||
+    state === "installing" ||
+    state === "starting" ||
+    state === "stopping";
+
+  if (live && !pullingChanges) {
+    return {
+      label: "Live preview",
+      tone: "success",
+      spinner: false,
+      subtext: false,
+      waitingForGeneration: false,
+    };
+  }
+  if (pullingChanges) {
+    return {
+      label: "Updating preview…",
+      tone: "active",
+      spinner: true,
+      // A live frame is still on screen; do not claim the static panel is shown.
+      subtext: !live,
+      waitingForGeneration: false,
+    };
+  }
+  /**
+   * `pollBudgetSpent` is checked HERE on purpose: once the client stops
+   * watching, a spinner would claim work while nothing is being asked. The
+   * server operation continues and the notice says why we stopped reading.
+   */
+  if (active && !pollBudgetSpent) {
+    const label =
+      state === "starting"
+        ? "Starting your preview…"
+        : state === "installing"
+          ? "Setting up your website…"
+          : state === "syncing" || state === "stopping"
+            ? "Updating preview…"
+            : "Preparing live preview…";
+    return { label, tone: "active", spinner: true, subtext: true, waitingForGeneration: false };
+  }
+  if (ensuring && !blocksProvisioning && !generationInProgress) {
+    return {
+      label: "Preparing live preview…",
+      tone: "active",
+      spinner: true,
+      subtext: true,
+      waitingForGeneration: false,
+    };
+  }
+  if (recoveryScheduled(status) && !recoveryPaused && !blocksProvisioning && !generationInProgress) {
+    /**
+     * A retry the SERVER scheduled. No request is in flight yet, so no spinner;
+     * the label is still true because the backend will try again on its delay.
+     */
+    return {
+      label: "Recovering preview…",
+      tone: "active",
+      spinner: false,
+      subtext: false,
+      waitingForGeneration: false,
+    };
+  }
+  if (isExhausted(status)) {
+    return {
+      label: "Preview unavailable",
+      tone: "warning",
+      spinner: false,
+      subtext: false,
+      waitingForGeneration: false,
+    };
+  }
+  if (blocksProvisioning) {
+    return {
+      label: "Waiting for generation",
+      tone: "muted",
+      spinner: false,
+      subtext: false,
+      waitingForGeneration: true,
+    };
+  }
+  /**
+   * Supported, idle and not started, or the client stopped watching: the static
+   * preview is what the user sees, and nothing is pretending otherwise.
+   */
+  return {
+    label: "Static preview",
+    tone: "muted",
+    spinner: false,
+    subtext: false,
+    waitingForGeneration: false,
+  };
+}
+
+function headerToneClass(tone: RuntimeHeaderTone): string {
+  switch (tone) {
+    case "success":
+      return "bg-success";
+    case "warning":
+    case "active":
+      return "bg-warning";
+    default:
+      return "bg-muted-foreground";
+  }
 }
 
 function checkTone(status: string): string {
@@ -157,15 +301,25 @@ export function LiveRuntimePreview({
   projectId,
   children: fallback,
   refreshKey = 0,
+  surface = "desktop",
   mobilePreview = false,
   generationInProgress = false,
+  projectState = null,
   onRequestRepair,
 }: LiveRuntimePreviewProps) {
   const [status, setStatus] = useState<RuntimeSandboxStatus | null>(null);
+  /** False until the breakpoint proves this layout is the visible one. */
+  const [surfaceActive, setSurfaceActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [logsOpen, setLogsOpen] = useState(false);
   const [pullingChanges, setPullingChanges] = useState(false);
+  /** A request this component is awaiting right now. */
+  const [ensuring, setEnsuring] = useState(false);
+  /** The client stopped watching a long operation; the server continues it. */
+  const [pollBudgetSpent, setPollBudgetSpent] = useState(false);
+  /** The client-side recovery safety net is spent for this source revision. */
+  const [recoveryPaused, setRecoveryPaused] = useState(false);
   /** Remounts only the iframe; it never starts or restarts the sandbox. */
   const [frameNonce, setFrameNonce] = useState(0);
   const [viewport, setViewport] = useState<PreviewViewport>(mobilePreview ? "mobile" : "desktop");
@@ -180,7 +334,22 @@ export function LiveRuntimePreview({
   const actedKeyRef = useRef<string | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const ensureInFlightRef = useRef(false);
+  /** The project whose ensure request owns the slot, if any. */
+  const ensureInFlightRef = useRef<string | null>(null);
+  /**
+   * The project this render belongs to. Assigned during render — not in an
+   * effect — so a response that resolves between a project switch's commit and
+   * its passive effects can never be applied to the new project.
+   */
+  const projectRef = useRef(projectId);
+  projectRef.current = projectId;
+  /**
+   * Which project the status in state belongs to. A project switch renders once
+   * with the previous status before the reset effect clears it; the status-driven
+   * effects must not act on that object for the new project.
+   */
+  const statusProjectRef = useRef<string | null>(null);
+  const pollStartedAtRef = useRef(Date.now());
 
   const applyStatus = useCallback((next: RuntimeSandboxStatus | null) => {
     statusRef.current = next;
@@ -196,11 +365,33 @@ export function LiveRuntimePreview({
     };
   }, []);
 
+  /**
+   * ⚠️ ONE ACTIVE SURFACE. `hidden sm:flex` / `flex sm:hidden` both mount, so
+   * the breakpoint — not the CSS — must decide which instance owns ensure and
+   * polling. The initial `false` keeps this inert until the browser confirms it.
+   */
+  useEffect(() => {
+    /** One partition at Tailwind's `sm` (40rem = 640px): the negation is mobile. */
+    const query = window.matchMedia("(min-width: 640px)");
+    const update = () =>
+      setSurfaceActive(surface === "mobile" ? !query.matches : query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, [surface]);
+
   const load = useCallback(
     async (options: { logs?: boolean } = {}) => {
-      const response = await vcaasApi.runtime.status(projectId, options);
-      if (!mountedRef.current) return null;
+      const forProject = projectId;
+      const response = await vcaasApi.runtime.status(forProject, options);
+      /**
+       * ⭐ A STALE READ MUST NOT LAND IN A DIFFERENT PROJECT. The component
+       * survives a project switch, and a read that started before it must never
+       * apply its session, preview URL or readiness here.
+       */
+      if (!mountedRef.current || projectRef.current !== forProject) return null;
       if (response.ok && response.data) {
+        statusProjectRef.current = forProject;
         applyStatus(response.data);
         setError(null);
         return response.data;
@@ -217,15 +408,22 @@ export function LiveRuntimePreview({
    */
   const ensurePreview = useCallback(
     async (options: { reset?: boolean } = {}) => {
-      if (!mountedRef.current || ensureInFlightRef.current) return null;
-      ensureInFlightRef.current = true;
+      if (!mountedRef.current) return null;
+      /**
+       * One ensure at a time PER PROJECT. A new project is never blocked by a
+       * request the previous one still has in flight.
+       */
+      if (ensureInFlightRef.current === projectId) return null;
+      const forProject = projectId;
+      ensureInFlightRef.current = forProject;
       ensureRequestsRef.current += 1;
       if (options.reset) ensureRequestsRef.current = 1;
+      setEnsuring(true);
       try {
-        const response = await vcaasApi.runtime.ensure(projectId, {
+        const response = await vcaasApi.runtime.ensure(forProject, {
           ...(options.reset ? { reset: true } : {}),
         });
-        if (!mountedRef.current) return null;
+        if (!mountedRef.current || projectRef.current !== forProject) return null;
 
         const next = response.ok && response.data ? response.data.status : null;
         const outcome = response.ok && response.data ? response.data.outcome : null;
@@ -238,7 +436,7 @@ export function LiveRuntimePreview({
            * reporting anything: the preview is never called failed on a guess.
            */
           const refreshed = await load({ logs: true });
-          if (!mountedRef.current) return null;
+          if (!mountedRef.current || projectRef.current !== forProject) return null;
           const current = refreshed ?? next;
           if (current && (current.session?.state === "ready" || isInFlight(current.session))) {
             return current;
@@ -265,11 +463,30 @@ export function LiveRuntimePreview({
         }
         return next;
       } finally {
-        ensureInFlightRef.current = false;
+        if (ensureInFlightRef.current === forProject) ensureInFlightRef.current = null;
+        if (mountedRef.current && projectRef.current === forProject) setEnsuring(false);
       }
     },
-    [applyStatus, projectId],
+    [applyStatus, load, projectId],
   );
+
+  /**
+   * ═══ A FAILED GENERATION IS NOT A RUNTIME PROBLEM ═════════════════════════
+   *
+   * `support.supported` proves the saved files LOOK like a supported framework;
+   * it does not prove the run that saved them finished. When the server reports
+   * the latest generation failed or was cancelled AND no saved preview document
+   * exists, the files are a partial batch: provisioning would install a
+   * dependency tree for an app that cannot work and would contradict the
+   * “Preview incomplete” panel beside it.
+   *
+   * A previous usable preview is reported as `preview: "stale"`, not
+   * `"incomplete"`, so this never discards one.
+   */
+  const blocksProvisioning =
+    !!projectState &&
+    (projectState.generation === "failed" || projectState.generation === "cancelled") &&
+    (projectState.preview === "incomplete" || projectState.preview === "none");
 
   /**
    * Ask the backend to ensure the preview for the current source. A project
@@ -282,13 +499,17 @@ export function LiveRuntimePreview({
       if (!current.capability.available) return;
       if (!current.support.supported) return;
       if (generationInProgress) return;
+      /** ⚠️ Never provision from an empty or partial snapshot. */
+      if (blocksProvisioning) return;
+      /** A start is already durably in flight; another call can only duplicate it. */
+      if (current.pending) return;
       /** Another request is already starting it; polling observes the result. */
       if (isInFlight(current.session)) return;
       if (isExhausted(current) && !options.reset) return;
       if (ensureRequestsRef.current >= MAX_ENSURE_REQUESTS && !options.reset) return;
       const session = current.session;
       setPullingChanges(
-        !!session && session.state === "ready" && isRecovering(current) === false,
+        !!session && session.state === "ready" && recoveryScheduled(current) === false,
       );
       try {
         await ensurePreview(options);
@@ -296,7 +517,7 @@ export function LiveRuntimePreview({
         if (mountedRef.current) setPullingChanges(false);
       }
     },
-    [ensurePreview, generationInProgress],
+    [blocksProvisioning, ensurePreview, generationInProgress],
   );
 
   /**
@@ -305,10 +526,22 @@ export function LiveRuntimePreview({
    */
   useEffect(() => {
     statusRef.current = null;
+    statusProjectRef.current = null;
     setStatus(null);
     setError(null);
     setNotice(null);
+    setLogsOpen(false);
+    setPullingChanges(false);
+    setEnsuring(false);
+    setPollBudgetSpent(false);
+    setRecoveryPaused(false);
     actedKeyRef.current = null;
+    pollsRef.current = 0;
+    pollStartedAtRef.current = Date.now();
+    ensureRequestsRef.current = 0;
+    ensureInFlightRef.current = null;
+    if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+    if (recoveryTimerRef.current) clearTimeout(recoveryTimerRef.current);
   }, [projectId]);
 
   /**
@@ -317,11 +550,15 @@ export function LiveRuntimePreview({
    * so a re-render cannot start a second install or a second dev server.
    */
   useEffect(() => {
+    if (!surfaceActive) return;
     const key = `${projectId}:${refreshKey}`;
     if (actedKeyRef.current === key) return;
     actedKeyRef.current = key;
     pollsRef.current = 0;
+    pollStartedAtRef.current = Date.now();
     ensureRequestsRef.current = 0;
+    setPollBudgetSpent(false);
+    setRecoveryPaused(false);
     setLogsOpen(false);
     setNotice(null);
     setError(null);
@@ -331,7 +568,26 @@ export function LiveRuntimePreview({
       if (!mountedRef.current || !current) return;
       await maybeEnsure(current);
     })();
-  }, [load, maybeEnsure, projectId, refreshKey]);
+  }, [load, maybeEnsure, projectId, refreshKey, surfaceActive]);
+
+  /**
+   * ⭐ A TRANSIENT BLOCK MUST NOT CANCEL THE PREVIEW. `refreshKey` can advance
+   * before the project row in this render knows the run ended: the one-shot
+   * action is spent while `generationInProgress` is still true, and without
+   * this effect the project would keep its static preview until a manual
+   * refresh. The counters are per source revision, so this starts at most one
+   * extra ensure and never races the one-shot path.
+   */
+  useEffect(() => {
+    if (!surfaceActive) return;
+    if (!status || statusProjectRef.current !== projectId) return;
+    if (generationInProgress || blocksProvisioning) return;
+    if (!status.capability.available || !status.support.supported) return;
+    if (status.pending || isInFlight(status.session)) return;
+    if (isExhausted(status)) return;
+    if (ensureRequestsRef.current > 0) return;
+    void maybeEnsure(status);
+  }, [blocksProvisioning, generationInProgress, maybeEnsure, status, surfaceActive]);
 
   /**
    * Poll while the backend reports an operation in flight. It stops on a
@@ -339,50 +595,89 @@ export function LiveRuntimePreview({
    * never settles cannot leave an infinite loop behind.
    */
   useEffect(() => {
+    if (!surfaceActive) return;
+    if (statusProjectRef.current !== projectId) return;
     const session = status?.session ?? null;
     if (!session || !isInFlight(session)) return;
-    if (pollsRef.current >= MAX_POLLS) {
-      setNotice("This is taking longer than expected. The preview will keep retrying.");
+    const elapsed = Date.now() - pollStartedAtRef.current;
+    if (pollsRef.current >= MAX_POLLS || elapsed >= POLL_BUDGET_MS) {
+      /**
+       * ⚠️ STOP THE SPINNER, NOT THE SERVER. The install may genuinely still be
+       * running; the client stops reading and says so instead of polling forever
+       * or declaring a failure it did not observe.
+       */
+      if (!pollBudgetSpent) {
+        setPollBudgetSpent(true);
+        setNotice(
+          "This is taking longer than expected. The static preview stays available; this project is checked again when you reopen it or generate again.",
+        );
+      }
       return;
     }
     pollsRef.current += 1;
     pollTimerRef.current = setTimeout(() => {
       void load({ logs: true });
-    }, POLL_INTERVAL_MS);
+    }, pollDelayMs(pollsRef.current));
     return () => {
       if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
     };
-  }, [load, status]);
+  }, [load, pollBudgetSpent, status, surfaceActive]);
 
   /**
    * Run the next automatic recovery attempt the SERVER asked for. The delay is
    * the server's, never the browser's guess, and the loop stops on `exhausted`.
    */
   useEffect(() => {
-    const recovery = status?.autoRecovery ?? null;
+    if (!surfaceActive) return;
+    if (!status || statusProjectRef.current !== projectId) return;
+    const recovery = status.autoRecovery ?? null;
     if (!recovery || recovery.status === "exhausted") return;
+    /**
+     * The same eligibility rules as the initial request. A retry must never
+     * provision while a run is writing source, while the snapshot is unusable,
+     * or for a deployment where the capability is off.
+     */
+    if (!status.capability.available || !status.support.supported) return;
+    if (generationInProgress || blocksProvisioning) return;
     if (ensureRequestsRef.current >= MAX_ENSURE_REQUESTS) {
-      setNotice("The preview is still waiting to start. It will try again when you reopen this project.");
+      if (!recoveryPaused) {
+        setRecoveryPaused(true);
+        setNotice(
+          "The preview is still waiting to start. It will try again when you reopen this project or generate again.",
+        );
+      }
       return;
     }
     const delay = Math.max(1_000, recovery.retryAfterMs ?? 5_000);
     recoveryTimerRef.current = setTimeout(() => {
-      void ensurePreview();
+      /** `maybeEnsure` re-checks support, the gate and the budgets. */
+      void maybeEnsure(statusRef.current);
     }, delay);
     return () => {
       if (recoveryTimerRef.current) clearTimeout(recoveryTimerRef.current);
     };
     // Every status read replaces the previous timer, so one attempt is pending
-    // at most once. `ensurePreview` is stable for the project.
-  }, [ensurePreview, status]);
+    // at most once.
+  }, [
+    blocksProvisioning,
+    generationInProgress,
+    maybeEnsure,
+    recoveryPaused,
+    status,
+    surfaceActive,
+  ]);
 
   const retryNow = useCallback(() => {
     setError(null);
     setNotice(null);
     pollsRef.current = 0;
+    pollStartedAtRef.current = Date.now();
     ensureRequestsRef.current = 0;
-    void ensurePreview({ reset: true });
-  }, [ensurePreview]);
+    setPollBudgetSpent(false);
+    setRecoveryPaused(false);
+    /** Goes through the same gate: “Try again” cannot provision an empty snapshot either. */
+    void maybeEnsure(statusRef.current, { reset: true });
+  }, [maybeEnsure]);
 
   const refreshLogs = useCallback(async () => {
     const next = await load({ logs: true });
@@ -417,22 +712,40 @@ export function LiveRuntimePreview({
   const failed = !live && (session?.state === "failed" || session?.state === "expired");
   const exhausted = isExhausted(status);
   /**
-   * While a run is writing source, the preview deliberately keeps its last
-   * completed state. Saying “Preparing…” would claim work that is not happening.
+   * ⚠️ A READY SESSION CAN BECOME UNREACHABLE. The server probes the provider on
+   * every status read; when that probe fails transiently the session is
+   * preserved (never destroyed by a read), so the last verified frame stays on
+   * screen and the strip says it is a last-known state instead of a fresh one.
    */
-  const label =
-    generationInProgress && !live
-      ? "Static preview"
-      : stateLabel({ status, session, pullingChanges });
+  const providerUnreachable = live && status.providerHealth?.reachable === false;
+  /**
+   * ⭐ ONE DERIVATION FOR THE WHOLE HEADER. Label, dot, spinner and sub-line
+   * all come from here, so they cannot contradict each other or the static
+   * panel — the old bar showed a spinner and “Preparing…” whenever no session
+   * existed, even with no request in flight.
+   */
+  const hasSavedPreview =
+    !projectState || projectState.preview === "ready" || projectState.preview === "stale";
+  const header = resolveRuntimeHeader({
+    status,
+    session,
+    live,
+    pullingChanges,
+    ensuring,
+    pollBudgetSpent,
+    recoveryPaused,
+    generationInProgress,
+    blocksProvisioning,
+  });
 
   return (
     <div className="h-full min-h-0 flex flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--clay-line)] bg-card/90 px-2.5 py-1.5 text-[11px]">
-        <span className={`h-2 w-2 rounded-full ${stateTone({ status, session })}`} aria-hidden="true" />
+        <span className={`h-2 w-2 rounded-full ${headerToneClass(header.tone)}`} aria-hidden="true" />
         <span className="font-medium text-foreground ">
-          {unsupported && !session ? "Static preview" : label}
+          {header.label}
         </span>
-        {!live && !unsupported && !exhausted && !generationInProgress && (
+        {header.subtext && hasSavedPreview && (
           <span className="text-muted-foreground">· static preview while it gets ready</span>
         )}
 
@@ -474,13 +787,13 @@ export function LiveRuntimePreview({
               <ExternalLink className="h-3 w-3" /> Open
             </a>
           )}
-          {!live && !exhausted && !unsupported && !generationInProgress && (
+          {header.spinner && (
             <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
           )}
         </span>
       </div>
 
-      {unsupported && (
+      {unsupported && !header.waitingForGeneration && (
         <p className="border-b border-warning/25 bg-warning-subtle px-3 py-1.5 text-[11px] text-warning-subtle-foreground dark:border-warning/30">
           {status.support.detail ?? "Live runtime previews support React + Vite, Next.js and Expo web projects."}
         </p>
@@ -491,7 +804,8 @@ export function LiveRuntimePreview({
         after automatic recovery has genuinely stopped. A transient failure is
         invisible: the status label already says the preview is being updated.
       */}
-      {(error || notice || (exhausted && failed)) && (
+      {!header.waitingForGeneration &&
+        (error || notice || (exhausted && failed) || providerUnreachable) && (
         <div
           role="status"
           className="flex items-start gap-1.5 border-b border-[var(--clay-line)] bg-[var(--clay-sunken)] px-3 py-1.5 text-[11px] "
@@ -503,7 +817,9 @@ export function LiveRuntimePreview({
                 ? `${status.autoRecovery?.message ?? "The live preview could not be started."}${
                     session?.failureReason ? ` ${session.failureReason}` : ""
                   }`
-                : notice)}
+                : providerUnreachable
+                  ? "The preview host is not responding right now. This is the last preview Mavly verified; it is checked again when you reopen this project."
+                  : notice)}
           </span>
           {exhausted && (
             <span className="flex shrink-0 items-center gap-2">

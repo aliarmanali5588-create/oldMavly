@@ -1767,6 +1767,17 @@ export default function WorkspacePage() {
     : null;
   const shownPreviewUrl = previewUrl ?? verifiedInitialPreviewUrl;
   /**
+   * ⭐ THE SAME DURABLE FACTS THE PREVIEW PANEL USES. The runtime header must
+   * not promise “Preparing…” for a project whose last generation failed with
+   * nothing usable saved — that contradiction is exactly what this removes.
+   */
+  const runtimeProjectState = project
+    ? {
+        preview: project.previewState?.status ?? null,
+        generation: project.generation ?? null,
+      }
+    : null;
+  /**
    * During a drag the committed state is stale until pointerup, so a rerender caused by
    * anything else must still read the live width. The drag itself never waits on React.
    */
@@ -2065,9 +2076,11 @@ export default function WorkspacePage() {
               {activeTab === "preview" && (
                 <LiveRuntimePreview
                   projectId={projectId}
+                  surface="desktop"
                   refreshKey={previewKey + sourceRevision + runtimeStatusKey}
                   mobilePreview={mobilePreview}
                   generationInProgress={isBuilding || buildStage !== null}
+                  projectState={runtimeProjectState}
                   onRequestRepair={handleRuntimeRepair}
                 >
                   <PreviewPanel key={previewKey} previewUrl={shownPreviewUrl} cached={previewCached} onRefresh={() => { fetchProject(); setPreviewKey((k) => k + 1); }} loading={showInitialGenerationLoader} buildStage={buildStage} buildRetrying={buildRetrying} previewReady={previewReady} emptyMessage={project?.previewUnavailableReason} previewState={project?.previewState} onResumeGeneration={handleResumeGeneration} resumingGeneration={resumingGeneration} mobilePreview={mobilePreview} iframePath={iframePath} frameRef={previewFrameRef} /* ⭐ Same-origin ONLY while the editor is open — and for the length of an apply, which outlives the panel: dropping the proxy mid-apply would reload the frame and throw away the preview-only edits the user is watching. */ proxiedSrc={visualEditorOpen || visualLocked ? `/api/preview/${encodeURIComponent(projectId)}` : null} />
@@ -2227,7 +2240,7 @@ export default function WorkspacePage() {
           ) : (
             <div className="h-full min-h-0 overflow-hidden">
               {activeTab === "preview" && (
-                <LiveRuntimePreview projectId={projectId} refreshKey={previewKey + sourceRevision + runtimeStatusKey} generationInProgress={isBuilding || buildStage !== null} onRequestRepair={handleRuntimeRepair}>
+                <LiveRuntimePreview projectId={projectId} surface="mobile" refreshKey={previewKey + sourceRevision + runtimeStatusKey} generationInProgress={isBuilding || buildStage !== null} projectState={runtimeProjectState} onRequestRepair={handleRuntimeRepair}>
                   <PreviewPanel key={previewKey} previewUrl={shownPreviewUrl} cached={previewCached} onRefresh={() => { fetchProject(); setPreviewKey((k) => k + 1); }} loading={showInitialGenerationLoader} buildStage={buildStage} buildRetrying={buildRetrying} previewReady={previewReady} emptyMessage={project?.previewUnavailableReason} previewState={project?.previewState} onResumeGeneration={handleResumeGeneration} resumingGeneration={resumingGeneration} mobilePreview={false} iframePath={iframePath} />
                 </LiveRuntimePreview>
               )}
