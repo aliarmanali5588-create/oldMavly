@@ -4,7 +4,7 @@
  * This module is the durable worker's orchestration boundary. It performs one
  * bounded unit of work per invocation:
  *
- *   1. PREFLIGHT  — platform credentials and schema marker 32 must be installed.
+ *   1. PREFLIGHT  — Railway claim credential and schema marker 71 must be installed.
  *   2. RECOVER    — expired leases become bounded retries or dead letters.
  *   3. RECONCILE  — close retained workflow history from confirmed terminal runs.
  *   4. CLAIM      — one ready job, atomically, with `FOR UPDATE SKIP LOCKED`.
@@ -42,6 +42,7 @@ import {
   recoverOrphanedQueuedRuns,
   renewWorkerLease,
   scheduleGenerationRetry,
+  verifyWorkerClaimAuthorization,
 } from "@/lib/mavly/store";
 import {
   isWorkflowStoreFailure,
@@ -125,6 +126,20 @@ export async function runGenerationWorkerOnce(
     });
     return { status: "unavailable", reason: "misconfigured" };
   }
+  if (!config.railwayRuntime) {
+    emitGenerationEvent("generation.worker_unavailable", {
+      workerId: config.workerId,
+      reason: "not_railway_runtime",
+    });
+    return { status: "unavailable", reason: "not_railway_runtime" };
+  }
+  if (!config.claimReady) {
+    emitGenerationEvent("generation.worker_unavailable", {
+      workerId: config.workerId,
+      reason: "missing_worker_claim_secret",
+    });
+    return { status: "unavailable", reason: "missing_worker_claim_secret" };
+  }
 
   const client = options.client ?? createSupabaseWorkerClient();
   if (!client) {
@@ -137,7 +152,7 @@ export async function runGenerationWorkerOnce(
 
   /**
    * ⚠️ PREFLIGHT BEFORE ANY WRITE. A worker against a database without
-   * marker 32 must not claim, execute or fabricate a status.
+   * marker 71 must not claim, execute or fabricate a status.
    */
   const schemaVersion = await generationWorkerSchemaVersion(client);
   if (!isWorkerSchemaReady(schemaVersion)) {
@@ -155,6 +170,23 @@ export async function runGenerationWorkerOnce(
       reason: "account_restriction_schema_outdated",
     });
     return { status: "unavailable", reason: "account_restriction_schema_outdated" };
+  }
+
+  const claimAuthorization = await verifyWorkerClaimAuthorization(client, {
+    workerId: config.workerId,
+  });
+  if (isStoreFailure(claimAuthorization)) {
+    const reason =
+      claimAuthorization.code === "WORKER_CLAIM_NOT_CONFIGURED"
+        ? "worker_claim_not_provisioned"
+        : claimAuthorization.code === "MIGRATION_REQUIRED"
+          ? "schema_outdated"
+          : "worker_claim_unauthorized";
+    emitGenerationEvent("generation.worker_unavailable", {
+      workerId: config.workerId,
+      reason,
+    });
+    return { status: "unavailable", reason };
   }
 
   const recovered = await recoverExpired(client, config);

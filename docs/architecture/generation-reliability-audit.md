@@ -3,7 +3,9 @@
 **Status:** implemented, statically reviewed, **not executed or load-tested**.
 This document was produced by reading the repository. No test, typecheck, lint,
 build, dev server, live provider call, database migration or 1,000-job run was
-performed by the agent that wrote it. See “Verification status”.
+performed by the agent that wrote it. Its worker-schema references describe the
+audit-time baseline; migration 71 now raises the current worker preflight to 71.
+See “Verification status”.
 
 ## 1. Why this audit exists
 
@@ -174,7 +176,8 @@ execution slot. Consequences:
     r SKIP LOCKED`, the lease token, dead-letter and missing-project paths are
     unchanged.
   - `generation_queue_schema_version()` returns `63` as a capability marker. It is
-    deliberately separate from `generation_worker_schema_version()` (32): a
+    deliberately separate from `generation_worker_schema_version()` (32 at the
+    time of this audit; migration 71 is the current worker gate): a
     database without `63` keeps the old, smaller admission window and still runs.
 - **`workers/generation-poller.mjs`.** The scheduler is now work-conserving. A
   tick that actually processed a job (`completed`, `failed`, `retry`,
@@ -319,7 +322,8 @@ select
   to_regprocedure('public.claim_generation_job(text,integer,text[])') as claim,
   to_regprocedure('public.generation_queue_schema_version()') as queue_marker;
 
--- Worker preflight must remain 32+ (63 does not replace it).
+-- At the time of this audit the worker preflight was 32+; migration 71 is now
+-- required for the Railway proof-gated claim boundary.
 select public.generation_worker_schema_version();
 ```
 

@@ -64,8 +64,22 @@ const SHUTDOWN_EXIT_MS = 25_000;
 function readSupervisorConfig(env = process.env) {
   const rawMode = (env.MAVLY_WORKER_MODE ?? "").trim().toLowerCase();
   if (rawMode && rawMode !== "runtime") throw new Error("invalid_worker_mode");
+  if ((env.MAVLY_GENERATION_WORKER_EXECUTION ?? "").trim().toLowerCase() !== "runtime") {
+    throw new Error("worker_execution_marker_missing");
+  }
   if (env.MAVLY_GENERATION_WORKER_ORIGIN?.trim()) {
     throw new Error("legacy_remote_dispatch_disabled");
+  }
+  if ((env.MAVLY_GENERATION_WORKER_CLAIM_SECRET ?? "").trim().length < 32) {
+    throw new Error("worker_claim_secret_missing");
+  }
+  for (const name of [
+    "RAILWAY_PROJECT_ID",
+    "RAILWAY_ENVIRONMENT_ID",
+    "RAILWAY_SERVICE_ID",
+    "RAILWAY_DEPLOYMENT_ID",
+  ]) {
+    if (!env[name]?.trim()) throw new Error("railway_runtime_identity_missing");
   }
   const mode = "runtime";
 

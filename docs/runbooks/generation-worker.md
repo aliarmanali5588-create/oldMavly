@@ -25,12 +25,13 @@ retry and recovery remain authoritative. Multiple ticks work on different jobs;
 the database never lets two workers own the same live run. **Still run only one
 consumer** — the fence prevents corruption, not double provider spend.
 
-The worker preflight requires generation-worker schema marker 32 and account
+The worker preflight requires generation-worker schema marker 71 and account
 restriction marker 49. The exact-model readiness gate also requires migration
 68, which stores the Railway worker's model-list outcome for at most 90 seconds.
-Apply migrations 16, 32, 49 and 68 (through the normal Supabase process) before
-controlled staging verification; the worker refuses to claim jobs if model
-evidence cannot be written.
+Migration 71 adds the Railway-only claim proof, fences the database claim
+boundary, and retires the legacy AWS publisher and generation-dispatch paths.
+Apply it after migration 70 through the normal Supabase process. The worker
+refuses claims until both its schema preflight and the claim-proof setup succeed.
 
 ## Required configuration (Railway-only)
 
@@ -39,6 +40,7 @@ evidence cannot be written.
 | `MAVLY_WORKER_MODE` | `runtime` |
 | `MAVLY_GENERATION_WORKER_EXECUTION` | `runtime`; the tick route refuses a self-hosted process without it |
 | `CRON_SECRET` | ≥ 32 random characters, server-only |
+| `MAVLY_GENERATION_WORKER_CLAIM_SECRET` | Separate ≥ 32-character Railway-only secret; required by the migration-71 claim RPC |
 | `NEXT_PUBLIC_SUPABASE_URL` | Queue endpoint; also needed by `next build` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Claim, credits, verification, cleanup |
 | `OPENROUTER_API_KEY` | Text and image provider; Railway's key is authoritative for production generation |
@@ -46,10 +48,30 @@ evidence cannot be written.
 | `MAVLY_WORKER_INTERNAL_PORT` | Loopback app port, default 3100 |
 | `MAVLY_WORKER_POLL_INTERVAL_MS` | 5 000–300 000, default 60 000 |
 | `MAVLY_WORKER_MAX_IN_FLIGHT` | 1–8, default 4 |
+| `RAILWAY_PROJECT_ID`, `RAILWAY_ENVIRONMENT_ID`, `RAILWAY_SERVICE_ID`, `RAILWAY_DEPLOYMENT_ID` | Required provider-injected identity; the supervisor and tick reject missing identity |
 
-Claims and worker diagnostics use the fixed identity `railway-generation-worker`;
-it is not supplied by an environment variable or request. The Railway credential
-is authoritative for production generation. The diagnostic uses that credential,
+The fixed claim identity is `railway-generation-worker`; it is not supplied by an
+environment variable or request. The database claim RPC additionally requires
+the secret proof stored only as a SHA-256 hash in the private
+`mavly_private.generation_worker_claim_authorization` table. Provision the same
+random secret in the Railway service and hash it in a privileged database
+session after applying migration 71:
+
+```sql
+insert into mavly_private.generation_worker_claim_authorization (singleton, secret_sha256)
+values (true, encode(sha256(convert_to('<RAILWAY_ONLY_SECRET>', 'UTF8')), 'hex'))
+on conflict (singleton) do update
+set secret_sha256 = excluded.secret_sha256, updated_at = now();
+```
+
+Generate a random URL-safe secret with at least 32 characters. Replace the
+placeholder only in the approved secret-management workflow; never save the
+literal in the repository, a migration, or a ticket. Do not configure this
+secret on Vercel or an AWS/legacy worker. The separate `CRON_SECRET`
+continues to authenticate the loopback HTTP tick.
+
+The Railway credential is authoritative for production generation. The
+diagnostic uses that credential,
 reports only a short fingerprint, checks key authentication, and checks whether
 OpenRouter's authenticated user-model listing includes exactly
 `anthropic/claude-opus-5.5`. This is a non-generation check; it does not prove a
@@ -75,13 +97,23 @@ authority; the poller only decides when to look for the next ready job.
 ### Railway service setup
 
 1. Create **one** Railway service from this repository with Config-as-Code
-   `railway.generation-worker.json` (Dockerfile `workers/Dockerfile`).
-2. Set the variables above, then deploy. The image builds the app; the supervisor
+   `railway.generation-worker.json` (Dockerfile `workers/Dockerfile`), but keep it
+   stopped until the cutover steps below are complete.
+2. Stop/scale down every other generation dispatcher. Review Railway, Vercel,
+   Supabase `pg_cron`, Cloudflare and AWS worker schedules; migration 71 removes
+   the known in-repository database paths but cannot disable an unknown external
+   scheduler.
+3. Apply migration 71 after migration 70; confirm
+   `select public.generation_worker_schema_version();` returns at least `71`.
+4. Generate a new ≥32-character claim secret, set
+   `MAVLY_GENERATION_WORKER_CLAIM_SECRET` on Railway only, and seed its SHA-256
+   hash using the privileged SQL above.
+5. Set the remaining variables above, then deploy. The image builds the app; the supervisor
    starts it on loopback and exposes only `/health` on `$PORT`.
-3. Confirm `/health` is 200 and logs show `generation_worker.next_ready`,
+6. Confirm `/health` is 200 and logs show `generation_worker.next_ready`,
    `generation_worker.started` with `mode: runtime`, and
    `generation_worker.tick_finished`.
-4. Confirm no other generation worker is running. The Vercel tick route may stay
+7. Confirm no other generation worker is running. The Vercel tick route may stay
    deployed for other platform reasons, but it refuses every Vercel process and
    is not a fallback execution target.
 
@@ -98,8 +130,8 @@ Deploy Railway-only (details in `docs/migration/GENERATION_WORKER_MIGRATION.md`)
 
 1. Stop/scale down any other dispatcher before starting the Railway worker.
 2. Deploy with `MAVLY_WORKER_MODE=runtime` and
-   `MAVLY_GENERATION_WORKER_EXECUTION=runtime`; do not configure a legacy remote
-   origin.
+   `MAVLY_GENERATION_WORKER_EXECUTION=runtime`, all four Railway runtime IDs,
+   and the Railway-only claim secret; do not configure a legacy remote origin.
 3. Queue one internal test generation and confirm the run, provider usage,
    snapshot and credit behaviour are unchanged.
 
@@ -108,19 +140,36 @@ Expired leases are recovered and verified checkpoints are preserved on resume.
 No generation job is redirected to Vercel, AWS or Render, and no queue row is
 edited.
 
+Migration 71 is forward-only for application compatibility: it revokes direct
+service-role access to `claim_generation_job`, requires the Railway-only proof,
+and removes the legacy AWS dispatch functions. Rolling back application code
+therefore pauses worker claims until the matching Railway-aware version is
+restored; do not re-grant the old RPC or restore an AWS dispatcher.
+
+Migration 71 also retires Mavly's AWS frontend publication and unpublish RPCs
+while preserving their tables and historical rows. It cannot remove an
+already-published external AWS site, S3 object or CloudFront route. AWS
+unpublish now fails explicitly without changing the saved deployment state;
+operators must confirm and remove any remaining external AWS resources in the
+AWS account. Do not mark an AWS deployment as removed based only on Mavly's
+historical row.
+
 ## Local development and previews
 
 Local development and Vercel Preview deployments execute generation inline
 through the existing `after()` path. They need no worker variables. The tick
 route refuses every Vercel process, including Vercel Production; a self-hosted
 process is admitted only when `MAVLY_GENERATION_WORKER_EXECUTION=runtime` and
-`NODE_ENV=production` are both set.
+`NODE_ENV=production` are set and the four Railway runtime IDs are present.
 
 ## Bounds, retries and recovery
 
 - Each tick claims at most one job. The generation budget is 240 s and is
   unchanged by self-hosting; if it ends mid-run the run returns to `retry_wait`
   with verified checkpoints and the next tick resumes it.
+- Migration 71 clears every in-flight worker lease because a stored worker ID
+  cannot prove which host acquired it. It returns the same runs to `retry_wait`;
+  run IDs and verified checkpoints remain intact. Inline runs are not changed.
 - The worker renews its 420 s fenced lease every 120 s. Batches and checkpoints
   are persisted atomically.
 - Retryable failures use the bounded 15–300 s backoff with jitter. Expired leases

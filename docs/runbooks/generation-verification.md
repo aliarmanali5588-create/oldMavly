@@ -80,7 +80,7 @@ Post-apply:
 
 ```sql
 select public.generation_queue_schema_version();   -- 63
-select public.generation_worker_schema_version();  -- unchanged, >= 32
+select public.generation_worker_schema_version();  -- 71 or newer for Railway claims
 ```
 
 If the functions exist but the marker does not, the schema was hand-modified;

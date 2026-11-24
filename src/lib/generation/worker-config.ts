@@ -16,8 +16,9 @@
  * run state, lease fence, retry policy or credit settlement changes.
  *
  * The worker identity is explicit so queue rows, leases and diagnostics identify
- * the Railway runtime instead of a removed legacy worker. `project_runs` fencing
- * remains the authority for leases and recovery; no schema change is required.
+ * the Railway runtime instead of a removed legacy worker. Migration 71 requires a
+ * Railway-only claim proof at the database boundary and preserves the existing
+ * run/checkpoint model.
  */
 
 import { sanitizeWorkerId } from "./leases";
@@ -36,8 +37,15 @@ export const CRON_SECRET_ENV = "CRON_SECRET";
  */
 export const WORKER_EXECUTION_ENV = "MAVLY_GENERATION_WORKER_EXECUTION";
 export const WORKER_EXECUTION_RUNTIME = "runtime";
+export const WORKER_CLAIM_SECRET_ENV = "MAVLY_GENERATION_WORKER_CLAIM_SECRET";
 /** Explicit, log-safe identity written with claims and worker diagnostics. */
 export const GENERATION_WORKER_ID = "railway-generation-worker";
+const RAILWAY_RUNTIME_ID_ENV_VARS = [
+  "RAILWAY_PROJECT_ID",
+  "RAILWAY_ENVIRONMENT_ID",
+  "RAILWAY_SERVICE_ID",
+  "RAILWAY_DEPLOYMENT_ID",
+] as const;
 
 export type WorkerConfigProblem = "missing_service_role" | "missing_supabase_url";
 
@@ -45,6 +53,8 @@ export interface GenerationWorkerConfig {
   /** Production dispatch is automatic; there is no worker feature flag. */
   requested: boolean;
   ready: boolean;
+  claimReady: boolean;
+  railwayRuntime: boolean;
   workerId: string;
   production: boolean;
   problems: WorkerConfigProblem[];
@@ -57,12 +67,15 @@ export function parseWorkerConfig(env: WorkerEnvironment): GenerationWorkerConfi
   const problems: WorkerConfigProblem[] = [];
   if (!env[SERVICE_ROLE_ENV]?.trim()) problems.push("missing_service_role");
   if (!env[SUPABASE_URL_ENV]?.trim()) problems.push("missing_supabase_url");
+  const claimSecret = env[WORKER_CLAIM_SECRET_ENV]?.trim() ?? "";
 
   const productionRuntime = env.VERCEL_ENV === "production";
 
   return {
     requested: true,
     ready: problems.length === 0,
+    claimReady: claimSecret.length >= 32,
+    railwayRuntime: isSelfHostedWorkerExecution(env),
     workerId: sanitizeWorkerId(GENERATION_WORKER_ID),
     production: env.NODE_ENV === "production" && productionRuntime,
     problems,
@@ -75,17 +88,20 @@ export function generationWorkerConfig(): GenerationWorkerConfig {
 }
 
 /**
- * True when this process was declared the self-hosted worker runtime.
+ * True only for a production self-hosted process with the explicit runtime
+ * marker and all provider-injected Railway identity fields.
  *
- * Pure. It is a marker, not a capability: the tick route still authenticates the
- * caller with `CRON_SECRET` and the worker still claims one fenced job at a time.
+ * Pure. The tick route still authenticates with `CRON_SECRET`; the claim RPC
+ * independently requires the private Railway proof.
  */
 export function isSelfHostedWorkerExecution(
   env: WorkerEnvironment = process.env,
 ): boolean {
   return (
     env[WORKER_EXECUTION_ENV]?.trim().toLowerCase() === WORKER_EXECUTION_RUNTIME &&
-    env.NODE_ENV === "production"
+    env.NODE_ENV === "production" &&
+    !env.VERCEL_ENV &&
+    RAILWAY_RUNTIME_ID_ENV_VARS.every((name) => Boolean(env[name]?.trim()))
   );
 }
 

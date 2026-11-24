@@ -11,7 +11,7 @@ No value is recorded here. A secret is named, never printed.
 | Target | What runs there | Trust boundary |
 |---|---|---|
 | **Vercel** | Mavly's Next.js app, API routes, admin console, generation admission | Holds platform server secrets |
-| **Platform worker** | Railway service → same app on loopback → authenticated tick → durable `project_runs` queue; no Vercel, AWS or Render execution target | Holds Supabase service-role, OpenRouter and `CRON_SECRET`; never the Railway/Cloudflare control-plane tokens |
+| **Platform worker** | Railway service → same app on loopback → authenticated tick → durable `project_runs` queue; no Vercel, AWS or Render execution target | Holds Supabase service-role, OpenRouter, `CRON_SECRET`, and a separate Railway-only claim proof; never the Railway/Cloudflare control-plane tokens |
 | **Railway control plane** | Mavly server → Railway API | Control-plane credential, server-only |
 | **Railway customer runtime** | One customer's frontend/backend/API/worker service | Never receives a Mavly platform secret |
 | **Cloudflare** | DNS, wildcard tenant hosts, custom domains | Zone-scoped DNS token |
@@ -122,10 +122,11 @@ must be `runtime`; a legacy remote origin or any other value fails startup.
 | `MAVLY_WORKER_POLL_INTERVAL_MS` | Tick cadence, 5 000–300 000 | no | no |
 | `MAVLY_WORKER_MAX_IN_FLIGHT` | Concurrent bounded ticks, 1–8 | no | no |
 | `CRON_SECRET` | Bearer secret for every tick; ≥ 32 random characters | yes | **yes** |
+| `MAVLY_GENERATION_WORKER_CLAIM_SECRET` | Railway-only proof required by migration 71's fenced claim RPC; ≥ 32 random characters, with only its SHA-256 hash stored in the private database schema | yes after migration 71 | **yes** |
 | `NEXT_PUBLIC_SUPABASE_URL` | Queue endpoint (also build-time) | yes | no |
 | `SUPABASE_SERVICE_ROLE_KEY` | Lease-fenced queue access, credit settlement, verification, cleanup | yes | **yes** |
 | `OPENROUTER_API_KEY` | Production website/Android generation and planned image stage | yes | **yes** |
-| `RAILWAY_PROJECT_ID`, `RAILWAY_ENVIRONMENT_ID`, `RAILWAY_SERVICE_ID`, `RAILWAY_DEPLOYMENT_ID` | Railway-provided runtime identity for the model-verification record | provider-set | no |
+| `RAILWAY_PROJECT_ID`, `RAILWAY_ENVIRONMENT_ID`, `RAILWAY_SERVICE_ID`, `RAILWAY_DEPLOYMENT_ID` | Required Railway runtime identity for worker admission and model-verification evidence | provider-set | no |
 
 Copy the generation-side feature flags and the integration/project-secret
 encryption keys the enabled phases need; a missing key makes that stage fail
@@ -265,11 +266,11 @@ supported for customer application data.
 
 | Variable | Why it is gone |
 |---|---|
-| `MAVLY_AWS_WORKER` | No AWS worker exists |
-| `MAVLY_AWS_FRONTEND_HOSTING_ENABLED` | AWS frontend hosting deleted |
-| `MAVLY_AWS_S3_BUCKET`, `MAVLY_AWS_REGION` | No S3 publisher |
-| `MAVLY_AWS_CLOUDFRONT_KEY_VALUE_STORE_ARN` | No CloudFront routing |
-| `MAVLY_AWS_FRONTEND_HOSTING_PROJECTS` | No AWS cohort |
+| `MAVLY_AWS_WORKER` | No AWS worker is configured; migration 71 retires legacy AWS claim paths |
+| `MAVLY_AWS_FRONTEND_HOSTING_ENABLED` | AWS publisher RPCs are retired by migration 71; historical rows are preserved |
+| `MAVLY_AWS_S3_BUCKET`, `MAVLY_AWS_REGION` | No active Mavly S3 publisher; existing external sites are not managed |
+| `MAVLY_AWS_CLOUDFRONT_KEY_VALUE_STORE_ARN` | No active Mavly CloudFront route writer |
+| `MAVLY_AWS_FRONTEND_HOSTING_PROJECTS` | No AWS publication cohort |
 | `MAVLY_RENDER_WORKER`, `MAVLY_RENDER_WORKER_DISABLED` | Render was removed; the Railway worker executes generation |
 | `MAVLY_CLOUDFLARE_WORKER`, `MAVLY_CLOUDFLARE_WORKER_DISABLED` | No Cloudflare scheduler is configured in this repository |
 | `TOTALUM_VCAAS_API_KEY`, `VCAAS_API_KEY`, `TOTALUM_API_URL` | Totalum integration removed long ago |

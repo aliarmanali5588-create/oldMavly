@@ -150,8 +150,8 @@ export function verifyClaimedProject(input: {
   return { ok: true };
 }
 
-/** Migration 32 or newer is required before a worker may claim anything. */
+/** Migration 71 or newer is required before a worker may claim anything. */
 export function isWorkerSchemaReady(version: unknown): boolean {
   const parsed = typeof version === "number" ? version : Number(version);
-  return Number.isInteger(parsed) && parsed >= 32;
+  return Number.isInteger(parsed) && parsed >= 71;
 }

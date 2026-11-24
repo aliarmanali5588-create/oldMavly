@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import {
   CRON_SECRET_ENV,
   GENERATION_WORKER_ID,
+  WORKER_CLAIM_SECRET_ENV,
   WORKER_EXECUTION_ENV,
   dispatchModeForProject,
   isSelfHostedWorkerExecution,
@@ -32,10 +33,25 @@ function env(overrides: WorkerEnvironment = {}): WorkerEnvironment {
   };
 }
 
+function railwayEnv(overrides: WorkerEnvironment = {}): WorkerEnvironment {
+  return env({
+    VERCEL_ENV: undefined,
+    [WORKER_EXECUTION_ENV]: "runtime",
+    RAILWAY_PROJECT_ID: "project",
+    RAILWAY_ENVIRONMENT_ID: "environment",
+    RAILWAY_SERVICE_ID: "service",
+    RAILWAY_DEPLOYMENT_ID: "deployment",
+    [WORKER_CLAIM_SECRET_ENV]: "a".repeat(32),
+    ...overrides,
+  });
+}
+
 test("the platform worker is ready with existing Supabase server credentials", () => {
   const config = parseWorkerConfig(env());
   assert.equal(config.requested, true);
   assert.equal(config.ready, true);
+  assert.equal(config.claimReady, false);
+  assert.equal(config.railwayRuntime, false);
   assert.deepEqual(config.problems, []);
   assert.equal(GENERATION_WORKER_ID, "railway-generation-worker");
   assert.equal(config.workerId, "railway-generation-worker");
@@ -117,22 +133,26 @@ test("the dispatcher bearer secret stays a server-only variable name", () => {
   assert.equal(CRON_SECRET_ENV.startsWith("NEXT_PUBLIC_"), false);
   assert.equal(WORKER_EXECUTION_ENV, "MAVLY_GENERATION_WORKER_EXECUTION");
   assert.equal(WORKER_EXECUTION_ENV.startsWith("NEXT_PUBLIC_"), false);
+  assert.equal(WORKER_CLAIM_SECRET_ENV, "MAVLY_GENERATION_WORKER_CLAIM_SECRET");
+  assert.equal(WORKER_CLAIM_SECRET_ENV.startsWith("NEXT_PUBLIC_"), false);
 });
 
-test("a self-hosted worker is admitted only by the explicit production marker", () => {
+test("a self-hosted worker requires the production marker and complete Railway identity", () => {
   assert.equal(
-    isSelfHostedWorkerExecution({
-      NODE_ENV: "production",
-      [WORKER_EXECUTION_ENV]: "runtime",
-    }),
+    isSelfHostedWorkerExecution(railwayEnv()),
     true,
   );
-  // A missing marker, a different value, or a non-production process is refused.
+  assert.equal(parseWorkerConfig(railwayEnv()).railwayRuntime, true);
+  // A missing marker, identity field, Vercel identity, or production mode is refused.
   assert.equal(isSelfHostedWorkerExecution({ NODE_ENV: "production" }), false);
   assert.equal(
     isSelfHostedWorkerExecution({
       NODE_ENV: "production",
       [WORKER_EXECUTION_ENV]: "remote",
+      RAILWAY_PROJECT_ID: "project",
+      RAILWAY_ENVIRONMENT_ID: "environment",
+      RAILWAY_SERVICE_ID: "service",
+      RAILWAY_DEPLOYMENT_ID: "deployment",
     }),
     false,
   );
@@ -140,6 +160,32 @@ test("a self-hosted worker is admitted only by the explicit production marker", 
     isSelfHostedWorkerExecution({
       NODE_ENV: "development",
       [WORKER_EXECUTION_ENV]: "runtime",
+      RAILWAY_PROJECT_ID: "project",
+      RAILWAY_ENVIRONMENT_ID: "environment",
+      RAILWAY_SERVICE_ID: "service",
+      RAILWAY_DEPLOYMENT_ID: "deployment",
+    }),
+    false,
+  );
+  assert.equal(
+    isSelfHostedWorkerExecution({
+      NODE_ENV: "production",
+      VERCEL_ENV: "production",
+      [WORKER_EXECUTION_ENV]: "runtime",
+      RAILWAY_PROJECT_ID: "project",
+      RAILWAY_ENVIRONMENT_ID: "environment",
+      RAILWAY_SERVICE_ID: "service",
+      RAILWAY_DEPLOYMENT_ID: "deployment",
+    }),
+    false,
+  );
+  assert.equal(
+    isSelfHostedWorkerExecution({
+      NODE_ENV: "production",
+      [WORKER_EXECUTION_ENV]: "runtime",
+      RAILWAY_PROJECT_ID: "project",
+      RAILWAY_ENVIRONMENT_ID: "environment",
+      RAILWAY_SERVICE_ID: "service",
     }),
     false,
   );
@@ -169,6 +215,24 @@ test("the worker reports unavailable when Supabase credentials are missing", asy
   const result = await runGenerationWorkerOnce({ config });
   assert.equal(result.status, "unavailable");
   assert.equal(result.reason, "misconfigured");
+});
+
+test("the Railway worker refuses to start without its separate claim credential", async () => {
+  const config = parseWorkerConfig(railwayEnv({ [WORKER_CLAIM_SECRET_ENV]: "" }));
+  assert.equal(config.ready, true);
+  assert.equal(config.railwayRuntime, true);
+  assert.equal(config.claimReady, false);
+
+  const result = await runGenerationWorkerOnce({ config, client: null });
+  assert.equal(result.status, "unavailable");
+  assert.equal(result.reason, "missing_worker_claim_secret");
+});
+
+test("the worker execution function refuses non-Railway hosts before creating a client", async () => {
+  const config = parseWorkerConfig(env());
+  const result = await runGenerationWorkerOnce({ config, client: null });
+  assert.equal(result.status, "unavailable");
+  assert.equal(result.reason, "not_railway_runtime");
 });
 
 test("fresh exact-model evidence is recorded before claims and preserves generation-first side queues", () => {

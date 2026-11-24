@@ -14,7 +14,8 @@
  * compared in constant time. A Vercel process — including Vercel Production — is
  * refused, and a self-hosted process is admitted only when it explicitly
  * declares itself the worker runtime through
- * `MAVLY_GENERATION_WORKER_EXECUTION=runtime`.
+ * `MAVLY_GENERATION_WORKER_EXECUTION=runtime` and supplies all four
+ * provider-injected Railway runtime IDs.
  *
  * ⚠️ BOUNDED, NOT LONG-LIVED. The generation pipeline's own budget is 240 s and
  * this route allows 300 s, leaving room for claim, recovery and persistence. If
@@ -45,8 +46,9 @@ const NO_STORE = { "cache-control": "private, no-store, max-age=0" } as const;
  *
  * ⚠️ ANY Vercel process is refused, including Vercel Production. Railway is the
  * only generation execution environment; a self-hosted runtime is admitted only
- * by the explicit marker plus a production `NODE_ENV`. There is no implicit
- * "not on Vercel, so allow" branch and no legacy remote target.
+ * by the explicit marker, production `NODE_ENV`, and complete Railway runtime
+ * identity. There is no implicit "not on Vercel, so allow" branch and no legacy
+ * remote target.
  */
 function isAuthorizedExecutionHost(): boolean {
   if (process.env.VERCEL_ENV) return false;

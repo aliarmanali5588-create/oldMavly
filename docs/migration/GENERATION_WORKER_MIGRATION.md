@@ -1,9 +1,10 @@
 # Generation worker migration — Vercel tick → Railway execution
 
-**Status: Railway-only execution implemented in code; not live-verified.** No
-Railway deploy, npm install, `next build`, tick, or generation run was executed
-while producing this change (`AGENTS.md` forbids agent-run verification). The
-former `remote` Vercel-tick rollback path has been removed.
+**Status: Railway-only execution and the migration-71 claim boundary are
+implemented in code; not live-verified.** No Railway deploy, database migration,
+tick, or generation run was executed while producing this change (`AGENTS.md`
+forbids agent-run verification). The former `remote` Vercel-tick rollback path
+has been removed.
 
 ## Before and after
 
@@ -51,10 +52,17 @@ Vercel process. There is no AWS, Render or Vercel generation fallback.
 | `railway.generation-worker.json` | Same Dockerfile builder; health check `/health`, 60 s timeout |
 | `.dockerignore` | **New.** Keeps `.env*`, `.next`, `node_modules`, tests and git out of the image |
 | `src/app/api/internal/generation-worker/tick/route.ts` | Authorizes only an explicitly declared self-hosted runtime; every Vercel process is refused; still requires the constant-time bearer secret |
-| `src/lib/generation/worker-config.ts` | Adds `MAVLY_GENERATION_WORKER_EXECUTION`, `isSelfHostedWorkerExecution` and the explicit `railway-generation-worker` identity; admission behavior unchanged |
+| `src/lib/generation/worker-config.ts` | Requires all four Railway runtime IDs, the `MAVLY_GENERATION_WORKER_EXECUTION` marker, and a separate claim secret before worker execution; admission behavior unchanged |
+| `supabase/migrations/71_railway_worker_identity_and_aws_retirement.sql` | Adds the private claim-proof hash and proof-gated claim RPC; revokes direct claim access, invalidates all active worker leases, removes known legacy dispatch/AWS publisher functions, and preserves historical publication rows |
 
-No migration is required for this change. The queue, lease, checkpoint, retry,
-credit and snapshot schema are untouched.
+Migration 71 is required after migration 70. It does not delete generation
+runs, checkpoints, or historical AWS publication rows. It clears every active
+worker lease (a stored worker ID cannot prove which host acquired it) and moves
+the same runs back to `retry_wait` for Railway retry, subject to the existing
+attempt ceiling; an exhausted run remains available through the normal owner
+resume flow.
+AWS-hosted sites and provider-side resources are external and are not deleted by
+this migration.
 
 ## Preserved invariants
 
@@ -70,6 +78,8 @@ credit and snapshot schema are untouched.
   rejection, cancellation, snapshots, memory, credits and verification ordering
   are unchanged.
 - The route still accepts no run/project/owner from the caller and has no body.
+- The database claim now requires a Railway-only secret proof and fixed worker
+  identity. The direct claim RPC is no longer executable by `service_role`.
 
 ## Reliability features
 
@@ -103,6 +113,8 @@ Core: `RAILWAY`-owned? No — these belong to the worker service:
 | `MAVLY_WORKER_MODE` | yes (`runtime`) | Any other value fails startup; no remote fallback |
 | `MAVLY_GENERATION_WORKER_EXECUTION` | yes (`runtime`) | Route refuses a self-hosted process without it |
 | `CRON_SECRET` | yes | ≥ 32 random chars; server-only |
+| `MAVLY_GENERATION_WORKER_CLAIM_SECRET` | yes after migration 71 | ≥ 32 random chars, configured on Railway only; store only its SHA-256 hash in the private database table |
+| `RAILWAY_PROJECT_ID`, `RAILWAY_ENVIRONMENT_ID`, `RAILWAY_SERVICE_ID`, `RAILWAY_DEPLOYMENT_ID` | provider-set | All four are required by the supervisor and tick boundary |
 | `NEXT_PUBLIC_SUPABASE_URL` | yes | Also needed by `next build` |
 | `SUPABASE_SERVICE_ROLE_KEY` | yes | Queue, credits, verification, cleanup |
 | `OPENROUTER_API_KEY` | yes | Text and image generation |
@@ -123,19 +135,27 @@ fail truthfully; it does not fabricate a result.
 
 ## Cutover
 
-1. Apply the documented platform migrations (none are new for this change) and
-   confirm schema markers required by the worker (16 → 32, 49, and any enabled
-   phase's marker).
-2. Create/replace the Railway generation service from this repository with
-   Config-as-Code `railway.generation-worker.json`.
-3. Set `MAVLY_WORKER_MODE=runtime`,
-   `MAVLY_GENERATION_WORKER_EXECUTION=runtime` and the Railway worker secrets;
-   do not set a legacy remote origin. Deploy.
-4. **Stop any other dispatcher.** Confirm `project_runs` is not being claimed by
-   two services.
+1. Stop/scale down any old generation worker or dispatcher. Review Railway,
+   Vercel, Supabase `pg_cron`, Cloudflare and AWS schedules; migration 71 removes
+   known in-repository database paths but cannot disable an unknown external
+   scheduler.
+2. Apply migration 71 after migration 70 through the normal approved process;
+   confirm `generation_worker_schema_version()` returns at least 71. Confirm the
+   existing account-restriction and enabled-phase markers as usual.
+3. Generate a new ≥32-character URL-safe claim secret. Set
+   `MAVLY_WORKER_MODE=runtime`,
+   `MAVLY_GENERATION_WORKER_EXECUTION=runtime`, all four provider identity IDs,
+   and the Railway-only claim secret. In a privileged database session, insert
+   its SHA-256 hash into
+   `mavly_private.generation_worker_claim_authorization` as documented in
+   `docs/runbooks/generation-worker.md`. Do not set the claim secret on Vercel or
+   an AWS/legacy worker. Do not set a legacy remote origin.
+4. Create/replace the Railway generation service from this repository with
+   Config-as-Code `railway.generation-worker.json`, then deploy.
 5. Confirm logs: `generation_worker.next_ready`, `generation_worker.started`
    (`mode: runtime`), then `generation_worker.tick_finished`.
-6. Queue one test generation for an internal project. Confirm: the run row
+6. Confirm no other dispatcher is running, then queue one test generation for
+   an internal project. Confirm: the run row
    advances through its normal stages, provider usage is recorded, the workspace
    receives files, a credit hold (if enabled) settles or releases exactly as
    before, and no second attempt appears.
@@ -146,7 +166,16 @@ fail truthfully; it does not fabricate a result.
 
 There is no generation-execution rollback to Vercel, AWS or Render. Stop or
 restart the Railway service; expired leases are recovered and checkpoints are
-preserved. No queue row is edited and no run is redirected to another host.
+preserved. Migration 71 revokes the old direct claim RPC, so rolling application
+code back to a version that lacks the proof-gated RPC pauses claims until the
+matching Railway-aware code is restored. Do not re-grant the old RPC. No queue
+row is deleted and no run is redirected to another host.
+
+Migration 71 removes the known AWS publisher and dispatch database procedures,
+preserving their historical tables/rows. It does not verify or remove existing
+customer AWS sites, S3 objects or CloudFront routes. Check and retire those
+resources manually in the AWS account; the Mavly AWS unpublish endpoint now
+returns an explicit retired response instead of claiming a successful takedown.
 
 ## Unverified
 
@@ -154,6 +183,6 @@ preserved. No queue row is edited and no run is redirected to another host.
   tick, or generation was executed.
 - The runtime-mode authorization branch and `MAVLY_WORKER_MAX_IN_FLIGHT` parsing
   are covered only by static inspection.
-- The Railway-only authorization gate has never been exercised against a live
-  Vercel or Railway deployment.
+- The Railway identity and claim-proof gates have never been exercised against a
+  live Vercel or Railway deployment, and migration 71 has not been applied.
 - A human must run typecheck, lint, tests and build before merge.

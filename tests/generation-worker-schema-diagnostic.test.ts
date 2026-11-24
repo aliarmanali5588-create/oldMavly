@@ -41,6 +41,10 @@ test("unauthorized diagnostic requests return no details and do not call Supabas
   const env = {
     NODE_ENV: "production",
     MAVLY_GENERATION_WORKER_EXECUTION: "runtime",
+    RAILWAY_PROJECT_ID: "project",
+    RAILWAY_ENVIRONMENT_ID: "environment",
+    RAILWAY_SERVICE_ID: "service",
+    RAILWAY_DEPLOYMENT_ID: "deployment",
     CRON_SECRET: "expected-secret",
   };
   const handler = createWorkerSchemaDiagnosticHandler({
@@ -50,7 +54,7 @@ test("unauthorized diagnostic requests return no details and do not call Supabas
       clientCreated = true;
       return { client: "worker" };
     },
-    readSchemaVersion: async () => 32,
+    readSchemaVersion: async () => 71,
   });
 
   const response = await handler(
@@ -69,7 +73,7 @@ test("successful schema RPC returns only the approved diagnostic fields", async 
     readSchemaVersion: async (client, onRpcError) => {
       assert.deepEqual(client, { client: "worker" });
       void onRpcError;
-      return 32;
+      return 71;
     },
   });
 
@@ -79,7 +83,7 @@ test("successful schema RPC returns only the approved diagnostic fields", async 
     supabaseProjectRef: "cazmezhpanwdjgsqugzr",
     serviceRoleCredentialPresent: true,
     serviceRoleCredential: SERVICE_ROLE_CREDENTIAL,
-    rpc: { success: true, schemaVersion: 32 },
+    rpc: { success: true, schemaVersion: 71 },
   });
 });
 
@@ -177,6 +181,10 @@ test("valid worker bearer is accepted only from the self-hosted runtime", () => 
   const env = {
     NODE_ENV: "production",
     MAVLY_GENERATION_WORKER_EXECUTION: "runtime",
+    RAILWAY_PROJECT_ID: "project",
+    RAILWAY_ENVIRONMENT_ID: "environment",
+    RAILWAY_SERVICE_ID: "service",
+    RAILWAY_DEPLOYMENT_ID: "deployment",
     CRON_SECRET: "expected-secret",
   };
   assert.equal(isAuthorizedWorkerSchemaDiagnostic(request, env), true);

@@ -150,11 +150,12 @@ test("the worker re-checks the owner for every claimed project", () => {
 
 // ── Schema preflight ───────────────────────────────────────────────────────
 
-test("the worker refuses to run before migration 32 is present", () => {
-  assert.equal(isWorkerSchemaReady(32), true);
-  assert.equal(isWorkerSchemaReady(33), true);
-  assert.equal(isWorkerSchemaReady("32"), true);
-  assert.equal(isWorkerSchemaReady(31), false);
+test("the worker refuses to run before migration 71 is present", () => {
+  assert.equal(isWorkerSchemaReady(71), true);
+  assert.equal(isWorkerSchemaReady(72), true);
+  assert.equal(isWorkerSchemaReady("71"), true);
+  assert.equal(isWorkerSchemaReady(70), false);
+  assert.equal(isWorkerSchemaReady(32), false);
   assert.equal(isWorkerSchemaReady(16), false);
   assert.equal(isWorkerSchemaReady(16.5), false);
   assert.equal(isWorkerSchemaReady(null), false);

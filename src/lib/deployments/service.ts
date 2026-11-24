@@ -1264,6 +1264,13 @@ export async function unpublishProject(
       data: { status: "unpublished", createdAt: null, step: "unpublished", canUnpublish: false },
     };
   }
+  if (row.provider === "aws") {
+    return fail(
+      410,
+      "CUSTOMER_HOSTING_RETIRED",
+      "AWS frontend hosting through Mavly is retired. Mavly cannot verify or remove the external AWS site; confirm its state in the AWS console. No deployment state was changed.",
+    );
+  }
   if (row.status === "unpublished") {
     return { ok: true, data: wireDeploymentStatus(row) };
   }
@@ -1288,15 +1295,8 @@ export async function unpublishProject(
    * Vercel configuration at all.
    */
   const sharedRow = row.provider === "shared";
-  /**
-   * A legacy `aws` row is retired, not routable. AWS no longer appears anywhere
-   * in Mavly's runtime, so its public host is already gone; the local mapping is
-   * finalized as unpublished instead of contacting a provider that is not there.
-   */
-  const retiredAwsRow = row.provider === "aws";
-
   let config: VercelDeploymentConfigResult | null = null;
-  if (!sharedRow && !retiredAwsRow) {
+  if (!sharedRow) {
     config = readVercelDeploymentConfig();
     if (isVercelDeploymentConfigFailure(config)) {
       return fail(
@@ -1343,14 +1343,6 @@ export async function unpublishProject(
   if (sharedRow) {
     return unpublishSharedProject(projectId, lease, row);
   }
-  if (retiredAwsRow) {
-    const finished = await finishUnpublish(projectId, lease);
-    return {
-      ok: true,
-      data: wireDeploymentStatus(isDeploymentStoreFailure(finished) ? claimed.data : finished.data),
-    };
-  }
-
   if (!config || isVercelDeploymentConfigFailure(config)) {
     return fail(
       503,
@@ -1566,6 +1558,20 @@ export async function getProjectDeploymentStatus(
     if (railway) return railway;
   }
 
+  if (row.data.provider === "aws") {
+    return {
+      ok: true,
+      data: wireDeploymentStatus({
+        ...row.data,
+        status: "error",
+        url: null,
+        error_code: "hosting_provider_retired",
+        error_message:
+          "This project has a historical AWS frontend deployment. Mavly cannot verify or remove the external site; confirm its state in AWS before publishing elsewhere.",
+      }),
+    };
+  }
+
   /**
    * A recorded unpublish is terminal; no remote read is needed and no live URL exists.
    */
@@ -1587,23 +1593,6 @@ export async function getProjectDeploymentStatus(
         error_code: "customer_hosting_retired",
         error_message:
           "Mavly shared tenant hosting is retired. This historical publication is no longer served; its deployment record is preserved.",
-      }),
-    };
-  }
-  if (row.data.provider === "aws") {
-    /**
-     * The site this row describes is not served by Mavly any more. Reporting the
-     * stored `ready` would claim a live deployment, so it is presented as an
-     * actionable error until the owner republishes on a current provider.
-     */
-    return {
-      ok: true,
-      data: wireDeploymentStatus({
-        ...row.data,
-        status: "error",
-        error_code: "hosting_provider_retired",
-        error_message:
-          "This project was published to the retired AWS frontend host. Republish it to move it to a supported provider.",
       }),
     };
   }

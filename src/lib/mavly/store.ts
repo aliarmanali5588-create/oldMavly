@@ -21,6 +21,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { AgentFile } from "@/lib/ai/agent";
 import type { GenerationStage } from "@/lib/generation/state-machine";
 import { WORKER_LEASE_SECONDS } from "@/lib/generation/leases";
+import { WORKER_CLAIM_SECRET_ENV } from "@/lib/generation/worker-config";
 import { emitGenerationEvent } from "@/lib/observability/events";
 
 export type ProjectType = "website" | "android";
@@ -1358,12 +1359,66 @@ export async function accountRestrictionSchemaVersion(
   return Number.isInteger(version) ? version : 0;
 }
 
+/** Read-only proof check before the worker performs recovery or cleanup writes. */
+export async function verifyWorkerClaimAuthorization(
+  supabase: SupabaseClient,
+  input: { workerId: string },
+): Promise<StoreResult<true>> {
+  const claimSecret = process.env[WORKER_CLAIM_SECRET_ENV]?.trim();
+  if (!claimSecret || claimSecret.length < 32) {
+    return {
+      ok: false,
+      error: "The Railway worker claim credential is not configured.",
+      code: "FORBIDDEN",
+    };
+  }
+
+  const { data, error } = await supabase.rpc("verify_generation_worker_claim", {
+    p_claim_secret: claimSecret,
+    p_worker_id: input.workerId,
+  });
+  if (error) {
+    if (isMissingFunction(error)) {
+      return { ok: false, error: "Generation worker storage is not installed.", code: "MIGRATION_REQUIRED" };
+    }
+    if (error.code === "55000" || /WORKER_CLAIM_NOT_CONFIGURED/i.test(error.message ?? "")) {
+      return {
+        ok: false,
+        error: "The Railway worker claim authorization has not been provisioned.",
+        code: "WORKER_CLAIM_NOT_CONFIGURED",
+      };
+    }
+    if (error.code === "42501" || /FORBIDDEN/i.test(error.message ?? "")) {
+      return { ok: false, error: "The worker is not authorized to claim jobs.", code: "FORBIDDEN" };
+    }
+    return dbError("verify worker claim authorization", error.message ?? "claim authorization failed", error.code);
+  }
+  if (data !== true) {
+    return {
+      ok: false,
+      error: "The Railway worker claim authorization was not confirmed.",
+      code: "FORBIDDEN",
+    };
+  }
+  return { ok: true, data: true };
+}
+
 /** One atomic claim. The raw answer is verified by `parseClaimResult`. */
 export async function claimWorkerJob(
   supabase: SupabaseClient,
   input: { workerId: string; leaseSeconds: number },
 ): Promise<StoreResult<unknown>> {
-  const { data, error } = await supabase.rpc("claim_generation_job", {
+  const claimSecret = process.env[WORKER_CLAIM_SECRET_ENV]?.trim();
+  if (!claimSecret || claimSecret.length < 32) {
+    return {
+      ok: false,
+      error: "The Railway worker claim credential is not configured.",
+      code: "FORBIDDEN",
+    };
+  }
+
+  const { data, error } = await supabase.rpc("claim_generation_job_railway", {
+    p_claim_secret: claimSecret,
     p_worker_id: input.workerId,
     p_lease_seconds: input.leaseSeconds,
     p_project_ids: null,
