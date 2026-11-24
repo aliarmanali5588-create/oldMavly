@@ -122,8 +122,7 @@ set status = 'init',
     claimed_at = null,
     heartbeat_at = now(),
     last_progress_at = now(),
-    retry_after_seconds = 1,
-    updated_at = now()
+    retry_after_seconds = 1
 where finished_at is null
   and dispatch_mode = 'worker'
   and stage in ('validating', 'generating', 'retrying');
