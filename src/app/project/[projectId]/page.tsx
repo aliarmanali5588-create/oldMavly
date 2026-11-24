@@ -1100,6 +1100,17 @@ export default function WorkspacePage() {
   };
 
   /**
+   * ⭐ THE LIVE PREVIEW'S REPAIR ACTION. The preview cannot edit source or call a
+   * model, and it never invents one: it hands the recorded runtime failure to the
+   * EXISTING generation pipeline, which already receives that evidence as
+   * subordinate context. The click is the consent for one normal run.
+   */
+  const handleRuntimeRepair = useCallback((text: string) => {
+    setMobileTab("chat");
+    void sendPromptText(text);
+  }, [sendPromptText]);
+
+  /**
    * ═══⭐⭐ THE AUTOMATIC START ITSELF ═══════════════════════════════════════
    *
    * Every guard below rules the start out from a different angle, and all of them have
@@ -2056,6 +2067,8 @@ export default function WorkspacePage() {
                   projectId={projectId}
                   refreshKey={previewKey + sourceRevision + runtimeStatusKey}
                   mobilePreview={mobilePreview}
+                  generationInProgress={isBuilding || buildStage !== null}
+                  onRequestRepair={handleRuntimeRepair}
                 >
                   <PreviewPanel key={previewKey} previewUrl={shownPreviewUrl} cached={previewCached} onRefresh={() => { fetchProject(); setPreviewKey((k) => k + 1); }} loading={showInitialGenerationLoader} buildStage={buildStage} buildRetrying={buildRetrying} previewReady={previewReady} emptyMessage={project?.previewUnavailableReason} previewState={project?.previewState} onResumeGeneration={handleResumeGeneration} resumingGeneration={resumingGeneration} mobilePreview={mobilePreview} iframePath={iframePath} frameRef={previewFrameRef} /* ⭐ Same-origin ONLY while the editor is open — and for the length of an apply, which outlives the panel: dropping the proxy mid-apply would reload the frame and throw away the preview-only edits the user is watching. */ proxiedSrc={visualEditorOpen || visualLocked ? `/api/preview/${encodeURIComponent(projectId)}` : null} />
                 </LiveRuntimePreview>
@@ -2214,7 +2227,7 @@ export default function WorkspacePage() {
           ) : (
             <div className="h-full min-h-0 overflow-hidden">
               {activeTab === "preview" && (
-                <LiveRuntimePreview projectId={projectId} refreshKey={previewKey + sourceRevision + runtimeStatusKey}>
+                <LiveRuntimePreview projectId={projectId} refreshKey={previewKey + sourceRevision + runtimeStatusKey} generationInProgress={isBuilding || buildStage !== null} onRequestRepair={handleRuntimeRepair}>
                   <PreviewPanel key={previewKey} previewUrl={shownPreviewUrl} cached={previewCached} onRefresh={() => { fetchProject(); setPreviewKey((k) => k + 1); }} loading={showInitialGenerationLoader} buildStage={buildStage} buildRetrying={buildRetrying} previewReady={previewReady} emptyMessage={project?.previewUnavailableReason} previewState={project?.previewState} onResumeGeneration={handleResumeGeneration} resumingGeneration={resumingGeneration} mobilePreview={false} iframePath={iframePath} />
                 </LiveRuntimePreview>
               )}

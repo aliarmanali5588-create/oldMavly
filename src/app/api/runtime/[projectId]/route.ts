@@ -10,6 +10,7 @@ import {
 } from "@/lib/supabase/worker";
 import { newTraceId } from "@/lib/observability/correlation";
 import {
+  ensureRuntimeSandbox,
   getRuntimeSandboxStatus,
   refreshRuntimeLogs,
   runRuntimeBuildCheck,
@@ -131,13 +132,16 @@ export async function GET(
 }
 
 /**
- * `POST /api/runtime/{projectId}` — `{ action: "start" | "restart" | "stop" | "sync" | "build" }`.
+ * `POST /api/runtime/{projectId}` —
+ * `{ action: "ensure" | "start" | "restart" | "stop" | "sync" | "build", reset?: boolean }`.
  *
  * ⚠️ THE BODY CARRIES NO COMMAND, PATH, PORT OR ENVIRONMENT. Every operation is
- * a fixed server-side one; a request can only ask for start, restart, stop,
- * a live file sync, or the separately enabled QA build. `build` runs the one
- * fixed framework build in an existing ready sandbox and records its result; it
- * never accepts arguments.
+ * a fixed server-side one; a request can only ask the backend to ensure or
+ * restart the preview, to start/stop/sync it explicitly, or to run the separately
+ * enabled QA build. `ensure` is the automated path the workspace uses: the
+ * server decides whether to reuse, sync or provision. `reset` only restarts the
+ * bounded automatic-recovery budget after an explicit owner retry; it cannot
+ * bypass quota, rate or active-sandbox limits.
  */
 export async function POST(
   request: NextRequest,
@@ -169,26 +173,74 @@ export async function POST(
       ? (body as Record<string, unknown>).action
       : null;
   if (
+    action !== "ensure" &&
     action !== "start" &&
     action !== "restart" &&
     action !== "stop" &&
     action !== "sync" &&
     action !== "build"
   ) {
-    return failure(400, "VALIDATION", "action must be start, restart, stop, sync or build.");
+    return failure(
+      400,
+      "VALIDATION",
+      "action must be ensure, start, restart, stop, sync or build.",
+    );
+  }
+  const reset =
+    body && typeof body === "object" && !Array.isArray(body)
+      ? (body as Record<string, unknown>).reset
+      : undefined;
+  if (reset !== undefined && typeof reset !== "boolean") {
+    return failure(400, "VALIDATION", "reset must be a boolean when supplied.");
   }
 
   const cleanupClient =
-    action === "start" || action === "restart" || action === "stop"
+    action === "ensure" || action === "start" || action === "restart" || action === "stop"
       ? createSupabaseRuntimeCleanupClient()
       : null;
 
-  if ((action === "build" || action === "sync") && projectType === "android") {
+  if ((action === "build" || action === "sync" || action === "ensure") && projectType === "android") {
     return failure(
       409,
       "RUNTIME_SANDBOX_UNSUPPORTED",
       "Live runtime previews are available for website projects only.",
     );
+  }
+
+  /**
+   * The automated path. It is detached from the request signal server-side: a
+   * closed tab must not cancel provisioning, and every provider sandbox stays
+   * discoverable through the durable cleanup outbox.
+   */
+  if (action === "ensure") {
+    const ensured = await ensureRuntimeSandbox({
+      client,
+      projectId,
+      projectType,
+      resetRecovery: reset === true,
+      deps: lifecycleDeps({
+        traceId,
+        request,
+        cleanupClient,
+        ownerUserId: auth.team.userId,
+      }),
+    });
+    if (!ensured.ok) {
+      return failure(
+        failureStatus(ensured),
+        ensured.code ?? "RUNTIME_SANDBOX_FAILED",
+        ensured.message ?? "The live preview could not be prepared.",
+        ensured.status,
+      );
+    }
+    return json({
+      ok: true,
+      data: {
+        outcome: ensured.outcome,
+        retryAfterMs: ensured.retryAfterMs ?? null,
+        status: ensured.status,
+      },
+    });
   }
 
   if (action === "build") {

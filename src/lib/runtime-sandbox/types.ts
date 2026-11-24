@@ -359,6 +359,26 @@ export interface RuntimeCheck {
   detail: string | null;
 }
 
+/**
+ * Automated recovery state for a terminal live preview.
+ *
+ * The workspace uses this only to decide whether to ask again later; the server
+ * owns every attempt. `exhausted` is a real stop, not a spinner: nothing will be
+ * retried until the source changes or the owner asks once more.
+ */
+export interface RuntimeAutoRecoveryView {
+  status: "scheduled" | "waiting" | "exhausted";
+  /** Automatic attempts already spent on the current source state. */
+  attempt: number;
+  maxAttempts: number;
+  /** Wait before the next automatic attempt, when one is scheduled. */
+  retryAfterMs: number | null;
+  /** Stable machine reason; never a provider message. */
+  reason: string | null;
+  /** Plain-language explanation safe to show in the workspace. */
+  message: string | null;
+}
+
 /** The GET answer. `available: false` means the UI must keep the static preview. */
 export interface RuntimeSandboxStatus {
   capability: {
@@ -378,6 +398,12 @@ export interface RuntimeSandboxStatus {
   session: RuntimeSandboxView | null;
   /** True when a start/stop request is already durably in flight. */
   pending: boolean;
+  /**
+   * Automated recovery, present only while a terminal session still has a
+   * future (scheduled/waiting) or has given up (exhausted). `null`/absent means
+   * no recovery is involved.
+   */
+  autoRecovery?: RuntimeAutoRecoveryView | null;
   /**
    * Provider reachability observed during this read, or `null` when no provider
    * probe was possible. A transient outage is reported here and NEVER converted

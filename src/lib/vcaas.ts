@@ -1068,15 +1068,41 @@ export const vcaasApi = {
 
   // ─────────────────── Live runtime preview (Phase 13) ─────────────────────
   //
-  // The isolated E2B sandbox runs a real Vite dev server for supported React
-  // projects. `status` NEVER creates a sandbox, and only the three actions below
-  // exist: the body carries no command, path or port.
+  // The isolated E2B sandbox runs a real dev server for supported website
+  // projects. `status` NEVER creates a sandbox. The workspace uses `ensure`: the
+  // backend decides whether to reuse, sync or provision, so the browser carries
+  // no command, path, port or lifecycle step.
   runtime: {
     /** GET /api/runtime/{id} — validated state and bounded diagnostics. */
     status: (projectId: string, options?: { logs?: boolean }): Promise<VcaasResponse<RuntimeSandboxStatus>> =>
       proxy.get<RuntimeSandboxStatus>(
         `${RUNTIME_API}/${encodeURIComponent(projectId)}${options?.logs ? "?logs=1" : ""}`,
       ),
+
+    /**
+     * POST /api/runtime/{id} `{ action: "ensure" }` — the automated path.
+     * Reuses a matching ready sandbox, syncs changed files into a running one,
+     * or provisions a new one, all under the server's bounded recovery policy.
+     * `reset` only restarts that recovery budget after an explicit owner retry.
+     */
+    ensure: (
+      projectId: string,
+      options?: { reset?: boolean },
+    ): Promise<
+      VcaasResponse<{
+        outcome: string;
+        retryAfterMs: number | null;
+        status: RuntimeSandboxStatus | null;
+      }>
+    > =>
+      proxy.post<{
+        outcome: string;
+        retryAfterMs: number | null;
+        status: RuntimeSandboxStatus | null;
+      }>(`${RUNTIME_API}/${encodeURIComponent(projectId)}`, {
+        action: "ensure",
+        ...(options?.reset ? { reset: true } : {}),
+      }),
 
     /** POST /api/runtime/{id} — start or reconnect. Reuses a ready session. */
     start: (projectId: string): Promise<VcaasResponse<{ outcome: string; status: RuntimeSandboxStatus | null }>> =>

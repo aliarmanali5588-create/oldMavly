@@ -7,10 +7,8 @@ import {
   ExternalLink,
   FileTerminal,
   Loader2,
-  Play,
-  RefreshCw,
   RotateCw,
-  Square,
+  Sparkles,
 } from "lucide-react";
 
 import { vcaasApi } from "@/lib/vcaas";
@@ -28,53 +26,89 @@ interface LiveRuntimePreviewProps {
   projectId: string;
   /** The existing static preview. It stays mounted (hidden) while the live view is shown. */
   children: ReactNode;
-  /** Bumped when the project's source changes, so the status is re-read. */
+  /** Bumped when the project's source changes, so the runtime is re-ensured. */
   refreshKey?: number;
   mobilePreview?: boolean;
+  /**
+   * A generation run is writing `project_files` batch by batch. The preview
+   * keeps showing the last completed state and is re-ensured automatically once
+   * the run finishes (`refreshKey` advances); provisioning from half-written
+   * source would fail for a reason the user cannot act on.
+   */
+  generationInProgress?: boolean;
+  /**
+   * Starts a repair through the EXISTING generation pipeline. The live preview
+   * never edits source itself and never calls a model; it only offers the
+   * recorded failure as the next prompt after automatic recovery has stopped.
+   */
+  onRequestRepair?: (prompt: string) => void;
 }
 
 const POLL_INTERVAL_MS = 2_500;
+/** Bounded status polls for a single start attempt. */
 const MAX_POLLS = 160;
+/** Client-side safety net; the server's recovery budget is authoritative. */
+const MAX_ENSURE_REQUESTS = 6;
 
-function stateLabel(session: RuntimeSandboxView | null): string {
-  if (!session) return "Static preview";
-  switch (session.state) {
-    case "provisioning":
-      return "Preparing isolated sandbox…";
-    case "syncing":
-      return "Copying project files…";
-    case "installing":
-      return "Installing dependencies…";
-    case "starting":
-      return "Starting application dev server…";
-    case "ready":
-      return "Live sandbox runtime";
-    case "stopping":
-      return "Stopping sandbox…";
-    case "stopped":
-      return "Sandbox stopped";
-    case "expired":
-      return "Sandbox expired";
-    case "failed":
-      return "Runtime failed";
-    default:
-      return "Static preview";
-  }
-}
-
-function stateTone(session: RuntimeSandboxView | null): string {
-  if (!session) return "bg-muted-foreground";
-  if (session.state === "ready") return "bg-success";
-  if (session.state === "failed" || session.state === "expired") return "bg-warning";
-  if (session.state === "stopped") return "bg-muted-foreground";
-  return "bg-warning";
-}
-
-function isPending(session: RuntimeSandboxView | null): boolean {
+function isInFlight(session: RuntimeSandboxView | null): boolean {
   return (
     !!session &&
     ["provisioning", "syncing", "installing", "starting", "stopping"].includes(session.state)
   );
+}
+
+function isRecovering(status: RuntimeSandboxStatus | null): boolean {
+  const recovery = status?.autoRecovery;
+  return !!recovery && recovery.status !== "exhausted";
+}
+
+function isExhausted(status: RuntimeSandboxStatus | null): boolean {
+  return status?.autoRecovery?.status === "exhausted";
+}
+
+/**
+ * Product copy only. No provider name, port, command or sandbox id — the user
+ * is building a website, not operating infrastructure.
+ */
+function stateLabel(input: {
+  status: RuntimeSandboxStatus | null;
+  session: RuntimeSandboxView | null;
+  pullingChanges: boolean;
+}): string {
+  const { status, session, pullingChanges } = input;
+  if (pullingChanges) return "Updating preview…";
+  if (!session) return "Preparing live preview…";
+  switch (session.state) {
+    case "provisioning":
+    case "syncing":
+    case "installing":
+      return "Preparing live preview…";
+    case "starting":
+      return "Starting your preview…";
+    case "ready":
+      return "Live preview";
+    case "stopping":
+      return "Updating preview…";
+    case "stopped":
+    case "expired":
+    case "failed":
+      return isExhausted(status) ? "Live preview unavailable" : "Updating preview…";
+    default:
+      return "Preparing live preview…";
+  }
+}
+
+function stateTone(input: {
+  status: RuntimeSandboxStatus | null;
+  session: RuntimeSandboxView | null;
+}): string {
+  const { status, session } = input;
+  if (session?.state === "ready") return "bg-success";
+  if (isExhausted(status)) return "bg-warning";
+  if (!session) return "bg-muted-foreground";
+  if (session.state === "failed" || session.state === "expired") return "bg-warning";
+  if (session.state === "stopped") return "bg-muted-foreground";
+  return "bg-warning";
 }
 
 function checkTone(status: string): string {
@@ -84,52 +118,81 @@ function checkTone(status: string): string {
   return "text-muted-foreground";
 }
 
+/** A short, bounded failure context. It never contains a credential or a command. */
+function repairPrompt(session: RuntimeSandboxView | null): string {
+  const logs = (session?.logs ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(-12)
+    .join("\n")
+    .slice(0, 1_500);
+  return [
+    "The live preview of this project fails to start. Please fix the generated code so it runs.",
+    session?.failureReason ? `Reported failure: ${session.failureReason}` : null,
+    logs ? `Diagnostics:\n${logs}` : null,
+    "Do not change the project's configuration or remove features; fix the error and keep the app working.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 /**
- * ═══ LIVE SANDBOX PREVIEW ══════════════════════════════════════════════════
+ * ═══ LIVE PREVIEW — AUTOMATICALLY ORCHESTRATED ══════════════════════════════
  *
- * The static preview is the default and remains the fallback. This component
- * only takes over when the authenticated backend reports a validated `ready`
- * E2B session, whose preview URL was derived server-side from the provider's
- * own host. The browser never supplies that URL.
+ * Mavly owns the runtime. This component never starts, stops, restarts or syncs
+ * a sandbox: it asks the backend to `ensure` the preview and then reports what
+ * the server actually observed. The backend reuses a matching sandbox, copies
+ * changed files into a running one, provisions a new one when none is live, and
+ * applies its own bounded recovery policy.
  *
- * ⚠️ NAVIGATION OR REFRESH NEVER CREATES A SANDBOX. Only the Start/Restart
- * buttons do, and they are disabled while an operation is in flight, so a
- * refresh cannot start a second install or a second dev server.
+ * ⚠️ A CALL TO `ensure` IS AN INTENT, NOT A CLAIM. `ready` is only shown after
+ * the server verified the dev server answered on the provider's preview host.
  *
- * ⚠️ THE STATIC PANEL STAYS MOUNTED. Hiding it rather than unmounting keeps the
- * existing visual-editor frame and its state alive while the live view is shown.
+ * ⚠️ THE STATIC PANEL STAYS MOUNTED. It is the fallback while the runtime is
+ * being prepared and if it genuinely fails; hiding it rather than unmounting
+ * keeps the existing visual-editor frame and its state alive.
  */
 export function LiveRuntimePreview({
   projectId,
   children: fallback,
   refreshKey = 0,
   mobilePreview = false,
+  generationInProgress = false,
+  onRequestRepair,
 }: LiveRuntimePreviewProps) {
   const [status, setStatus] = useState<RuntimeSandboxStatus | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [building, setBuilding] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [logsOpen, setLogsOpen] = useState(false);
-  const [polling, setPolling] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [logsOpen, setLogsOpen] = useState(false);
+  const [pullingChanges, setPullingChanges] = useState(false);
   /** Remounts only the iframe; it never starts or restarts the sandbox. */
   const [frameNonce, setFrameNonce] = useState(0);
-  const [syncing, setSyncing] = useState(false);
   const [viewport, setViewport] = useState<PreviewViewport>(mobilePreview ? "mobile" : "desktop");
   const [orientation, setOrientation] = useState<PreviewOrientation>("portrait");
   const [zoom, setZoom] = useState(1);
 
   const mountedRef = useRef(true);
+  const statusRef = useRef<RuntimeSandboxStatus | null>(null);
   const pollsRef = useRef(0);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** The last refresh key whose source was already copied into the sandbox. */
-  const syncedKeyRef = useRef<number | null>(null);
+  const ensureRequestsRef = useRef(0);
+  /** The last `projectId:refreshKey` this component already acted on. */
+  const actedKeyRef = useRef<string | null>(null);
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ensureInFlightRef = useRef(false);
+
+  const applyStatus = useCallback((next: RuntimeSandboxStatus | null) => {
+    statusRef.current = next;
+    if (next) setStatus(next);
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (timerRef.current) clearTimeout(timerRef.current);
+      if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+      if (recoveryTimerRef.current) clearTimeout(recoveryTimerRef.current);
     };
   }, []);
 
@@ -138,162 +201,194 @@ export function LiveRuntimePreview({
       const response = await vcaasApi.runtime.status(projectId, options);
       if (!mountedRef.current) return null;
       if (response.ok && response.data) {
-        setStatus(response.data);
+        applyStatus(response.data);
         setError(null);
         return response.data;
       }
       setError(response.error ?? "Could not read the live preview state.");
       return null;
     },
-    [projectId],
+    [applyStatus, projectId],
   );
 
-  useEffect(() => {
-    pollsRef.current = 0;
-    setPolling(false);
-    setLogsOpen(false);
-    setNotice(null);
-    void load();
-  }, [projectId, load]);
+  /**
+   * The ONE automatic operation. The backend decides everything; this function
+   * only reports the result and lets the scheduled retry (if any) run.
+   */
+  const ensurePreview = useCallback(
+    async (options: { reset?: boolean } = {}) => {
+      if (!mountedRef.current || ensureInFlightRef.current) return null;
+      ensureInFlightRef.current = true;
+      ensureRequestsRef.current += 1;
+      if (options.reset) ensureRequestsRef.current = 1;
+      try {
+        const response = await vcaasApi.runtime.ensure(projectId, {
+          ...(options.reset ? { reset: true } : {}),
+        });
+        if (!mountedRef.current) return null;
 
-  const session = status?.session ?? null;
-  const pending = isPending(session);
-  const live =
-    session?.state === "ready" && !!session.previewUrl && !busy;
+        const next = response.ok && response.data ? response.data.status : null;
+        const outcome = response.ok && response.data ? response.data.outcome : null;
+        if (next) applyStatus(next);
+
+        if (!response.ok) {
+          /**
+           * The request may have failed after the server actually finished (a
+           * gateway timeout on a slow install). Re-read the durable state before
+           * reporting anything: the preview is never called failed on a guess.
+           */
+          const refreshed = await load({ logs: true });
+          if (!mountedRef.current) return null;
+          const current = refreshed ?? next;
+          if (current && (current.session?.state === "ready" || isInFlight(current.session))) {
+            return current;
+          }
+          /**
+           * A failure the server still intends to retry is NOT an error state.
+           * The header already says the preview is being updated; showing a red
+           * strip for attempt 1 of 3 would make automatic recovery look broken.
+           */
+          if (current?.autoRecovery && current.autoRecovery.status !== "exhausted") {
+            return current;
+          }
+          setError(
+            response.error ??
+              "The live preview could not be prepared. Mavly will try again when the code changes.",
+          );
+          return current;
+        }
+
+        if (outcome === "synced") {
+          setNotice("Changes applied to the live preview.");
+        } else if (outcome === "reused" || outcome === "started") {
+          setNotice(null);
+        }
+        return next;
+      } finally {
+        ensureInFlightRef.current = false;
+      }
+    },
+    [applyStatus, projectId],
+  );
 
   /**
-   * Poll only while this component observed a start/stop. It stops on a
-   * terminal state and after a bounded number of attempts, so a provider that
-   * never finishes cannot leave an infinite loop behind.
+   * Ask the backend to ensure the preview for the current source. A project
+   * whose files are not a supported app is never asked for, and neither is a
+   * deployment where the capability is off.
+   */
+  const maybeEnsure = useCallback(
+    async (current: RuntimeSandboxStatus | null, options: { reset?: boolean } = {}) => {
+      if (!current) return;
+      if (!current.capability.available) return;
+      if (!current.support.supported) return;
+      if (generationInProgress) return;
+      /** Another request is already starting it; polling observes the result. */
+      if (isInFlight(current.session)) return;
+      if (isExhausted(current) && !options.reset) return;
+      if (ensureRequestsRef.current >= MAX_ENSURE_REQUESTS && !options.reset) return;
+      const session = current.session;
+      setPullingChanges(
+        !!session && session.state === "ready" && isRecovering(current) === false,
+      );
+      try {
+        await ensurePreview(options);
+      } finally {
+        if (mountedRef.current) setPullingChanges(false);
+      }
+    },
+    [ensurePreview, generationInProgress],
+  );
+
+  /**
+   * A different project must never inherit the previous project's preview URL
+   * while its own status is loading.
    */
   useEffect(() => {
-    if (!polling || !pending) return;
+    statusRef.current = null;
+    setStatus(null);
+    setError(null);
+    setNotice(null);
+    actedKeyRef.current = null;
+  }, [projectId]);
+
+  /**
+   * ⭐ ONE ACTION PER SOURCE REVISION. Opening the workspace (`refreshKey` 0/any)
+   * and a finished generation (bumped `refreshKey`) both land here exactly once,
+   * so a re-render cannot start a second install or a second dev server.
+   */
+  useEffect(() => {
+    const key = `${projectId}:${refreshKey}`;
+    if (actedKeyRef.current === key) return;
+    actedKeyRef.current = key;
+    pollsRef.current = 0;
+    ensureRequestsRef.current = 0;
+    setLogsOpen(false);
+    setNotice(null);
+    setError(null);
+
+    void (async () => {
+      const current = await load();
+      if (!mountedRef.current || !current) return;
+      await maybeEnsure(current);
+    })();
+  }, [load, maybeEnsure, projectId, refreshKey]);
+
+  /**
+   * Poll while the backend reports an operation in flight. It stops on a
+   * terminal state and after a bounded number of attempts, so a runtime that
+   * never settles cannot leave an infinite loop behind.
+   */
+  useEffect(() => {
+    const session = status?.session ?? null;
+    if (!session || !isInFlight(session)) return;
     if (pollsRef.current >= MAX_POLLS) {
-      setPolling(false);
-      setNotice("This is taking longer than expected. Check the logs or try again.");
+      setNotice("This is taking longer than expected. The preview will keep retrying.");
       return;
     }
     pollsRef.current += 1;
-    timerRef.current = setTimeout(async () => {
-      const next = await load({ logs: true });
-      if (!mountedRef.current) return;
-      if (!next || !isPending(next.session)) setPolling(false);
+    pollTimerRef.current = setTimeout(() => {
+      void load({ logs: true });
     }, POLL_INTERVAL_MS);
     return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
+      if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
     };
-  }, [polling, pending, load, session?.state, session?.updatedAt]);
+  }, [load, status]);
 
-  const invoke = useCallback(
-    async (action: "start" | "restart" | "stop") => {
-      if (busy) return;
-      setBusy(true);
-      setError(null);
-      setNotice(null);
-      const response =
-        action === "start"
-          ? await vcaasApi.runtime.start(projectId)
-          : action === "restart"
-            ? await vcaasApi.runtime.restart(projectId)
-            : await vcaasApi.runtime.stop(projectId);
-      if (!mountedRef.current) return;
-      setBusy(false);
+  /**
+   * Run the next automatic recovery attempt the SERVER asked for. The delay is
+   * the server's, never the browser's guess, and the loop stops on `exhausted`.
+   */
+  useEffect(() => {
+    const recovery = status?.autoRecovery ?? null;
+    if (!recovery || recovery.status === "exhausted") return;
+    if (ensureRequestsRef.current >= MAX_ENSURE_REQUESTS) {
+      setNotice("The preview is still waiting to start. It will try again when you reopen this project.");
+      return;
+    }
+    const delay = Math.max(1_000, recovery.retryAfterMs ?? 5_000);
+    recoveryTimerRef.current = setTimeout(() => {
+      void ensurePreview();
+    }, delay);
+    return () => {
+      if (recoveryTimerRef.current) clearTimeout(recoveryTimerRef.current);
+    };
+    // Every status read replaces the previous timer, so one attempt is pending
+    // at most once. `ensurePreview` is stable for the project.
+  }, [ensurePreview, status]);
 
-      const next = response.ok && response.data ? response.data.status : null;
-      if (next) setStatus(next);
-
-      if (!response.ok) {
-        setError(response.error ?? "The runtime request failed.");
-        if (next && isPending(next.session)) {
-          pollsRef.current = 0;
-          setPolling(true);
-        }
-        return;
-      }
-      if (action === "stop") {
-        setPolling(false);
-        setLogsOpen(false);
-        return;
-      }
-      pollsRef.current = 0;
-      setPolling(!!next && isPending(next.session));
-      if (response.data?.outcome === "reused") setNotice("Reused the running sandbox.");
-    },
-    [busy, projectId],
-  );
+  const retryNow = useCallback(() => {
+    setError(null);
+    setNotice(null);
+    pollsRef.current = 0;
+    ensureRequestsRef.current = 0;
+    void ensurePreview({ reset: true });
+  }, [ensurePreview]);
 
   const refreshLogs = useCallback(async () => {
     const next = await load({ logs: true });
     if (!next) return;
     setLogsOpen(true);
   }, [load]);
-
-  /**
-   * Copy the finished run's files into the RUNNING sandbox. The dev server's
-   * watcher applies them (HMR); the session, its install and its URL stay.
-   * A sandbox that is not running is not started here — the status is re-read
-   * so the workspace can offer Start honestly.
-   */
-  const syncChanges = useCallback(async () => {
-    setSyncing(true);
-    setError(null);
-    const response = await vcaasApi.runtime.sync(projectId);
-    if (!mountedRef.current) return;
-    setSyncing(false);
-    const next = response.ok && response.data ? response.data.status : null;
-    if (next) setStatus(next);
-    if (!response.ok) {
-      const message = response.error ?? "The live preview could not be synced.";
-      /**
-       * A stopped/failed session is a state, not a sync error the user can act
-       * on in place. Re-read and explain through the normal Start/Retry path.
-       */
-      if (/not running|start it again/i.test(message)) {
-        setNotice(message);
-        await load();
-        return;
-      }
-      setError(message);
-      return;
-    }
-    if (response.data?.outcome === "synced") {
-      setNotice("Changes applied to the running preview.");
-    }
-  }, [load, projectId]);
-
-  useEffect(() => {
-    if (refreshKey === 0) return;
-    if (syncedKeyRef.current === refreshKey) return;
-    syncedKeyRef.current = refreshKey;
-    const current = status?.session;
-    if (!current || current.state !== "ready") {
-      void load();
-      return;
-    }
-    void syncChanges();
-    // Deliberately keyed on the source revision only: a status refresh must not
-    // trigger a second sync of the same files.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshKey]);
-
-  /** The one approved QA build. No arguments; the server owns the command. */
-  const runBuild = useCallback(async () => {
-    if (building) return;
-    setBuilding(true);
-    setError(null);
-    setNotice(null);
-    const response = await vcaasApi.runtime.build(projectId);
-    if (!mountedRef.current) return;
-    setBuilding(false);
-    if (!response.ok) {
-      setError(response.error ?? "The build request failed.");
-      return;
-    }
-    const check = response.data?.check;
-    setLogsOpen(true);
-    if (check) setNotice(`${check.label}: ${check.status}${check.detail ? ` — ${check.detail}` : ""}`);
-    await load({ logs: true });
-  }, [building, load, projectId]);
 
   // Not loaded yet: render the existing static preview only.
   if (!status) return <>{fallback}</>;
@@ -316,36 +411,32 @@ export function LiveRuntimePreview({
     );
   }
 
-  const failed = session?.state === "failed" || session?.state === "expired";
-  const stopped = session?.state === "stopped";
-  const canStart = !pending && !busy && (!session || failed || stopped);
-  const canRestart = !busy && !pending && !!session && !failed && !stopped;
-  const canStop = !busy && !!session && !stopped && !failed;
+  const session = status.session;
+  const live = session?.state === "ready" && !!session.previewUrl;
   const unsupported = !status.support.supported;
+  const failed = !live && (session?.state === "failed" || session?.state === "expired");
+  const exhausted = isExhausted(status);
+  /**
+   * While a run is writing source, the preview deliberately keeps its last
+   * completed state. Saying “Preparing…” would claim work that is not happening.
+   */
+  const label =
+    generationInProgress && !live
+      ? "Static preview"
+      : stateLabel({ status, session, pullingChanges });
 
   return (
     <div className="h-full min-h-0 flex flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--clay-line)] bg-card/90 px-2.5 py-1.5 text-[11px]">
-        <span className={`h-2 w-2 rounded-full ${stateTone(session)}`} aria-hidden="true" />
+        <span className={`h-2 w-2 rounded-full ${stateTone({ status, session })}`} aria-hidden="true" />
         <span className="font-medium text-foreground ">
-          {unsupported && !session ? "Static preview" : syncing ? "Applying code changes…" : stateLabel(session)}
+          {unsupported && !session ? "Static preview" : label}
         </span>
-        {session?.state === "ready" && session.port !== null && (
-          <span className="text-muted-foreground">port {session.port}</span>
+        {!live && !unsupported && !exhausted && !generationInProgress && (
+          <span className="text-muted-foreground">· static preview while it gets ready</span>
         )}
-        <span className="text-muted-foreground">· static fallback stays available</span>
 
         <span className="ml-auto flex items-center gap-1.5">
-          {session?.state === "ready" && (
-            <button
-              type="button"
-              onClick={() => void runBuild()}
-              disabled={building}
-              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-muted-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-50 shadow-[var(--clay-well-1)]"
-            >
-              {building ? <Loader2 className="h-3 w-3 animate-spin" /> : null} Build
-            </button>
-          )}
           {logsOpen ? (
             <button
               type="button"
@@ -364,47 +455,7 @@ export function LiveRuntimePreview({
               <FileTerminal className="h-3 w-3" /> Logs
             </button>
           )}
-          {canStart && (
-            <button
-              type="button"
-              onClick={() => void invoke("start")}
-              disabled={unsupported}
-              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-foreground hover:bg-[var(--clay-sunken)] disabled:cursor-not-allowed disabled:opacity-50 shadow-[var(--clay-well-1)]"
-            >
-              <Play className="h-3 w-3" /> Start live preview
-            </button>
-          )}
-          {canRestart && (
-            <button
-              type="button"
-              onClick={() => void invoke("restart")}
-              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-foreground hover:bg-[var(--clay-sunken)] shadow-[var(--clay-well-1)]"
-            >
-              <RotateCw className="h-3 w-3" /> Restart
-            </button>
-          )}
-          {session?.state === "ready" && (
-            <button
-              type="button"
-              onClick={() => void syncChanges()}
-              disabled={syncing || busy}
-              title="Copy the current saved files into the running preview"
-              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-50 shadow-[var(--clay-well-1)]"
-            >
-              {syncing ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />} Sync
-            </button>
-          )}
-          {canStop && (
-            <button
-              type="button"
-              onClick={() => void invoke("stop")}
-              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-foreground hover:bg-[var(--clay-sunken)] shadow-[var(--clay-well-1)]"
-            >
-              <Square className="h-3 w-3" /> Stop
-            </button>
-          )}
-          {(busy || pending) && <Loader2 className="h-3.5 w-3.5 animate-spin text-foreground" />}
-          {session?.state === "ready" && session.previewUrl && (
+          {live && (
             <button
               type="button"
               onClick={() => setFrameNonce((value) => value + 1)}
@@ -413,7 +464,7 @@ export function LiveRuntimePreview({
               <RotateCw className="h-3 w-3" /> Refresh
             </button>
           )}
-          {session?.state === "ready" && session.previewUrl && (
+          {live && session.previewUrl && (
             <a
               href={session.previewUrl}
               target="_blank"
@@ -422,6 +473,9 @@ export function LiveRuntimePreview({
             >
               <ExternalLink className="h-3 w-3" /> Open
             </a>
+          )}
+          {!live && !exhausted && !unsupported && !generationInProgress && (
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
           )}
         </span>
       </div>
@@ -432,26 +486,44 @@ export function LiveRuntimePreview({
         </p>
       )}
 
-      {(error || notice || (failed && session)) && (
+      {/*
+        The failure strip is the ONLY place a user is asked to act — and only
+        after automatic recovery has genuinely stopped. A transient failure is
+        invisible: the status label already says the preview is being updated.
+      */}
+      {(error || notice || (exhausted && failed)) && (
         <div
           role="status"
           className="flex items-start gap-1.5 border-b border-[var(--clay-line)] bg-[var(--clay-sunken)] px-3 py-1.5 text-[11px] "
         >
-          {(error || failed) && <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-warning" />}
+          {(error || exhausted) && <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-warning" />}
           <span className="min-w-0 flex-1 text-foreground ">
             {error ??
-              (failed
-                ? `${session?.failureReason ?? "The live preview failed."}${session?.failureCode ? ` (${session.failureCode})` : ""}`
+              (exhausted
+                ? `${status.autoRecovery?.message ?? "The live preview could not be started."}${
+                    session?.failureReason ? ` ${session.failureReason}` : ""
+                  }`
                 : notice)}
           </span>
-          {failed && canStart && (
-            <button
-              type="button"
-              onClick={() => void invoke("start")}
-              className="shrink-0 underline underline-offset-2"
-            >
-              Retry
-            </button>
+          {exhausted && (
+            <span className="flex shrink-0 items-center gap-2">
+              {onRequestRepair && (
+                <button
+                  type="button"
+                  onClick={() => onRequestRepair(repairPrompt(session))}
+                  className="flex items-center gap-1 underline underline-offset-2"
+                >
+                  <Sparkles className="h-3 w-3" /> Fix with AI
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={retryNow}
+                className="underline underline-offset-2"
+              >
+                Try again
+              </button>
+            </span>
           )}
         </div>
       )}

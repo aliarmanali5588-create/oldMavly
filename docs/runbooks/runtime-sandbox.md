@@ -154,29 +154,37 @@ The repository's policy forbids the coding agent from running these. A human
 operator must:
 
 1. Open any owned React + Vite, Next.js or Expo web project in the workspace.
-2. Press **Start live preview**.
-3. Confirm the status moves through `Preparing`, `Copying project files`,
-   `Installing dependencies`, `Starting application dev server`, then `Live
-   sandbox runtime` — and only after readiness.
+2. Confirm there is **no** Start/Restart/Stop/Sync control. The workspace calls
+   `POST /api/runtime/{id} { action: "ensure" }` itself.
+3. Confirm the status moves through “Preparing live preview…”, “Starting your
+   preview…”, then “Live preview” — and only after readiness. While it prepares,
+   the existing static preview stays on screen.
 4. Open the **Logs** panel; confirm install/dev-server output is visible and
    contains no `e2b_…`, `sk-…`, bearer token, JWT or URL.
-5. Press **Restart**; confirm the old process is stopped, not duplicated.
-6. Reload the page; confirm the same session is reused and no second install
-   starts.
-7. Finish a generation that changes a file, then press **Sync** (it also runs
-   automatically once). Confirm the preview updates without a restart and the
-   sandbox id is unchanged.
-8. Change viewport, orientation and zoom, and press the frame Reload; confirm
+5. Reload the page; confirm the same session is reused (no second install) and
+   the row's `expires_at`/provider timeout were extended.
+6. Finish a generation that changes a file; confirm the preview updates with no
+   manual action and the sandbox id is unchanged.
+7. Change viewport, orientation and zoom, and press the frame Reload; confirm
    none of these restarts the sandbox.
-9. Press **Stop**; confirm the API/UI reports stopped only after E2B confirms
-   deletion or reports the sandbox already absent. If the response says cleanup
-   is pending, the session remains stopping and the project must not be deleted
-   until a later retry confirms cleanup.
-10. With `MAVLY_RUNTIME_SANDBOX_QA_BUILD=1`, press **Build** on a ready session;
-    confirm the check reports `passed`/`failed` from the actual framework build,
-    and that a failed build is not shown as a passing preview.
-11. In the database, confirm the row reaches `ready` only with
-    `provider_sandbox_id`, `port` and `preview_url` set.
+8. Change the source before the sandbox is ready (or simulate a stop) and confirm
+   the next ensure either reuses a ready sandbox, syncs it, or provisions one;
+   two concurrent workspace loads must still produce one sandbox.
+9. Force a failure and confirm the bounded recovery: at most 3 automatic
+   attempts, and after two identical failures a truthful “Live preview
+   unavailable” with **Try again** and **Fix with AI** — never an endless loop
+   and never a `ready` claim.
+10. Confirm cleanup: a stopped or expired row reaches `stopped`/`expired` only
+    after E2B confirms deletion or reports the sandbox absent. If the response
+    says cleanup is pending, the row stays `stopping` and the project must not
+    be deleted until a later retry confirms cleanup.
+11. With `MAVLY_RUNTIME_SANDBOX_QA_BUILD=1`, an operator may call
+    `{ action: "build" }` directly; confirm the check reports `passed`/`failed`
+    from the actual framework build, and that a failed build is not shown as a
+    passing preview. The workspace does not expose this control.
+12. In the database, confirm the row reaches `ready` only with
+    `provider_sandbox_id`, `port` and `preview_url` set, and that a failed row
+    carries `diagnostics.recovery` (`attempts`, `sourceHash`, `fingerprint`).
 
 If a real start cannot be performed (missing E2B key/template or another
 prerequisite), report the feature as **unverified**, not working.
@@ -237,11 +245,11 @@ Suggested alerts:
 | `MIGRATION_REQUIRED` | migration 34, 57, 58 or 64 is missing | apply the indicated migration before retrying; new sandbox creation fails before provider work |
 | `RUNTIME_SANDBOX_UNSUPPORTED` | not a supported web framework project, or a dependency uses a non-registry source | keep static preview; remove git/HTTP/file dependencies before retrying |
 | `RUNTIME_SANDBOX_BUSY` | a start is already in flight for this project | wait; the route polls the same row |
-| `RUNTIME_SANDBOX_QUOTA` | the user already has the maximum number of active sandboxes | stop an existing preview or wait for expiry; the per-user cap is 5 hard |
-| `RUNTIME_SANDBOX_RATE_LIMITED` | the user created too many sandboxes inside the creation window | wait for the window; do not retry in a loop |
+| `RUNTIME_SANDBOX_QUOTA` | the user already has the maximum number of active sandboxes | wait for expiry; recovery reports `waiting`, it does not spend its attempt budget |
+| `RUNTIME_SANDBOX_RATE_LIMITED` | the user created too many sandboxes inside the creation window | wait for the window; recovery reports `waiting`, it does not spend its attempt budget |
 | `RUNTIME_PLATFORM_CAPACITY` | the platform-wide active ceiling was reached | this is a deployment/provider capacity limit; an operator must raise `MAVLY_RUNTIME_SANDBOX_MAX_ACTIVE_GLOBAL` only after confirming the E2B account ceiling |
 | `RUNTIME_CLEANUP_PENDING` | E2B termination is not confirmed, a previous stop is still in flight, or the durable completion could not be recorded | do not delete/restart the project; leave the row and allow the worker retry to finish |
-| `PROVIDER_CREATE_FAILED` / `PROVIDER_RATE_LIMITED` | E2B rejected creation | check key/quota; retry by hand once, no automatic loop |
+| `PROVIDER_CREATE_FAILED` / `PROVIDER_RATE_LIMITED` | E2B rejected creation | a rate limit waits and retries automatically; a repeated create failure spends the bounded budget and then reports `exhausted` — check the key/quota and the logs |
 | `SYNC_INCOMPLETE` | required files exceeded limits or were excluded | inspect `diagnostics.skippedFiles`; raise limits only deliberately |
 | `SYNC_FAILED` | provider write failed | check provider status; retry |
 | `INSTALL_FAILED` | npm exited non-zero | read bounded logs; the project is likely missing/broken dependencies |
@@ -252,10 +260,17 @@ Suggested alerts:
 | `DEV_SERVER_EXITED` | dev server exited before readiness | read logs; often a syntax/config or missing Expo web dependency |
 | `STARTUP_TIMEOUT` | no 2xx/3xx within the startup limit | check `healthHttpStatus` and logs |
 | `PREVIEW_HOST_INVALID` | provider returned a host Mavly will not embed | verify E2B domain/defaults |
-| `EXPIRED` / `PROVIDER_EXPIRED` | lifetime elapsed or provider lost it | press Start; it rebuilds from persisted files |
+| `EXPIRED` / `PROVIDER_EXPIRED` | lifetime elapsed or provider lost it | nothing to do: the next workspace `ensure` re-provisions from persisted files within the recovery budget |
 
 A failed **sync** does not change the run, the files or the sandbox state; a
 framework change is refused with “restart instead of syncing”.
+
+An exhausted recovery (`autoRecovery.status = "exhausted"`) means the same source
+failed twice identically or spent all 3 attempts. The workspace shows **Try
+again** (a `reset: true` ensure, which restarts the budget but not the quota) and
+**Fix with AI** (one normal generation run through the existing pipeline, after
+which the new source hash starts a fresh budget). Inspect
+`diagnostics.recovery` and the bounded logs; do not clear the counter by hand.
 
 A runtime failure is terminal for that session, but any E2B termination remains
 independently tracked in the cleanup outbox until provider termination is confirmed.
@@ -266,10 +281,11 @@ It never changes the generation run, checkpoints, images, credits or deployment 
 - **Pause new sandboxes**: unset `MAVLY_RUNTIME_SANDBOX_ENABLED` (or set an
   explicit restriction list). Existing rows stay readable; the workspace falls
   back to static.
-- **Drain running sandboxes**: press Stop for each project, or let the worker's
-  expiry/cleanup sweep destroy them. The worker continues cleanup with the
-  feature flag off as long as `E2B_API_KEY` and service-role access remain
-  configured.
+- **Drain running sandboxes**: let the worker's expiry/cleanup sweep destroy
+  them, or call `POST /api/runtime/{id} { action: "stop" }` explicitly for a
+  project (the workspace no longer exposes Stop). The worker continues cleanup
+  with the feature flag off as long as `E2B_API_KEY` and service-role access
+  remain configured.
 - **Rollback the app**: unset the flag and redeploy the previous build. Migrations
   58 and 64 are additive; leaving them applied is safe. Do not drop the cleanup
   table or triggers while any cleanup job is pending. If the previous build still

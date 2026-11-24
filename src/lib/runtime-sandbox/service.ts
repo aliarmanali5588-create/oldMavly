@@ -53,6 +53,15 @@ import {
   type SyncSourceFile,
 } from "./paths";
 import { runtimeStartBudgetMs, runtimeStartBudgetSeconds, isStaleStart } from "./start-budget";
+import {
+  MAX_RUNTIME_AUTO_RECOVERY_ATTEMPTS,
+  decideRuntimeRecovery,
+  isSchedulingFailureCode,
+  readRuntimeRecoveryState,
+  recoveryDiagnostics,
+  stateAfterRuntimeAttempt,
+  type RuntimeRecoveryDecision,
+} from "./recovery";
 
 /** Re-exported so callers keep one import; the implementation is pure. */
 export { sourceHashForFiles };
@@ -162,7 +171,23 @@ export interface RuntimeStartOutcome {
   ok: boolean;
   code: RuntimeFailureCode | null;
   message: string | null;
-  outcome: "started" | "reused" | "synced" | "busy" | "stopped" | "already_stopped" | "failed";
+  /**
+   * `waiting` means the server accepted the request and will not act yet (an
+   * attempt is in flight, a cleanup is pending, or automatic recovery is
+   * backing off). It is NOT an error: the caller should ask again after
+   * `retryAfterMs`.
+   */
+  outcome:
+    | "started"
+    | "reused"
+    | "synced"
+    | "busy"
+    | "waiting"
+    | "stopped"
+    | "already_stopped"
+    | "failed";
+  /** Suggested wait before asking again; `null`/absent when not applicable. */
+  retryAfterMs?: number | null;
   status: RuntimeSandboxStatus | null;
 }
 
@@ -580,10 +605,17 @@ export async function getRuntimeSandboxStatus(input: {
     hasViteConfig: false,
     scriptWarnings: [],
   };
+  /**
+   * The exact source state this read observed. It is used only to decide whether
+   * a terminal session's automatic-recovery budget still belongs to the current
+   * code; it is never returned to the browser.
+   */
+  let sourceHash: string | null = null;
   if (input.projectType !== "android" && (capability.available || config.requested)) {
     const files = await ctx.loadFiles(ctx.client, ctx.projectId);
     if (!isRuntimeStoreFailure(files)) {
       support = detectRuntimeProject(files.data);
+      sourceHash = sourceHashForFiles(files.data);
     } else {
       support = {
         ...support,
@@ -611,6 +643,7 @@ export async function getRuntimeSandboxStatus(input: {
         },
         session: null,
         pending: false,
+        autoRecovery: null,
       };
     }
     if (!isRuntimeStoreFailure(latest)) record = latest.data;
@@ -723,6 +756,24 @@ export async function getRuntimeSandboxStatus(input: {
     }
   }
 
+  /**
+   * ═══ AUTOMATIC RECOVERY VIEW ═════════════════════════════════════════════
+   *
+   * The workspace no longer offers a Start button, so a read must tell it
+   * whether the backend still intends to bring the preview back (`scheduled` /
+   * `waiting`) or has stopped trying (`exhausted`). This read never starts or
+   * retries anything; it only reports the pure decision for the current source.
+   */
+  let autoRecovery: RuntimeSandboxStatus["autoRecovery"] = null;
+  if (
+    record &&
+    sourceHash &&
+    (record.state === "failed" || record.state === "expired" || record.state === "stopped")
+  ) {
+    const decision = decideRuntimeRecovery({ record, sourceHash, nowMs: ctx.now() });
+    autoRecovery = autoRecoveryView(decision);
+  }
+
   return {
     capability: {
       ...capability,
@@ -735,7 +786,27 @@ export async function getRuntimeSandboxStatus(input: {
     },
     session: record ? toView(record) : null,
     pending: !!record && isActiveRuntimeState(record.state) && record.state !== "ready",
+    autoRecovery,
     providerHealth,
+  };
+}
+
+/** Project a pure recovery decision into the client-safe, provider-free view. */
+function autoRecoveryView(
+  decision: RuntimeRecoveryDecision,
+): NonNullable<RuntimeSandboxStatus["autoRecovery"]> {
+  return {
+    status:
+      decision.action === "exhausted"
+        ? "exhausted"
+        : decision.action === "wait"
+          ? "waiting"
+          : "scheduled",
+    attempt: decision.attempts,
+    maxAttempts: decision.maxAttempts,
+    retryAfterMs: decision.retryAfterMs,
+    reason: decision.reason,
+    message: decision.message,
   };
 }
 
@@ -2196,4 +2267,425 @@ export async function readRuntimeSandboxRecord(
   const latest = await store.latest(projectId);
   if (isRuntimeStoreFailure(latest)) return null;
   return latest.data;
+}
+
+/**
+ * ═══ AUTOMATIC RUNTIME ORCHESTRATION ═══════════════════════════════════════
+ *
+ * One idempotent entry point for "this project's live preview should exist and
+ * match its saved files". The workspace calls it when it opens and after a
+ * generation finishes; the user never starts, restarts or syncs a sandbox.
+ *
+ * The decision table (all server-side):
+ *
+ *   active `ready`, same source       → renew the lifetime and reuse
+ *   active `ready`, changed source    → copy changed files into the running
+ *                                       sandbox (the framework's HMR applies them)
+ *   active `ready`, unusable          → confirmed stop, then one fresh start
+ *   active, still starting            → wait (another request owns the start)
+ *   active `stopping`                 → wait for confirmed provider cleanup
+ *   terminal / absent                  → bounded automatic start
+ *   exhausted recovery                 → report the failure, do not loop
+ *
+ * ⚠️ IT DOES NOT RUN GENERATED CODE OUTSIDE THE PROVIDER, and it never writes
+ * to `project_files`. The sandbox is disposable: every start re-materializes
+ * the authoritative files, so "resume after expiry" is a fresh, equivalent
+ * runtime rather than a claim about a sandbox that no longer exists.
+ *
+ * ⚠️ A DISCONNECTED REQUEST DOES NOT CANCEL PROVISIONING. The browser merely
+ * asks; the lifecycle must not die because a tab was closed. Cleanup is still
+ * durable, so an abandoned sandbox is destroyed by expiry/cleanup.
+ */
+export async function ensureRuntimeSandbox(input: {
+  client: SupabaseClient;
+  projectId: string;
+  projectType: "website" | "android" | null;
+  /** An explicit owner retry restarts the bounded automatic-recovery budget. */
+  resetRecovery?: boolean;
+  deps?: RuntimeServiceDeps;
+}): Promise<RuntimeStartOutcome> {
+  /** Detached from the request signal on purpose: see the note above. */
+  const ctx = await contextFor(input, { ...(input.deps ?? {}), signal: null });
+  const passthrough: RuntimeServiceDeps = {
+    config: ctx.config,
+    store: ctx.store,
+    provider: ctx.provider,
+    cleanupClient: ctx.cleanupClient,
+    lifecycleClient: input.deps?.lifecycleClient ?? null,
+    ownerUserId: ctx.ownerUserId,
+    loader: ctx.loadFiles,
+    probe: ctx.probe,
+    now: ctx.now,
+    pollIntervalMs: ctx.pollIntervalMs,
+    traceId: ctx.traceId,
+    signal: null,
+    deadlineAt: ctx.deadlineAt,
+  };
+
+  const status = await getRuntimeSandboxStatus({
+    client: input.client,
+    projectId: input.projectId,
+    projectType: input.projectType,
+    deps: passthrough,
+  });
+
+  if (!status.capability.available) {
+    const code: RuntimeFailureCode =
+      status.capability.reason === "migration_required"
+        ? "MIGRATION_REQUIRED"
+        : "RUNTIME_SANDBOX_NOT_CONFIGURED";
+    return failure(code, status.capability.message ?? "Live runtime previews are unavailable.", status);
+  }
+  if (!status.support.supported) {
+    return failure(
+      "RUNTIME_SANDBOX_UNSUPPORTED",
+      status.support.detail ?? "Live runtime previews support React + Vite, Next.js and Expo web projects.",
+      status,
+    );
+  }
+  if (!ctx.provider) {
+    return failure("RUNTIME_SANDBOX_NOT_CONFIGURED", "The runtime provider is not configured.", status);
+  }
+
+  const files = await ctx.loadFiles(ctx.client, input.projectId);
+  if (files.ok === false) {
+    return failure("RUNTIME_SANDBOX_FAILED", files.error, status);
+  }
+  const support = detectRuntimeProject(files.data);
+  if (!support.supported) {
+    return failure(
+      "RUNTIME_SANDBOX_UNSUPPORTED",
+      support.detail ?? "Live runtime previews support React + Vite, Next.js and Expo web projects.",
+      status,
+    );
+  }
+  const sourceHash = sourceHashForFiles(files.data);
+
+  /**
+   * The durable row behind `status.session`. The status read has just reconciled
+   * provider expiry, so this reflects it. It also carries the source hash and
+   * the provider reference that the owner-facing view deliberately omits.
+   */
+  const latest = await ctx.store.latest(input.projectId);
+  if (latest.ok === false) {
+    return failure(
+      latest.code === "MIGRATION_REQUIRED" ? "MIGRATION_REQUIRED" : "RUNTIME_SANDBOX_FAILED",
+      latest.error,
+      status,
+    );
+  }
+  const record = latest.data;
+
+  /** 1. A live sandbox already exists for this project. */
+  const session = status.session;
+  if (session && isActiveRuntimeState(session.state)) {
+    if (session.state === "stopping") {
+      return waitOutcome(
+        "The previous live preview is still shutting down.",
+        status,
+        10_000,
+      );
+    }
+
+    if (
+      session.state === "ready" &&
+      session.previewUrl &&
+      record &&
+      record.id === session.id &&
+      record.state === "ready" &&
+      record.sourceHash === sourceHash
+    ) {
+      /**
+       * Reuse also renews the PROVIDER lifetime, not only the database expiry,
+       * so a workspace that stays open does not lose the preview at its original
+       * provider timeout.
+       */
+      if (record.sandboxId) {
+        await ctx.provider.setLifetime(
+          record.sandboxId,
+          ctx.config.maxLifetimeSeconds * 1000,
+        );
+      }
+      const touched = await ctx.store.update({
+        id: record.id,
+        extendSeconds: ctx.config.idleSeconds,
+      });
+      return {
+        ok: true,
+        code: null,
+        message: null,
+        outcome: "reused",
+        status: {
+          ...status,
+          session: touched.ok === true ? toView(touched.data) : status.session,
+          pending: false,
+          autoRecovery: null,
+        },
+      };
+    }
+
+    /**
+     * 2. The code changed while the sandbox is ready: copy the changed files in
+     * and let the framework's own file watcher apply them. A failed sync of a
+     * live sandbox means the running preview is no longer trustworthy, so the
+     * only honest recovery is a confirmed stop and one fresh start.
+     */
+    if (session.state === "ready") {
+      if (session.previewUrl && record && record.id === session.id && record.sourceHash !== sourceHash) {
+        const synced = await syncRuntimeSandbox({
+          client: input.client,
+          projectId: input.projectId,
+          projectType: input.projectType,
+          deps: passthrough,
+        });
+        if (synced.ok) return synced;
+        if (
+          synced.code !== "RUNTIME_SANDBOX_FAILED" &&
+          synced.code !== "RUNTIME_SANDBOX_UNSUPPORTED"
+        ) {
+          return waitOutcome(synced.message, synced.status ?? status, 10_000);
+        }
+      }
+      const restarted = await restartRuntimeSandbox({
+        client: input.client,
+        projectId: input.projectId,
+        projectType: input.projectType,
+        passthrough,
+        status,
+      });
+      if (restarted.ok) return restarted;
+      if (
+        restarted.code === "RUNTIME_SANDBOX_BUSY" ||
+        restarted.code === "RUNTIME_CLEANUP_PENDING" ||
+        isSchedulingFailureCode(restarted.code)
+      ) {
+        return waitOutcome(restarted.message, restarted.status ?? status, 30_000);
+      }
+      /**
+       * A restart is still a real attempt: carry the budget the ready row held
+       * for this source so a stop/start cycle cannot become an unbudgeted loop.
+       */
+      const carried = readRuntimeRecoveryState(record?.diagnostics ?? null);
+      const carriedAttempts = carried.sourceHash === sourceHash ? carried.attempts : 0;
+      const restartDecision: RuntimeRecoveryDecision = {
+        action: "start",
+        reason: "failed_retry",
+        attempts: carriedAttempts,
+        maxAttempts: MAX_RUNTIME_AUTO_RECOVERY_ATTEMPTS,
+        retryAfterMs: null,
+        message: null,
+        next: {
+          attempts: carriedAttempts,
+          sourceHash,
+          fingerprint: carried.sourceHash === sourceHash ? carried.fingerprint : null,
+          repeatedFailures: carried.sourceHash === sourceHash ? carried.repeatedFailures : 0,
+          lastFailureAt: carried.lastFailureAt,
+        },
+      };
+      return {
+        ...restarted,
+        status: await recordRuntimeFailureAttempt({
+          ctx,
+          decision: restartDecision,
+          sourceHash,
+          status: restarted.status ?? status,
+          nowMs: ctx.now(),
+        }),
+      };
+    }
+
+    /** 3. Another request owns the start (provisioning/syncing/installing/starting). */
+    return waitOutcome(
+      status.pending ? "The live preview is starting." : null,
+      status,
+      4_000,
+    );
+  }
+
+  /**
+   * 4. Nothing is running. Decide whether one more automatic attempt is
+   * justified for THIS source state, and refuse honestly when it is not.
+   */
+  const decision = decideRuntimeRecovery({
+    record,
+    sourceHash,
+    nowMs: ctx.now(),
+    resetBudget: input.resetRecovery === true,
+  });
+
+  if (decision.action === "wait") {
+    return waitOutcome(decision.message, withAutoRecovery(status, decision), decision.retryAfterMs);
+  }
+  if (decision.action === "exhausted") {
+    return {
+      ok: false,
+      code: "RUNTIME_SANDBOX_FAILED",
+      message: decision.message ?? "The live preview could not be started.",
+      outcome: "failed",
+      status: withAutoRecovery(status, decision),
+    };
+  }
+
+  const started = await startRuntimeSandbox({
+    client: input.client,
+    projectId: input.projectId,
+    projectType: input.projectType,
+    runId: null,
+    deps: passthrough,
+  });
+  if (started.ok) {
+    return {
+      ...started,
+      status: started.status ? { ...started.status, autoRecovery: null } : null,
+    };
+  }
+  if (
+    started.code === "RUNTIME_SANDBOX_BUSY" ||
+    started.code === "RUNTIME_CLEANUP_PENDING" ||
+    isSchedulingFailureCode(started.code)
+  ) {
+    return waitOutcome(started.message, started.status ?? status, 30_000);
+  }
+
+  /**
+   * 5. A real attempt ran and failed. Record the spent budget on the durable
+   * failed row so the next automatic attempt (or the stop) is bounded by facts,
+   * not by a client remembering how many times it asked.
+   */
+  return {
+    ...started,
+    status: await recordRuntimeFailureAttempt({
+      ctx,
+      decision,
+      sourceHash,
+      status: started.status ?? status,
+      nowMs: ctx.now(),
+    }),
+  };
+}
+
+/**
+ * Persist one spent automatic attempt on the durable failed row and return the
+ * status carrying the resulting decision. Persisting is what makes the budget
+ * survive a page reload, another tab and a different server instance.
+ */
+async function recordRuntimeFailureAttempt(input: {
+  ctx: ServiceContext;
+  decision: RuntimeRecoveryDecision;
+  sourceHash: string;
+  status: RuntimeSandboxStatus;
+  nowMs: number;
+}): Promise<RuntimeSandboxStatus> {
+  const failed = await input.ctx.store.latest(input.ctx.projectId);
+  if (
+    failed.ok !== true ||
+    !failed.data ||
+    (failed.data.state !== "failed" && failed.data.state !== "expired")
+  ) {
+    return input.status;
+  }
+  const after = stateAfterRuntimeAttempt({
+    decision: input.decision,
+    failedRecord: failed.data,
+    nowMs: input.nowMs,
+  });
+  const updated = await input.ctx.store.update({
+    id: failed.data.id,
+    diagnostics: recoveryDiagnostics(recoveryDiagnosticBase(failed.data), after),
+  });
+  const row = updated.ok === true ? updated.data : failed.data;
+  const next = decideRuntimeRecovery({
+    record: row,
+    sourceHash: input.sourceHash,
+    nowMs: input.nowMs,
+  });
+  return withAutoRecovery(input.status, next);
+}
+
+function waitOutcome(
+  message: string | null,
+  status: RuntimeSandboxStatus | null,
+  retryAfterMs: number | null,
+): RuntimeStartOutcome {
+  return {
+    ok: true,
+    code: null,
+    message,
+    outcome: "waiting",
+    retryAfterMs: typeof retryAfterMs === "number" && retryAfterMs >= 0 ? retryAfterMs : 5_000,
+    status,
+  };
+}
+
+function withAutoRecovery(
+  status: RuntimeSandboxStatus,
+  decision: RuntimeRecoveryDecision,
+): RuntimeSandboxStatus {
+  return { ...status, autoRecovery: autoRecoveryView(decision) };
+}
+
+/**
+ * Keep only the small, diagnostic facts a failed row already carried. The full
+ * diagnostics object can hold per-file hashes and is near the store's 8 KB cap;
+ * forwarding it would make the recovery write silently fail and the retry loop
+ * unbounded.
+ */
+function recoveryDiagnosticBase(record: RuntimeSandboxRecord): Record<string, unknown> {
+  const base: Record<string, unknown> = {};
+  const diagnostics = record.diagnostics ?? {};
+  for (const key of [
+    "failedAt",
+    "installMs",
+    "startupMs",
+    "healthHttpStatus",
+    "redirects",
+    "cleanupIncomplete",
+  ]) {
+    const value = diagnostics[key];
+    if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+    ) {
+      base[key] = value;
+    }
+  }
+  if (diagnostics.build && typeof diagnostics.build === "object" && !Array.isArray(diagnostics.build)) {
+    base.build = diagnostics.build;
+  }
+  return base;
+}
+
+/**
+ * Stop a live-but-unusable sandbox and start one fresh. Stop only "succeeds"
+ * when the provider confirmed termination, so a pending cleanup becomes a wait
+ * rather than a second sandbox.
+ */
+async function restartRuntimeSandbox(input: {
+  client: SupabaseClient;
+  projectId: string;
+  projectType: "website" | "android" | null;
+  passthrough: RuntimeServiceDeps;
+  status: RuntimeSandboxStatus;
+}): Promise<RuntimeStartOutcome> {
+  const stopped = await stopRuntimeSandbox({
+    client: input.client,
+    projectId: input.projectId,
+    ownerUserId: input.passthrough.ownerUserId ?? null,
+    deps: input.passthrough,
+  });
+  if (!stopped.ok) {
+    return waitOutcome(
+      stopped.message ?? "The previous live preview is still shutting down.",
+      stopped.status ?? input.status,
+      10_000,
+    );
+  }
+  return startRuntimeSandbox({
+    client: input.client,
+    projectId: input.projectId,
+    projectType: input.projectType,
+    runId: null,
+    deps: input.passthrough,
+  });
 }

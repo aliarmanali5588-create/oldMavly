@@ -182,15 +182,68 @@ provider response cannot resurrect it (`RUNTIME_SANDBOX_TERMINAL`).
 
 One active row per project is enforced by a partial unique index plus a
 transaction-scoped advisory lock in `begin_runtime_sandbox`. Two concurrent
-Start clicks resolve to one row (the second is `RUNTIME_SANDBOX_BUSY`), never two
-installs or two dev servers. A fresh start older than three minutes is abandoned
-explicitly (row `failed`, `STALE_START`) rather than duplicated.
+lifecycle requests resolve to one row (the second is `RUNTIME_SANDBOX_BUSY`),
+never two installs or two dev servers. A fresh start older than the derived
+budget is abandoned explicitly (row `failed`, `STALE_START`) rather than
+duplicated.
 
 Reconnect is a GET: the owner-visible row holds the validated preview URL, port
 and checks. Expiry is reconciled on read (`expires_at` elapsed → `expired`) and
 by the worker's bounded `expire_runtime_sandboxes` sweep, which also destroys the
 provider sandbox. Stop is idempotent: kill the recorded PID, destroy the sandbox,
 finalize `stopped`; a second stop is `already_stopped`.
+
+### Automatic orchestration (`ensure`)
+
+Mavly owns the runtime; the workspace never starts, restarts, stops or syncs a
+sandbox. `POST /api/runtime/{id} { action: "ensure" }`
+(`ensureRuntimeSandbox` in `service.ts`) is the one idempotent entry point, and
+the server makes every decision:
+
+| Durable state | Observation | Action |
+|---|---|---|
+| active `ready` | source hash matches | renew provider + row lifetime, `reused` |
+| active `ready` | source hash differs | copy changed files, `synced` (HMR applies them) |
+| active `ready` | no preview URL, or a failed sync | confirmed stop, then one fresh start |
+| `provisioning`/`syncing`/`installing`/`starting` | another request owns it | `waiting` |
+| `stopping` | provider termination not confirmed | `waiting` |
+| `failed`/`expired`/none | recovery budget available | one automatic start |
+| `failed` | budget exhausted | truthful failure; no loop |
+
+The workspace calls `ensure` once per `projectId:refreshKey` — when the
+workspace opens and when a generation finishes (`refreshKey` advances). A call is
+an intent, never a claim: `ready` is still shown only after the readiness probe.
+The request is detached from the browser's abort signal on purpose, so closing a
+tab does not cancel provisioning; an abandoned sandbox is still destroyed by the
+lifetime sweep and the cleanup outbox.
+
+Resume is deliberately equivalent to a fresh start. A sandbox is disposable and
+is materialized from `project_files`, so a provider-expired session is
+re-provisioned from the authoritative source instead of pretending a dead
+provider object was resumed. Mavly does not pause/resume E2B memory snapshots.
+
+### Bounded automatic recovery (`recovery.ts`)
+
+The recovery policy is pure and reads only the durable row:
+
+* at most **3** automatic attempts per source hash (`MAX_RUNTIME_AUTO_RECOVERY_ATTEMPTS`);
+* two failures with the **same fingerprint** (failure code + first error line) on
+  unchanged source stop the loop — a third sandbox would produce the same result;
+* backoff of 0 s, 5 s, 30 s; scheduling pressure (quota, platform capacity,
+  provider rate limit) waits instead of spending the budget;
+* a new `source_hash` starts a fresh budget, so a genuine code change is retried;
+* attempts, fingerprint and last failure are persisted in `diagnostics.recovery`
+  on the terminal row, so the budget survives reloads, tabs and instances.
+
+`GET /api/runtime/{id}` exposes only the sanitized result (`autoRecovery`:
+`scheduled` / `waiting` / `exhausted`) and never the provider reference. An
+explicit owner retry sends `reset: true`, which restarts the budget; database
+quota, rate and active-ceiling limits still apply.
+
+No new migration is required for automation: the budget is stored in the
+existing bounded `diagnostics` column and every write uses the existing
+migration 34/57/64 RPCs. Applying this code with the old workspace build is safe
+(the extra `ensure` action is additive and the manual actions still exist).
 
 ## 5. File synchronisation
 
@@ -211,13 +264,15 @@ finalize `stopped`; a second stop is `already_stopped`.
 The file list comes from `listFiles(projectId, client)` through the caller's RLS
 client. The generated-source hash (`sha256` over sorted path+content) decides
 reuse: a ready sandbox with the same hash is reused and its expiry extended; a
-changed hash requires an explicit Restart, which stops and rebuilds. Sandbox
+changed hash is synced into the running sandbox, and only an unusable ready
+session (no preview URL, or a failed sync) is stopped and rebuilt. Sandbox
 writeback is **not implemented**: source changes only enter through `generateApp`.
 
 ### Live file sync (HMR)
 
-`POST /api/runtime/{id} { action: "sync" }` copies the current authoritative
-files into an **already `ready`** sandbox (`syncRuntimeSandbox` in `service.ts`):
+`POST /api/runtime/{id} { action: "sync" }` (and the automated `ensure` path)
+copies the current authoritative files into an **already `ready`** sandbox
+(`syncRuntimeSandbox` in `service.ts`):
 
 * it never creates a sandbox, installs dependencies or starts a server;
 * only changed files are written, and previously synced paths that disappeared
@@ -231,10 +286,14 @@ files into an **already `ready`** sandbox (`syncRuntimeSandbox` in `service.ts`)
 * a project whose detected framework changed is refused with “restart instead of
   syncing”, because HMR cannot swap the server itself.
 
-The workspace also syncs automatically once when the source revision advances
-(`refreshKey`) after a generation run finishes, and offers a manual **Sync**
-button. Viewport, orientation, zoom and reload are presentation-only and never
-touch the sandbox or its source hash.
+The workspace triggers this automatically through `ensure` once when the source
+revision advances (`refreshKey`) after a generation run finishes. There is no
+manual Sync, Start or Stop control. Viewport, orientation, zoom and reload are
+presentation-only and never touch the sandbox or its source hash.
+
+Mid-run sync is deliberately not performed: copying a half-generated batch can
+leave the dev server with missing imports and produce misleading error noise.
+The finished run's source state is the first state that is safe to preview.
 
 ## 6. Supported projects and commands
 
@@ -312,8 +371,11 @@ instead of running untrusted code. Package `scripts` are not executed at all;
 the framework's local binary is invoked directly.
 
 The adapter shell-quotes each argument as defence in depth. The HTTP route accepts
-only `start`, `restart`, `stop`, `sync` or `build`; there is no body field for a
-command, path, port, environment variable or provider key.
+only `ensure`, `start`, `restart`, `stop`, `sync` or `build` (plus an optional
+`reset` boolean for an explicit recovery retry); there is no body field for a
+command, path, port, environment variable or provider key. The workspace only
+uses `ensure`, `build` is not exposed, and `start`/`stop`/`sync` remain for
+explicit API callers.
 
 ## 7. Preview security
 
@@ -537,13 +599,15 @@ preview-host validation, cleanup), not the vendor's behaviour.
    verified against a live account).
 3. Set the flag, `E2B_API_KEY` and Supabase URL in one deployment. A project
    list is optional and only narrows access; nothing else is per-project.
-4. Open any owned React + Vite, Next.js or Expo web project, press **Start live
-   preview**, and watch the state move to `ready` only after the readiness probe.
-5. Edit a file through a generation run and confirm the **Sync** action updates
-   the running preview without a new install or a new sandbox.
+4. Open any owned React + Vite, Next.js or Expo web project. The workspace
+   automatically ensures a runtime: confirm it moves to “Live preview” only after
+   the readiness probe, with no Start control present.
+5. Run a generation and confirm the finished source is synced into the running
+   preview without a new install, a new sandbox or a manual action.
 6. Inspect the log panel; confirm no key or environment value appears.
-7. Press **Stop**; confirm the provider sandbox is gone and a second Stop is a
-   no-op.
+7. Force a failure (for example a temporary provider outage) and confirm the
+   bounded recovery stops after its budget and reports a truthful error with
+   “Try again”, not an endless spinner.
 8. Only then enable `MAVLY_RUNTIME_SANDBOX_QA_EVIDENCE` and/or
    `MAVLY_RUNTIME_SANDBOX_QA_BUILD`.
 

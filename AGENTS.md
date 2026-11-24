@@ -787,15 +787,27 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   closed with the exact reason. The pinned SDK is `e2b@2.62.0`, loaded
   lazily behind the typed adapter in `src/lib/runtime-sandbox/`. One durable
   `project_runtime_sandboxes` row per project (partial unique index + advisory lock) makes
-  concurrent starts reuse one sandbox; a ready row with the same source hash is reused, an
-  explicit Restart stops and rebuilds, Stop is idempotent and reports pending until E2B
-  confirms termination, and provider/lifetime expiry is reconciled on read and by the
-  worker's bounded sweep. Failed-start and cascade cleanup use migration 58's independent
+  concurrent requests reuse one sandbox; a ready row with the same source hash is reused
+  with a renewed provider and row lifetime, and Stop is idempotent and reports pending
+  until E2B confirms termination; provider/lifetime expiry is reconciled on read and by
+  the worker's bounded sweep. Failed-start and cascade cleanup use migration 58's independent
   outbox, which survives project deletion and retries with capped backoff. The sandbox never writes back to
   `project_files`; only `generateApp` does. Generated lifecycle scripts never run, package
   scripts are never executed, browser input cannot supply a command/path/port/env, log
-  output is bounded and redacted, and egress is denied after install. **Live sync:** the
-  workspace's `sync` action re-materializes only changed files into a `ready` sandbox and
+  output is bounded and redacted, and egress is denied after install. **The runtime is
+  orchestrated by the backend, not by the user:** the workspace only calls
+  `POST /api/runtime/{id} { action: "ensure" }` once when it opens and once per finished
+  generation, and `ensureRuntimeSandbox` decides to reuse, sync or provision. It is
+  detached from the browser abort signal, so closing a tab does not cancel provisioning.
+  A provider-expired sandbox is re-provisioned from `project_files` (resume is equivalent
+  to a fresh, disposable sandbox; E2B pause/memory snapshots are not used). Recovery is
+  bounded by `src/lib/runtime-sandbox/recovery.ts`: at most 3 automatic attempts per
+  source hash, two identical failure fingerprints on unchanged source stop the loop,
+  scheduling pressure waits instead of spending the budget, and a new source hash resets
+  it. Attempts persist in `diagnostics.recovery`, and `GET /api/runtime/{id}` exposes only
+  the sanitized `autoRecovery` view. There are no Start/Restart/Stop/Sync/Build controls
+  in the workspace.
+  **Live sync:** `ensure` re-materializes only changed files into a `ready` sandbox and
   lets the framework's own HMR pick them up; `sync_runtime_sandbox` (migration 57) is the
   only writer of a synced source hash and refuses a non-`ready` or foreign row. Device
   frames (mobile/tablet/desktop, orientation, zoom, fullscreen, reload) are presentation
@@ -987,10 +999,11 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `src/lib/runtime-sandbox/e2b-provider.ts`, `provider.ts` | The only E2B SDK adapter (`e2b@2.62.0`) behind the typed surface, and the lazy factory that returns `null` unless configured. |
 | `src/lib/runtime-sandbox/connection-check.ts`, `src/app/api/adminsh/e2b/connection-check/route.ts` | Admin-only E2B connectivity check using the existing adapter; verifies a fixed echo marker and reports cleanup without returning credentials. |
 | `src/lib/runtime-sandbox/store.ts` | Migration-34/57 RPC wrappers, row normalization and read-time preview-URL re-validation; caller-scoped client only. |
-| `src/lib/runtime-sandbox/service.ts` | One bounded lifecycle: status/reconcile → begin/reuse → sync → install → deny egress → start → readiness → ready, plus live file sync into a ready sandbox; idempotent stop, owner log refresh, approved build and service-role expiry sweep. |
+| `src/lib/runtime-sandbox/service.ts` | One bounded lifecycle: status/reconcile → begin/reuse → sync → install → deny egress → start → readiness → ready, plus `ensureRuntimeSandbox` (automatic reuse/sync/provision), live file sync into a ready sandbox, idempotent stop, owner log refresh, approved build and service-role expiry sweep. |
+| `src/lib/runtime-sandbox/recovery.ts` | Pure, bounded automatic-recovery policy: per-source attempt budget, identical-failure fingerprint detection, backoff, scheduling-pressure waits and the persisted `diagnostics.recovery` state. It performs no I/O and starts nothing. |
 | `src/lib/runtime-sandbox/evidence.ts` | Pure mapping from a durable runtime row to explicit install/dev-server/readiness/build checks and the subordinate QA/Security/Repair blocks. |
 | `src/app/api/runtime/[projectId]/route.ts` | Authenticated live-preview route: ownership check, status-only GET, and the fixed `start`/`restart`/`stop`/`sync`/`build` actions. |
-| `src/components/workspace/LiveRuntimePreview.tsx` | Workspace live-preview surface with truthful states, start/restart/stop/sync, logs, device frames and the opt-in build; the static preview stays mounted as fallback. |
+| `src/components/workspace/LiveRuntimePreview.tsx` | Workspace live-preview surface: automatically calls `ensure` once per source revision, shows preparation/starting/updating states, exposes logs, device frames and an exhausted-recovery retry; no manual sandbox controls. The static preview stays mounted as fallback. |
 | `src/components/workspace/RuntimeDeviceFrame.tsx` | Presentation-only device frame: mobile/tablet/desktop, orientation, zoom, fullscreen and reload, with origin-checked postMessage; never restarts the sandbox. |
 | `src/lib/generation/dispatch.ts` | Pure inline→worker hand-off decision: which runs may leave the inline path, and the exact reason every other one may not. |
 | `supabase/migrations/36_generation_worker_handoff.sql` | `handoff_generation_job` — owner-checked, claim-fenced, once-only move of a LIVE inline run to `retry_wait`/worker, refused without a persisted manifest and a verified checkpoint. Additive; apply after 16. |
