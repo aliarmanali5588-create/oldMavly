@@ -21,6 +21,7 @@ import {
   type ProfileSummary,
 } from "@/lib/user-profile";
 import { InstallButton } from "@/components/pwa/InstallButton";
+import { broadcastBrowserSignOut } from "@/lib/auth/client-session";
 
 function ProfileAvatar({
   profile,
@@ -66,6 +67,7 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
         cache: "no-store",
       });
       if (!response.ok) throw new Error(`sign out failed (${response.status})`);
+      await broadcastBrowserSignOut();
       window.location.href = "/";
     } catch {
       signingOutRef.current = false;

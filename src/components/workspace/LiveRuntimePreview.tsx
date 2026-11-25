@@ -4,10 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   AlertTriangle,
-  ExternalLink,
-  FileTerminal,
   Loader2,
-  RotateCw,
   Sparkles,
 } from "lucide-react";
 
@@ -17,11 +14,8 @@ import type {
   RuntimeSandboxView,
 } from "@/lib/runtime-sandbox/types";
 import type { VcaasGenerationState, VcaasPreviewStatus } from "@/lib/vcaas-types";
-import {
-  RuntimeDeviceFrame,
-  type PreviewOrientation,
-  type PreviewViewport,
-} from "@/components/workspace/RuntimeDeviceFrame";
+import { RuntimeDeviceFrame, type PreviewViewport } from "@/components/workspace/RuntimeDeviceFrame";
+import { appendPreviewRoute } from "@/lib/preview-route";
 
 interface LiveRuntimePreviewProps {
   projectId: string;
@@ -35,7 +29,15 @@ interface LiveRuntimePreviewProps {
    * gate two instances would each ensure and poll for the same project.
    */
   surface?: "mobile" | "desktop";
-  mobilePreview?: boolean;
+  /** The one device selection, owned by the workspace's main toolbar. */
+  viewport?: PreviewViewport;
+  /** The selected route from the main toolbar's path field. */
+  iframePath?: string;
+  /** Remounts the live iframe without touching the sandbox. */
+  reloadKey?: number;
+  /** The main toolbar owns the Logs drawer; this component owns the log data. */
+  logsOpen?: boolean;
+  onLogsOpenChange?: (open: boolean) => void;
   /**
    * A generation run is writing `project_files` batch by batch. The preview
    * keeps showing the last completed state and is re-ensured automatically once
@@ -302,7 +304,11 @@ export function LiveRuntimePreview({
   children: fallback,
   refreshKey = 0,
   surface = "desktop",
-  mobilePreview = false,
+  viewport = "desktop",
+  iframePath = "/",
+  reloadKey = 0,
+  logsOpen: logsOpenProp,
+  onLogsOpenChange,
   generationInProgress = false,
   projectState = null,
   onRequestRepair,
@@ -312,7 +318,8 @@ export function LiveRuntimePreview({
   const [surfaceActive, setSurfaceActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [logsOpen, setLogsOpen] = useState(false);
+  const [localLogsOpen, setLocalLogsOpen] = useState(false);
+  const logsOpen = logsOpenProp ?? localLogsOpen;
   const [pullingChanges, setPullingChanges] = useState(false);
   /** A request this component is awaiting right now. */
   const [ensuring, setEnsuring] = useState(false);
@@ -320,12 +327,6 @@ export function LiveRuntimePreview({
   const [pollBudgetSpent, setPollBudgetSpent] = useState(false);
   /** The client-side recovery safety net is spent for this source revision. */
   const [recoveryPaused, setRecoveryPaused] = useState(false);
-  /** Remounts only the iframe; it never starts or restarts the sandbox. */
-  const [frameNonce, setFrameNonce] = useState(0);
-  const [viewport, setViewport] = useState<PreviewViewport>(mobilePreview ? "mobile" : "desktop");
-  const [orientation, setOrientation] = useState<PreviewOrientation>("portrait");
-  const [zoom, setZoom] = useState(1);
-
   const mountedRef = useRef(true);
   const statusRef = useRef<RuntimeSandboxStatus | null>(null);
   const pollsRef = useRef(0);
@@ -530,7 +531,8 @@ export function LiveRuntimePreview({
     setStatus(null);
     setError(null);
     setNotice(null);
-    setLogsOpen(false);
+    setLocalLogsOpen(false);
+    if (logsOpenProp === undefined) onLogsOpenChange?.(false);
     setPullingChanges(false);
     setEnsuring(false);
     setPollBudgetSpent(false);
@@ -542,6 +544,8 @@ export function LiveRuntimePreview({
     ensureInFlightRef.current = null;
     if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
     if (recoveryTimerRef.current) clearTimeout(recoveryTimerRef.current);
+    // `onLogsOpenChange` is intentionally excluded: it is the page's stable setter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
   /**
@@ -559,7 +563,8 @@ export function LiveRuntimePreview({
     ensureRequestsRef.current = 0;
     setPollBudgetSpent(false);
     setRecoveryPaused(false);
-    setLogsOpen(false);
+    setLocalLogsOpen(false);
+    if (logsOpenProp === undefined) onLogsOpenChange?.(false);
     setNotice(null);
     setError(null);
 
@@ -679,11 +684,14 @@ export function LiveRuntimePreview({
     void maybeEnsure(statusRef.current, { reset: true });
   }, [maybeEnsure]);
 
-  const refreshLogs = useCallback(async () => {
-    const next = await load({ logs: true });
-    if (!next) return;
-    setLogsOpen(true);
-  }, [load]);
+  /**
+   * The main toolbar's Logs button flips `logsOpen`; this effect loads the real
+   * runtime log through the existing status API whenever it opens.
+   */
+  useEffect(() => {
+    if (!logsOpen || !surfaceActive) return;
+    void load({ logs: true });
+  }, [logsOpen, surfaceActive, load, projectId]);
 
   // Not loaded yet: render the existing static preview only.
   if (!status) return <>{fallback}</>;
@@ -707,7 +715,8 @@ export function LiveRuntimePreview({
   }
 
   const session = status.session;
-  const live = session?.state === "ready" && !!session.previewUrl;
+  const livePreviewUrl = appendPreviewRoute(session?.previewUrl, iframePath);
+  const live = session?.state === "ready" && !!livePreviewUrl;
   const unsupported = !status.support.supported;
   const failed = !live && (session?.state === "failed" || session?.state === "expired");
   const exhausted = isExhausted(status);
@@ -742,55 +751,18 @@ export function LiveRuntimePreview({
     <div className="h-full min-h-0 flex flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--clay-line)] bg-card/90 px-2.5 py-1.5 text-[11px]">
         <span className={`h-2 w-2 rounded-full ${headerToneClass(header.tone)}`} aria-hidden="true" />
-        <span className="font-medium text-foreground ">
+        <span className="font-medium text-foreground">
           {header.label}
         </span>
         {header.subtext && hasSavedPreview && (
           <span className="text-muted-foreground">· static preview while it gets ready</span>
         )}
 
-        <span className="ml-auto flex items-center gap-1.5">
-          {logsOpen ? (
-            <button
-              type="button"
-              onClick={() => setLogsOpen(false)}
-              className="rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-muted-foreground hover:bg-[var(--clay-sunken)] shadow-[var(--clay-well-1)]"
-            >
-              Hide logs
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void refreshLogs()}
-              disabled={!session}
-              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-muted-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-50 shadow-[var(--clay-well-1)]"
-            >
-              <FileTerminal className="h-3 w-3" /> Logs
-            </button>
-          )}
-          {live && (
-            <button
-              type="button"
-              onClick={() => setFrameNonce((value) => value + 1)}
-              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-muted-foreground hover:bg-[var(--clay-sunken)] shadow-[var(--clay-well-1)]"
-            >
-              <RotateCw className="h-3 w-3" /> Refresh
-            </button>
-          )}
-          {live && session.previewUrl && (
-            <a
-              href={session.previewUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1 rounded-md border border-[var(--clay-line)] px-2 py-0.5 text-muted-foreground hover:bg-[var(--clay-sunken)] shadow-[var(--clay-well-1)]"
-            >
-              <ExternalLink className="h-3 w-3" /> Open
-            </a>
-          )}
-          {header.spinner && (
+        {header.spinner && (
+          <span className="ml-auto flex items-center gap-1.5">
             <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
-          )}
-        </span>
+          </span>
+        )}
       </div>
 
       {unsupported && !header.waitingForGeneration && (
@@ -811,7 +783,7 @@ export function LiveRuntimePreview({
           className="flex items-start gap-1.5 border-b border-[var(--clay-line)] bg-[var(--clay-sunken)] px-3 py-1.5 text-[11px] "
         >
           {(error || exhausted) && <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-warning" />}
-          <span className="min-w-0 flex-1 text-foreground ">
+          <span className="min-w-0 flex-1 text-foreground">
             {error ??
               (exhausted
                 ? `${status.autoRecovery?.message ?? "The live preview could not be started."}${
@@ -850,22 +822,16 @@ export function LiveRuntimePreview({
         </div>
         {live && (
           <RuntimeDeviceFrame
-            previewUrl={session?.previewUrl as string}
+            previewUrl={livePreviewUrl as string}
             viewport={viewport}
-            orientation={orientation}
-            zoom={zoom}
-            reloadKey={frameNonce}
-            onViewportChange={setViewport}
-            onOrientationChange={setOrientation}
-            onZoomChange={setZoom}
-            onReload={() => setFrameNonce((value) => value + 1)}
+            reloadKey={reloadKey}
             onRuntimeMessage={(message) => setNotice(message)}
           />
         )}
       </div>
 
-      {logsOpen && (
-        <div className="max-h-48 shrink-0 overflow-auto border-t border-[var(--clay-line)] bg-[#111] px-3 py-2 ">
+      {logsOpen && surfaceActive && (
+        <div className="max-h-48 shrink-0 overflow-auto border-t border-[var(--clay-line)] bg-[#111] px-3 py-2">
           <div className="mb-1.5 flex flex-wrap gap-3 text-[10px]">
             {(session?.checks ?? []).map((entry) => (
               <span key={entry.id} className={checkTone(entry.status)}>

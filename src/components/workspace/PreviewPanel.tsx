@@ -1,18 +1,19 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { Monitor, Archive, AlertTriangle } from "lucide-react";
+import { Archive, AlertTriangle } from "lucide-react";
+import { PREVIEW_VIEWPORTS, type PreviewViewport } from "@/components/workspace/RuntimeDeviceFrame";
+import { appendPreviewRoute } from "@/lib/preview-route";
 import { GenerationCanvas } from "@/components/workspace/generation/GenerationCanvas";
 import type { RunProgressView, RunStage } from "@/lib/run-progress";
 import type { VcaasPreviewState } from "@/lib/vcaas-types";
 
 interface PreviewPanelProps {
   previewUrl: string | null;
-  onRefresh: () => void;
   loading?: boolean;
-  mobilePreview?: boolean;
+  viewport?: PreviewViewport;
   iframePath?: string;
   cached?: boolean;
   /**
@@ -56,23 +57,17 @@ interface PreviewPanelProps {
   resumingGeneration?: boolean;
 }
 
-export function PreviewPanel({ previewUrl, onRefresh, loading, mobilePreview = false, iframePath = "/", cached = false, proxiedSrc, frameRef, buildStage, buildRetrying, previewReady, runProgress, projectId, emptyMessage, previewState, onResumeGeneration, resumingGeneration = false }: PreviewPanelProps) {
+export function PreviewPanel({ previewUrl, loading, viewport = "desktop", iframePath = "/", cached = false, proxiedSrc, frameRef, buildStage, buildRetrying, previewReady, runProgress, projectId, emptyMessage, previewState, onResumeGeneration, resumingGeneration = false }: PreviewPanelProps) {
   const [iframeLoading, setIframeLoading] = useState(true);
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  const [available, setAvailable] = useState({ width: 0, height: 0 });
   const [canvasSessionActive, setCanvasSessionActive] = useState(
     () => Boolean(loading && !previewUrl),
   );
   const [canvasRevealing, setCanvasRevealing] = useState(false);
   const [pageVisible, setPageVisible] = useState(true);
   /** ⚠️ The proxy wins when present — see `proxiedSrc`. */
-  const base = (proxiedSrc || previewUrl || "").replace(/\/$/, "");
-  const path = iframePath && iframePath !== "/"
-    ? (iframePath.startsWith("/") ? iframePath : `/${iframePath}`)
-    : "/";
-  /**
-   * ⚠️ THE ROOT KEEPS ITS TRAILING SLASH. Without it, a relative `style.css`
-   * resolves to `/api/preview/style.css` instead of `/api/preview/{id}/style.css`.
-   */
-  const fullIframeUrl = base ? `${base}${path}` : null;
+  const fullIframeUrl = appendPreviewRoute(proxiedSrc || previewUrl, iframePath);
 
   useEffect(() => {
     if (fullIframeUrl) {
@@ -80,6 +75,33 @@ export function PreviewPanel({ previewUrl, onRefresh, loading, mobilePreview = f
       setCanvasRevealing(false);
     }
   }, [fullIframeUrl]);
+
+  /**
+   * The static fallback uses the same fixed-logical-viewport rule as the live
+   * frame: the preset fixes the iframe's layout size, and only the display
+   * scale follows the available workspace area.
+   */
+  useEffect(() => {
+    const element = shellRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect) return;
+      setAvailable({ width: rect.width, height: rect.height });
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const preset = PREVIEW_VIEWPORTS[viewport];
+  /** `contentRect` excludes padding, so no extra subtraction is needed here. */
+  const availableWidth = available.width;
+  const availableHeight = available.height;
+  const scale =
+    viewport === "desktop" || availableWidth <= 0 || availableHeight <= 0
+      ? 1
+      : Math.min(1, availableWidth / (preset.width + 16), availableHeight / (preset.height + 16));
+  const borderWidth = viewport === "desktop" ? 0 : 8;
 
   useEffect(() => {
     if (loading && !previewUrl) setCanvasSessionActive(true);
@@ -120,7 +142,7 @@ export function PreviewPanel({ previewUrl, onRefresh, loading, mobilePreview = f
   return (
     <div className="h-full min-h-0 flex flex-col overflow-hidden">
       {/* iframe - no URL bar here, it's in the header now */}
-      <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden relative" style={{ background: "var(--clay-surface)" }}>
+      <div ref={shellRef} className="flex-1 min-h-0 flex items-center justify-center overflow-hidden relative p-3" style={{ background: "var(--clay-surface)" }}>
         {/* Cached snapshot indicator: shown when the dev server is not active and
             we're displaying the cachedDevelopmentUrl static snapshot */}
         {previewUrl && cached && (
@@ -163,7 +185,7 @@ export function PreviewPanel({ previewUrl, onRefresh, loading, mobilePreview = f
             />
           ) : (
             <div className="flex flex-col items-center justify-center text-center px-8">
-              <Monitor className="w-10 h-10 text-muted-foreground mb-4" />
+              <AlertTriangle className="w-10 h-10 text-muted-foreground mb-4" />
               <p className="text-sm font-medium text-muted-foreground mb-1">{emptyTitle}</p>
               <p className="text-xs text-muted-foreground max-w-sm">{emptyText}</p>
               {previewState?.canResume && onResumeGeneration && (
@@ -179,22 +201,44 @@ export function PreviewPanel({ previewUrl, onRefresh, loading, mobilePreview = f
             </div>
           )
         ) : (
-          <div className={`preview-panel-enter bg-card transition-all duration-300 relative ${
-            mobilePreview ? "w-[375px] h-[667px] rounded-[2rem] border-[8px] border-white/10 overflow-hidden shadow-[var(--clay-float)]" : "w-full h-full"
-          }`}>
+          <div
+            className={`preview-panel-enter relative overflow-hidden bg-card transition-[width,height] duration-200 ${
+              viewport === "desktop"
+                ? "h-full w-full"
+                : "rounded-[2rem] border-[8px] border-white/10 shadow-[var(--clay-float)]"
+            }`}
+            style={
+              viewport === "desktop"
+                ? undefined
+                : {
+                    width: `${preset.width * scale + borderWidth * 2}px`,
+                    height: `${preset.height * scale + borderWidth * 2}px`,
+                  }
+            }
+          >
             <div className="absolute inset-0">
               <iframe
                 /* ⚠️ REMOUNT WHEN THE ORIGIN CHANGES. Swapping the `src` between the direct
                    URL and the proxy without a new element leaves the old document (and its
                    injected agent, or lack of one) in place. */
-                key={proxiedSrc ? "proxy" : "direct"}
+                key={`${proxiedSrc ? "proxy" : "direct"}:${fullIframeUrl ?? ""}`}
                 ref={frameRef}
                 src={fullIframeUrl || undefined}
-                className={`preview-frame-content h-full w-full border-0 transition-opacity duration-300 ${
+                className={`preview-frame-content h-full w-full border-0 ${
                   iframeLoading ? "opacity-0" : "opacity-100"
                 }`}
                 title="Preview"
                 sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+                style={
+                  viewport === "desktop"
+                    ? undefined
+                    : {
+                        width: `${preset.width}px`,
+                        height: `${preset.height}px`,
+                        transform: `scale(${scale})`,
+                        transformOrigin: "top left",
+                      }
+                }
                 onLoad={() => {
                   setIframeLoading(false);
                   if (!canvasSessionActive) return;

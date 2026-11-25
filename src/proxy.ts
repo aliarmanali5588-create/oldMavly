@@ -656,6 +656,11 @@ export async function proxy(request: NextRequest) {
     return rewritten;
   }
 
+  if (requiresSession(request.nextUrl.pathname)) {
+    response.headers.set("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0");
+    response.headers.append("Vary", "Cookie");
+  }
+
   addCorsHeaders(response, request);
   addCspHeaders(response, request);
   return response;

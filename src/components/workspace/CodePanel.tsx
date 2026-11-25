@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import type { ServerWake } from "./use-server-wake";
+import { AUTH_SIGNED_OUT_EVENT } from "@/lib/auth/client-session";
 import {
   Loader2,
   RefreshCw,
@@ -500,6 +501,30 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, sourceRevisi
   const [saving, setSaving] = useState(false);
 
   const cacheKey = `${CACHE_PREFIX}${projectId}`;
+
+  useEffect(() => {
+    const clearInMemoryCode = () => {
+      byteCacheByProject.clear();
+      inflightByProject.clear();
+      setLoading(true);
+      setError(null);
+      setEmpty(false);
+      setPaths([]);
+      setTextFiles({});
+      setFilesCount(0);
+      setExpanded(new Set());
+      setSelected(null);
+      setBytesReady(false);
+      setDrafts({});
+      setSaving(false);
+      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+      setImageUrl(null);
+    };
+
+    window.addEventListener(AUTH_SIGNED_OUT_EVENT, clearInMemoryCode);
+    return () => window.removeEventListener(AUTH_SIGNED_OUT_EVENT, clearInMemoryCode);
+  }, []);
 
   // Get (or lazily create) the in-memory byte map for this project.
   const getByteMap = useCallback((): Map<string, Uint8Array> => {

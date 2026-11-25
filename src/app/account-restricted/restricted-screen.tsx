@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2, LogOut, Mail, RefreshCw, ShieldAlert } from "lucide-react";
+import { broadcastBrowserSignOut } from "@/lib/auth/client-session";
 
 type RestrictionStatus = "suspended" | "sign_in_rejected" | "unavailable";
 type ReasonState = "recorded" | "not_recorded" | "unavailable" | "identity_unverified";
@@ -54,6 +55,7 @@ export function RestrictedScreen({
     try {
       const response = await fetch("/auth/signout", { method: "POST", cache: "no-store" });
       if (!response.ok) throw new Error(`sign out failed (${response.status})`);
+      await broadcastBrowserSignOut();
       window.location.href = "/login";
     } catch {
       setSigningOut(false);

@@ -7,9 +7,9 @@ import { githubApi } from "@/lib/github-client";
 import { Button } from "@/components/ui/button";
 import {
   Rocket, Loader2, Eye, LayoutGrid,
-  RefreshCw, Server, PanelLeftClose, PanelLeft, Monitor, Smartphone,
+  RefreshCw, Server, PanelLeftClose, PanelLeft, Smartphone, Tablet, Monitor, FileTerminal, X,
   ExternalLink, Sparkles, ChevronDown, FolderOpen, Plus,
-  Clock, Code2, ArrowLeft, Figma, Copy, MoreVertical, MessageSquare,
+  Clock, Code2, ArrowLeft, Copy, MoreVertical, MessageSquare,
 } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
@@ -34,6 +34,12 @@ import { DiffViewer, type DiffSource } from "@/components/workspace/DiffViewer";
 import { ConfirmDialog } from "@/components/primitives";
 import { ImportOverlay } from "@/components/workspace/ImportOverlay";
 import { PathPicker } from "@/components/workspace/PathPicker";
+import {
+  PREVIEW_VIEWPORTS,
+  nextPreviewViewport,
+  type PreviewViewport,
+} from "@/components/workspace/RuntimeDeviceFrame";
+import { appendPreviewRoute } from "@/lib/preview-route";
 import { looksLikePlaceholder } from "@/lib/preview-health";
 import { importWatchVerdict } from "@/lib/import-watch";
 import type { VcaasProject, ConversationMessage, ProjectVersion, AgentInputFile, DeploymentStatus } from "@/lib/vcaas-types";
@@ -459,8 +465,13 @@ export default function WorkspacePage() {
   const [isResizing, setIsResizing] = useState(false);
   const [chatCollapsed, setChatCollapsed] = useState(false);
   const [mobileTab, setMobileTab] = useState<"chat" | "panel">("panel");
-  const [mobilePreview, setMobilePreview] = useState(false);
+  /** The single device selection. Both preview surfaces and the toolbar read it. */
+  const [previewViewport, setPreviewViewport] = useState<PreviewViewport>("desktop");
   const [iframePath, setIframePath] = useState("/");
+  /** Bumped to reload the currently selected preview document without resetting the workspace. */
+  const [previewReloadKey, setPreviewReloadKey] = useState(0);
+  /** The live runtime owns the log data; this flag only controls the shared drawer. */
+  const [logsOpen, setLogsOpen] = useState(false);
   const [darkMode] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   /** The mobile three-dot sheet. Desktop never opens it. */
@@ -1766,6 +1777,13 @@ export default function WorkspacePage() {
     ? `/api/preview/${encodeURIComponent(projectId)}/`
     : null;
   const shownPreviewUrl = previewUrl ?? verifiedInitialPreviewUrl;
+  /** The new-tab action opens exactly the route shown in the preview frame. */
+  const openPreviewPath = appendPreviewRoute(previewUrl, iframePath) ?? previewUrl;
+  /** Refresh reloads only the preview documents; it never restarts generation or the sandbox. */
+  const refreshPreview = useCallback(() => {
+    setPreviewKey((key) => key + 1);
+    setPreviewReloadKey((key) => key + 1);
+  }, []);
   /**
    * ⭐ THE SAME DURABLE FACTS THE PREVIEW PANEL USES. The runtime header must
    * not promise “Preparing…” for a project whose last generation failed with
@@ -1906,9 +1924,8 @@ export default function WorkspacePage() {
         <header data-workspace-header className="flex items-stretch shrink-0 z-10 border-b border-[var(--clay-line)] bg-card" style={{ height: 48, backgroundImage: "var(--clay-sheen)", boxShadow: "var(--clay-elev-1)" }}>
           {/* LEFT: aside width */}
           <div ref={leftHeaderRef} className="flex items-center gap-1.5 px-3 shrink-0" style={{ width: typeof leftHeaderWidth === "number" ? leftHeaderWidth : undefined }}>
-            <button type="button" onClick={() => { setLeaveWorkspaceHref("/dashboard"); setLeaveWorkspaceOpen(true); }} title="Back to Mavly" aria-label="Back to Mavly" className="h-7 px-1.5 flex items-center gap-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-[var(--clay-sunken)] transition-[box-shadow,background-color,color] duration-200 shrink-0">
+            <button type="button" onClick={() => { setLeaveWorkspaceHref("/dashboard"); setLeaveWorkspaceOpen(true); }} title="Back to Mavly" aria-label="Back to Mavly" className="h-7 px-1.5 flex items-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-[var(--clay-sunken)] transition-[box-shadow,background-color,color] duration-200 shrink-0">
               <ArrowLeft className="w-4 h-4" />
-              <Image src="/applogo/applogo.png" alt="" width={18} height={18} className="w-4.5 h-4.5 rounded object-contain shrink-0" priority referrerPolicy="no-referrer" />
             </button>
             <div className="relative flex-1 min-w-0" ref={menuRef}>
               <button onClick={() => setMenuOpen(!menuOpen)} className="flex items-center gap-1.5 max-w-full rounded-lg px-1.5 py-1 hover:bg-[var(--clay-sunken)] transition-[box-shadow,background-color] duration-200">
@@ -1945,12 +1962,19 @@ export default function WorkspacePage() {
                   instead of letting each one's glyph decide its own box.
                 */}
                 <button
-                  onClick={() => setMobilePreview(!mobilePreview)}
-                  aria-label={mobilePreview ? "Switch to desktop preview" : "Switch to mobile preview"}
-                  aria-pressed={mobilePreview}
+                  onClick={() => setPreviewViewport((current) => nextPreviewViewport(current))}
+                  aria-label={`Preview device: ${PREVIEW_VIEWPORTS[previewViewport].label}. Switch to ${PREVIEW_VIEWPORTS[nextPreviewViewport(previewViewport)].label.toLowerCase()}`}
+                  title={`${PREVIEW_VIEWPORTS[previewViewport].label} · ${PREVIEW_VIEWPORTS[previewViewport].width} × ${PREVIEW_VIEWPORTS[previewViewport].height}`}
+                  aria-pressed={previewViewport !== "desktop"}
                   className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-[var(--clay-sunken-deep)] hover:text-foreground"
                 >
-                  {mobilePreview ? <Smartphone className="w-3.5 h-3.5" /> : <Monitor className="w-3.5 h-3.5" />}
+                  {previewViewport === "mobile" ? (
+                    <Smartphone className="w-3.5 h-3.5" />
+                  ) : previewViewport === "tablet" ? (
+                    <Tablet className="w-3.5 h-3.5" />
+                  ) : (
+                    <Monitor className="w-3.5 h-3.5" />
+                  )}
                 </button>
                 {/*
                   ⭐ THE ADDRESS BOX LISTS THE PROJECT'S OWN PAGES. It was a bare text
@@ -1963,19 +1987,19 @@ export default function WorkspacePage() {
                   projectId={projectId}
                   path={iframePath}
                   onPathChange={setIframePath}
-                  onRefresh={() => setPreviewKey((k) => k + 1)}
+                  onRefresh={refreshPreview}
                   className="flex-1 min-w-0"
                 />
                 <button
                   className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-[var(--clay-sunken-deep)] hover:text-foreground"
                   aria-label="Refresh preview"
-                  onClick={() => { fetchProject(); setPreviewKey((k) => k + 1); }}
+                  onClick={refreshPreview}
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                 </button>
                 {previewUrl && (
                   <a
-                    href={previewUrl}
+                    href={openPreviewPath ?? undefined}
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label="Open preview in a new tab"
@@ -1994,6 +2018,16 @@ export default function WorkspacePage() {
               dialog explains that publishing is unavailable instead of the control
               silently doing nothing.
             */}
+            <button
+              type="button"
+              onClick={() => setLogsOpen((open) => !open)}
+              aria-label={logsOpen ? "Hide preview logs" : "Show preview logs"}
+              aria-pressed={logsOpen}
+              title={logsOpen ? "Hide preview logs" : "Show preview logs"}
+              className={`h-7 w-7 flex items-center justify-center rounded-lg border ${btnBorder} bg-card text-muted-foreground shadow-[var(--clay-elev-1)] hover:text-foreground active:shadow-[var(--clay-well-1)] transition-[box-shadow,background-color,color] duration-200 shrink-0 ${logsOpen ? "bg-[var(--clay-sunken)] text-foreground shadow-[var(--clay-well-2)]" : ""}`}
+            >
+              {logsOpen ? <X className="w-3.5 h-3.5" /> : <FileTerminal className="w-3.5 h-3.5" />}
+            </button>
             <DeployControl
               projectId={projectId}
               project={project}
@@ -2078,12 +2112,16 @@ export default function WorkspacePage() {
                   projectId={projectId}
                   surface="desktop"
                   refreshKey={previewKey + sourceRevision + runtimeStatusKey}
-                  mobilePreview={mobilePreview}
+                  viewport={previewViewport}
+                  iframePath={iframePath}
+                  reloadKey={previewReloadKey}
+                  logsOpen={logsOpen}
+                  onLogsOpenChange={setLogsOpen}
                   generationInProgress={isBuilding || buildStage !== null}
                   projectState={runtimeProjectState}
                   onRequestRepair={handleRuntimeRepair}
                 >
-                  <PreviewPanel key={previewKey} previewUrl={shownPreviewUrl} cached={previewCached} onRefresh={() => { fetchProject(); setPreviewKey((k) => k + 1); }} loading={showInitialGenerationLoader} buildStage={buildStage} buildRetrying={buildRetrying} previewReady={previewReady} emptyMessage={project?.previewUnavailableReason} previewState={project?.previewState} onResumeGeneration={handleResumeGeneration} resumingGeneration={resumingGeneration} mobilePreview={mobilePreview} iframePath={iframePath} frameRef={previewFrameRef} /* ⭐ Same-origin ONLY while the editor is open — and for the length of an apply, which outlives the panel: dropping the proxy mid-apply would reload the frame and throw away the preview-only edits the user is watching. */ proxiedSrc={visualEditorOpen || visualLocked ? `/api/preview/${encodeURIComponent(projectId)}` : null} />
+                  <PreviewPanel key={previewKey} previewUrl={shownPreviewUrl} cached={previewCached} loading={showInitialGenerationLoader} buildStage={buildStage} buildRetrying={buildRetrying} previewReady={previewReady} emptyMessage={project?.previewUnavailableReason} previewState={project?.previewState} onResumeGeneration={handleResumeGeneration} resumingGeneration={resumingGeneration} viewport={previewViewport} iframePath={iframePath} frameRef={previewFrameRef} /* ⭐ Same-origin ONLY while the editor is open — and for the length of an apply, which outlives the panel: dropping the proxy mid-apply would reload the frame and throw away the preview-only edits the user is watching. */ proxiedSrc={visualEditorOpen || visualLocked ? `/api/preview/${encodeURIComponent(projectId)}` : null} />
                 </LiveRuntimePreview>
               )}
               {activeTab === "code" && <CodePanel key={`${projectId}:${sourceRevision}`} projectId={projectId} sourceRevision={sourceRevision} darkMode={darkMode} onAskAiEdit={handleAskAiEdit} wake={serverWake} />}
@@ -2240,8 +2278,8 @@ export default function WorkspacePage() {
           ) : (
             <div className="h-full min-h-0 overflow-hidden">
               {activeTab === "preview" && (
-                <LiveRuntimePreview projectId={projectId} surface="mobile" refreshKey={previewKey + sourceRevision + runtimeStatusKey} generationInProgress={isBuilding || buildStage !== null} projectState={runtimeProjectState} onRequestRepair={handleRuntimeRepair}>
-                  <PreviewPanel key={previewKey} previewUrl={shownPreviewUrl} cached={previewCached} onRefresh={() => { fetchProject(); setPreviewKey((k) => k + 1); }} loading={showInitialGenerationLoader} buildStage={buildStage} buildRetrying={buildRetrying} previewReady={previewReady} emptyMessage={project?.previewUnavailableReason} previewState={project?.previewState} onResumeGeneration={handleResumeGeneration} resumingGeneration={resumingGeneration} mobilePreview={false} iframePath={iframePath} />
+                <LiveRuntimePreview projectId={projectId} surface="mobile" refreshKey={previewKey + sourceRevision + runtimeStatusKey} viewport={previewViewport} iframePath={iframePath} reloadKey={previewReloadKey} logsOpen={logsOpen} onLogsOpenChange={setLogsOpen} generationInProgress={isBuilding || buildStage !== null} projectState={runtimeProjectState} onRequestRepair={handleRuntimeRepair}>
+                  <PreviewPanel key={previewKey} previewUrl={shownPreviewUrl} cached={previewCached} loading={showInitialGenerationLoader} buildStage={buildStage} buildRetrying={buildRetrying} previewReady={previewReady} emptyMessage={project?.previewUnavailableReason} previewState={project?.previewState} onResumeGeneration={handleResumeGeneration} resumingGeneration={resumingGeneration} viewport={previewViewport} iframePath={iframePath} />
                 </LiveRuntimePreview>
               )}
               {activeTab === "code" && <CodePanel key={`${projectId}:${sourceRevision}`} projectId={projectId} sourceRevision={sourceRevision} darkMode={darkMode} onAskAiEdit={handleAskAiEdit} wake={serverWake} />}
@@ -2305,7 +2343,7 @@ export default function WorkspacePage() {
         onOpenVersions={() => openEntry("versions")}
         onDuplicate={() => void openClone()}
         onRestartServer={() => void handleRestartServer()}
-        onRefreshPreview={() => { void fetchProject(); setPreviewKey((k) => k + 1); }}
+        onRefreshPreview={refreshPreview}
         onOpenGithub={() => openEntry("github")}
         onOpenFigma={() => openEntry("figma")}
         onNavigate={(href) => router.push(href)}

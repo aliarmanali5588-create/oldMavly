@@ -21,6 +21,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { toast } from "sonner";
+import { broadcastBrowserSignOut } from "@/lib/auth/client-session";
 import { AdminNavSection } from "./types";
 
 interface AdminSidebarProps {
@@ -114,6 +115,7 @@ export function AdminSidebar({
     try {
       const response = await fetch("/auth/signout", { method: "POST", cache: "no-store" });
       if (!response.ok) throw new Error(`sign out failed (${response.status})`);
+      await broadcastBrowserSignOut();
       window.location.href = "/";
     } catch {
       toast.error("We couldn't sign you out. Please try again.");
