@@ -1859,7 +1859,13 @@ async function execute(
     }
 
     const approved = result.counts.approved;
-    if (approved > 0) {
+    if (result.status === "persist_failed") {
+      imageStageSummary =
+        "Mavly could not save this run's approved image plan, so no images were generated. The pages use placeholders; the change can be retried.";
+    } else if (result.status === "invalid") {
+      imageStageSummary =
+        "The configured image model does not match the approved catalog, so no images were generated. The pages use placeholders.";
+    } else if (approved > 0) {
       imageStageSummary =
         result.status === "completed"
           ? `${result.counts.ready} approved image${result.counts.ready === 1 ? "" : "s"} generated and saved for this site.`

@@ -8,7 +8,9 @@
  *   · the coding block, which gives the batch the EXACT persisted asset URLs
  *     and forbids inventing, guessing or hotlinking anything else;
  *   · the preview rule, which keeps `preview.html` a self-contained document
- *     (it runs in an opaque-origin sandbox and must not load remote images).
+ *     while allowing ONLY the approved, persisted asset URLs (the preview runs
+ *     in an opaque-origin sandbox whose CSP permits image loads but no fetch,
+ *     frames or top navigation).
  *
  * ⚠️ NOTHING HERE IS AN INSTRUCTION CHANNEL. These are server-authored strings;
  * the only model-controlled text that ends up in them is a validated prompt,
@@ -60,7 +62,7 @@ Rules:
 - For a catalog larger than the budget: plan the essential hero and the highest-priority products first; the backend defers what does not fit, and you must not silently drop products from the file plan because of it.
 - Never invent factual product details, brands, prices, certifications or real people. Image prompts should describe illustrative imagery appropriate to the product context, not a fake photograph of real inventory.
 - alt must describe the intended image, not repeat the page title.
-- preview.html must NOT reference these images or any external URL. The preview is a self-contained sandboxed prototype and uses CSS-only placeholders; the real pages use the assets.
+- preview.html is the document Mavly actually renders, so it must show this imagery too: the backend passes the approved persisted URLs to the coding step, and both preview.html and the real pages reference those exact URLs. Never reference a URL you invented, and never load any other external script, font, image or API.
 - Titles ("siteType", "images") are the only additions. Do not add any other top-level field, and do not include image bytes or URLs.`;
 }
 
@@ -117,7 +119,9 @@ export function batchImageBlock(input: {
 
   lines.push(
     "",
-    "preview.html: NEVER reference these URLs or any remote image — the preview runs in an opaque-origin sandbox and must stay self-contained. Use CSS gradients/shapes as placeholders there.",
+    input.assets.length > 0
+      ? "preview.html: it is the document Mavly actually renders, so place these approved URLs where the plan puts them, using plain <img> tags with their alt text. Keep everything else inline and self-contained; never reference any other remote image, font, script or API."
+      : "preview.html: no approved asset URL is available for this run, so use CSS gradients/shapes as placeholders there. Never reference any remote image, font, script or API.",
   );
 
   return lines.join("\n");

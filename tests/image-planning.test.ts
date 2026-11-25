@@ -398,7 +398,9 @@ test("the coding block advertises only supplied URLs and forbids invented ones",
 
   assert.match(block, /https:\/\/cdn\.test\/project-images\/demo-site\/run\/hero-home\.png/);
   assert.match(block, /never invent, shorten, hotlink or guess another image URL/);
-  assert.match(block, /preview\.html: NEVER reference these URLs or any remote image/);
+  assert.match(block, /preview\.html: it is the document Mavly actually renders/);
+  assert.match(block, /place these approved URLs/);
+  assert.match(block, /never reference any other remote image/);
   // The unavailable placement is named, and never given a URL.
   assert.match(block, /about-portrait on \/about/);
   assert.equal(/about-portrait[^\n]*https?:\/\//.test(block), false);
@@ -410,7 +412,7 @@ test("the planner addendum states the backend ceiling and the supported ratios",
   assert.match(addendum, /image budget is \$0\.05\./);
   assert.match(addendum, /about \$0\.007 each/);
   for (const ratio of IMAGE_PLAN_ASPECT_RATIOS) assert.ok(addendum.includes(ratio), ratio);
-  assert.match(addendum, /preview\.html must NOT reference these images/);
+  assert.match(addendum, /preview\.html is the document Mavly actually renders/);
 });
 
 // ── execution: one bounded, idempotent, truthful stage ─────────────────────

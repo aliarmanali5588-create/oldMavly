@@ -682,7 +682,7 @@ Requirements:
 Preview requirement:
 - For a new project, include the root file preview.html in the project plan.
 - When updating a project, update preview.html only when it is included in the current batch.
-- preview.html must be a single standalone frontend prototype of the requested product, with inline CSS and inline JavaScript only. No external scripts, fonts, images, or network calls.
+- preview.html must be a single standalone frontend prototype of the requested product, with inline CSS and inline JavaScript only. No external scripts, fonts, or network calls. The ONLY images it may reference are the approved image asset URLs the server lists for this batch; never any other external image.
 - It runs inside an opaque-origin sandbox: do not use cookies, localStorage, sessionStorage, service workers, or fetch/XHR. Keep all state in memory.
 - It must visually represent the requested UI and include working client-side interactions where practical. It is a design/runtime preview only; the real backend lives in the Next.js files.
 
