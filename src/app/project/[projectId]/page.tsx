@@ -170,7 +170,20 @@ function isPublishingUnavailable(response: {
   status?: number;
 }): boolean {
   if (response.ok) return false;
-  return response.code === "BACKEND_NOT_CONFIGURED";
+  /**
+   * `BACKEND_NOT_CONFIGURED` is the generic "this deployment has no provider".
+   * The Railway-specific codes below are the precise operator-level refusals the
+   * hosting gate now returns instead of a misleading "not in the cohort": each
+   * one means publishing cannot succeed until an operator changes configuration,
+   * and each carries an actionable message that the dialog shows verbatim.
+   */
+  return (
+    response.code === "BACKEND_NOT_CONFIGURED" ||
+    response.code === "HOSTING_SCHEMA_REQUIRED" ||
+    response.code === "RAILWAY_HOSTING_DISABLED" ||
+    response.code === "RAILWAY_CONFIGURATION_ERROR" ||
+    response.code === "RAILWAY_PROJECT_RESTRICTED"
+  );
 }
 
 /**
@@ -520,7 +533,7 @@ export default function WorkspacePage() {
    * reverted (`ready`) must not report "Published successfully!", and a failed
    * unpublish must not be described as a deployment failure.
    */
-  const deployPollIntentRef = useRef<"publish" | "unpublish">("publish");
+  const deployPollIntentRef = useRef<"publish" | "unpublish" | "rollback">("publish");
   /**
    * ⭐ THE SPLITTER'S LIVE DRAG STATE LIVES IN REFS, NOT REACT STATE. Writing the panel
    * width through `setState` on every `pointermove` re-rendered the entire workspace —
@@ -789,7 +802,9 @@ export default function WorkspacePage() {
       setUnpublishing(false);
       operation.end("publish");
       toast.error("Publishing is not available on this deployment.", {
-        description: "No deployment provider is configured, so there is no live site to watch.",
+        description:
+          res.error ??
+          "No deployment provider is configured, so there is no live site to watch.",
       });
       return;
     }
@@ -815,7 +830,13 @@ export default function WorkspacePage() {
           void fetchProject();
           return;
         }
-        toast.success("Published successfully!");
+        if (deployPollIntentRef.current === "rollback") {
+          toast.success("Rolled back to the previous version.", {
+            description: "The restored deployment passed Railway, DNS, certificate and HTTPS checks.",
+          });
+        } else {
+          toast.success("Published successfully!");
+        }
         const proj = await fetchProject();
         if (!mountedRef.current || generation !== deployPollGenerationRef.current) return;
         /**
@@ -829,7 +850,9 @@ export default function WorkspacePage() {
         const liveUrl = getPublishedHost(proj ?? project, projectId);
         setMessages((prev) => [...prev, {
           author: "agent",
-          message: `${"🚀 Your app is now live at"} https://${liveUrl}`,
+          message: deployPollIntentRef.current === "rollback"
+            ? `↩️ Your app was rolled back and is now live at https://${liveUrl}`
+            : `${"🚀 Your app is now live at"} https://${liveUrl}`,
           messageType: "finished",
           createdAt: new Date().toISOString(),
         }]);
@@ -849,6 +872,10 @@ export default function WorkspacePage() {
           toast.error(translate("workspace.deploy.unpublishFailed"), {
             description: translate("workspace.deploy.unpublishIncompleteDescription"),
           });
+        } else if (deployPollIntentRef.current === "rollback") {
+          toast.error("Rollback failed", {
+            description: next.errorDetails?.message || "The hosting provider did not restore the previous deployment.",
+          });
         } else {
           toast.error(next.errorDetails?.title || "Deployment failed");
         }
@@ -864,6 +891,7 @@ export default function WorkspacePage() {
       if (status === "unpublished") {
         setUnpublishing(false);
         setDeploying(false);
+        operation.end("publish");
         void fetchProject();
         return;
       }
@@ -897,7 +925,7 @@ export default function WorkspacePage() {
     );
   }
   /** One watcher at a time: a second publish/unpublish must not leave two loops. */
-  function startDeployPolling(intent: "publish" | "unpublish" = "publish") {
+  function startDeployPolling(intent: "publish" | "unpublish" | "rollback" = "publish") {
     stopDeployPolling();
     deployPollIntentRef.current = intent;
     const generation = deployPollGenerationRef.current;
@@ -1545,7 +1573,9 @@ export default function WorkspacePage() {
      */
     if (publishingUnavailable) {
       toast.error("Publishing is not available on this deployment.", {
-        description: "No deployment provider is configured, so this project cannot be published from Mavly.",
+        description:
+          deploymentStatus?.availability?.message ??
+          "The backend reports that customer publishing is not configured for this deployment.",
       });
       return;
     }
@@ -1676,6 +1706,39 @@ export default function WorkspacePage() {
         setUnpublishing(false);
       }
       toast.error(translate("workspace.deploy.unpublishFailed"), {
+        description: error instanceof Error ? error.message : undefined,
+      });
+      throw error;
+    }
+  };
+
+  /**
+   * Rollback is a real provider mutation plus a durable attempt. The backend
+   * returns `deploying`; the same status watcher used by publish then waits for
+   * the hosting worker to verify DNS, certificate and HTTPS before calling it
+   * done. No client-side "rolled back" claim is made here.
+   */
+  const handleRollback = async () => {
+    if (deploying || unpublishing) throw new Error("Another deployment is already in progress.");
+    stopDeployPolling();
+    setDeploying(true);
+    operation.begin("publish");
+    try {
+      const res = await vcaasApi.deployments.rollback(projectId);
+      if (!res.ok || !res.data) {
+        throw new Error(res.error || "The rollback was refused.");
+      }
+      setDeploymentStatus(res.data);
+      if (res.data.status !== "deploying") {
+        throw new Error("The hosting provider did not confirm the rollback.");
+      }
+      startDeployPolling("rollback");
+    } catch (error) {
+      setDeploying(false);
+      operation.end("publish");
+      const latest = await vcaasApi.deployments.status(projectId);
+      if (mountedRef.current && latest.ok && latest.data) setDeploymentStatus(latest.data);
+      toast.error("Rollback failed", {
         description: error instanceof Error ? error.message : undefined,
       });
       throw error;
@@ -2056,6 +2119,7 @@ export default function WorkspacePage() {
               onDeploy={() => void handleDeploy()}
               onOpenDomain={() => setOpenModal("domain")}
               onUnpublish={handleUnpublish}
+              onRollback={handleRollback}
               open={publishDialogOpen}
               onOpenChange={setPublishDialogOpen}
             />

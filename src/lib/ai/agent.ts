@@ -84,7 +84,14 @@ import {
 import {
   validateWebsiteScope,
   type ChangeClass,
+  type ChangeScope,
 } from "@/lib/project-rules/scope";
+import {
+  selectBatchContext,
+  summarizeProject,
+  type BatchContext,
+  type ProjectSummary,
+} from "./project-context";
 import { starterProfileOf, type StarterProfile } from "@/lib/project-starter/starter";
 import {
   protectStarterBatchFiles,
@@ -235,6 +242,21 @@ export type AgentProgressEvent =
        * files are not discarded with the broken one.
        */
       reason: "truncated" | "compact-retry" | "timeout" | "malformed";
+    }
+  /**
+   * A measured stage duration. The engine owns the clock; the caller decides how
+   * to record it, so nothing here logs a prompt or a file body.
+   */
+  | {
+      type: "stage";
+      stage: "planning" | "batch" | "checkpoint";
+      durationMs: number;
+      batchIndex?: number;
+      fileCount?: number;
+      /** Files whose current content was sent with this batch. */
+      contextFiles?: number;
+      /** Paths that exist but were named instead of sent. */
+      contextOmitted?: number;
     };
 
 /** A bounded image decoded by Mavly from a private attachment, never a client URL. */
@@ -345,6 +367,18 @@ export interface AgentGenerationInput {
     rules: string;
     workState: string;
     changeClass: ChangeClass;
+    /** Finer-grained intent; absent keeps the class-only behaviour. */
+    changeScope?: ChangeScope | null;
+  } | null;
+  /**
+   * Existing files the backend selected as the likely focus of an update, so the
+   * planner does not have to reason over the whole project to find them.
+   * ⚠️ Focus, not authorization: the scope guard still decides what may change.
+   */
+  incrementalFocus?: {
+    scope: ChangeScope;
+    paths: readonly string[];
+    broadened: boolean;
   } | null;
   /** Persist ONE validated batch. The caller must make this idempotent. */
   onBatch?: (batch: AgentBatchCheckpoint) => Promise<void> | void;
@@ -488,6 +522,15 @@ export const MAX_TOTAL_BYTES = 1_500_000;
 export const MAX_MESSAGE_CHARS = 8_000;
 export const MAX_PLAN_CHARS = 2_000;
 export const MAX_CONTEXT_CHARS = 120_000;
+/**
+ * What one CODE BATCH may send as surrounding project context.
+ *
+ * The run's overall ceiling stays where it was; this is the per-batch one. It is
+ * deliberately smaller because a batch is sent one or more times per group: the
+ * same 120k of unrelated file bodies repeated across a dozen batches was the
+ * single largest input-token cost of a mature-project run.
+ */
+export const MAX_BATCH_CONTEXT_CHARS = 60_000;
 export const MAX_MEMORY_CONTEXT_CHARS = 8_000;
 export const MAX_PLAN_CONTEXT_CHARS = 8_000;
 
@@ -1076,6 +1119,12 @@ export const EXPO_REQUIRED_CREATE_PATHS = [
 
 interface GenerationState {
   attempts: AgentProviderAttempt[];
+  /**
+   * Provider calls already recorded for this DURABLE RUN before this invocation.
+   * The ceiling is enforced against `runAttemptOffset + usage.attempts`, so an
+   * inline continuation, a worker hand-off, a resume and a durable retry all
+   * spend the same per-run budget instead of each getting a fresh one.
+   */
   runAttemptOffset: number;
   /**
    * ⚠️ TOTALS ARE ACCUMULATED, NOT DERIVED FROM `attempts`. The attempt list is
@@ -1090,6 +1139,12 @@ interface GenerationState {
   batchesCompleted: number;
   nextBatchIndex: number;
   retries: number;
+  /**
+   * A compact, content-free project summary, cached for this invocation only. It
+   * is recomputed when the source hash it was derived from changes, so it can
+   * never describe a project state that no longer exists.
+   */
+  projectSummary: ProjectSummary | null;
 }
 
 function contentHash(content: string | null): string | null {
@@ -1208,6 +1263,7 @@ export async function generateApp(
     batchesCompleted: 0,
     nextBatchIndex: Math.max(0, Math.floor(input.resume?.nextBatchIndex ?? 0)),
     retries: 0,
+    projectSummary: null,
   };
   const attemptCeiling = providerAttemptCeiling();
 
@@ -1228,12 +1284,41 @@ export async function generateApp(
     return fail("GENERATION_MODEL_NOT_ALLOWED", modelSelection.error);
   }
 
+  /**
+   * ⚠️ THE CEILING IS CHECKED BEFORE THE PLAN, NOT ONLY INSIDE `callModel`. A
+   * resumed run that already spent the whole budget would otherwise prepare
+   * context, build a prompt and only then be refused, and a durable retry would
+   * have repeated that work on every attempt. Completed checkpoints are untouched
+   * and still resumable through the persisted manifest.
+   */
+  if (cumulativeProviderAttempts(state) >= attemptCeiling) {
+    return fail(
+      "GENERATION_SPEND_LIMIT",
+      `This run has already used all ${attemptCeiling} of its provider requests. ` +
+        "Completed files were saved; the remaining paths need a new run.",
+    );
+  }
+
   // ── 1. Manifest ───────────────────────────────────────────────────────────
   let manifest: AgentManifest | null = input.resume?.manifest ?? null;
   let manifestSource: "resumed" | "planned" = manifest ? "resumed" : "planned";
 
   if (!manifest) {
-    const planned = await planManifest(input, model, state, deps, deadlineAt, now);
+    const planningStartedAt = now();
+    const planned = await planManifest(
+      input,
+      model,
+      state,
+      deps,
+      deadlineAt,
+      now,
+      attemptCeiling,
+    );
+    await emitProgress(input.onProgress, {
+      type: "stage",
+      stage: "planning",
+      durationMs: Math.max(0, now() - planningStartedAt),
+    });
     if (planned.ok === false) {
       return fail(planned.code, planned.error);
     }
@@ -1351,6 +1436,7 @@ export async function generateApp(
           changeClass:
             input.projectRules?.changeClass ??
             (input.mode === "create" ? "major" : "medium"),
+          changeScope: input.projectRules?.changeScope ?? null,
           plannedPaths: normalizedFiles.map((entry) => entry.path),
           deletedPaths: normalizedDeleted,
           existingPaths: (input.existingFiles ?? []).map((file) => file.path),
@@ -1434,6 +1520,13 @@ export async function generateApp(
   }
 
   // ── 2. Batches ────────────────────────────────────────────────────────────
+  /** `.mavly` control files are server-owned and are never sent as project source. */
+  const projectContextFiles =
+    profile === "website"
+      ? (input.contextFiles ?? input.existingFiles ?? []).filter(
+          (file) => !isAgentControlPath(file.path),
+        )
+      : (input.contextFiles ?? input.existingFiles ?? []);
   let pending = buildBatches(
     manifest.files.filter((entry) => !state.completedPaths.has(entry.path)),
     profile,
@@ -1491,6 +1584,20 @@ export async function generateApp(
 
     const partialResponse =
       group.length === 1 ? state.partialResponses.get(group[0].path) ?? null : null;
+    const batchStartedAt = now();
+    /**
+     * ⚠️ CONTEXT IS SELECTED PER BATCH, NOT ONCE PER RUN AND NOT FOR THE WHOLE
+     * PROJECT. Only the files this batch can affect, the project contract and
+     * their dependency closure are sent; every other path is named. On a mature
+     * project that is the difference between re-sending the project on each of
+     * a dozen requests and sending it once.
+     */
+    const batchContext = selectBatchContext({
+      files: projectContextFiles,
+      requestedPaths,
+      generated: state.generated,
+      maxChars: MAX_BATCH_CONTEXT_CHARS,
+    });
     const messages = buildBatchMessages(
       input,
       model,
@@ -1499,6 +1606,8 @@ export async function generateApp(
       compact,
       state,
       partialResponse,
+      batchContext,
+      stableProjectContext(state, projectContextFiles),
     );
     const call = await callModel(
       "batch",
@@ -1820,6 +1929,7 @@ export async function generateApp(
       }
     }
 
+    const checkpointStartedAt = now();
     if (parsed.files.length > 0) {
       try {
         await input.onBatch?.({
@@ -1849,6 +1959,27 @@ export async function generateApp(
       state.batchesCompleted += 1;
       state.nextBatchIndex += 1;
     }
+    /**
+     * Two separate measurements, in order: the request/validation of this batch
+     * (up to the moment the checkpoint write starts) and the checkpoint write
+     * itself. A slow provider and a slow database are different problems.
+     */
+    await emitProgress(input.onProgress, {
+      type: "stage",
+      stage: "batch",
+      durationMs: Math.max(0, checkpointStartedAt - batchStartedAt),
+      batchIndex: state.nextBatchIndex - 1,
+      fileCount: parsed.files.length,
+      contextFiles: batchContext.files.length,
+      contextOmitted: batchContext.omittedPaths.length,
+    });
+    await emitProgress(input.onProgress, {
+      type: "stage",
+      stage: "checkpoint",
+      durationMs: Math.max(0, now() - checkpointStartedAt),
+      batchIndex: state.nextBatchIndex - 1,
+      fileCount: parsed.files.length,
+    });
 
     if (exhaustedPath) {
       return fail(
@@ -1939,6 +2070,7 @@ async function planManifest(
   deps: AgentDependencies,
   deadlineAt: number,
   now: () => number,
+  attemptCeiling: number = DEFAULT_MAX_PROVIDER_ATTEMPTS_PER_RUN,
 ): Promise<PlanOutcome> {
   const messages = buildManifestMessages(input, model);
   const manifestPolicy = providerCallPolicyFor("manifest", {
@@ -1960,7 +2092,7 @@ async function planManifest(
       now,
       input.onProgress,
       "manifest",
-      providerAttemptCeiling(),
+      attemptCeiling,
     );
 
   const resumeCompact = input.resume?.planningCheckpoint?.nextAttempt === "compact";
@@ -2045,7 +2177,7 @@ async function planManifest(
       now,
       input.onProgress,
       "repair",
-      providerAttemptCeiling(),
+      attemptCeiling,
     );
     if (isChatCompletionFailure(repair)) {
       const mapped = classifyProviderFailure(repair);
@@ -2580,7 +2712,12 @@ function spendLimitFailure(model: AiModel, ceiling: number): ChatCompletionFailu
   return {
     ok: false,
     code: "SPEND_LIMIT",
-    error: `This run reached its limit of ${ceiling} provider request(s). Completed files were saved; the run can be resumed.`,
+    /**
+     * ⚠️ THE CEILING BELONGS TO THE RUN, NOT TO THE INVOCATION. It is enforced
+     * against every provider call the durable run has already made, so a resume
+     * is NOT a fresh budget and this message must not promise one.
+     */
+    error: `This run has used all ${ceiling} of its provider requests. Completed files were saved; the remaining paths need a new run.`,
     retryable: false,
     retryAfterMs: null,
     metadata: {
@@ -2644,6 +2781,14 @@ function outputLimitFailure(
   };
 }
 
+/** The provider calls this durable run has made, including earlier invocations. */
+export function cumulativeProviderAttempts(state: {
+  runAttemptOffset: number;
+  usage: { attempts: number };
+}): number {
+  return Math.max(0, state.runAttemptOffset) + Math.max(0, state.usage.attempts);
+}
+
 async function callModel(
   phase: "manifest" | "batch" | "repair",
   model: AiModel,
@@ -2686,11 +2831,13 @@ async function callModel(
        * resumable failure instead of paying for one more request.
        */
       /**
-       * ⚠️ COUNTED FROM `usage.attempts`, NOT THE STORED ARRAY. The array is
-       * capped at `MAX_ATTEMPTS_RECORDED`, so using its length would let a long
-       * run slip past the ceiling exactly when it matters most.
+       * ⚠️ COUNTED FROM THE RUN'S CUMULATIVE COUNTER, NOT THE STORED ARRAY and
+       * not this invocation's calls alone. The array is capped at
+       * `MAX_ATTEMPTS_RECORDED`, and `usage.attempts` only knows what THIS
+       * invocation spent — using either would let a durable retry, a resume or a
+       * hand-off reset the budget exactly when it matters most.
        */
-      if (state.usage.attempts >= attemptCeiling) {
+      if (cumulativeProviderAttempts(state) >= attemptCeiling) {
         refusedBeforeSending = true;
         return spendLimitFailure(model, attemptCeiling);
       }
@@ -3000,6 +3147,7 @@ function buildManifestMessages(input: AgentGenerationInput, model: AiModel): Cha
     ? projectGenerationContext({
         workState: rules.workState,
         changeClass: rules.changeClass,
+        changeScope: rules.changeScope ?? null,
       })
     : "";
   /**
@@ -3043,6 +3191,7 @@ function buildManifestMessages(input: AgentGenerationInput, model: AiModel): Cha
     engineeringContext,
     rulesContext,
     starterContext,
+    batchFocusBlock(input.incrementalFocus ?? null),
     existingIndex ? `\nExisting project files (selected context):\n${existingIndex}` : "",
     "",
     "Return the plan JSON now.",
@@ -3056,7 +3205,7 @@ function buildManifestMessages(input: AgentGenerationInput, model: AiModel): Cha
         profile,
         // Image planning is a website concern; an Android plan never adds it.
         profile === "website" ? input.imagePlanning?.addendum : undefined,
-      )}${rules ? projectRulesSystemBlock(rules.rules, rules.changeClass) : ""}${
+      )}${rules ? projectRulesSystemBlock(rules.rules, rules.changeClass, rules.changeScope ?? null) : ""}${
         starterProfile === "website" && profile === "website"
           ? starterSystemBlock()
           : starterProfile === "mobile" && profile === "expo"
@@ -3076,6 +3225,8 @@ function buildBatchMessages(
   compact: boolean,
   state: GenerationState,
   partialResponse: AgentPartialResponseCheckpoint | null,
+  batchContext: BatchContext,
+  stableSummary: string,
 ): ChatMessage[] {
   const profile: AgentGenerationProfile = resolveGenerationProfile(
     input.projectType,
@@ -3086,11 +3237,11 @@ function buildBatchMessages(
   const engineeringContext = additionalEngineeringContext(input);
   const supabaseSchema = input.supabaseSchemaContext?.trim().slice(0, 12_000) ?? "";
   const rules = profile === "website" ? input.projectRules ?? null : null;
-  const projectFiles = input.contextFiles ?? input.existingFiles ?? [];
   const rulesContext = rules
     ? projectGenerationContext({
         workState: rules.workState,
         changeClass: rules.changeClass,
+        changeScope: rules.changeScope ?? null,
       })
     : "";
   const starterProfile = starterProfileOf(input.existingFiles ?? []);
@@ -3100,12 +3251,7 @@ function buildBatchMessages(
       : starterProfile === "mobile" && profile === "expo"
         ? mobileStarterGenerationContext()
         : "";
-  const context = formatContextFiles(
-    profile === "website"
-      ? projectFiles.filter((file) => !isAgentControlPath(file.path))
-      : projectFiles,
-    state.generated,
-  );
+  const context = renderBatchContext(batchContext);
   const requested = group
     .map((entry) => `- ${entry.path} (about ${entry.estimatedBytes} bytes)`)
     .join("\n");
@@ -3126,6 +3272,7 @@ function buildBatchMessages(
         deferred: input.imagePlanCounts.deferred,
       })
     : "";
+  const focus = batchFocusBlock(input.incrementalFocus ?? null);
   const user = [
     "Batch contract: the requested paths below are the complete allowlist for this response. Return no other files, even if a project-wide requirement mentions them.",
     "",
@@ -3146,9 +3293,13 @@ function buildBatchMessages(
     engineeringContext,
     rulesContext,
     starterContext,
+    focus,
     imagePlanText,
     imageAssetText,
-    context ? `\nCurrent project files (authoritative over memory):\n${context}` : "",
+    stableSummary ? `\n${stableSummary}` : "",
+    context
+      ? `\nCurrent project files relevant to this batch (authoritative over memory):\n${context}`
+      : "",
     completed.length > 0
       ? `\nAlready completed (do NOT return these):\n${completed.map((path) => `- ${path}`).join("\n")}`
       : "",
@@ -3228,79 +3379,84 @@ function formatExistingFileIndex(
 }
 
 /**
- * ═══ CONTEXT IS BOUNDED, BUT NEVER SILENTLY LOSSY ═══════════════════════════
+ * ═══ CONTEXT IS BOUNDED, RELEVANT, AND NEVER SILENTLY LOSSY ═════════════════
  *
- * The old assembly sorted every file alphabetically and, once the character
- * budget ran out, dropped the rest with a bare count. That is both arbitrary
- * (a component called `z-hero.tsx` mattered as much as `tsconfig.json`) and
- * unreportable: nobody could tell WHICH context the model never saw.
- *
- * This version is still bounded, but the choice is deterministic and stated:
- *
- *   1. the manifest and entry points that define what the app IS;
- *   2. build/type configuration that every batch must not break;
- *   3. API routes and globals;
- *   4. app/components source;
- *   5. everything else.
- *
- * When a file does not fit, its path is named in the prompt (bounded list) so
- * the model can ask for it to be re-requested rather than assume it is absent
- * on purpose. A future operator-visible projection can reuse the same ordering.
+ * A batch used to receive every saved file, every time. `project-context.ts` now
+ * decides which files are actually involved in this batch (requested files, the
+ * project's contract files and their two-hop dependency closure) and names the
+ * rest. The selection is deterministic and the omission is part of the request:
+ * every path that exists but was not sent is listed, so the model can ask for it
+ * instead of assuming it does not exist.
  */
-const CONTEXT_PRIORITY_ENTRY = new Set([
-  "package.json",
-  "app/layout.tsx",
-  "app/page.tsx",
-  "app/globals.css",
-  "index.html",
-  "preview.html",
-]);
-const CONTEXT_PRIORITY_CONFIG = /^(?:tsconfig|jsconfig|next\.config|vite\.config|tailwind\.config|postcss\.config|eslint\.config|app\.json|app\.config)\b/;
-
-function contextPriority(path: string): number {
-  if (CONTEXT_PRIORITY_ENTRY.has(path)) return 0;
-  if (CONTEXT_PRIORITY_CONFIG.test(path)) return 1;
-  if (path.startsWith("app/api/") || path.startsWith("pages/api/")) return 2;
-  if (path.startsWith("app/") || path.startsWith("src/") || path.startsWith("components/")) return 3;
-  return 4;
+function renderBatchContext(context: BatchContext): string {
+  const shell = batchPreviewShellNote(context.previewShell);
+  if (context.files.length === 0) return shell;
+  const blocks = context.files
+    .map((file) => `\n--- ${file.path} ---\n${file.content}`)
+    .join("\n");
+  return `${blocks}${batchContextNote(context.omittedPaths, context.broadened)}${shell}`;
 }
 
-/** Named, bounded omission note so truncation is part of the request, not a guess. */
-function contextOmissionNote(omitted: readonly string[]): string {
-  if (omitted.length === 0) return "";
-  const named = omitted.slice(0, 12);
-  const more = omitted.length - named.length;
-  return `\n[${omitted.length} file(s) omitted to fit the model context: ${named.join(", ")}${more > 0 ? `, +${more} more` : ""}. Request a path to see it; do not assume it is absent by design.]`;
-}
-
-function formatContextFiles(
-  files: readonly AgentFile[],
-  generated: ReadonlyMap<string, string>,
+/**
+ * The static preview shell's compact contract for a batch that is NOT writing it.
+ *
+ * ⚠️ OMISSION MUST BE STATED, NOT IMPLIED. `preview.html` is self-contained
+ * (inline CSS/JS, no imports, no external assets), so no other file depends on
+ * its body and no batch needs it to compile. What a batch must not do is delete
+ * it, import it, or assume it stayed in sync with files this change edits. When
+ * the batch IS writing it, the body is already in this context and no note is
+ * needed.
+ */
+function batchPreviewShellNote(
+  shell: BatchContext["previewShell"],
 ): string {
-  const merged = new Map<string, string>();
-  for (const file of files) merged.set(file.path, file.content);
-  for (const [path, content] of generated) merged.set(path, content);
-  if (merged.size === 0) return "";
+  if (!shell || shell.included) return "";
+  return `\n[Static preview shell: ${shell.path} (${shell.bytes.toLocaleString("en-US")} bytes, sha256 ${shell.hash}…). It is a self-contained prototype with inline CSS and inline JavaScript: it imports nothing from this project, nothing imports it, and it is not a dependency of the files in this request, so its body is not sent. Do not delete it, do not import it, and do not assume it already reflects the files this change edits.]`;
+}
 
-  const ordered = [...merged.entries()].sort((a, b) => {
-    const priority = contextPriority(a[0]) - contextPriority(b[0]);
-    return priority !== 0 ? priority : a[0].localeCompare(b[0]);
-  });
-
-  const parts: string[] = [];
-  const omitted: string[] = [];
-  let used = 0;
-  for (const [path, content] of ordered) {
-    const block = `\n--- ${path} ---\n${content}`;
-    if (used + block.length > MAX_CONTEXT_CHARS) {
-      omitted.push(path);
-      continue;
-    }
-    parts.push(block);
-    used += block.length;
+/** Named, bounded omission note so a reduced context is stated, never guessed. */
+function batchContextNote(omitted: readonly string[], broadened: boolean): string {
+  if (broadened && omitted.length > 0) {
+    return `\n[The complete project did not fit this request's context: ${omitted.length} file(s) were not sent. Ask for a path if you need it; do not assume it is absent by design.]`;
   }
-  const note = contextOmissionNote(omitted);
-  return note ? `${parts.join("\n")}${note}` : parts.join("\n");
+  if (omitted.length === 0) return "";
+  const named = omitted.slice(0, 16);
+  const more = omitted.length - named.length;
+  return `\n[${omitted.length} unrelated file(s) were not sent with this request: ${named.join(", ")}${more > 0 ? `, +${more} more` : ""}. They still exist and must not be assumed deleted or empty. Request a path if this change needs it.]`;
+}
+
+/**
+ * The stable project summary for this invocation, reused until the source hash
+ * that produced it changes. It never contains a file body, a prompt or memory.
+ */
+function stableProjectContext(
+  state: GenerationState,
+  files: readonly AgentFile[],
+): string {
+  const next = summarizeProject(files);
+  if (state.projectSummary && state.projectSummary.sourceHash === next.sourceHash) {
+    return state.projectSummary.summary;
+  }
+  state.projectSummary = next;
+  return next.summary;
+}
+
+/**
+ * Bounded focus block for an update: the files the backend selected as the likely
+ * subject of the request. Focus only — it authorizes nothing.
+ */
+function batchFocusBlock(
+  focus: AgentGenerationInput["incrementalFocus"] | null,
+): string {
+  if (!focus || focus.paths.length === 0) return "";
+  return [
+    "",
+    `Likely files for this ${focus.scope} change (backend selection; focus only):`,
+    ...focus.paths.slice(0, 12).map((path) => `- ${path}`),
+    focus.broadened
+      ? "The request did not clearly name a file, so this is a broadened selection. Change what the request needs and state anything that requires explicit authorization."
+      : "Keep the change inside this set unless the request genuinely requires another file.",
+  ].join("\n");
 }
 
 // ── Parsing helpers ─────────────────────────────────────────────────────────

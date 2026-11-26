@@ -30,6 +30,7 @@ import {
   getDeployment,
   listProjectEnvironments,
   listProjectServices,
+  listServiceDomains,
   type RailwayCustomDomainStatus,
 } from "@/lib/hosting/railway/client";
 import type { RailwayConfig } from "@/lib/hosting/railway/config";
@@ -85,6 +86,7 @@ export interface HostingReconcileDeps {
   readDomain?: typeof getCustomDomainStatus;
   listServices?: typeof listProjectServices;
   listEnvironments?: typeof listProjectEnvironments;
+  listDomains?: typeof listServiceDomains;
   probe?: (projectId: string) => Promise<{ ok: true } | { ok: false; message: string }>;
   writeCname?: typeof upsertTenantCname;
   writeTxt?: typeof upsertTenantVerificationTxt;
@@ -132,6 +134,7 @@ export async function reconcileHostingAttempt(
   const readDomain = deps.readDomain ?? getCustomDomainStatus;
   const listServices = deps.listServices ?? listProjectServices;
   const listEnvironments = deps.listEnvironments ?? listProjectEnvironments;
+  const listDomains = deps.listDomains ?? listServiceDomains;
   const probe = deps.probe ?? probeCustomerSite;
   const writeCname = deps.writeCname ?? upsertTenantCname;
   const writeTxt = deps.writeTxt ?? upsertTenantVerificationTxt;
@@ -163,6 +166,7 @@ export async function reconcileHostingAttempt(
   let railwayProjectId = attempt.railwayProjectId;
   let railwayServiceId = attempt.railwayServiceId;
   let railwayDeploymentId = attempt.railwayDeploymentId;
+  let customDomainId = attempt.customDomainId;
 
   try {
     if (!deps.railway.enabled || deps.railway.problem !== null) {
@@ -238,10 +242,80 @@ export async function reconcileHostingAttempt(
     }
 
     const deployment = await readDeployment(deps.railway, railwayDeploymentId);
-    const domain =
-      attempt.railwayProjectId && attempt.hostname
-        ? await readPlatformDomain(deps, attempt, readDomain)
-        : null;
+    /**
+     * A reopened attempt keeps its original provider ids. Railway's deployment
+     * timestamp is the only local evidence that the observed deployment belongs
+     * to THIS attempt; if it predates the attempt, stale DNS/TLS/health evidence
+     * must never be promoted to `ready` for a new publish.
+     */
+    const deploymentCreatedAt = Date.parse(deployment.createdAt ?? "");
+    const attemptStartedAt = Date.parse(attempt.startedAt);
+    if (
+      !Number.isFinite(deploymentCreatedAt) ||
+      !Number.isFinite(attemptStartedAt) ||
+      deploymentCreatedAt < attemptStartedAt - 60_000 ||
+      deploymentCreatedAt > now() + 300_000
+    ) {
+      return await failAttempt(apply, attempt, workerId, {
+        code: "HOSTING_DEPLOYMENT_NOT_FOR_ATTEMPT",
+        summary: "The recorded Railway deployment was not created by this deployment attempt.",
+      });
+    }
+
+    /**
+     * Adopt a custom-domain id that the publish path attached but failed to
+     * checkpoint. The hostname is always the project-derived one; the worker
+     * never guesses a domain from another project or from a literal in the row.
+     */
+    if (
+      !customDomainId &&
+      railwayProjectId &&
+      railwayServiceId &&
+      attempt.railwayEnvironmentId &&
+      attempt.hostname
+    ) {
+      const domains = await listDomains(deps.railway, {
+        projectId: railwayProjectId,
+        environmentId: attempt.railwayEnvironmentId,
+        serviceId: railwayServiceId,
+      });
+      const match = domains.find(
+        (entry) =>
+          entry.kind === "custom" &&
+          entry.domain.toLowerCase() === attempt.hostname?.toLowerCase(),
+      );
+      if (match) {
+        customDomainId = match.id;
+        const adoptionLifecycle = (
+          ["verifying_dns", "issuing_certificate", "verifying_site"] as string[]
+        ).includes(attempt.lifecycle)
+          ? attempt.lifecycle
+          : "configuring_domain";
+        const adopted = await apply({
+          id: attempt.id,
+          workerId,
+          lifecycle: adoptionLifecycle,
+          patch: { custom_domain_id: customDomainId },
+        });
+        if (storeFailed(adopted) || adopted.data !== true) return { outcome: "skipped" };
+      } else if (now() - attemptStartedAt >= ADOPTION_GRACE_MS) {
+        return await failAttempt(apply, attempt, workerId, {
+          code: "HOSTING_DOMAIN_NOT_RECORDED",
+          summary: "Railway did not record a custom domain for this deployment attempt.",
+        });
+      } else {
+        return { outcome: "skipped", detail: "awaiting_domain_checkpoint" };
+      }
+    }
+
+    let domain: RailwayCustomDomainStatus | null = null;
+    if (railwayProjectId && attempt.hostname) {
+      try {
+        domain = await readPlatformDomain(deps, attempt, customDomainId, readDomain);
+      } catch (error) {
+        return await releaseWithError(apply, release, attempt, workerId, error, "DOMAIN");
+      }
+    }
 
     /**
      * Repair Mavly-owned DNS when the publish died between the Railway domain
@@ -386,6 +460,7 @@ export async function reconcileHostingAttempt(
       patch: {
         ...(railwayServiceId ? { railway_service_id: railwayServiceId } : {}),
         ...(railwayDeploymentId ? { railway_deployment_id: railwayDeploymentId } : {}),
+        ...(customDomainId ? { custom_domain_id: customDomainId } : {}),
         ...patchFromDomain(domain),
         ...(facts.healthOk === true ? { health_status: "ok" } : {}),
       },
@@ -403,16 +478,22 @@ export async function reconcileHostingAttempt(
 async function readPlatformDomain(
   deps: HostingReconcileDeps,
   attempt: ClaimedHostingAttempt,
+  customDomainId: string | null,
   readDomain: typeof getCustomDomainStatus,
 ): Promise<RailwayCustomDomainStatus | null> {
-  if (!attempt.customDomainId || !attempt.railwayProjectId) return null;
+  if (!customDomainId || !attempt.railwayProjectId) return null;
   try {
     return await readDomain(deps.railway, {
-      id: attempt.customDomainId,
+      id: customDomainId,
       projectId: attempt.railwayProjectId,
     });
   } catch {
-    return null;
+    /**
+     * A provider read failure is NOT the same as "no domain". It is thrown so
+     * the caller can apply the bounded retry policy instead of waiting silently
+     * until the attempt deadline.
+     */
+    throw new Error("The Railway custom-domain status is temporarily unavailable.");
   }
 }
 

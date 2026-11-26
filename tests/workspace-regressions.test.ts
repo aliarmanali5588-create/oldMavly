@@ -67,9 +67,20 @@ test("a permanently unconfigured deployment is not polled or retried", () => {
     "the permanent refusal needs one shared predicate",
   );
   assert.ok(
-    page.includes('return response.code === "BACKEND_NOT_CONFIGURED";'),
-    "only the exact no-provider refusal is permanent",
+    page.includes('response.code === "BACKEND_NOT_CONFIGURED"'),
+    "the generic no-provider refusal remains permanent",
   );
+  for (const code of [
+    "HOSTING_SCHEMA_REQUIRED",
+    "RAILWAY_HOSTING_DISABLED",
+    "RAILWAY_CONFIGURATION_ERROR",
+    "RAILWAY_PROJECT_RESTRICTED",
+  ]) {
+    assert.ok(
+      page.includes(`response.code === "${code}"`),
+      `${code} is an operator-level refusal and must not be polled as transient`,
+    );
+  }
   assert.equal(
     page.includes("response.status === 503"),
     false,

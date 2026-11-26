@@ -139,7 +139,7 @@ Tenant isolation requirements:
 ```text
 POST …/deployments/deploy
   → session + ownership (RLS)
-  → Railway cohort check (explicit ids; '*' refused)
+  → global Railway switch + optional canary restriction ('*' refused)
   → GitHub App user token
   → validate persisted source profile before creating a repository
   → ensure private repo + commit project_files + generated Dockerfile → GitHub SHA
@@ -147,9 +147,10 @@ POST …/deployments/deploy
   → create/reuse project + environment + service
   → clear generic command overrides; set health/restart policy
   → verify every saved production secret is synced (if any)
-  → deploy the exact commit
+  → durable migration-72 attempt admission (unique per commit)
+   → deploy the exact commit and checkpoint its provider id
   → attach custom domain + Cloudflare CNAME/TXT
-  → row = building, url = null
+  → row = building, url = null; worker reconciles to ready
 
 GET …/deployments/status
   → SUCCESS + all DNS VALID + cert ISSUED → ready + https URL
@@ -169,7 +170,8 @@ records; it never deletes the repository, source or the customer's database.
 3. Cloudflare zone allowlisted and `CLOUDFLARE_ZONE_ID` set to that zone.
 4. Railway plan supports the required custom domains and replicas.
 5. Wildcard DNS must not shadow a per-project CNAME.
-6. Disjoint hosting cohorts per project id.
+6. If a canary is used at all, keep its explicit project ids disjoint from other
+   hosting cohorts; unsetting it allows every eligible owned project.
 
 A missing prerequisite is reported with its own code; it is never a deployment.
 
@@ -188,7 +190,7 @@ A missing prerequisite is reported with its own code; it is never a deployment.
 
 | Gate | Requirement |
 |---|---|
-| 2 | Railway token + workspace verified (`verifyRailwayAccess`), cohort non-empty, one test project only |
+| 2 | Railway token + workspace verified (`verifyRailwayAccess`); global switch on and either no canary or one test project id |
 | 3 | One end-to-end publish of a test project: private repo, exact SHA, DNS VALID, cert ISSUED, HTTPS reachable |
 | 5 | Per-customer migration with the previous deployment kept live until acceptance |
 | 6 | Retire a legacy path only after every project on it is migrated and its retention window elapsed |
@@ -212,8 +214,8 @@ npm run build
 ```
 
 Run provider acceptance only in a staging Railway workspace and a
-non-production Cloudflare zone. Do not add a production project to a cohort or
-modify production DNS for the test. Verify that Railway clears the existing
+non-production Cloudflare zone. Use a disposable project id in the optional canary (or leave it unset in an
+isolated environment) and never modify production DNS for the test. Verify that Railway clears the existing
 command overrides, selects the committed Dockerfile, serves the expected build,
 and that a removed/rotated project secret is not present at runtime. Exercise
 each profile separately: a Next.js route handler must return its expected

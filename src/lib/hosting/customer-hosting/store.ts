@@ -35,7 +35,20 @@ function failure(code: string, error: string): HostingStoreFailure {
 
 function dbFailure(scope: string, error: { code?: string; message?: string }): HostingStoreFailure {
   console.error(`[customer-hosting] ${scope} failed`, { code: error.code ?? "UNKNOWN" });
-  return failure(error.code ?? "UNKNOWN", error.message ?? "The hosting record could not be saved.");
+  /**
+   * Migration 72/76 RPCs and tables are operator prerequisites. Normalise every
+   * spelling of "missing schema/function" to one code so callers cannot mistake
+   * an unapplied migration for a DNS, capacity or generic database failure.
+   */
+  const raw = error.code ?? "UNKNOWN";
+  const code =
+    raw === "MIGRATION_REQUIRED" ||
+    raw === "42P01" ||
+    raw === "42883" ||
+    raw === "PGRST202"
+      ? "MIGRATION_REQUIRED"
+      : raw;
+  return failure(code, error.message ?? "The hosting record could not be saved.");
 }
 
 /**
@@ -48,9 +61,23 @@ function hostingClaimSecret(): string | null {
   return secret.length >= 32 ? secret : null;
 }
 
-/** Migration 72 capability preflight for the worker tick. */
+/** Migration 76 capability preflight for the worker tick (after migration 72). */
 export async function hostingSchemaVersion(): Promise<number | null> {
   const client = createSupabaseHostingWorkerClient();
+  if (!client) return null;
+  const { data, error } = await client.rpc("hosting_schema_version");
+  if (error) return null;
+  const version = typeof data === "number" ? data : Number(data);
+  return Number.isInteger(version) ? version : null;
+}
+
+/**
+ * The same marker through an owner-scoped client. `hosting_schema_version()` is
+ * granted to `authenticated`, and the browser-facing publish/domain paths must
+ * refuse work the worker would later refuse for a missing migration.
+ */
+export async function hostingSchemaVersionForOwner(): Promise<number | null> {
+  const client = await createSupabaseServerClient();
   if (!client) return null;
   const { data, error } = await client.rpc("hosting_schema_version");
   if (error) return null;

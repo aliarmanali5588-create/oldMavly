@@ -1,9 +1,10 @@
 # Railway customer domains and DNS
 
-**Status: Railway subdomains and opt-in exact-host Cloudflare routing are
-implemented in source but not live-verified. Customer-owned domains can be
-registered and TXT-verified; Cloudflare ingress/routing is still a blocker.**
-No domain was attached, verified or cut over while producing this change.
+**Status: Railway subdomains and customer-owned domains are implemented in source
+but not live-verified.** Customer domains attach directly to the project's own
+Railway service; no Cloudflare-for-SaaS/custom-host ingress is implied. The exact
+Cloudflare Worker remains opt-in and off by default. No domain was attached,
+verified or cut over while producing this change.
 
 ## Implemented: `<project>.mavly.xyz`
 
@@ -15,60 +16,45 @@ No domain was attached, verified or cut over while producing this change.
 | Ownership record | TXT `_railway-verify.<hostname>` = `railway-verify=<token>` |
 | Conflict handling | Re-pointing an existing CNAME to a different target is refused; a foreign record is reported, never overwritten or deleted |
 | Unpublish | Deletes only records carrying Mavly's comment; repository, service and database are untouched |
-| Readiness | Railway deployment `SUCCESS` **and** every DNS record `VALID` **and** certificate `ISSUED`; edge route is separately synchronized when opted in |
+| Readiness | Railway deployment `SUCCESS` **and** every DNS record `VALID` **and** certificate `ISSUED` **and** Mavly's own HTTPS probe succeeding; the opt-in edge route is synchronized separately |
 
-The readiness rule is strict about provider state but does **not** yet perform a
-public HTTPS request. A certificate being issued is not proof that the correct
-application answers.
+A certificate being issued is not proof that the correct application answers, so
+a root response alone never promotes a row to `ready`.
 
-## Customer-owned custom domains: verification only
+## Customer-owned custom domains
 
-A customer domain (`www.customer.com`, `customer.com`) can be registered and
-owner-verified, but cannot yet serve traffic. The minimum owner-verification
-path is implemented; the ingress and Railway attachment requirements below
-remain blockers:
+A customer domain (`www.customer.com`, `customer.com`) can be registered,
+owner-verified and attached directly to the project's own Railway service:
 
-1. **Registry and ownership proof are implemented** by migration 59 and the
-   authenticated `POST /api/customer-domains` API. The migration and
-   `MAVLY_CUSTOMER_ROUTING_RPC_SECRET` must be configured; the edge-routing
-   feature flag can remain off. A registration returns
+1. **Registry and ownership proof.** Migration 59 and the authenticated
+   `POST /api/customer-domains` API store the
    `_mavly-verification.<hostname>` TXT with value
-   `mavly-verification=<token>`; `action=verify` checks it through a fixed
-   Cloudflare DNS-over-HTTPS endpoint. Removal deletes the owner-scoped mapping,
-   not DNS records in the customer's zone.
-2. **Cloudflare ingress and origin routing are NOT implemented.** The current
-   Worker intentionally rejects non-`mavly.xyz` hosts. A custom hostname is
-   reported as verified but `awaiting_cloudflare_custom_hostname_ingress`; it is
-   not live and must not be shown as deployed. The exact Cloudflare for SaaS or
-   delegated-zone configuration and target must be established from the real
-   account before this can change.
-3. **A DNS-write path the customer actually controls.** Mavly's Cloudflare token
-   is scoped to Mavly's own zone. Mavly **cannot** create records in a zone it
-   does not host. Two supported models are possible and must be chosen
-   explicitly:
-   - the customer delegates the domain (or a subdomain) to Mavly's Cloudflare
-     account; or
-   - the customer creates the CNAME/TXT themselves from instructions Mavly shows.
-4. **Apex handling.** An apex (`customer.com`) cannot use a normal CNAME outside
-   Cloudflare. With Cloudflare-managed DNS, a flattened CNAME is supported; the
-   Cloudflare record writer must be extended to allow an apex record and to
-   choose flattening, and it must never touch a zone outside the allowlist.
-5. **Provider attachment and safe origin routing.** Railway attachment,
-   certificate verification, and an HTTPS test tied to the correct app are
-   still required. Do not fetch a customer-controlled URL from the Worker; that
-   would create an SSRF/open-proxy path. The current deployment row's Railway
-   identifiers are owner-writable metadata, so the authenticated domain API
-   must not use them to call Railway. A future attachment flow needs a
-   server-owned, provider-verified project/service binding before it can create
-   Railway domains or publish an origin mapping.
-6. **Punycode/length/reserved-name validation** and rejection of
-   `mavly.xyz`, `*.mavly.xyz`, IP literals and single-label hosts.
-7. **A public HTTPS probe** that resolves the host, refuses private addresses,
-   does not follow cross-host redirects, and compares a project-specific marker
-   before the domain is called `ready`.
-8. **Safe updates and removal**, authorized by ownership, that never delete a
-   record Mavly did not create and never move a hostname between projects
-   silently.
+   `mavly-verification=<token>`. Registration is ownership-first: Mavly does not
+   attach a Railway custom domain until `action=verify` re-proves the customer's
+   TXT through a fixed Cloudflare DNS-over-HTTPS endpoint. Removal deletes the
+   owner-scoped mapping, not records in the customer's zone.
+2. **Exact provider instructions.** Mavly does not write the customer's zone.
+   Once Railway returns both the CNAME target and `_railway-verify` token, the
+   panel shows the exact CNAME and TXT records for the customer to add. A
+   partial provider answer fails closed with `DOMAIN_PROVIDER_INCOMPLETE`; no
+   target is guessed. `refresh` re-proves ownership before a hostname may become
+   `live`, and a Railway hostname mismatch demotes a previously live row.
+3. **Railway origin routing.** The hostname is attached to the deployment row's
+   server-recorded Railway service, never to a browser-supplied service. Railway
+   DNS and certificate state are read from the provider and checked by the
+   hosting reconciler; the opt-in exact-host Worker is not part of this path.
+4. **Apex handling.** An apex (`customer.com`) cannot use a normal CNAME. The
+   panel says so and suggests `www.<hostname>`; serving the apex itself needs the
+   customer's provider-specific ALIAS/flattening support.
+5. **Validation.** Hosts are normalized and bounded, and `mavly.xyz`,
+   `*.mavly.xyz`, IP literals, ports, paths and single-label hosts are refused.
+6. **Public HTTPS probe.** The reconciler resolves and probes the host, refuses
+   private addresses and cross-host redirects, and never marks a domain live
+   before that probe succeeds.
+7. **Safe updates and removal.** Writes are owner-checked, never delete a record
+   Mavly did not create, and never move a hostname between projects silently.
+   The domain panel polls the provider through the authenticated `poll` action
+   while DNS or certificates are still settling.
 
 ## Required READY rule (target)
 
@@ -80,9 +66,9 @@ A hostname is `ready` only when **all** are true:
 4. A public `https://` request succeeds with a `2xx`/`3xx`.
 5. The response comes from the project's own app (project marker present).
 
-For `<project>.mavly.xyz`, provider checks cover items 1–3. The edge mapping
-adds a database-backed exact hostname lookup, but a live HTTPS response has not
-been verified.
+For `<project>.mavly.xyz`, the reconciler checks all four facts. The opt-in edge
+mapping adds a database-backed exact hostname lookup; it is not required for the
+direct Railway route.
 
 ## Migration rules
 
@@ -96,8 +82,9 @@ been verified.
 ## Verification status
 
 - No Cloudflare or Railway domain API call was made.
-- The CNAME/TXT logic and the conflict rules are covered only by static
-  inspection; tests were not run (`AGENTS.md`).
-- The custom-domain registration/verification API and storage are implemented;
-  no UI is provided, custom-host ingress is not configured, and no customer
-  custom domain is live.
+- The CNAME/TXT logic, conflict rules and forward-only migration-76 fencing are
+  covered by static inspection and pure tests; automated checks were not run
+  (`AGENTS.md`).
+- The custom-domain registration/verification API, storage and workspace panel
+  are implemented; no Cloudflare-for-SaaS ingress is assumed, and no customer
+  custom domain has been verified live.

@@ -643,8 +643,49 @@ export async function finishVerificationRepair(
   return { ok: true, status };
 }
 
-// ── Recovery / cleanup ──────────────────────────────────────────────────────
+/**
+ * The newest bounded repair attempt for a verification.
+ *
+ * Used only to answer one question before paying for another repair: would this
+ * attempt repeat the exact evidence of the last one? A read failure returns `null`
+ * (the repair proceeds), because suppressing a valid repair on a transient read
+ * error would be worse than a duplicate the operator can see in the audit rows.
+ */
+export interface PreviousVerificationRepair {
+  attempt: number;
+  status: string | null;
+  summary: string | null;
+  originalHash: string | null;
+  repairedHash: string | null;
+}
 
+export async function latestVerificationRepair(
+  supabase: SupabaseClient,
+  verificationId: string,
+): Promise<PreviousVerificationRepair | null> {
+  const { data, error } = await supabase
+    .from("project_verification_repairs")
+    .select("attempt,status,summary,original_hash,repaired_hash")
+    .eq("verification_id", verificationId)
+    .order("attempt", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    console.warn("[verification] previous repair read failed:", error.message);
+    return null;
+  }
+  if (!data) return null;
+  const row = data as Record<string, unknown>;
+  return {
+    attempt: typeof row.attempt === "number" ? row.attempt : Number(row.attempt ?? 0),
+    status: typeof row.status === "string" ? row.status : null,
+    summary: typeof row.summary === "string" ? row.summary : null,
+    originalHash: typeof row.original_hash === "string" ? row.original_hash : null,
+    repairedHash: typeof row.repaired_hash === "string" ? row.repaired_hash : null,
+  };
+}
+
+// ── Recovery / cleanup ──────────────────────────────────────────────────────
 export interface CleanupCandidate {
   verificationId: string;
   provider: VerificationProvider | null;

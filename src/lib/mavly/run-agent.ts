@@ -130,7 +130,19 @@ import {
   reconcileWorkflowForRun,
 } from "@/lib/orchestration/store";
 import { isAgentControlPath, AGENT_WORK_PATH } from "@/lib/project-rules/rules";
-import { classifyChange } from "@/lib/project-rules/scope";
+import {
+  classifyChange,
+  classifyChangeScope,
+  type ChangeScope,
+} from "@/lib/project-rules/scope";
+import { selectIncrementalCandidates } from "@/lib/ai/project-context";
+import {
+  executionTemperature,
+  queueWaitMs,
+  stageTiming,
+  type ExecutionTemperature,
+  type GenerationStage,
+} from "@/lib/generation/timings";
 import {
   applySelectionRule,
   ensureProjectRuleFiles,
@@ -157,7 +169,8 @@ import {
 } from "@/lib/generation/state-machine";
 import { retryDelaySeconds, WORKER_LEASE_SECONDS } from "@/lib/generation/leases";
 import { userFacingGenerationError } from "@/lib/generation/user-errors";
-import { reportedCostOf } from "@/lib/observability/cost";
+import { combineReportedCost, type ReportedCost } from "@/lib/observability/cost";
+import { persistInlineProviderCost } from "./provider-cost";
 import {
   creditsConfig,
   isProjectInCreditsCohort,
@@ -290,6 +303,12 @@ interface RunGuard {
    */
   priorUsage: AgentUsageTotals;
   priorAttempts: readonly AgentProviderAttempt[];
+  /**
+   * ⚠️ THE RUN'S REPORTED COST SO FAR, FROM ITS OWN ROW. Attempt records are
+   * kept newest-60, so a total derived from them alone silently loses earlier
+   * spend. `null` means this run has no prior provider history.
+   */
+  priorCost: ReportedCost | null;
 }
 
 interface PersistedGenerationCheckpoint extends Partial<AgentManifest> {
@@ -410,13 +429,104 @@ interface FailInput {
   signals?: FailureSignals;
 }
 
+/** One measured stage sample. Duration and path only — never prompt or source. */
+function emitStageSample(
+  input: RunAgentInput,
+  guard: RunGuard,
+  stage: GenerationStage,
+  startedAtMs: number,
+  temperature: ExecutionTemperature,
+): void {
+  const sample = stageTiming(stage, startedAtMs, Date.now(), temperature);
+  emitGenerationEvent("generation.stage_timing", {
+    traceId: guard.traceId,
+    runId: input.runId,
+    projectId: input.projectId,
+    workerId: guard.workerId,
+    attempt: guard.jobAttempt,
+    stage: sample.stage,
+    durationMs: sample.durationMs,
+    coldStart: sample.temperature === "cold",
+  });
+}
+
+/**
+ * The run's cumulative provider usage and reported cost, once per terminal write.
+ *
+ * ⚠️ TOKENS, CALLS, RETRIES AND COST ARE CUMULATIVE FOR THE RUN and do not depend
+ * on the retained attempt list. `repairRequests` DOES: it is derived from the
+ * bounded records the row still holds, so it is a floor, never a completeness
+ * claim. No prompt, source, credential or provider body is included.
+ */
+function emitUsageSummary(
+  input: RunAgentInput,
+  guard: RunGuard,
+  usage: AgentUsageTotals,
+  cost: ReportedCost,
+  attempts: readonly AgentProviderAttempt[],
+): void {
+  emitGenerationEvent("generation.usage_summary", {
+    traceId: guard.traceId,
+    runId: input.runId,
+    projectId: input.projectId,
+    workerId: guard.workerId,
+    attempt: guard.jobAttempt,
+    providerRequests: usage.attempts,
+    retryRequests: usage.retries,
+    repairRequests: attempts.filter((attempt) => attempt.phase === "repair").length,
+    promptTokens: usage.promptTokens,
+    completionTokens: usage.completionTokens,
+    totalTokens: usage.totalTokens,
+    reasoningTokens: usage.reasoningTokens,
+    costUsd: cost.costUsd,
+    costKnown: cost.known,
+  });
+}
+
+/**
+ * Persist the run's cumulative reported cost from the INLINE path.
+ *
+ * ⚠️ `finishRun` CANNOT DO THIS. It uses the owner's client, whose UPDATE grant
+ * excludes `reported_cost_usd`/`cost_known` on purpose (migration 16), so those
+ * fields are ignored unless it holds a worker lease. Migration 77's fenced RPC,
+ * reached through the confined service-role cost client, is the only trusted
+ * writer for an inline run — and it must run BEFORE the terminal write, while
+ * this invocation still holds the `claimed_at` fence.
+ *
+ * Best effort and never fatal: accounting must not decide a generation outcome.
+ * A worker run is a no-op here because it persists these columns itself.
+ */
+async function persistRunProviderCost(
+  input: RunAgentInput,
+  guard: RunGuard,
+  usage: AgentUsageTotals,
+  cost: ReportedCost,
+): Promise<void> {
+  await persistInlineProviderCost({
+    runId: input.runId,
+    projectId: input.projectId,
+    userId: input.userId,
+    claimedAt: guard.claimedAt,
+    attemptCount: usage.attempts,
+    previousAttemptCount: guard.priorUsage.attempts,
+    cost,
+    previousCost: guard.priorCost,
+    workerOwned: !!guard.leaseToken,
+    traceId: guard.traceId,
+  });
+}
+
 /**
  * The cumulative counters this invocation starts from.
  *
  * ⚠️ SEEDED ONCE, FROM THE CLAIMED ROW. Re-reading the row later would include
  * this invocation's own terminal write and double-count it.
  */
-function carriedUsage(run: RunRow): Pick<RunGuard, "priorUsage" | "priorAttempts"> {
+function carriedUsage(
+  run: RunRow,
+): Pick<RunGuard, "priorUsage" | "priorAttempts" | "priorCost"> {
+  const attempts = persistedAttempts(run.provider_attempts);
+  const hasPriorCalls = run.attempt_count > 0 || attempts.length > 0;
   return {
     priorUsage: seededUsage({
       promptTokens: run.prompt_tokens,
@@ -425,7 +535,18 @@ function carriedUsage(run: RunRow): Pick<RunGuard, "priorUsage" | "priorAttempts
       reasoningTokens: run.reasoning_tokens,
       attemptCount: run.attempt_count,
     }),
-    priorAttempts: persistedAttempts(run.provider_attempts),
+    priorAttempts: attempts,
+    /**
+     * A run with no recorded provider call has NO prior cost — not an unknown one.
+     * Reporting `{costUsd: null, known: false}` for a fresh row would make every
+     * manageable run look cost-unknown the moment it added its first attempt.
+     */
+    priorCost: hasPriorCalls
+      ? {
+          costUsd: typeof run.reported_cost_usd === "number" ? run.reported_cost_usd : null,
+          known: run.cost_known === true && typeof run.reported_cost_usd === "number",
+        }
+      : null,
   };
 }
 
@@ -545,8 +666,22 @@ async function runInlineAgent(input: RunAgentInput): Promise<RunAgentOutcome> {
      * interruption cannot discard the failed attempt; the next invocation will
      * seed from this row, while this guard prevents double-counting locally.
      */
+    /**
+     * The continuation must not re-price the attempts it is inheriting. The
+     * prior total is extended by exactly this invocation's attempts, which are
+     * the ones the row now carries.
+     */
+    const continuationCost = combineReportedCost(guard.priorCost, outcome.attempts ?? []);
+    /**
+     * ⚠️ PERSISTED BEFORE THE GUARD IS ADVANCED, so the fence comparison still
+     * sees the pre-invocation attempt count as "previous" and the row receives
+     * the new total. The owner client cannot write the cost columns; migration
+     * 77's fenced RPC is the trusted writer.
+     */
+    await persistRunProviderCost(input, guard, outcome.usage, continuationCost);
     guard.priorUsage = outcome.usage;
     guard.priorAttempts = outcome.attempts;
+    guard.priorCost = continuationCost;
     const usagePersisted = await heartbeatRun(
       input.runId,
       {
@@ -1018,6 +1153,7 @@ async function execute(
 ): Promise<RunAgentOutcome> {
   const runId = input.runId;
   const client = guard.client;
+  const executeStartedAt = Date.now();
 
   await assertRunOwned(input, guard);
 
@@ -1215,6 +1351,33 @@ async function execute(
   }));
   const existingPaths = new Set(before.map((file) => file.path));
   /**
+   * ═══ MEASURED, NOT ASSUMED ═════════════════════════════════════════════════
+   *
+   * Queue wait and state loading are reported separately from generation: a slow
+   * worker queue is an operator problem, a slow batch is a provider problem, and
+   * averaging them together hides both. The temperature says whether this
+   * execution started from nothing (cold) or reused verified checkpoints (warm).
+   */
+  const stateTemperature = executionTemperature({
+    resume: input.resume === true,
+    completedPathCount: 0,
+    nextBatchIndex: 0,
+  });
+  emitStageSample(input, guard, "project_state", executeStartedAt, stateTemperature);
+  const queuedMs = queueWaitMs(run.enqueued_at, run.claimed_at);
+  if (queuedMs !== null) {
+    emitGenerationEvent("generation.stage_timing", {
+      traceId: guard.traceId,
+      runId,
+      projectId: input.projectId,
+      workerId: guard.workerId,
+      attempt: guard.jobAttempt,
+      stage: "queue_wait",
+      durationMs: queuedMs,
+      coldStart: stateTemperature === "cold",
+    });
+  }
+  /**
    * Expo is a GENERATION profile, not a persisted project type. The project
    * stays a website; this flag only changes which source contract the run uses.
    * An existing Expo project keeps its profile on later updates.
@@ -1246,22 +1409,29 @@ async function execute(
   /**
    * The backend classifies the change size ONCE. The same class is used by the
    * prompt, the scope guard and the work log, so they cannot disagree.
+   *
+   * The SCOPE is derived from the request's intent, and only then passed to the
+   * planner as focus. Project size is not an input: a one-button edit in a mature
+   * project is still a small edit.
    */
-  const changeClass =
+  const changeClassification =
     projectType === "website" && !expoWeb
-      ? classifyChange({
+      ? classifyChangeScope({
           mode,
           prompt: input.prompt,
           existingFileCount: before.filter((file) => !isAgentControlPath(file.path))
             .length,
         })
       : null;
+  const changeScope: ChangeScope | null = changeClassification?.scope ?? null;
+  const changeClass = changeClassification?.changeClass ?? null;
   const projectRules =
     projectType === "website" && !expoWeb && changeClass
       ? {
           rules: ruleFiles.files.rules,
           workState: ruleFiles.files.workState,
           changeClass,
+          changeScope,
         }
       : null;
   /**
@@ -1368,6 +1538,17 @@ async function execute(
       );
     }
   }
+
+  /**
+   * ⚠️ WARM EXECUTION REUSES CHECKPOINTS. It is measured separately from a cold
+   * run, because a warm run that is as slow as a cold one means the checkpoint
+   * reuse is not working.
+   */
+  const generationTemperature = executionTemperature({
+    resume: input.resume === true,
+    completedPathCount: completedPaths.length,
+    nextBatchIndex,
+  });
 
   if (resumePartialResponse) {
     const source = before.find((file) => file.path === resumePartialResponse?.path);
@@ -1840,6 +2021,7 @@ async function execute(
     }
 
     let result: ImageStageResult;
+    const imageStageStartedAt = Date.now();
     try {
       result = await runImageStage({
         client,
@@ -1851,6 +2033,7 @@ async function execute(
         assertRunnable: () => assertRunOwned(input, guard),
       });
     } catch (error) {
+      emitStageSample(input, guard, "image_stage", imageStageStartedAt, generationTemperature);
       console.warn(
         `[mavly] run ${runId}: image stage failed:`,
         error instanceof Error ? error.message : String(error),
@@ -1858,6 +2041,7 @@ async function execute(
       imageStageSummary = `The image stage could not run (${error instanceof Error ? error.message.slice(0, 160) : "unknown error"}). The pages use placeholders for the planned imagery.`;
       return;
     }
+    emitStageSample(input, guard, "image_stage", imageStageStartedAt, generationTemperature);
 
     const approved = result.counts.approved;
     if (result.status === "persist_failed") {
@@ -2064,6 +2248,19 @@ async function execute(
   };
 
   const onProgress = async (event: AgentProgressEvent): Promise<void> => {
+    if (event.type === "stage") {
+      emitGenerationEvent("generation.stage_timing", {
+        traceId: guard.traceId,
+        runId,
+        projectId: input.projectId,
+        workerId: guard.workerId,
+        attempt: guard.jobAttempt,
+        stage: event.stage,
+        durationMs: event.durationMs,
+        coldStart: generationTemperature === "cold",
+      });
+    }
+
     const stage =
       event.type === "retrying" || event.type === "shrinking"
         ? ("retrying" as const)
@@ -2134,6 +2331,7 @@ async function execute(
    * and observed outcomes. It is optional: `used: false` leaves the pre-Phase-8
    * full-file behavior unchanged, and a memory outage never fails the run.
    */
+  const contextPrepStartedAt = Date.now();
   const memory = await buildAgentMemoryContext({
     client: guard.client,
     userId: input.userId,
@@ -2144,6 +2342,7 @@ async function execute(
         ? before.filter((file) => !isAgentControlPath(file.path))
         : before,
   });
+  emitStageSample(input, guard, "context_prep", contextPrepStartedAt, generationTemperature);
 
   /** The unified pipeline receives only the time that remains in this run. */
   const generationBudgetMs = Math.max(0, remainingRunMs(guard.budget, Date.now()));
@@ -2195,6 +2394,38 @@ async function execute(
     providerConfigured: isAiConfigured(),
   });
 
+  /**
+   * ═══ INCREMENTAL FOCUS FOR AN UPDATE ═══════════════════════════════════════
+   *
+   * The backend names the existing files most likely to be involved, so the
+   * planner does not have to rediscover them from the whole project. It is focus,
+   * not authorization: the plan is still validated against the same scope guard.
+   * A create run has nothing to focus and gets no block.
+   */
+  const incrementalFocus =
+    changeScope && mode === "update" && projectType === "website" && !expoWeb
+      ? (() => {
+          /**
+           * ⚠️ LOW CONFIDENCE BROADENS THE SELECTION. When the classifier could not
+           * name a target it says so, and this selection must not then behave as if
+           * it had: a wider candidate set is the safe answer, never a narrow guess.
+           */
+          const uncertain = changeClassification?.confidence === "low";
+          const candidates = selectIncrementalCandidates({
+            files: before.filter((file) => !isAgentControlPath(file.path)),
+            prompt: input.prompt,
+            limit: uncertain ? 16 : undefined,
+          });
+          return candidates.paths.length > 0
+            ? {
+                scope: changeScope,
+                paths: candidates.paths,
+                broadened: candidates.broadened || uncertain,
+              }
+            : null;
+        })()
+      : null;
+
   const nextGenerationInput: AgentGenerationInput = {
     projectId: input.projectId,
     prompt: input.prompt,
@@ -2204,7 +2435,14 @@ async function execute(
     androidPackage,
     existingFiles: before,
     projectRules,
+    ...(incrementalFocus ? { incrementalFocus } : {}),
     budgetMs: generationBudgetMs,
+    /**
+     * ⚠️ THE RUN'S CUMULATIVE PROVIDER-CALL COUNT, NOT THIS INVOCATION'S ZERO.
+     * `generateApp` enforces its ceiling against this offset plus its own calls,
+     * so a resume, a durable retry and an inline continuation cannot each restart
+     * the same per-run budget.
+     */
     priorAttemptCount: guard.priorUsage.attempts,
     managedBackendContext,
     ...(backendContract ? { backendContract } : {}),
@@ -2547,6 +2785,7 @@ async function execute(
     selectionRuleEnsured,
     selectionRulePath,
     selectionRuleError,
+    generationTemperature,
   );
 }
 
@@ -2575,7 +2814,9 @@ async function complete(
   selectionRuleEnsured: boolean,
   selectionRulePath: string | null,
   selectionRuleError: string | null,
+  temperature: ExecutionTemperature,
 ): Promise<RunAgentOutcome> {
+  const completionStartedAt = Date.now();
   await assertRunOwned(input, guard);
 
   const after = await readCurrentFiles(input.projectId, guard.client);
@@ -2610,6 +2851,7 @@ async function complete(
     });
   }
 
+  const staticVerificationStartedAt = Date.now();
   const websiteVerification =
     projectType === "website" && !expoWeb
       ? runStaticVerification({
@@ -2620,6 +2862,15 @@ async function complete(
             : {}),
         })
       : null;
+  if (websiteVerification) {
+    emitStageSample(
+      input,
+      guard,
+      "static_verification",
+      staticVerificationStartedAt,
+      temperature,
+    );
+  }
   if (websiteVerification && websiteVerification.status !== "structurally_valid") {
     return fail(input, guard, {
       message: `The generated website did not pass Mavly's static verification: ${websiteVerification.summary}`,
@@ -2701,19 +2952,25 @@ async function complete(
    * from the claimed row and extended only by work whose usage was not yet
    * persisted (the inline continuation). Adding this invocation's attempts to it
    * reports every provider call the run ever made, without re-reading the row
-   * and counting this write twice. Cost is derived from the combined attempt
-   * records, so an earlier unreported cost keeps the total unknown rather than
-   * silently disappearing.
+   * and counting this write twice.
+   *
+   * ⚠️ COST IS COMBINED FROM THE ROW'S PERSISTED TOTAL, NOT FROM THE RETAINED
+   * ATTEMPT LIST. `provider_attempts` keeps only the newest 60 records, so a
+   * total derived from it silently loses earlier spend — and can even report a
+   * truncated total as known. An earlier unreported cost keeps this run's total
+   * unknown, never zero.
    */
   const usage = addUsage(guard.priorUsage, result.usage);
   const attempts = [...guard.priorAttempts, ...result.attempts];
-  const cost = reportedCostOf(attempts);
+  const cost = combineReportedCost(guard.priorCost, result.attempts);
 
   /**
    * ⚠️ THE RESTORE TARGET IS THE BASELINE — the state BEFORE the run. A user
    * who clicks "Restore Code" wants the code they had, not the code the agent
    * just produced.
    */
+  await persistRunProviderCost(input, guard, usage, cost);
+
   const finished = await finishRun(
     input.runId,
     "done",
@@ -2734,6 +2991,9 @@ async function complete(
     // A cancellation, a recovery, or a newer attempt finalized the run first.
     return { status: "skipped", runId: input.runId, reason: "finish_not_applied" };
   }
+
+  emitStageSample(input, guard, "completion", completionStartedAt, temperature);
+  emitUsageSummary(input, guard, usage, cost, attempts);
 
   await reconcileWorkflowOutcome(input, guard);
 
@@ -2793,7 +3053,25 @@ async function complete(
   });
 
   if (projectType === "website" && !expoWeb) {
-    await handOffVerification(input, guard, resultSnapshot ?? baseline);
+    /**
+     * ⚠️ NOTHING TO VERIFY WHEN NOTHING THE USER OWNS CHANGED. The work log is
+     * server-authored and differs on every run, so it is excluded: a run whose
+     * only source change is that log would otherwise pay for a sandbox build of
+     * the same application again. A change to any real file still verifies.
+     */
+    const changedSourcePaths = diffPaths(finalDiff).filter(
+      (path) => !isAgentControlPath(path),
+    );
+    if (changedSourcePaths.length > 0) {
+      await handOffVerification(input, guard, resultSnapshot ?? baseline);
+    } else {
+      emitVerificationEvent("verification.enqueue_skipped", {
+        traceId: guard.traceId,
+        runId: input.runId,
+        projectId: input.projectId,
+        reason: "source_unchanged",
+      });
+    }
   }
 
   return { status: "completed", runId: input.runId };
@@ -2919,7 +3197,12 @@ async function fail(
   const attempts = failure
     ? [...guard.priorAttempts, ...failure.attempts]
     : [...guard.priorAttempts];
-  const cost = reportedCostOf(attempts);
+  /**
+   * The same rule as completion: the row's persisted cost is the base, this
+   * invocation's attempts are added once. A failed run reports what it actually
+   * spent, or unknown when the provider never reported a price.
+   */
+  const cost = combineReportedCost(guard.priorCost, failure?.attempts ?? []);
 
   if (classification.errorClass === "cancelled") {
     return { status: "cancelled", runId: input.runId };
@@ -2990,6 +3273,7 @@ async function fail(
     guard,
     classification,
     usage,
+    cost,
     attempts,
   );
   if (handedOff) return handedOff;
@@ -3041,6 +3325,14 @@ async function fail(
         totalTokens: usage.totalTokens,
         reasoningTokens: usage.reasoningTokens,
         providerAttempts: attempts,
+        /**
+         * ⚠️ THE COST TRAVELS WITH THE COUNTERS. The next claim only sees the row,
+         * and the attempt list is bounded, so persisting the cumulative reported
+         * cost here is what keeps the run's total (and its known/unknown state)
+         * intact across a durable retry.
+         */
+        reportedCostUsd: cost.costUsd,
+        costKnown: cost.known,
         expectedLeaseToken: guard.leaseToken,
         leaseSeconds: WORKER_LEASE_SECONDS,
       },
@@ -3142,6 +3434,12 @@ async function fail(
     guard.jobAttempt >= guard.maxAttempts;
 
   // ── Terminal failure ──────────────────────────────────────────────────────
+  /**
+   * The aggregate is reported ONCE, at the terminal failure write — not on a
+   * scheduled retry, which is not the end of the run.
+   */
+  emitUsageSummary(input, guard, usage, cost, attempts);
+  await persistRunProviderCost(input, guard, usage, cost);
   const finished = await finishRun(
     input.runId,
     "error",
@@ -3256,6 +3554,7 @@ async function maybeHandoffToWorker(
   guard: RunGuard,
   classification: FailureClassification,
   usage: AgentUsageTotals,
+  cost: ReportedCost,
   attempts: readonly AgentProviderAttempt[],
 ): Promise<RunAgentOutcome | null> {
   const workerConfig = generationWorkerConfig();
@@ -3275,6 +3574,15 @@ async function maybeHandoffToWorker(
    * write is also the last proof that this invocation still holds the claim —
    * after the hand-off `claimed_at` is cleared on purpose.
    */
+  /**
+   * ⚠️ AND SO DOES THE REPORTED COST. The heartbeat below uses the OWNER client,
+   * whose UPDATE grant excludes the worker-only cost columns, and the attempt
+   * list is bounded to 60 records — so without this write the inline spend
+   * would be absent from the run's total for every later worker attempt. This is
+   * the last moment the inline claim fence still exists.
+   */
+  await persistRunProviderCost(input, guard, usage, cost);
+
   const usagePersisted = await heartbeatRun(
     input.runId,
     {

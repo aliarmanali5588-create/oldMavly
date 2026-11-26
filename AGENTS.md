@@ -265,9 +265,12 @@ per-commit hosting attempt lifecycle, the provider-operation idempotency ledger,
 per-hostname Railway/DNS/certificate state, the Mavly-owned DNS registry, the
 cleanup outbox and the fenced owner/worker RPCs, plus schema marker 72. It is
 additive and non-destructive, performs no provider call and does not attach a
-domain. Without it a Railway publish fails closed with `HOSTING_SCHEMA_REQUIRED`
-and a customer domain fails with `DOMAIN_SCHEMA_REQUIRED`. The reconciler and
-cleanup worker run on the Railway generation-worker service behind the
+domain. Without it — or with only marker 72 but not the forward-only hardening
+in migration 76 — a Railway publish or rollback fails closed with
+`HOSTING_SCHEMA_REQUIRED` and a customer domain fails with
+`DOMAIN_SCHEMA_REQUIRED`, before any provider mutation. The owner-facing
+preflight reads the marker through the caller's RLS-scoped client. The reconciler
+and cleanup worker run on the Railway generation-worker service behind the
 authenticated loopback route `/api/internal/hosting-reconciler/tick`; they use
 the worker service's `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET` and migration
 71's `MAVLY_GENERATION_WORKER_CLAIM_SECRET` proof, and never the customer's
@@ -287,6 +290,27 @@ Apply `75_worker_claim_constant_time.sql` after 74 (it only depends on migration
 replaces `mavly_private.assert_generation_worker_claim` with a fixed 64-character
 XOR accumulation so the stored SHA-256 comparison does not short-circuit on the
 first differing character. Migration 71 remains unchanged.
+Apply `76_customer_hosting_fencing_hardening.sql` after 75 and before relying on
+Railway customer hosting lifecycle or reconciliation. It is forward-only and does
+not rewrite 72: it enforces a server-derived attempt hostname, clears stale
+deployment/domain/DNS/TLS/health evidence when a failed attempt is reopened, and
+locks the current Railway deployment mapping before the fenced attempt write so
+the attempt and mapping cannot diverge. It advances the hosting schema marker to
+76; the reconciler tick fails closed with `MIGRATION_REQUIRED` without it, and
+the owner-facing publish/rollback/domain paths fail closed with
+`HOSTING_SCHEMA_REQUIRED` or `DOMAIN_SCHEMA_REQUIRED`. It performs no provider
+call, DNS mutation or data deletion.
+Apply `77_inline_provider_cost.sql` after 76 before relying on run-level AI cost
+accounting for INLINE generation. It adds one service-role-only, owner-checked,
+claim-fenced function (`record_run_provider_cost`) that writes a run's cumulative
+`reported_cost_usd`/`cost_known` from the trusted server path, plus schema marker
+77. The authenticated role keeps its migration-16 column grant unchanged and
+gains no ability to write a cost, so an owner still cannot forge provider spend;
+a leased run is refused because the worker writes those columns itself, and the
+write is monotonic in `attempt_count` and never downgrades a known total to
+unknown. Without it the application reports `migration_required` and keeps the
+run's attempt records rather than inventing a total. Additive and
+non-destructive: no column, table, policy or grant is removed or redefined.
 
 Customer databases are encrypted with the server-only
 `MAVLY_CUSTOMER_INFRA_ENCRYPTION_KEY` (32 base64-encoded bytes) and key version;
@@ -424,9 +448,12 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   request reports the exact capability. No build row, log or artifact is fabricated. See
   `docs/architecture/phase-9-android.md`, `docs/runbooks/android.md` and
   `infra/android-build/README.md`.
-- **Customer hosting on Railway is implemented for an explicit cohort.** Mavly's
-  platform (Vercel + Supabase) never runs customer compute. A project in
-  `MAVLY_RAILWAY_PROJECTS` is published by (a) creating/reusing a **private** GitHub
+- **Customer hosting on Railway is implemented for every eligible owned project.**
+  Mavly's platform (Vercel + Supabase) never runs customer compute.
+  `MAVLY_RAILWAY_HOSTING_ENABLED` plus a valid `RAILWAY_API_TOKEN` and
+  `RAILWAY_WORKSPACE_ID` is the explicit operator switch; `MAVLY_RAILWAY_PROJECTS`
+  is only an optional canary restriction (empty/unset = all eligible). An eligible
+  project is published by (a) creating/reusing a **private** GitHub
   repository in the owner's account through the GitHub App, (b) committing the project's
   source and taking GitHub's commit SHA, (c) creating a Railway project/environment/service
   bound to that repository and deploying that **exact commit**, and (d) attaching
@@ -543,8 +570,9 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   Expired leases become retries or dead letters, never duplicates. Cancellation is persisted
   and fences the worker at safe checkpoints; a provider request already sent cannot be
   undone. **The service-role client is confined to `src/lib/supabase/worker.ts`, the worker
-  orchestrator and trusted entrypoints, plus owner-verified runtime cleanup RPCs; the
-  managed-backend provisioning service only receives that client from the worker. RLS is
+  orchestrator and trusted entrypoints, plus owner-verified runtime cleanup RPCs and the
+  cost client used only for migration 77's owner- and claim-fenced provider-cost write;
+  the managed-backend provisioning service only receives that client from the worker. RLS is
   unchanged, and the authenticated role's
   UPDATE grant explicitly excludes all worker-owned columns.** Worker operation and pause
   are documented in `docs/runbooks/generation-worker.md`. Neither the Railway worker
@@ -1030,7 +1058,9 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `src/lib/generation/worker.ts` | One bounded worker tick: preflight → recover → claim → verify → execute → renew. |
 | `src/app/api/internal/generation-worker/tick/route.ts`, `workers/supervisor.mjs`, `workers/generation-poller.mjs`, `railway.generation-worker.json`, `workers/Dockerfile` | The Railway worker runs the app on loopback and drives authenticated, bounded ticks; it requires provider-injected Railway identity and a separate claim proof, and executes one job per tick with lease fencing and a 240 s budget. Only `runtime` mode is accepted; no remote Vercel rollback path remains. |
 | `supabase/migrations/71_railway_worker_identity_and_aws_retirement.sql` | Private Railway claim-proof hash, fixed worker-ID/lease trigger, proof-gated claim RPC and original schema marker 71; invalidates all active worker leases while preserving runs/checkpoints, and retires known AWS publication/dispatch routines without deleting historical rows. |
-| `supabase/migrations/74_project_attachments_hardening.sql`, `supabase/migrations/75_worker_claim_constant_time.sql` | Forward-only hardening after 73/71 respectively: composite same-project attachment keys, exact Storage-path ownership RPCs, and a fixed-length SHA-256 claim comparison that advances the worker marker to 75 without rewriting migration history. |
+| `supabase/migrations/74_project_attachments_hardening.sql`, `supabase/migrations/75_worker_claim_constant_time.sql`, `supabase/migrations/76_customer_hosting_fencing_hardening.sql` | Forward-only hardening after 73/71/75 respectively: composite same-project attachment keys, exact Storage-path ownership RPCs, a fixed-length SHA-256 claim comparison that advances the worker marker to 75, and Railway hosting hostname/stale-evidence/atomic-write fencing that advances the hosting marker to 76 without rewriting migration history. |
+| `supabase/migrations/77_inline_provider_cost.sql`, `src/lib/mavly/provider-cost.ts` | Migration 77's service-role-only, owner- and claim-fenced provider-cost write plus its typed boundary and pure idempotency rule; the inline path uses the confined cost client, the worker keeps writing through its lease. |
+| `src/lib/ai/project-context.ts` | Per-batch dependency-aware context selection (anchors, two-hop import closure, bounded budget that never drops a requested file or anchor) and the compact static-preview shell contract. |
 | `src/lib/hosting/railway/` | Server-only Railway control plane (config, bounded GraphQL client, deploy/status/domain calls). Never injected into customer runtime. |
 | `src/lib/cloudflare/` | Server-only Cloudflare DNS writer for tenant CNAMEs, with an explicit zone allowlist. |
 | `infra/cloudflare/customer-router/` | Opt-in Worker for exact Railway tenant hosts; its route list is empty by default and customer-owned hosts fail closed. |
@@ -1232,7 +1262,8 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
    entered per project, encrypted as project secrets, and decrypted only inside the
    owner test or gateway request. Never commit `.env*` files. The service-role client is
    confined to `src/lib/supabase/worker.ts`, the worker orchestrator and trusted
-   Vercel worker tick, owner-verified runtime cleanup RPCs, the verification sandbox tick,
+   Vercel worker tick, owner-verified runtime cleanup RPCs, the migration-77 provider-cost
+   write (service-role-only, owner- and claim-fenced, inline-only), the verification sandbox tick,
    the Android build worker, the managed-backend provisioning
    service that receives it from the worker, and the owner-checked Android
    artifact-download handler that mints a short-lived signed URL (it re-reads the build

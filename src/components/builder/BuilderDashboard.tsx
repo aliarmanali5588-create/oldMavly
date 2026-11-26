@@ -12,9 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FigmaModal } from "@/components/workspace/FigmaModal";
-import { FigmaPromptButton } from "@/components/prompt/FigmaPromptButton";
 import { GithubModal } from "@/components/workspace/GithubModal";
-import { GithubPromptButton } from "@/components/prompt/GithubPromptButton";
 import { AuthNav } from "@/components/auth/AuthNav";
 import { CreditsIndicator } from "@/components/workspace/CreditsIndicator";
 import { AnimatedPlaceholder } from "@/components/builder/AnimatedPlaceholder";
@@ -29,10 +27,11 @@ import { AttachmentPreviews } from "@/components/workspace/AttachmentPreview";
 import { ATTACHMENT_ACCEPT, filesFromClipboard } from "@/lib/attachments";
 import { t } from "@/i18n";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Plus, Loader2, Trash2, Send, Paperclip, X, ArrowRight, Copy, Upload,
   Search, LayoutGrid, Table as TableIcon, ArrowUpDown, ChevronLeft, ChevronRight,
-  AlertCircle, MoreVertical, AlertTriangle, Monitor, Globe, Smartphone,
+  AlertCircle, MoreVertical, AlertTriangle, Monitor, Globe, Smartphone, Box,
 } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
@@ -290,6 +289,17 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
   const [projectLoadError, setProjectLoadError] = useState<string | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<{ name: string; imageDescription: string; file: File }[]>([]);
   const [uploading, setUploading] = useState(false);
+
+  /**
+   * ═══⭐ "3D" — A LOCAL, PRESENTATION-ONLY TOGGLE ═══════════════════════════════
+   *
+   * The chip beside Attach used to hold the Figma and GitHub entry points; it now
+   * holds one button that says "I want a 3D website". Nothing reads this state yet:
+   * it is NOT sent to `submitBuild`, `projects.launch` or the agent, so the Standard
+   * Generation flow is byte-for-byte the same as before. Wire it to the backend only
+   * when the generation side actually understands a 3D brief.
+   */
+  const [threeDMode, setThreeDMode] = useState(false);
   const heroTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   /**
@@ -371,6 +381,12 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
    * ⚠️ A LIVE CREDENTIAL IN COMPONENT STATE. Used once, then dropped: never a store, never
    * a cookie, never a log. "Forgetting" it is the only disconnect there can be at this
    * point, and that is what the popover's disconnect does.
+   *
+   * ⚠️ NO LONGER OPENED FROM THIS SCREEN. The hero composer's Figma button was removed
+   * (the "3D" chip replaced it) and Figma connection now lives in the project workspace.
+   * The pending-token path below is kept intact, not deleted: `submitBuild` still attaches
+   * a pending token to `projects.launch`, so re-surfacing the popover is a one-line change
+   * and the workspace integration is untouched.
    */
   const [figmaToken, setFigmaToken] = useState<string | null>(null);
   const [figmaModalOpen, setFigmaModalOpen] = useState(false);
@@ -386,6 +402,11 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
    *
    * ⚠️ THE PROJECT OUTLIVES A CANCELLED MODAL. It is a real, empty project, not a
    * fake id; closing the dialog before importing leaves it available in the list.
+   *
+   * ⚠️ NO LONGER OPENED FROM THIS SCREEN. The hero composer's GitHub button was removed
+   * along with the Figma one. Import, connect and every safety check still run from the
+   * project workspace (`ChatPanel`), and this dialog is kept so the flow can be
+   * re-surfaced from the hero without rewriting it.
    */
   const [githubProjectId, setGithubProjectId] = useState<string | null>(null);
   const [githubModalOpen, setGithubModalOpen] = useState(false);
@@ -394,18 +415,6 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
   const [githubNameError, setGithubNameError] = useState<string | null>(null);
   const [githubNameCreating, setGithubNameCreating] = useState(false);
   const githubCreateRequestRef = useRef<{ fingerprint: string; requestId: string } | null>(null);
-
-  /** A Figma link from the popover lands in the box, appended to whatever is there. */
-  const appendToPrompt = useCallback((text: string) => {
-    setFirstPrompt((current) => {
-      const separator = current.length === 0 || /\s$/.test(current) ? "" : " ";
-      return current + separator + text;
-    });
-    requestAnimationFrame(() => {
-      const el = heroTextareaRef.current;
-      if (el) { el.focus(); const len = el.value.length; el.setSelectionRange(len, len); }
-    });
-  }, []);
 
   // First-prompt project creation
   const [buildError, setBuildError] = useState<string | null>(null);
@@ -582,26 +591,6 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
   // --- Create helpers ---
   const normalizeId = (raw: string) =>
     raw.trim().toLowerCase().replace(/[^a-z0-9\s-]/g, "").replace(/\s+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "").replace(/^[^a-z]/, "a").slice(0, PROJECT_SLUG_MAX_LENGTH);
-
-  const suggestName = (prompt: string) => {
-    const words = prompt.trim().toLowerCase().replace(/[^a-z0-9\s]/g, "").split(/\s+/).filter(Boolean).slice(0, 4).join("-");
-    const base = words.length >= 3 ? words : `app-${words}`;
-    return normalizeId(base) || "my-app";
-  };
-
-  /**
-   * ⭐ GITHUB FROM THE HERO COMPOSER. Once a project has been created for this
-   * attempt, reopening goes straight to the existing modal.
-   */
-  const openGithubImport = () => {
-    if (githubProjectId) {
-      setGithubModalOpen(true);
-      return;
-    }
-    setGithubName(firstPrompt.trim() ? suggestName(firstPrompt) : "github-import");
-    setGithubNameError(null);
-    setGithubNameModalOpen(true);
-  };
 
   const confirmGithubProject = async () => {
     const id = normalizeId(githubName);
@@ -1119,20 +1108,34 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
                     {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Paperclip className="w-4 h-4" />}
                     <span className="hidden sm:inline">Attach</span>
                   </label>
-                  {/* ⭐ Figma in the hero tray — pending mode, see `figmaToken`. */}
-                  <FigmaPromptButton
-                    onAdd={appendToPrompt}
-                    hasText={firstPrompt.trim().length > 0}
-                    onConnect={() => setFigmaModalOpen(true)}
-                    connected={!!figmaToken}
-                    onDisconnect={() => {
-                      setFigmaToken(null);
-                      toast.success(t("workspace.figma.pendingForgotten"));
-                    }}
-                    disconnectConfirm={t("workspace.figma.disconnectPendingConfirm")}
-                  />
-                  {/* ⭐ GitHub, beside Figma. Reuses the workspace's import modal. */}
-                  <GithubPromptButton onOpenModal={openGithubImport} />
+                  {/*
+                    ⭐ "3D" — THE CHIP THAT USED TO HOLD FIGMA AND GITHUB.
+
+                    Those two entry points now live only in the project workspace, where
+                    there is a project for a connection to belong to. This button is purely
+                    local: `threeDMode` is not read by `submitBuild` or the launch request,
+                    so the standard generation flow is unchanged.
+                  */}
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        aria-pressed={threeDMode}
+                        aria-label="Create a 3D website"
+                        onClick={() => setThreeDMode((current) => !current)}
+                        disabled={buildCreating}
+                        className={`flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs transition-[background-color,color,box-shadow] duration-200 outline-none focus-visible:shadow-[var(--clay-focus)] disabled:opacity-40 disabled:pointer-events-none clay-press ${
+                          threeDMode
+                            ? "bg-[var(--clay-sunken)] text-foreground ring-1 ring-inset ring-[var(--clay-line)] shadow-[var(--clay-well-1)]"
+                            : "text-muted-foreground hover:bg-[var(--clay-sunken)] hover:text-foreground"
+                        }`}
+                      >
+                        <Box className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span className="font-medium leading-none">3D</span>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>Create a 3D website</TooltipContent>
+                  </Tooltip>
                 </div>
                 <button
                   onClick={() => void submitBuild()}

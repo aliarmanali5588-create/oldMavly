@@ -22,6 +22,8 @@
  * when present; otherwise the repair records `costKnown = false` and no price.
  */
 
+import { createHash } from "node:crypto";
+
 import { isChatCompletionFailure, chatCompletion } from "@/lib/ai/provider";
 import { resolveModel } from "@/lib/ai/models";
 import { sanitizeProjectPath } from "@/lib/ai/agent";
@@ -83,6 +85,98 @@ const PRIORITY_BASENAMES = [
   "tailwind.config.ts",
   "tailwind.config.js",
 ];
+
+/**
+ * ═══ DUPLICATE-REPAIR FINGERPRINT ═══════════════════════════════════════════
+ *
+ * A bounded repair may be asked to fix the SAME failure against the SAME source
+ * twice: the first attempt produced no usable snapshot, the verification row still
+ * carries the same effective hash, and the second call would repeat an identical
+ * paid request with no new evidence.
+ *
+ * The fingerprint is deterministic over exactly the evidence a repair is derived
+ * from:
+ *
+ *   · the verification error class;
+ *   · the effective source hash being built;
+ *   · the sanitized diagnostics, normalized so a timestamp, a duration, a port or
+ *     a PID inside an otherwise identical line cannot masquerade as new evidence.
+ *
+ * ⚠️ IT IS COMPARED FOR EXACT EQUALITY ONLY. Two unrelated failures with similar
+ * prose do not collide unless their source hash AND their normalized diagnostics
+ * are identical, and a changed source hash always permits a new attempt.
+ */
+export const REPAIR_FINGERPRINT_MARKER = "fp=";
+const MAX_FINGERPRINT_LINES = 24;
+const MAX_FINGERPRINT_LINE_CHARS = 200;
+
+function normalizeDiagnosticLine(line: string): string {
+  return line
+    .toLowerCase()
+    .replace(/\d{4}-\d{2}-\d{2}t[0-9:.+-]+z?/g, "<timestamp>")
+    .replace(/\b\d+(?:\.\d+)?\s?(?:ms|s|sec|secs|seconds|m|min|mins)\b/g, "<duration>")
+    .replace(/\b(?:0x)?[0-9a-f]{8,}\b/g, "<hex>")
+    .replace(/\d+/g, "#")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_FINGERPRINT_LINE_CHARS);
+}
+
+export function repairFailureFingerprint(input: {
+  errorClass: string;
+  diagnostics: readonly string[];
+  sourceHash: string | null;
+}): string {
+  const lines = input.diagnostics
+    .slice(0, MAX_FINGERPRINT_LINES)
+    .map(normalizeDiagnosticLine)
+    .filter((line) => line.length > 0);
+  return createHash("sha256")
+    .update(input.errorClass, "utf8")
+    .update("\u0000", "utf8")
+    .update(input.sourceHash ?? "unknown", "utf8")
+    .update("\u0000", "utf8")
+    .update(lines.join("\n"), "utf8")
+    .digest("hex");
+}
+
+/** Record the fingerprint on the human-readable repair summary (bounded at 400). */
+export function repairSummaryWithFingerprint(
+  summary: string,
+  fingerprint: string,
+): string {
+  const suffix = `${REPAIR_FINGERPRINT_MARKER}${fingerprint}`;
+  const room = 400 - suffix.length - 1;
+  const head = summary.trim().slice(0, Math.max(0, room));
+  return `${head}${head ? " " : ""}${suffix}`;
+}
+
+/** The fingerprint a previous repair attempt recorded, if any. */
+export function repairFingerprintFromSummary(
+  summary: string | null | undefined,
+): string | null {
+  if (typeof summary !== "string") return null;
+  const match = /fp=([a-f0-9]{64})/.exec(summary);
+  return match ? match[1] : null;
+}
+
+/**
+ * Refuse a repair that would repeat EXACTLY the previous attempt's evidence.
+ *
+ * A previous attempt that changed the source produces a different source hash, so
+ * the next fingerprint differs and the repair is allowed. A previous attempt that
+ * failed or was rejected leaves the source alone — repeating it is the duplicate
+ * this guard exists to stop.
+ */
+export function shouldSkipDuplicateRepair(input: {
+  fingerprint: string;
+  previous: { summary: string | null } | null;
+}): boolean {
+  if (!input.previous) return false;
+  const previousFingerprint = repairFingerprintFromSummary(input.previous.summary);
+  if (!previousFingerprint) return false;
+  return previousFingerprint === input.fingerprint;
+}
 
 export function isRepairEditablePath(path: string): boolean {
   const safe = sanitizeProjectPath(path);

@@ -75,13 +75,14 @@ tenant hosts that are not in the Railway route registry.
 
 ## Controlled acceptance
 
-Use one disposable owner-controlled project already in the Railway cohort.
+Use one disposable owner-controlled project on a deployment with Railway
+publishing enabled (leave the optional canary unset or add only that test id).
 Before enabling the feature, verify the Worker script is deployed, the Supabase
 resolver is available with the anon key, the route-proof hash is provisioned,
 and the Cloudflare token can manage both DNS and Worker routes. Then:
 
-1. Publish the project and wait for Railway `SUCCESS`, DNS `VALID`, and
-   certificate `ISSUED`.
+1. Publish the project and wait for Railway `SUCCESS`, DNS `VALID`, certificate
+   `ISSUED` and Mavly's HTTPS probe to succeed.
 2. Confirm the per-project CNAME targets the exact value returned by Railway
    and is proxied; confirm the exact Worker route names
    `<project>.mavly.xyz/*` and the script is `mavly-customer-router`.

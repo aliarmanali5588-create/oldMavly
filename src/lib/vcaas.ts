@@ -648,6 +648,15 @@ export const vcaasApi = {
      */
     unpublish: (projectId: string): Promise<VcaasResponse<DeploymentStatus>> =>
       proxy.post<DeploymentStatus>(`${project(projectId)}/deployments/unpublish`, {}),
+
+    /**
+     * POST …/deployments/rollback — restore the previous successful Railway
+     * deployment. The backend re-derives the deployment id and source commit from
+     * its own durable attempt history; the browser supplies neither. The returned
+     * `deploying` state must be polled until the worker verifies the rollback.
+     */
+    rollback: (projectId: string): Promise<VcaasResponse<DeploymentStatus>> =>
+      proxy.post<DeploymentStatus>(`${project(projectId)}/deployments/rollback`, {}),
   },
 
   // ──────────────────────────── GitHub ────────────────────────────

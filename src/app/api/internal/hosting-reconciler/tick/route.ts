@@ -75,11 +75,11 @@ export async function GET(request: NextRequest) {
   }
 
   const schemaVersion = await hostingSchemaVersion();
-  if (schemaVersion === null || schemaVersion < 72) {
+  if (schemaVersion === null || schemaVersion < 76) {
     return NextResponse.json(
       {
         ok: false,
-        error: "Migration 72 is required before hosting reconciliation.",
+        error: "Migration 76 is required before hosting reconciliation.",
         code: "MIGRATION_REQUIRED",
         data: null,
       },

@@ -210,11 +210,19 @@ const dashboard = readFileSync(
 
 test("the chatbox still has its real controls", () => {
   assert.equal(dashboard.includes("AnimatedPlaceholder"), true);
-  // The attach button, the integrations and the build button are untouched.
+  // The attach button and the build button are untouched.
   assert.equal(dashboard.includes("handleFileSelect"), true);
-  assert.equal(dashboard.includes("FigmaPromptButton"), true);
   assert.equal(dashboard.includes("<span>Build</span>"), true);
   assert.equal(dashboard.includes("openBuildModal"), true);
+});
+
+test("the composer integrations moved out and the 3D chip took their place", () => {
+  // Figma and GitHub are connected from the project workspace now; the dashboard
+  // composer offers a local, frontend-only "3D" toggle instead.
+  assert.equal(dashboard.includes("FigmaPromptButton"), false);
+  assert.equal(dashboard.includes("GithubPromptButton"), false);
+  assert.equal(dashboard.includes("Create a 3D website"), true);
+  assert.equal(dashboard.includes("aria-pressed={threeDMode}"), true);
 });
 
 test("the dashboard prompt mode changes only its selected state and placeholder", () => {

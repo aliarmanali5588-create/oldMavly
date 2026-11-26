@@ -1,10 +1,13 @@
 # Railway Customer Hosting & Domains — Architecture Audit
 
-**Status:** READ-ONLY AUDIT. Nothing in this document has been implemented.
-**Date:** 2026-11-25
-**Scope:** Evaluate and prepare for (1) customer frontend hosting on Railway and
-(2) customer custom domains plus platform subdomains — without changing code,
-migrations, providers, DNS, or environment configuration.
+**Status:** Historical audit snapshot, superseded by the implementation status
+below. The Railway hosting, automatic subdomain, custom-domain, durable lifecycle
+and cleanup code described here has since been implemented in the repository;
+live provider/DNS/certificate verification is still pending operator evidence.
+**Date:** 2026-11-25 (audit); 2026-11-26 (implementation-status addendum)
+**Scope:** Evaluate customer frontend hosting on Railway and customer custom
+domains plus platform subdomains. No production SQL, DNS, provider resource or
+credential was changed while producing or updating this document.
 
 > This audit is evidence-based: every claim cites a file/line or a migration.
 > Anything that could not be verified (production flags, live provider calls,
@@ -13,6 +16,48 @@ migrations, providers, DNS, or environment configuration.
 >
 > Per `AGENTS.md`, no tests, typecheck, lint, build, dev server, or browser probe
 > were run while producing this document, and none are claimed as passed.
+
+---
+
+## Implementation status addendum (current code)
+
+The sections below remain useful as the original evidence trail, but the
+following statements supersede any earlier "not implemented", "no lifecycle",
+"no history", or "custom domains unsupported" claims:
+
+- **Publish is Railway-only and globally eligible.** `MAVLY_RAILWAY_HOSTING_ENABLED`
+  plus `RAILWAY_API_TOKEN` and `RAILWAY_WORKSPACE_ID` enables every owned project
+  with a supported runtime. `MAVLY_RAILWAY_PROJECTS` is only an optional canary;
+  empty/unset means all projects. Operator blockers are reported as
+  `RAILWAY_HOSTING_DISABLED`, `RAILWAY_CONFIGURATION_ERROR` or
+  `RAILWAY_PROJECT_RESTRICTED`, not a generic backend error.
+- **One project gets one Railway project, environment and frontend service.**
+  Names are server-derived, resources are adopted before create, and deployment
+  uses the immutable GitHub commit SHA. Owner, plan/runtime readiness, provider
+  configuration and per-owner concurrency remain separate gates.
+- **A durable attempt lifecycle exists.** Migration 72 records every publish as
+  an attempt with history, leases, retries, provider ids, DNS/certificate state
+  and HTTPS health evidence. `ready` requires Railway `SUCCESS`, every routing
+  record `VALID`, certificate `ISSUED` and Mavly's own HTTPS probe. Migration 76
+  is a forward-only hardening after 75 that clears stale evidence on retry,
+  derives every public URL from the owned project id, and makes the fenced
+  attempt/mapping write atomic.
+- **Automatic `project.mavly.xyz` and customer-owned domains are implemented.**
+  The service attaches the hostname to the correct Railway service, writes only
+  Mavly-owned Cloudflare records, shows exact customer CNAME/TXT instructions,
+  stores per-domain state and verifies Railway DNS/certificate plus Mavly HTTPS
+  before `ready`. A customer-owned zone is never written by Mavly.
+- **Drain and cleanup exist.** Unpublish and project deletion enqueue a durable
+  cleanup job that removes Railway domains/service/project and Mavly-owned DNS
+  while preserving the GitHub repository and customer-owned DNS records.
+- **The UI reads durable state.** The Publish dialog shows backend availability,
+  durable phase, bounded progress, history and actionable errors; duplicate
+  in-flight commits are refused and polling reads the authoritative status row.
+
+**Still unverified:** migration 72/76 application, live Railway and Cloudflare
+calls, certificate issuance, HTTPS probes, rollback, cleanup, custom-domain
+ingress, and the production value of `MAVLY_RAILWAY_HOSTING_ENABLED`. No live
+deployment or DNS mutation is claimed by this document.
 
 ---
 
@@ -38,8 +83,8 @@ migrations, providers, DNS, or environment configuration.
 
 ## A. Executive Summary
 
-**The Railway customer-hosting code exists and is far more complete than the UI
-suggests.** There is a real, cohort-gated publish path that:
+**The Railway customer-hosting path is implemented and switch-gated, not
+cohort-gated.** It:
 
 1. creates a private GitHub repository and commits the project source;
 2. creates one Railway project + environment + service per customer project;
@@ -49,12 +94,13 @@ suggests.** There is a real, cohort-gated publish path that:
 6. only reports the site live after Railway reports `SUCCESS` + DNS `VALID` +
    certificate `ISSUED` + a public HTTPS probe.
 
-**The reason the UI says "No deployment provider is configured" is configuration,
-not missing code.** `publishProject` returns `503 BACKEND_NOT_CONFIGURED` whenever
-a project is not in the `MAVLY_RAILWAY_PROJECTS` cohort (or
-`MAVLY_RAILWAY_HOSTING_ENABLED` is off), because every other customer-hosting
-provider is hard-retired. The workspace correctly treats that `code` as permanent
-and stops polling.
+**The reason the UI says "No deployment provider is configured" was an obsolete
+per-project cohort gate, not missing code.** `publishProject` used to return
+`503 BACKEND_NOT_CONFIGURED` whenever a project was not in the
+`MAVLY_RAILWAY_PROJECTS` cohort. Hosting is now enabled for every eligible owned
+project by the explicit `MAVLY_RAILWAY_HOSTING_ENABLED` switch; the project list
+is an optional canary restriction. Every other customer-hosting provider is
+hard-retired.
 
 **The architecture is already Option A** (one Railway project + one service + one
 replica per Mavly project), with deterministic, server-derived names and
@@ -63,24 +109,27 @@ would require replacing the whole per-service build/domain/secret model and woul
 reintroduce shared failure domains the current design deliberately avoids.
 **Recommendation: keep Option A.**
 
-**Platform subdomains are implemented; customer-owned domains are not routable.**
-Registration, TXT ownership proof, global uniqueness, and removal exist
-(migration 59 + `POST /api/customer-domains`), but the Cloudflare Worker
-deliberately rejects non-`mavly.xyz` hosts, Mavly cannot write into a customer's
-DNS zone, and only one DNS/certificate state can be stored per project. The API
-answers `awaiting_cloudflare_custom_hostname_ingress` truthfully.
+**Platform subdomains and customer-owned domains are both implemented.** The
+automatic hostname is attached to the project's Railway service. Customer-owned
+domains use migration 59's owner-scoped registry, an exact ownership TXT proof,
+per-domain DNS/certificate rows and a project-specific service attachment; Mavly
+shows the exact records but never writes the customer's zone. The opt-in
+Cloudflare Worker remains out of the default path and still refuses
+non-`mavly.xyz` hosts.
 
-**Biggest real gaps** (all detailed later):
+**Residual risks and pending evidence** (historical audit details below are
+superseded where they claim missing implementation):
 
-- no provider cleanup when a project is deleted (orphan Railway services, stale
-  DNS still serving, slug-reuse conflict);
-- no server-side lifecycle advance for a deployment that finishes after the user
-  closes the tab;
-- no durable build history/logs for Railway;
-- no idempotency key for `createProject` (a DB write failure after provider
-  creation can orphan a Railway project);
-- no schema marker for migrations 56/59/60, so a partial migration is detected
-  only at query time.
+- migration 72/76 have not been applied and no live Railway/Cloudflare/certificate
+  probe has been observed;
+- Railway project adoption lists at most 100 projects, so a very large workspace
+  needs provider-side verification of deterministic name uniqueness;
+- a Railway status read or DNS/certificate outage is evidence, not authority:
+  only the fenced worker write can promote an attempt to `ready`;
+- the immutable GitHub commit is created before durable admission, so a capacity
+  refusal can leave an unreferenced commit;
+- the reconciliation lease is not renewed mid-tick; slow provider calls can lose
+  the lease and correctly retry rather than fake success.
 
 ---
 
@@ -135,15 +184,16 @@ answers `awaiting_cloudflare_custom_hostname_ingress` truthfully.
    same controlled dialog).
 3. **Route:** the single `/api/vcaas/[...path]` catch-all; there is no
    `deployments` route directory.
-4. **Provider selection:** `publishProject` — Railway for a project in the cohort
-   or with an existing Railway row; everything else is retired.
-5. **Why "no deployment provider":** `service.ts:778-784` returns
-   `503 BACKEND_NOT_CONFIGURED` ("Customer publishing is Railway-only and this
-   project is not in the configured Railway hosting cohort"). The UI records the
-   exact code and stops (`page.tsx:166-173`, `:772-793`, `:1574-1582`).
-   Secondary causes with their own codes: Railway config/cohort
-   (`service.ts:203-217`), missing Cloudflare (`:332-349`), missing GitHub App
-   (`:351-358`), missing approval support (`:769-775`).
+4. **Provider selection:** `publishProject` — Railway for an eligible owned project
+   or any project with an existing Railway row; everything else is retired.
+5. **Why "no deployment provider":** the obsolete cohort refusal returned
+   `503 BACKEND_NOT_CONFIGURED`. It is replaced by precise codes:
+   `RAILWAY_HOSTING_DISABLED`, `RAILWAY_CONFIGURATION_ERROR`, or
+   `RAILWAY_PROJECT_RESTRICTED` (only when an operator canary excludes the
+   project). The UI records the exact code and reports the actionable message
+   instead of stopping on a generic permanent refusal.
+   Secondary causes with their own codes: missing Cloudflare, missing GitHub App,
+   or missing approval support.
 6. **Vercel adapter:** retained source (`src/lib/vercel/*`, `fullstack.ts`) but
    every customer operation refuses before provider mutation.
 7. **Railway adapter:** present and wired (`src/lib/hosting/railway/client.ts`,
@@ -228,8 +278,8 @@ per-plan quotas (Phase 7 in the roadmap).
 | Mavly subdomain strategy | `<project_id>.mavly.xyz`, server-derived from the immutable project id; reserved labels refused | `naming.ts:45-55`, `mavly-hostname.ts`, `reserved-hostnames.ts` |
 | Custom-domain tables | `project_custom_domains` (hostname PK, project, token, status), `customer_host_routes` (hostname PK, project FK, Railway origin, active/inactive), `customer_host_route_settings` (secret hash) | `59_customer_host_routing.sql:10-50` |
 | Ownership verification | `_mavly-verification.<hostname>` TXT = `mavly-verification=<token>`, checked via Cloudflare DoH | `app/api/customer-domains/route.ts:37-56, 152-174` |
-| DNS validation | Only TXT ownership; no CNAME/A validation, no re-verification, no expiry | migration 59 (no such fields) |
-| SSL/TLS | Per **project**: one `custom_domain_id`, `dns_target`, `dns_status`, `certificate_status` from Railway | `56:40-43`, `service.ts:738-751` |
+| DNS validation | Ownership TXT is re-proved on verify/refresh, and Railway routing DNS/certificate/probe state is recorded per domain by migration 72 | `customer-domains.ts`, `72_customer_hosting_lifecycle.sql` |
+| SSL/TLS | Per hostname in migration 72's domain state; the legacy project row remains a coarse projection and cannot promote a custom domain to `live` | `72_customer_hosting_lifecycle.sql`, `customer-domains.ts` |
 | Domain-to-project mapping | Global unique hostname; a second project gets `23505 already assigned` | `59:149-163` |
 | Ownership checks | Register/remove are owner-scoped in SQL; verify is secret-hash-only | `59:98-197, 276-303` |
 | Duplicate domains | Rejected by PK | `59:17` |
@@ -238,8 +288,8 @@ per-plan quotas (Phase 7 in the roadmap).
 | Subdomain collisions | Reserved labels + global hostname PK + `.mavly.xyz` suffix blocked | `59:24-29` |
 | Unverified domain routing | Never resolves: resolver requires `verified` | `59:305-327` |
 | Deleted/unavailable deployment | Trigger deactivates routes on unpublish/cancel/provider change | `59:52-73` |
-| Certificate per custom domain | **Not representable** — one cert state per project row | `56:40-43` |
-| Routing for customer domains | **Not implemented on purpose**; API returns `awaiting_cloudflare_custom_hostname_ingress` | `route.ts:227-234`, Worker README `:35-39` |
+| Certificate per custom domain | Represented per hostname in migration 72's domain state and projected by the workspace | `72_customer_hosting_lifecycle.sql`, `customer-domains.ts` |
+| Routing for customer domains | Attached directly to the project's Railway service after ownership proof; Mavly shows exact customer-managed DNS records and proves HTTPS before `live`. The exact-host Worker is optional and off by default | `customer-domains.ts`, `reconciler.ts`, Worker README |
 
 ---
 
@@ -254,8 +304,8 @@ per-plan quotas (Phase 7 in the roadmap).
    (`dns.ts:233-292`).
 3. Cloudflare TXT `_railway-verify.<hostname>` = `railway-verify=<token>`
    (`dns.ts:299-340`).
-4. Railway terminates TLS for the hostname; readiness requires `dnsValid` and
-   `certificateIssued`.
+4. Railway terminates TLS for the hostname; readiness requires `dnsValid`,
+   `certificateIssued`, plus a successful Mavly HTTPS probe.
 5. Optional exact-host Worker `<project>.mavly.xyz/*` — no wildcard — resolves
    the host through `resolve_customer_host_route`, builds the upstream URL from
    the DB-stored `*.up.railway.app` origin, sets `Host` to the validated tenant
@@ -272,27 +322,34 @@ Railway) because the Worker adds a Supabase dependency per request and another
 failure domain; keep it opt-in for proxied/WAF scenarios. That matches the
 current default.
 
-### Customer-owned domains — why they cannot work yet
+### Customer-owned domains — implemented contract
 
-- The customer's zone is not Mavly's zone; Mavly's token cannot create records
-  there (`docs/migration/RAILWAY_CUSTOMER_DOMAINS.md`, "DNS-write path").
-- The Worker refuses non-`mavly.xyz` hosts, so proxying through Mavly's edge is
-  not available.
-- Only one Railway domain id and one certificate state are stored per project,
-  so multiple custom hosts cannot be attached or reported.
-- There is no CNAME/A/TXT validation for the customer's zone, no apex/flattening
-  support, and no per-domain readiness evidence.
+The customer's zone is still not Mavly's zone, so Mavly never creates records
+there. That is now a deliberate workflow rather than a blocker:
 
-### Simplest reliable target
+- the owner registers the hostname through `POST /api/customer-domains`, which
+  stores only Mavly's `_mavly-verification` challenge and does not attach a
+  Railway domain;
+- after that TXT is resolved and compared by exact value, `verify` attaches the
+  hostname to the project's own Railway service and Railway returns the exact
+  CNAME target and `_railway-verify` token;
+- partial provider facts fail closed with `DOMAIN_PROVIDER_INCOMPLETE` instead of
+  inventing DNS instructions;
+- Railway's DNS/certificate state is checked independently and re-proves the
+  ownership TXT on every refresh before `live`;
+- per-domain readiness rows store DNS and certificate state; the hostname becomes
+  live only after a successful Mavly HTTPS probe.
 
-Customer-owned DNS points at Railway directly (CNAME for `www`, apex via their
-provider's flattening/ALIAS), plus Railway's verification TXT; Railway issues the
-certificate. Mavly's role is to attach the domain to the correct service, store
-per-domain state, verify DNS + cert + a project marker, and never proxy a
-customer-controlled origin.
+The opt-in Cloudflare exact-host Worker remains deliberately out of the default
+path and refuses non-`mavly.xyz` hosts; customer domains route directly to
+Railway. Cloudflare-for-SaaS custom hostnames would mean Mavly owning the
+customer's DNS and is not used.
 
-Cloudflare-for-SaaS custom hostnames is the alternative only if Mavly must own
-DNS; it adds cost and dependency and should not be the first step.
+### Unverified part
+
+No real customer zone, Railway certificate, DNS propagation or HTTPS probe has
+been exercised from this repository. The code's instructions and state machine
+are implemented; live acceptance remains pending.
 
 ---
 
@@ -319,12 +376,11 @@ DNS; it adds cost and dependency and should not be the first step.
 
 ### Missing or weak (existing, not fixed by this audit)
 
-1. **No provider cleanup on project delete.** `DELETE …/projects/{id}` is
-   reachable (`api.ts:510`); project deletion cascades
-   `project_deployments`/`customer_host_domains`/routes, but the Railway service,
-   Railway custom domain, Cloudflare CNAME/TXT and Worker route are **not**
-   removed (documented deliberate). Result: the old site keeps serving, and DNS
-   records Mavly owns now point at an untracked service.
+1. **Provider cleanup is durable but not live-verified.** Project deletion and
+   unpublish now enqueue migration 72's cleanup outbox before provider teardown;
+   the worker snapshots provider ids, removes Railway domains/service/project and
+   Mavly-owned Cloudflare records, and never deletes the GitHub repository or the
+   customer's DNS records. No live Railway/Cloudflare cleanup has been observed.
 2. **Slug reuse conflict.** `project_id` is a global PK with no tombstone
    (`02_create_projects.sql:24`). After deletion, a new user can reuse the slug;
    `upsertTenantCname` then refuses to re-point the leftover record
@@ -337,10 +393,13 @@ DNS; it adds cost and dependency and should not be the first step.
 4. **Secret hash is a bearer value in the database.** A DB read compromise
    exposes a value that `authenticated` can pass to the verification RPC (same
    class of residual risk already documented for Phase 6/14).
-5. **No durable publish admission.** `deploymentOperationLimiter` is per-instance
-   memory; a distributed abuser exceeds it.
-6. **No audit trail of DNS/provider mutations** (only console logs). No record of
-   the Cloudflare record ids Mavly created, so cleanup is by comment lookup.
+5. **Publish admission is durable.** Migration 72 enforces one in-flight attempt
+   per project and two other concurrent attempts per owner in a fenceable,
+   advisory-locked RPC; the in-memory limiter is only an early UI guard.
+6. **Provider mutations have a durable ledger.** Migration 72 records
+   provider-operation keys/ids and Cloudflare record ids in the DNS registry, so
+   cleanup is no longer based on comment lookup. Live provider state is still
+   reconciled by the worker.
 7. **Unverified hostnames never expire** and reserve the global hostname forever.
 8. **`resolve_customer_host_route` is executable by `anon`** (intended) and
    returns project id + Railway origin for any active host — acceptable for
@@ -374,30 +433,27 @@ The service-role key is absent from these flows.
   everything else via SECURITY DEFINER).
 - `project_railway_secret_sync` (migration 60, metadata only).
 - Schema markers: 15 (shared), 20 (fullstack), 51 (AWS), 62 (customer infra),
-  71 (worker).
+  71 (worker), 72 (hosting lifecycle), 76 (hosting fencing hardening).
 
-### Missing for a full hosting product
+### Implemented after the audit snapshot
 
-1. **No Railway attempt/history table.** `project_deployment_attempts.provider`
-   only allows `vercel` (`20:205`). Railway has one mutable row and one previous
-   deployment id.
-2. **No build/deploy log storage** and no log retrieval API.
-3. **No idempotency/lease for provider creation** (project/service/domain), only
-   for the DB row.
-4. **No per-custom-domain DNS/certificate rows**, so 11+ hostnames cannot be
-   represented accurately.
-5. **No record of Mavly-created DNS record ids**, so unpublish/cleanup relies on
-   comment lookup.
-6. **No schema marker for 56/59/60.** A partially migrated environment surfaces
-   `MIGRATION_REQUIRED` only through query errors.
-7. **Domain registration requires an already-ready Railway deployment**
-   (`59:129-137`), so a domain cannot be pre-registered before first publish.
-8. **`railway_origin` must be `*.up.railway.app`** (`59:43`), so a
-   non-`up.railway.app` public origin cannot be routed.
-9. **`deployment_kind` has no railway value**; `lifecycle` stays NULL for Railway
-   rows.
+1. `hosting_deployment_attempts` and its RPCs provide durable attempt history,
+   leases, retries, fenced writes and terminal outcomes for Railway.
+2. Provider operations and Cloudflare record ids are persisted for cleanup.
+3. `project_custom_domains` carries per-domain ownership and readiness evidence.
+4. The worker tick advances attempts after the browser closes; polling only
+   presents the authoritative row.
+5. Missing migration 72/76 fails closed with `MIGRATION_REQUIRED` in the status
+   and reconciler paths.
 
-*(No schema is proposed here as a change; the roadmap names the shapes.)*
+### Known limitations still worth tracking
+
+- Railway project adoption scans at most 100 projects by exact name.
+- Provider IDs are checkpointed by the owner RPC but checked against attempt
+  timestamps and project ownership by the worker; a DB read compromise remains a
+  residual risk for bearer-value RPC hashes in other subsystems.
+- Railway's `*.up.railway.app` origin allowlist is intentional; a different public
+  origin requires an explicit routing change.
 
 ---
 
@@ -410,18 +466,19 @@ figure is asserted**. What is verifiable:
   (`service.ts:418-461`) — an always-on service per project unless a
   provider-side sleep policy is configured; no sleep/scale-to-zero is set in
   code.
-- **One build per publish**, no coalescing, no queue, no concurrency cap beyond
-  the per-instance admission window.
+- **One build per immutable commit**, with same-commit reuse and a durable
+  per-owner concurrency cap; the in-memory limiter is only an early guard.
 - **One private GitHub repository per project** in the owner's account.
 - **Control-plane call volume per publish:** project lookup/create, environments,
   service create, instance update, variable upsert+verify (opt-in), domain
   list/check/create/status, deploy — several GraphQL calls; a single transient
   5xx is retried once.
-- **No quotas, no orphan reaper, no per-plan entitlement** — resource growth is
-  unbounded with adoption.
-- **Status advance is client-poll driven**; a deployment that finishes after the
-  tab closes stays `building` until someone reopens the project. This is an
-  observability/recovery bottleneck, not just a UX one.
+- **Resource governance is server-enforced but still operator-controlled**:
+  durable per-owner concurrency, one project/service per Mavly project, and a
+  cleanup outbox; there is no per-plan quota or automatic orphan reaper.
+- **Status advance is worker-driven**; polling reads the durable attempt and only
+  the fenced reconciler can write `ready`. A slow provider call loses its lease
+  and retries instead of blocking a browser tab.
 - **Idle cost risk** is the dominant one for Option A; **build-minute cost** is
   the dominant one for publish frequency.
 
@@ -646,25 +703,25 @@ hosting, Vercel configuration, and existing uncommitted workspace changes.
 
 ## O. Final Risk Assessment
 
-| # | Risk | Severity | Status |
+| # | Risk | Severity | Current status |
 |---|---|---|---|
-| 1 | Project deletion leaves Railway service + DNS + Worker route → stale site persists; slug reuse blocked | High | **Missing** |
-| 2 | Readiness only advances while a tab is open → deployments appear stuck | High | **Missing** |
-| 3 | No idempotency for Railway project creation → orphan project on DB failure | Medium-High | **Missing** |
-| 4 | Customer-owned domains registered/verified but not routable | Medium (honest refusal) | **Partial** |
-| 5 | Only one DNS/cert state per project → cannot represent multiple domains | Medium | **Missing** |
-| 6 | No Railway build logs/history | Medium | **Missing** |
-| 7 | No schema marker for 56/59/60 → partial migration detected late | Medium | **Missing** |
-| 8 | Verification RPC not owner-bound (route-dependent) | Medium | **Existing weakness** |
-| 9 | No provider cleanup authorization/audit | Medium | **Missing** |
-| 10 | Per-instance publish admission only | Low-Medium | **Existing weakness** |
-| 11 | Unverified hostnames never expire | Low | **Missing** |
-| 12 | Railway hosting is cohort-only; UI reports no provider | Informational | **By design** |
+| 1 | Project deletion leaves Railway service + DNS + Worker route → stale site persists; slug reuse blocked | High | **Implemented** via migration 72 cleanup outbox; live cleanup unverified |
+| 2 | Readiness only advances while a tab is open → deployments appear stuck | High | **Implemented** via worker-side fenced reconciler |
+| 3 | No idempotency for Railway project creation → orphan project on DB failure | Medium-High | **Mitigated** by deterministic name adoption, provider ledger and immutable attempts; >100-project scan remains a residual |
+| 4 | Customer-owned domains registered/verified but not routable | Medium | **Implemented** via per-project Railway service attachment, TXT proof and HTTPS probe; live ingress unverified |
+| 5 | Only one DNS/cert state per project → cannot represent multiple domains | Medium | **Implemented** with per-domain rows in migration 72 |
+| 6 | No Railway build logs/history | Medium | **Implemented** as durable attempt state/errors; provider build logs are not persisted verbatim |
+| 7 | No schema marker for 56/59/60 → partial migration detected late | Medium | **Addressed** by hosting schema markers 72 and 76 |
+| 8 | Verification RPC not owner-bound (route-dependent) | Medium | **Route still owner-checked**; database bearer-hash residual remains documented |
+| 9 | No provider cleanup authorization/audit | Medium | **Implemented** with owner/worker fences and provider-operation ledger |
+| 10 | Per-instance publish admission only | Low-Medium | **Implemented** with durable per-owner/per-project admission |
+| 11 | Unverified hostnames never expire | Low | **Unchanged residual** in migration 59 registry |
+| 12 | Railway hosting is cohort-only; UI reports no provider | Informational | **Fixed** by explicit global switch plus optional canary |
 
-**Bottom line:** Mavly's Railway customer-hosting foundation is real and
-well-isolated per project. The work to make it a complete product is not a
-rewrite — it is lifecycle durability (reconciler, attempts, idempotency),
-cleanup/reuse safety, and the custom-domain ingress layer.
+**Bottom line:** the lifecycle, cleanup, custom-domain and UI gaps identified by
+the original audit have code implementations. What remains is live acceptance:
+applying migrations 72 and 76, setting the operator switch, and observing real
+Railway/Cloudflare/DNS/certificate/HTTPS behavior.
 
-**No implementation was performed.** This audit must be reviewed and explicitly
-approved before any change.
+**No live deployment, DNS mutation, provider call or automated verification was
+performed while updating this status.**

@@ -115,7 +115,11 @@ async function railwayTarget(projectId: string): Promise<RailwayTargetResult> {
     return { kind: "service_missing" };
   }
   const config = readRailwayConfig();
-  if (!config.enabled || config.problem !== null || !config.cohort?.has(projectId.toLowerCase())) {
+  if (
+    !config.enabled ||
+    config.problem !== null ||
+    (config.restriction && !config.restriction.has(projectId.toLowerCase()))
+  ) {
     return { kind: "not_configured" };
   }
   return {

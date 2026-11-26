@@ -1,7 +1,8 @@
 /**
- * Customer hosting orchestration. Railway hosting is available for an explicit
- * cohort; historical Vercel/shared contracts remain only for compatibility and
- * are refused at the API boundary.
+ * Customer hosting orchestration. Railway hosting is enabled for every eligible
+ * owned project by one operator switch, with an optional canary restriction;
+ * historical Vercel/shared contracts remain only for compatibility and are
+ * refused at the API boundary.
  */
 
 import type { DeploymentStatus as WireDeploymentStatus } from "@/lib/vcaas-types";
@@ -91,7 +92,7 @@ import {
   publishRailwayProject,
   unpublishRailwayProject,
 } from "@/lib/hosting/customer-hosting/service";
-import { isRailwayProject } from "@/lib/hosting/railway/config";
+import { railwayProjectEligibility } from "@/lib/hosting/railway/config";
 import { resolveVercelProject } from "./vercel-project";
 import { publicDeploymentFailure } from "./vercel-failure";
 
@@ -762,10 +763,22 @@ export async function publishProject(
       "Customer Vercel hosting has been retired. The historical deployment record is preserved and was not changed.",
     );
   }
-  if (
-    isRailwayProject(projectId) ||
-    deploymentBeforePublish.data?.provider === "railway"
-  ) {
+
+  /**
+   * ═══ RAILWAY CUSTOMER HOSTING IS THE ONLY CUSTOMER RUNTIME ════════════════
+   *
+   * One Mavly project → one Railway project + environment + frontend service,
+   * exposed on its Mavly hostname through Cloudflare. A project with an existing
+   * Railway mapping always stays on this contract, even when the operator turns
+   * eligibility off, so unpublish/rollback/status cannot silently become a
+   * static publish. A project without a mapping is eligible when the explicit
+   * server switch is on and no optional canary restriction excludes it.
+   *
+   * ⚠️ Eligibility is ONLY the operator-level switch. `publishRailwayProject`
+   * still proves ownership, validates the deployable runtime, verifies provider
+   * configuration and takes the durable per-owner admission in migration 72.
+   */
+  if (deploymentBeforePublish.data?.provider === "railway") {
     if (deploymentApprovalRequiredFor(projectId)) {
       return fail(
         503,
@@ -775,25 +788,36 @@ export async function publishProject(
     }
     return publishRailwayProject(userId, projectId);
   }
-  if (customerVercelHostingIsRetired()) {
-    return fail(
-      503,
-      "BACKEND_NOT_CONFIGURED",
-      "Customer publishing is Railway-only and this project is not in the configured Railway hosting cohort.",
-    );
+
+  const railwayEligibility = railwayProjectEligibility(projectId);
+  /**
+   * `=== true` is deliberate: with `strict: false` this project does not narrow a
+   * union on a boolean discriminant's truthiness, so `railwayEligibility.status`
+   * below would not resolve.
+   */
+  if (railwayEligibility.eligible === true) {
+    if (deploymentApprovalRequiredFor(projectId)) {
+      return fail(
+        503,
+        "RAILWAY_APPROVAL_MIGRATION_REQUIRED",
+        "Railway publishing is blocked while deployment approval is required because the current approval schema does not support a Railway target. Apply an additive approval-contract migration before enabling this combination.",
+      );
+    }
+    return publishRailwayProject(userId, projectId);
   }
 
   /**
-   * ═══ RAILWAY CUSTOMER HOSTING IS A DIFFERENT CONTRACT ═════════════════════
-   *
-   * A project in the explicit Railway cohort is deployed from its own private
-   * GitHub repository to Railway and exposed on its Mavly hostname through
-   * Cloudflare. An existing Railway row is routed here even when the project has
-   * left the cohort, so removing a project from the cohort cannot silently
-   * replace its server app with a static publish.
+   * Every other customer-hosting provider is hard-retired. Answer the precise
+   * Railway configuration/eligibility reason instead of the old, misleading
+   * "not in the cohort" message — a project must never look permanently
+   * unpublished merely because an operator has not pasted its id into an
+   * obsolete allowlist.
    */
-  if (isRailwayProject(projectId) || (await isRailwayProjectRow(projectId))) {
-    return publishRailwayProject(userId, projectId);
+  if (
+    railwayEligibility.eligible === false &&
+    customerVercelHostingIsRetired()
+  ) {
+    return fail(railwayEligibility.status, railwayEligibility.code, railwayEligibility.error);
   }
 
   /**

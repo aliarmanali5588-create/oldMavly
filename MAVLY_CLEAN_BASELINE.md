@@ -55,7 +55,7 @@ revocation or database mutation was performed while preparing this document.
 | GitHub | A GitHub App with user-to-server tokens: connect, push, import. |
 | Preview | Generated static `preview.html`, or an imported static `index.html` / `public/index.html` with local assets, served with a CSP sandbox. Framework entry points that need a build are reported as unsupported. For an enabled supported website project, the workspace automatically prepares and shows the validated live E2B preview; the static panel stays mounted as the fallback and until readiness is verified. |
 | Supabase account connection | OAuth + PKCE, encrypted access/refresh tokens, organization/project discovery, one selected project. |
-| Customer publishing | Retired. The publish, unpublish, and deployment-status APIs fail closed with `BACKEND_NOT_CONFIGURED`; no provider is called and no deployment success is fabricated. Historical deployment rows/migrations remain untouched. |
+| Customer publishing | Railway customer publishing is implemented but opt-in: `MAVLY_RAILWAY_HOSTING_ENABLED`, valid Railway credentials and GitHub App, Cloudflare DNS and migrations 72/76. `MAVLY_RAILWAY_PROJECTS` is only an optional canary; empty/unset allows every eligible owned project. Legacy customer Vercel and shared publishing remain retired and fail closed. No Railway publish has been live-verified from this repository. |
 | Shared tenant hosting | Retired. Historical published versions and routing records are preserved; the application refuses new publish/serve behavior and no cohort enables it. |
 | `/api/config` | Still returns `{ ok: true, data: { configured: false } }`. |
 | Visual shell | Dashboard, workspace, chat, composer, dialogs and preview frame render. |
@@ -512,10 +512,10 @@ the explicit 503. No mock data, fabricated id or fake success is returned.
 | --- | --- |
 | Uploads | Generic object upload and any use of browser-supplied `inputFiles` as evidence remain unavailable; the implemented chat attachment route above is the only file-ingest path. |
 | Rebuild / runtime | `rebuild`, `rebuild/status`, server wake, agent stop/clear-context |
-| Dynamic deploy / hosting | Mavly does not provide customer Vercel or shared static hosting. Railway customer hosting is available only for an explicitly configured cohort; generated source execution remains on the customer's Railway service, not a Mavly host. |
+| Dynamic deploy / hosting | Mavly does not provide customer Vercel or shared static hosting. Railway customer hosting is enabled by `MAVLY_RAILWAY_HOSTING_ENABLED` with an optional `MAVLY_RAILWAY_PROJECTS` canary; generated source execution remains on the customer's Railway service, not a Mavly host. |
 | Versions / visual edits | versions, Git diff, `/api/visual-edit/.../apply` |
 | Data platform | database browsing, arbitrary SQL execution, manual schema editing, backups, backup download. Managed additive migrations for generated apps are implemented server-side (Phase 14), but no dashboard exposes them and no destructive change is supported. |
-| Integrations | customer-owned domains/DNS, environment files. Project secrets are stored and managed (see above) but not injected into generated sites. |
+| Integrations | Environment files remain unavailable. Customer-owned domains are implemented on Railway with ownership TXT proof, exact DNS/TXT instructions, Railway DNS/certificate state and Mavly's HTTPS probe; Mavly does not write the customer's DNS zone. Project secrets are stored and managed (see above) but not injected into generated sites. |
 | Account/product | usage, credits, payments, the platform-wide Render generation worker, mobile builds, visitor analytics, webhooks |
 | Project transfer | export, import, duplicate |
 
@@ -737,14 +737,16 @@ The Totalum client `src/lib/vcaas-server.ts` remains deleted and must not be rec
   and never edits `project_files`. Wildcard/plan prerequisites and cost limits remain
   operator decisions; see `docs/runbooks/verification-sandbox.md`.
 - Customer Vercel and shared publishing are retired. Railway customer hosting remains
-  separately available to an explicitly configured cohort. Existing customer Vercel sites
-  and deployment records are not polled or removed by Mavly and require manual review.
+  separately available through the global hosting switch with an optional canary. Existing
+  customer Vercel sites and deployment records are not polled or removed by Mavly and
+  require manual review.
 - The Supabase connection is account-level. It is not linked to individual Mavly
   `projects.project_id` rows, and it grants no SQL/schema/data access in Phase 1.
 - The workspace More view supports project metadata editing, project secrets, the derived
-  Mavly address and real generation activity. API keys, visitor analytics and custom
-  domains have no local backend and render an explicit unavailable state instead of
-  calling the former platform routes. Usage and payments remain deferred with the
+  Mavly address and real generation activity. API keys and visitor analytics have no
+  local backend and render an explicit unavailable state instead of calling the former
+  platform routes. Custom domains are backed by the Railway hosting service; usage and
+  payments remain deferred with the
   credits/billing scope. The former scheduler, mobile-builds and runtime-logs sections
   were removed from More; Android source generation and its debug build remain.
 - Project secrets require `supabase/migrations/11_project_secrets.sql` and the server-only

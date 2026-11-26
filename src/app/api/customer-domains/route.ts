@@ -92,16 +92,51 @@ export async function POST(request: Request) {
   const action = input.action;
   const projectId = input.projectId;
   if (
-    (action !== "register" && action !== "verify" && action !== "refresh" && action !== "remove") ||
+    (action !== "register" &&
+      action !== "verify" &&
+      action !== "refresh" &&
+      action !== "remove" &&
+      action !== "poll") ||
     typeof projectId !== "string" ||
-    !isRoutableProjectSlug(projectId) ||
-    typeof input.hostname !== "string"
+    !isRoutableProjectSlug(projectId)
   ) {
-    return response(
-      400,
-      "INVALID_REQUEST",
-      "A valid action, project id and customer hostname are required.",
-    );
+    return response(400, "INVALID_REQUEST", "A valid action and project id are required.");
+  }
+
+  /**
+   * `poll` is an explicit owner action from the domain panel. Unlike the plain
+   * GET (which only lists persisted rows), it re-queries Railway and re-proves
+   * ownership so a domain waiting on DNS/certificate can actually advance while
+   * the dialog is open. It never accepts a hostname from the browser: the set is
+   * derived from this owner's persisted rows and bounded by the domain limit.
+   */
+  if (action === "poll") {
+    const current = await listCustomerDomainViews(user.id, projectId);
+    if (current.ok === false) return fromFailure(current);
+    const settled = current.data.filter((domain) => domain.readiness === "verified");
+    const refreshed: string[] = [];
+    const failures: Array<{ hostname: string; code: string; message: string }> = [];
+    for (const domain of settled.slice(0, CUSTOMER_DOMAINS_PER_PROJECT)) {
+      const result = await refreshCustomerDomain(user.id, projectId, domain.hostname);
+      /** `=== false` because `strict: false` does not narrow on truthiness here. */
+      if (result.ok === false) {
+        failures.push({ hostname: domain.hostname, code: result.code, message: result.error });
+      } else {
+        refreshed.push(domain.hostname);
+      }
+    }
+    const after = await listCustomerDomainViews(user.id, projectId);
+    if (after.ok === false) return fromFailure(after);
+    return response(200, "OK", "", {
+      domains: after.data,
+      limit: CUSTOMER_DOMAINS_PER_PROJECT,
+      refreshed,
+      failures,
+    });
+  }
+
+  if (typeof input.hostname !== "string") {
+    return response(400, "INVALID_REQUEST", "A customer hostname is required.");
   }
   const hostname = input.hostname;
 

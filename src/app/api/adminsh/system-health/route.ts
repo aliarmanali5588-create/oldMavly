@@ -324,7 +324,7 @@ export async function GET(_request: NextRequest) {
           : "not_configured",
     detail:
       railway.enabled && railway.problem === null
-        ? "Control-plane credentials and an explicit project cohort are configured. No Railway resource is created or read by this check."
+        ? "Control-plane credentials are configured. No Railway resource is created or read by this check."
         : railway.enabled
           ? `Railway hosting is enabled but incomplete (${railway.problem}). Customer publishes fail closed.`
           : "Railway customer hosting is not enabled.",

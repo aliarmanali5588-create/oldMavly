@@ -13,7 +13,7 @@ test("Railway variable verification returns only names whose exact values differ
     enabled: true,
     token: "test-token",
     workspaceId: "test-workspace",
-    cohort: new Set(["test-project"]),
+    restriction: new Set(["test-project"]),
     problem: null,
   };
   globalThis.fetch = (async (input, init) => {

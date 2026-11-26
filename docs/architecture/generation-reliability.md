@@ -484,3 +484,121 @@ No live OpenRouter model availability request, paid generation request, generati
 build, sandbox verification, UI interaction, automated test, lint, type-check or build was
 performed for this update. Automated verification remains the human developer's
 responsibility under `AGENTS.md`.
+
+## 14. Execution-scope, context and accounting pass
+
+This section records an implementation pass over four areas. It changed code only; no
+automated test, type-check, lint or build was run for it (see `AGENTS.md`).
+
+**Run-level provider-attempt ceiling.** `generateApp` already received
+`priorAttemptCount`, but the ceiling was compared against the invocation-local
+`state.usage.attempts`, so a resume, a durable retry, an inline continuation and the
+inline→worker hand-off each restarted the budget. The ceiling is now enforced against
+`cumulativeProviderAttempts(state)` = `runAttemptOffset + usage.attempts`, checked both
+before planning and before every provider call. A run that has spent its budget fails
+terminally with `GENERATION_SPEND_LIMIT` (non-retryable, as before) and keeps every
+verified checkpoint. No configured limit changed and no migration was needed:
+`project_runs.attempt_count` is the authoritative cumulative counter.
+
+**Run-level cost that survives event truncation.** `provider_attempts` keeps the newest
+60 records, so a run total derived from it lost earlier spend and could report a truncated
+sum as "known". `combineReportedCost(prior, attempts)` adds this invocation's attempts to
+the run row's own `reported_cost_usd`/`cost_known` (worker-written columns), so the total —
+and its known/unknown state — is independent of retained events. An unreported attempt
+keeps the total unknown, never zero. Cumulative calls, tokens and retries were already
+accumulated and remain so.
+
+**Duplicate repair.** `repairFailureFingerprint` hashes the error class, the effective
+source hash and the normalized diagnostics (timestamps, durations, ports, PIDs and line
+numbers are normalized). It is recorded on the repair row's bounded `summary` as `fp=…`
+and compared before a repair is scheduled: an identical failure against identical source
+is skipped instead of paying for the same provider call twice. A repair that produced a
+new snapshot changes the effective hash, which changes the fingerprint and permits the
+next attempt. No column was added.
+
+**Incremental editing.** `classifyChangeScope` derives `visual`/`component`/`multi_file`/
+`full` from the request's intent. The rule that any project with 35+ files forced a `major`
+change is removed; project size no longer makes a small edit large. The existing scope
+guard still enforces per-scope path ceilings, protected API/auth/config files, and the
+"deletion must be requested" rule, and `validateWebsiteScope` accepts the finer scope as an
+optional input.
+
+**Context cost.** `selectBatchContext` gives each code batch the files it was asked to
+write, the project's contract files and their one-hop import/dependent closure; every other
+existing path is named in the prompt instead of being re-sent. Projects at or below
+`SMALL_PROJECT_FILE_LIMIT` still receive their complete context. `summarizeProject` produces
+a compact, content-free project contract summary keyed by a source hash and reused for the
+invocation only.
+
+**Measurements.** `generation.stage_timing` reports one line per measured stage
+(`queue_wait`, `project_state`, `context_prep`, `planning`, `batch`, `checkpoint`,
+`image_stage`, `static_verification`, `completion`) with a duration and a cold/warm marker;
+`generation.usage_summary` reports the run's cumulative usage and reported cost once at a
+terminal write. Queue wait comes from the durable row's `enqueued_at`→`claimed_at`, so it is
+never mixed with execution time. `repairRequests` in that line is derived from the retained
+attempt records and is therefore a floor, not a completeness claim.
+
+**Verification hand-off.** A worker run whose only source change is the server-authored
+`.mavly` work log no longer enqueues a sandbox build of identical application source.
+Verification remains opt-in, worker-only and off by default.
+
+**Not done here:** sandbox/verification artifact caching and any change to worker polling,
+timeouts or queue capacity (no measurement justified one), image-model or budget changes,
+and any infrastructure or migration change. No live run, provider call or sandbox was
+exercised for this pass.
+
+## 15. Inline cost, preview context and classification pass
+
+Three defects left open by section 14. Code changed; no automated test, type-check, lint
+or build was run (see `AGENTS.md`).
+
+**A. Inline cost was not persisted at all.** `reported_cost_usd`/`cost_known` have been
+worker-only since migration 16 (the authenticated UPDATE grant excludes them, so an owner
+cannot forge provider spend), and `finishRun` writes them only when it holds a lease. The
+inline `after()` path uses the owner's client, so its cumulative cost was discarded, and
+`provider_attempts` is bounded to the newest 60 records — the total could not be
+reconstructed from the row either. The fix keeps the trust model and moves only the
+transport: migration 77 adds `record_run_provider_cost`, service-role only (revoked from
+every browser role *and* guarded on `auth.role()`), owner-checked against the presented
+user, fenced on the exact inline `claimed_at`, refused for a leased run, monotonic in
+`attempt_count`, absolute (so a repeat is idempotent) and never downgrading a known total
+to unknown. `src/lib/mavly/provider-cost.ts` holds the pure idempotency rule and the typed
+call through the confined cost client; `run-agent.ts` calls it before the terminal write,
+before an inline continuation persists usage, and before an inline→worker hand-off — the
+last moment the claim fence exists. A missing service key or an unapplied migration is
+reported as `generation.provider_cost` and never fails the run.
+
+**B. `preview.html` context.** It is a self-contained prototype: inline CSS/JS, no
+imports, no external assets, imported by nothing. It is therefore not a compilation
+dependency of any other file, and its body is only required by the batch that writes it —
+which always receives it, because it is one of that batch's requested paths. Two real gaps
+were fixed: anchors are now pattern-based (`src/app/…`, `pages/_app|_document|index`,
+Expo entries, static entry documents) instead of a hardcoded root list, so a project in
+another supported layout keeps its entry points; and the character budget can never drop a
+requested file or an anchor, only surrounding closure. The import closure is now two hops,
+so `page → component → component.css` is reachable for a visual change. Every batch that is
+not writing the shell receives a compact contract — path, byte size, short hash, and an
+explicit statement that it is standalone and was not sent — instead of a bare omission in a
+list. The hash is computed from the current source including files generated earlier in the
+same run, so it cannot go stale.
+
+**C. Classification.** Two defects: feature nouns were treated as a size (a `login`
+mention matched the old major-term list, so "change the login button color" became a full
+project generation), and prompt length decided the answer whenever no vocabulary matched
+(short = visual, long = multi-file). Feature nouns are now their own vocabulary and only
+mean "large" when the request introduces them; restructure verbs are scoped by their
+target, so "redesign the hero" is a coordinated multi-file edit while "redesign the site"
+is a full generation; whole-surface language ("everywhere", "all pages", "dark mode",
+"poore site") is multi-file rather than a rebuild or a single component. Length is no
+longer an input. Every classification now carries a `confidence` and a one-sentence
+`reason`; a low-confidence request stays component-level and the backend deliberately
+broadens its candidate file set instead of guessing narrowly. A small Hinglish vocabulary
+(rang, text update, naya page, poore site) maps to the same signals. No new model call was
+added and no planner output is trusted for scope.
+
+**Manual step:** migration 77 must be applied after 76. Until then the inline cost write
+reports `migration_required` and the run's attempt records remain the only evidence.
+
+**Unverified:** migration 77, the RPC's behaviour against a real database, a real inline
+run's cost row, the compact shell contract in a live multi-batch run, and every
+classification case against real user prompts.

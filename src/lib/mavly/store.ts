@@ -1106,6 +1106,18 @@ export interface RunProgressPatch {
   providerAttempts?: readonly unknown[];
   retryAfterSeconds?: number | null;
   errorCode?: string | null;
+  /**
+   * The run's cumulative provider-reported cost, written by a WORKER heartbeat so
+   * a durable retry inherits it. Attempt records are bounded, so this is the only
+   * value that keeps the run total correct across retries.
+   *
+   * ⚠️ WORKER-ONLY COLUMNS. They are outside the authenticated UPDATE grant, so
+   * `heartbeatRun` writes them only when a lease token (i.e. the service-role
+   * worker) is presented; passing them from an owner client is ignored instead of
+   * failing the whole heartbeat.
+   */
+  reportedCostUsd?: number | null;
+  costKnown?: boolean;
 }
 
 /**
@@ -1165,6 +1177,10 @@ export async function heartbeatRun(
   if (patch.providerAttempts !== undefined) update.provider_attempts = patch.providerAttempts;
   if (patch.retryAfterSeconds !== undefined) update.retry_after_seconds = patch.retryAfterSeconds;
   if (patch.errorCode !== undefined) update.error_code = patch.errorCode;
+  if (patch.expectedLeaseToken) {
+    if (patch.reportedCostUsd !== undefined) update.reported_cost_usd = patch.reportedCostUsd;
+    if (patch.costKnown !== undefined) update.cost_known = patch.costKnown;
+  }
 
   if (Object.keys(update).length === 0) return true;
 

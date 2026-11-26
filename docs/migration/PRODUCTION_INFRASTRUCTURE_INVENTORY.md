@@ -67,9 +67,10 @@ Do not select `connection_uri_ciphertext`, secret values, digests or tokens.
 These are code facts, not production state:
 
 - Customer compute: Railway publish/unpublish/status/rollback is implemented in
-  `src/lib/hosting/customer-hosting/service.ts`, gated by
-  `MAVLY_RAILWAY_HOSTING_ENABLED` and an explicit `MAVLY_RAILWAY_PROJECTS`
-  cohort.
+  `src/lib/hosting/customer-hosting/service.ts`, gated explicitly by
+  `MAVLY_RAILWAY_HOSTING_ENABLED`, a valid `RAILWAY_API_TOKEN` and
+  `RAILWAY_WORKSPACE_ID`. `MAVLY_RAILWAY_PROJECTS` is an optional canary
+  restriction, not a per-project prerequisite.
 - Customer DNS: Cloudflare CNAME + `_railway-verify` TXT, both Mavly-owned, in
   `src/lib/cloudflare/dns.ts`.
 - Customer databases: **Neon only** today (`src/lib/managed-backend/neon.ts`),
@@ -118,10 +119,10 @@ Copy one row per project. Use the *public* project id, never a customer secret.
 
 | Risk | Why it matters | Mitigation |
 |---|---|---|
-| Customer deployments on more than one legacy path | A cohort overlap silently routes to one provider | Keep `MAVLY_RAILWAY_PROJECTS`, shared-hosting and Phase 5 cohorts disjoint; verify per id |
+| Customer deployments on more than one legacy path | A legacy cohort overlap silently routes to one provider | Keep the optional `MAVLY_RAILWAY_PROJECTS` canary, shared-hosting and Phase 5 cohorts disjoint; verify per id |
 | Database provider change is not implemented | New customer DBs still target Neon | Do not advertise Railway PostgreSQL until the provider change and its migration are applied and verified |
 | Railway GitHub App not installed on the repo owner | Railway cannot build the private source | Confirm installation + `Administration: read/write` before cutover |
-| Custom customer domains unsupported | Only `<id>.mavly.xyz` is implemented | Treat customer-owned domains as a separate, unimplemented work item |
+| Custom customer domains depend on the customer's DNS and Railway certificate state | Mavly can attach and probe them but cannot write the customer's zone | Confirm migrations 72/76, Railway custom-domain support and the exact CNAME/TXT instructions before enabling the panel |
 | Runtime env injection absent | A generated app cannot receive its `DATABASE_URL` through the Railway API yet | Do not claim full-stack customer runtime; see `RAILWAY_CUSTOMER_HOSTING.md` |
 | Worker overlap during cutover | Two consumers double provider spend | Exactly one mode; see the worker cutover procedure |
 | No Mavly-managed DB backup/restore | Rollback could be impossible | Take and verify a provider backup before any database work |

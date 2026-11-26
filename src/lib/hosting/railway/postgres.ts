@@ -196,7 +196,7 @@ export function planRailwayPostgres(
     return {
       ok: false,
       code: "not_configured",
-      message: "Railway access is not configured (token, workspace or an explicit project cohort).",
+      message: "Railway access is not configured (token and workspace are required).",
     };
   }
   if (!config.postgres.enabled || config.postgres.problem !== null) {

@@ -5,6 +5,7 @@
  * scheduled generation worker, narrow E2B cleanup RPCs reached only after an
  * owner check, and the owner-checked Android artifact download.
  * The credit client is used only for narrow credit RPCs in `credits/store.ts`.
+ * The cost client is used only for migration 77's fenced provider-cost RPC.
  * Neither client relaxes any RLS policy:
  *
  *   · user-facing reads and writes keep using the caller's session client;
@@ -70,6 +71,7 @@ function createServiceRoleClient(
   actor:
     | "generation-worker"
     | "credit-accounting"
+    | "provider-cost-accounting"
     | "account-administration"
     | "runtime-cleanup"
     | "customer-hosting-worker"
@@ -108,6 +110,23 @@ export function createSupabaseRuntimeCleanupClient(): SupabaseClient | null {
 /** Used only by the server-side credit RPC wrappers; never expose to a client. */
 export function createSupabaseCreditClient(): SupabaseClient | null {
   return createServiceRoleClient("credit-accounting");
+}
+
+/**
+ * ═══ PROVIDER-COST ACCOUNTING (migration 77) ════════════════════════════════
+ *
+ * Used only by `src/lib/mavly/provider-cost.ts` to write a run's cumulative
+ * provider-reported cost from the INLINE path, whose terminal write uses the
+ * owner's client and cannot touch the worker-only cost columns.
+ *
+ * `record_run_provider_cost` is service-role-only, owner-checked, claim-fenced
+ * and inline-only, so this client gains exactly one capability an owner could
+ * not otherwise exercise — and it verifies the presented owner inside SQL.
+ *
+ * ⚠️ NEVER import this from a client component, a page or the browser catalog.
+ */
+export function createSupabaseCostClient(): SupabaseClient | null {
+  return createServiceRoleClient("provider-cost-accounting");
 }
 
 /**

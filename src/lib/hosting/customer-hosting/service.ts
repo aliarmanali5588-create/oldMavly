@@ -53,7 +53,11 @@ import {
   rollbackDeployment,
   updateServiceInstance,
 } from "@/lib/hosting/railway/client";
-import { readRailwayConfig } from "@/lib/hosting/railway/config";
+import {
+  railwayExistingDeploymentEligibility,
+  railwayProjectEligibility,
+  readRailwayConfig,
+} from "@/lib/hosting/railway/config";
 import {
   deleteTenantWorkerRoute,
   deleteTenantRecords,
@@ -107,6 +111,7 @@ import {
   beginHostingAttempt,
   enqueueHostingCleanup,
   failHostingAttempt,
+  hostingSchemaVersionForOwner,
   isHostingStoreFailure,
   listCustomerDomains,
   listHostingAttempts,
@@ -191,6 +196,7 @@ function wire(
       ? { previousLiveUrl: row.url }
       : {}),
     canUnpublish: status === "success" || status === "error",
+    canRollback: Boolean(row.railway_previous_deployment_id),
     ...(status === "error" && row.error_message
       ? {
           errorDetails: {
@@ -292,22 +298,6 @@ export async function publishRailwayProject(
   userId: string,
   projectId: string,
 ): Promise<CustomerHostingResult<WireDeploymentStatus>> {
-  const railway = readRailwayConfig();
-  if (!railway.enabled || railway.problem !== null) {
-    return failure(
-      503,
-      "BACKEND_NOT_CONFIGURED",
-      "Railway customer hosting is not configured for this deployment.",
-    );
-  }
-  if (!railway.cohort?.has(projectId.trim().toLowerCase())) {
-    return failure(
-      503,
-      "BACKEND_NOT_CONFIGURED",
-      "This project is not in the Railway hosting cohort.",
-    );
-  }
-
   /**
    * ⚠️ OWNERSHIP BEFORE ANY GITHUB WRITE. `ensureDeploymentRepositorySource`
    * creates a repository, so a request for a project the caller does not own must
@@ -319,6 +309,46 @@ export async function publishRailwayProject(
   }
   if (!project.data || project.data.user_id !== userId) {
     return failure(403, "FORBIDDEN", "Project not found.");
+  }
+
+  /**
+   * ⚠️ DEFENSE IN DEPTH. Wings of the publish path route here only after their
+   * own eligibility check, but a direct caller must still receive the precise
+   * reason. Eligibility is an operator switch/optional canary, never ownership:
+   * the owned-project read above is the authorization check.
+   *
+   * A project that already has a Railway mapping stays on that contract even if
+   * an operator later changes the rollout switch. Only missing provider
+   * credentials can block its republish; the canary no longer applies to it.
+   */
+  const existing = await getDeploymentRow(projectId);
+  if (isDeploymentStoreFailure(existing)) {
+    return failure(500, existing.code ?? "UNKNOWN", "Could not read the deployment status.");
+  }
+  const eligibility =
+    existing.data?.provider === "railway"
+      ? railwayExistingDeploymentEligibility()
+      : railwayProjectEligibility(projectId);
+  if (eligibility.eligible === false) {
+    return failure(eligibility.status, eligibility.code, eligibility.error);
+  }
+  const railway = eligibility.config;
+
+  /**
+   * ⚠️ MIGRATION 76 IS A PUBLISH PREREQUISITE, NOT ONLY A WORKER ONE. Without the
+   * fencing marker there is no worker that may terminalize the durable attempt,
+   * so starting GitHub/Railway work here would strand the deployment in
+   * `deploying`. The marker RPC is granted to `authenticated` by migration 72 and
+   * is read through the owner's RLS-scoped client: no service-role client is used
+   * on this browser-facing path.
+   */
+  const schemaVersion = await hostingSchemaVersionForOwner();
+  if (schemaVersion === null || schemaVersion < 76) {
+    return failure(
+      503,
+      "HOSTING_SCHEMA_REQUIRED",
+      "Apply migrations 72 and 76 before publishing a customer deployment.",
+    );
   }
 
   const projectFiles = await listFiles(projectId);
@@ -449,10 +479,6 @@ export async function publishRailwayProject(
     );
   }
 
-  const existing = await getDeploymentRow(projectId);
-  if (isDeploymentStoreFailure(existing)) {
-    return failure(500, existing.code ?? "UNKNOWN", "Could not read the deployment status.");
-  }
   if (existing.data && !isDeploymentRowStale(existing.data)) {
     if (existing.data.status === "queued" || existing.data.status === "building") {
       return failure(409, "CONFLICT", "A publish is already in progress.");
@@ -512,7 +538,7 @@ export async function publishRailwayProject(
       return failure(
         503,
         "HOSTING_SCHEMA_REQUIRED",
-        "Apply migration 72 before publishing a customer deployment.",
+        "Apply migrations 72 and 76 before publishing a customer deployment.",
       );
     }
     if (state.code === "53400") {
@@ -531,9 +557,12 @@ export async function publishRailwayProject(
    * current deployment, and only a terminal failure is re-opened.
    */
   if (state.data.reused) {
-    const attempts = await listHostingAttempts(projectId, 1);
-    const current = !isHostingStoreFailure(attempts) ? attempts.data[0] : null;
-    const lifecycle = current?.lifecycle ?? state.data.lifecycle;
+    /**
+     * Use the row returned by the atomic begin RPC, not a newest-first listing:
+     * a newer attempt for a different commit must not decide whether THIS exact
+     * commit may be retried.
+     */
+    const lifecycle = state.data.lifecycle;
     if (!isTerminalLifecycle(lifecycle)) {
       return failure(409, "CONFLICT", "This commit is already being published.");
     }
@@ -1070,23 +1099,35 @@ export async function getRailwayDeploymentStatus(
         ? (await probeCustomerSite(projectId)).ok === true
         : null;
 
-    /** One evaluator for the owner read and the worker's fenced reconcile step. */
-    const { lifecycle } = evaluateHostingLifecycle({
+    /** Provider facts can expose a real failure, but they cannot assert ready. */
+    const { lifecycle: observedLifecycle } = evaluateHostingLifecycle({
       deploymentStatus: deployment?.status ?? null,
       dnsValid: domain ? domain.dnsValid : null,
       certificateIssued: domain ? domain.certificateIssued : null,
       ownershipVerified: true,
       healthOk,
     });
+    if (observedLifecycle === "failed") {
+      return failure(
+        502,
+        "RAILWAY_DEPLOY_FAILED",
+        `Railway reported ${deployment?.status ?? "an invalid state"} for this deployment.`,
+      );
+    }
 
     /**
-     * ⚠️ A STATUS READ IS A PROJECTION, NOT AN AUTHORITY. Provider facts above
-     * shape only this response. The route is activated by the worker's fenced
-     * reconcile step, and a slow or stale owner request must never mutate
-     * Railway, Cloudflare, the route registry or the deployment mapping.
+     * ⚠️ A STATUS READ IS A PROJECTION, NOT AN AUTHORITY. Railway/Cloudflare/TLS
+     * evidence is never promoted into `ready` or a progress value by an owner
+     * request. Only the worker's fenced, lease-held attempt write can do that.
+     * A slow or stale owner request must never mutate Railway, Cloudflare, the
+     * route registry or the deployment mapping.
      */
-
-    const phase = phaseFor(lifecycle);
+    /**
+     * `phaseFor` already consults `latestAttempt` itself and only accepts a
+     * `HostingLifecycle`; passing the attempt's raw `string` lifecycle here was both
+     * redundant and untyped. The fallback is all it needs.
+     */
+    const phase = phaseFor(row.status === "ready" ? "ready" : "building");
     return {
       ok: true,
       data: wire(row, {
@@ -1232,33 +1273,178 @@ export async function rollbackRailwayProject(
     return failure(409, "NO_ROLLBACK_TARGET", "There is no previous deployment to roll back to.");
   }
 
-  const railway = readRailwayConfig();
-  if (!railway.enabled || railway.problem !== null) {
-    return failure(503, "BACKEND_NOT_CONFIGURED", "Railway customer hosting is not configured.");
+  /**
+   * A rollback is a durable attempt and reuses migration 76's stale-evidence
+   * clearing. Without that marker there is no fenced worker that may verify the
+   * restored deployment, so refuse before reading or reopening any attempt.
+   */
+  const schemaVersion = await hostingSchemaVersionForOwner();
+  if (schemaVersion === null || schemaVersion < 76) {
+    return failure(
+      503,
+      "HOSTING_SCHEMA_REQUIRED",
+      "Apply migrations 72 and 76 before rolling back a customer deployment.",
+    );
   }
 
-  try {
-    const rolled = await rollbackDeployment(railway, target);
-    const saved = await updateDeploymentRow(projectId, {
-      status: "building",
-      railway_deployment_id: rolled.id,
-      railway_previous_deployment_id: row.railway_deployment_id ?? null,
-      error_code: null,
-      error_message: null,
-    });
-    if (isDeploymentStoreFailure(saved)) {
-      return failure(500, "UNKNOWN", "The rollback started but its state could not be saved.");
+  /**
+   * A rollback changes the current deployment id. It must not race a live
+   * reconciler that will later coalesce an older attempt's deployment id back
+   * into this same mapping row. A rollback also has to become a DURABLE attempt:
+   * without one nothing advances the row out of `building` and the browser polls
+   * forever while the real state is unknown.
+   */
+  const attempts = await listHostingAttempts(projectId, 50);
+  if (isHostingStoreFailure(attempts)) {
+    return failure(500, attempts.code ?? "UNKNOWN", "Could not read the deployment history.");
+  }
+  if (attempts.data.some((attempt) => !isTerminalLifecycle(attempt.lifecycle))) {
+    return failure(
+      409,
+      "HOSTING_ATTEMPT_IN_FLIGHT",
+      "Wait for the current deployment attempt to finish before rolling back.",
+    );
+  }
+
+  /**
+   * `begin_hosting_attempt` is keyed by immutable commit, so a rollback reuses the
+   * attempt that originally deployed the target. Its commit is the only safe way
+   * to start a reconciled attempt for an id created before this deployment.
+   */
+  const targetAttempt = attempts.data.find(
+    (attempt) => attempt.railwayDeploymentId === target && attempt.sourceCommitSha,
+  );
+  if (!targetAttempt?.sourceCommitSha) {
+    return failure(
+      409,
+      "ROLLBACK_TARGET_UNKNOWN",
+      "The previous deployment has no recorded source commit, so it cannot be rolled back safely.",
+    );
+  }
+
+  const eligibility = railwayExistingDeploymentEligibility();
+  if (eligibility.eligible === false) {
+    return failure(eligibility.status, eligibility.code, eligibility.error);
+  }
+
+  const begun = await beginHostingAttempt({
+    projectId,
+    sourceCommitSha: targetAttempt.sourceCommitSha,
+    hostname: customerHostname(projectId),
+  });
+  if (isHostingStoreFailure(begun)) {
+    return failure(
+      begun.code === "53400" ? 409 : 500,
+      begun.code === "53400" ? "HOSTING_ATTEMPT_IN_FLIGHT" : "HOSTING_ATTEMPT_FAILED",
+      "The rollback could not be admitted. Nothing was changed.",
+    );
+  }
+  if (
+    begun.data.lifecycle !== "queued" &&
+    !isTerminalLifecycle(begun.data.lifecycle)
+  ) {
+    return failure(
+      409,
+      "HOSTING_ATTEMPT_IN_FLIGHT",
+      "Another deployment attempt already owns this project. Nothing was changed.",
+    );
+  }
+  if (begun.data.lifecycle !== "queued") {
+    const reopened = await reopenHostingAttempt(begun.data.id);
+    if (isHostingStoreFailure(reopened) || reopened.data !== true) {
+      return failure(
+        409,
+        "HOSTING_ATTEMPT_OPEN_FAILED",
+        "The rollback attempt could not be reopened. Nothing was changed.",
+      );
     }
-    return {
-      ok: true,
-      data: wire(saved.data, {
-        phase: "deploying",
-        history: await attemptHistory(projectId),
-      }),
-    };
+  }
+
+  /**
+   * Durable admission happens BEFORE the provider mutation, but it records only
+   * the immutable infrastructure ids — never the target deployment id or an old
+   * custom-domain id. Both would be older than the reopened attempt and would be
+   * rejected by migration 76's stale-evidence rule. Until Railway answers, the
+   * reconciler waits in its short adoption grace window; the NEW deployment id
+   * replaces that state immediately after Railway answers.
+   */
+  const admitted = await recordHostingAttemptResources({
+    id: begun.data.id,
+    lifecycle: "queued",
+    fields: {
+      railway_project_id: row.railway_project_id,
+      railway_service_id: row.railway_service_id,
+      railway_environment_id: row.railway_environment_id,
+      previous_deployment_id: row.railway_deployment_id,
+    },
+  });
+  if (isHostingStoreFailure(admitted) || admitted.data !== true) {
+    await failHostingAttempt({
+      id: begun.data.id,
+      errorCode: "ROLLBACK_NOT_ADMITTED",
+      errorSummary: "The rollback could not checkpoint its provider identifiers.",
+    });
+    return failure(409, "ROLLBACK_NOT_ADMITTED", "The rollback could not be admitted. Nothing was changed.");
+  }
+
+  let rolled: { id: string };
+  try {
+    rolled = await rollbackDeployment(eligibility.config, target);
   } catch (error) {
+    await failHostingAttempt({
+      id: begun.data.id,
+      errorCode: "RAILWAY_ROLLBACK_FAILED",
+      errorSummary: "Railway rejected the rollback.",
+    });
     return failure(502, "RAILWAY_ROLLBACK_FAILED", safeMessage(error, "Railway rejected the rollback."));
   }
+
+  /**
+   * Migration 76 clears stale deployment/DNS/TLS/health evidence on reopen. The
+   * worker must now observe the NEW Railway deployment id checkpointed here and
+   * re-prove DNS, certificate and HTTPS before writing `ready`.
+   */
+  const tracked = await recordHostingAttemptResources({
+    id: begun.data.id,
+    lifecycle: "creating_service",
+    fields: {
+      railway_deployment_id: rolled.id,
+    },
+  });
+  if (isHostingStoreFailure(tracked) || tracked.data !== true) {
+    await failHostingAttempt({
+      id: begun.data.id,
+      errorCode: "ROLLBACK_NOT_RECORDED",
+      errorSummary: "Railway started the rollback but its deployment id could not be checkpointed.",
+    });
+    return failure(
+      500,
+      "ROLLBACK_NOT_RECORDED",
+      "Railway started the rollback, but its deployment could not be tracked. Refresh to see the current state.",
+    );
+  }
+
+  const saved = await updateDeploymentRow(projectId, {
+    status: "building",
+    railway_deployment_id: rolled.id,
+    railway_previous_deployment_id: row.railway_deployment_id ?? null,
+    error_code: null,
+    error_message: null,
+  });
+  if (isDeploymentStoreFailure(saved)) {
+    return failure(
+      500,
+      "ROLLBACK_STATE_FAILED",
+      "Railway started the rollback, but its state could not be saved. Refresh to see the current state.",
+    );
+  }
+  return {
+    ok: true,
+    data: wire(saved.data, {
+      phase: "deploying",
+      history: await attemptHistory(projectId),
+    }),
+  };
 }
 
 /**

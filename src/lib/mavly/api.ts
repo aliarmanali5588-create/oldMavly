@@ -172,6 +172,10 @@ import {
   wireDeploymentStatus,
 } from "@/lib/deployments/service";
 import {
+  railwayExistingDeploymentEligibility,
+  railwayProjectEligibility,
+} from "@/lib/hosting/railway/config";
+import {
   disableFullstackProject,
   fullstackDeployableSnapshots,
   fullstackDeploymentHistory,
@@ -184,6 +188,7 @@ import {
   rollbackRailwayProject,
   unpublishRailwayProject,
 } from "@/lib/hosting/customer-hosting/service";
+import { hostingSchemaVersionForOwner } from "@/lib/hosting/customer-hosting/store";
 import {
   attachCustomerDomain,
   listCustomerDomainViews,
@@ -632,14 +637,14 @@ export async function handleMavlyVcaasRequest(input: MavlyRequest): Promise<Next
     return workflowCancelResponse(userId, projectId);
   }
   /**
-   * ═══ FULL-STACK DEPLOYMENT OPERATIONS ═════════════════════════════════════
+   * ═══ DEPLOYMENT OPERATIONS ═══════════════════════════════════════════════
    *
    * These routes are project-scoped, so the catch-all has already proved
-   * ownership. Each handler re-verifies ownership through the caller's
-   * RLS-scoped client and is additionally gated by the explicit full-stack
-   * cohort; a project outside it receives a truthful configuration refusal.
+   * ownership. A Railway row uses the Railway service (owner-checked RPCs); a
+   * retained full-stack row still uses the retired Vercel guard. Both report the
+   * exact refusal instead of pretending a deployment succeeded.
    *
-   *   POST …/deployments/rollback   — restore a previously READY attempt
+   *   POST …/deployments/rollback   — restore a previous successful deployment
    *   POST …/deployments/disable    — real takedown (same contract as unpublish)
    *   GET  …/deployments/history    — attempt history / rollback targets
    *   GET  …/deployments/snapshots  — verified snapshots that may be pinned
@@ -2041,7 +2046,44 @@ async function deploymentStatusResponse(userId: string, projectId: string): Prom
   if (isDeploymentServiceFailure(result)) {
     return fail(result.status, result.code, result.error);
   }
-  return ok(result.data);
+  /**
+   * ⭐ THE PUBLISH DIALOG READS THE SAME ELIGIBILITY THE ROUTE ENFORCES. It can
+   * explain an operator switch/restriction before the click, but it cannot turn
+   * `available: true` into authorization — `publishProject` still proves
+   * ownership, runtime support, provider configuration and admission.
+   *
+   * An existing Railway mapping is never disabled by the optional canary: it
+   * stays on the Railway contract for republish/rollback/status, exactly as the
+   * publish dispatcher and `publishRailwayProject` enforce.
+   */
+  const railwayRow = await isRailwayProjectRow(projectId);
+  const eligibility = railwayRow
+    ? railwayExistingDeploymentEligibility()
+    : railwayProjectEligibility(projectId);
+  /**
+   * The same migration 76 preflight the publish path enforces belongs in the
+   * status projection: an operator blocker must show up before the click, not as
+   * a surprise refusal after the dialog already enabled Publish.
+   */
+  const schemaVersion = await hostingSchemaVersionForOwner();
+  const schemaBlocked = schemaVersion === null || schemaVersion < 76;
+  let availability: { available: true } | { available: false; code: string; message: string };
+  if (eligibility.eligible === false) {
+    availability = {
+      available: false,
+      code: eligibility.code,
+      message: eligibility.error,
+    };
+  } else if (schemaBlocked) {
+    availability = {
+      available: false,
+      code: "HOSTING_SCHEMA_REQUIRED",
+      message: "Apply migrations 72 and 76 before publishing a customer deployment.",
+    };
+  } else {
+    availability = { available: true };
+  }
+  return ok({ ...result.data, availability });
 }
 
 function workflowStoreFailureResponse(failure: {

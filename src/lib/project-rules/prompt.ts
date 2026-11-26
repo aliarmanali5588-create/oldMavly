@@ -10,7 +10,7 @@
  */
 
 import { AGENT_RULES_PATH, AGENT_WORK_PATH } from "./rules";
-import type { ChangeClass } from "./scope";
+import type { ChangeClass, ChangeScope } from "./scope";
 
 const MAX_RULES_CHARS = 10_000;
 const MAX_WORK_STATE_CHARS = 6_000;
@@ -22,6 +22,49 @@ function bounded(value: string | null | undefined, limit: number): string {
 
 function untrustedJson(value: string): string {
   return JSON.stringify(value);
+}
+
+/**
+ * Scope-specific guidance for the editing engine.
+ *
+ * ⚠️ IT NAMES THE SMALLEST HONEST SCOPE. A visual change that is allowed to
+ * "tidy up" nearby code is how a one-line copy edit becomes a full regeneration,
+ * so the block states the bound instead of leaving it to the model's judgement.
+ */
+export function changeScopeRule(scope: ChangeScope | null | undefined): string {
+  if (scope === "visual") {
+    return [
+      "Scope: SMALL VISUAL/CONTENT CHANGE.",
+      "- Change only the styling, copy or small markup the request names; one to three files is typical.",
+      "- Keep every existing element, route, prop and data shape.",
+      "- Do not add files, dependencies, pages, API routes or state.",
+      "- Do not restyle or refactor anything the request did not mention.",
+    ].join("\n");
+  }
+  if (scope === "component") {
+    return [
+      "Scope: COMPONENT CHANGE.",
+      "- Add or modify one component/section and only the files that must change with it.",
+      "- Preserve the public props and behaviour other files already rely on.",
+      "- Do not restructure unrelated pages, routes or the project layout.",
+    ].join("\n");
+  }
+  if (scope === "multi_file") {
+    return [
+      "Scope: MULTI-FILE CHANGE.",
+      "- The change only works if a small, related set of files move together (for example a page and its navigation, or an API contract and its caller).",
+      "- List every file the change genuinely requires and keep their contracts consistent.",
+      "- Do not include unrelated files merely because they exist.",
+    ].join("\n");
+  }
+  if (scope === "full") {
+    return [
+      "Scope: FULL PROJECT CHANGE (new project or explicitly requested broad restructure).",
+      "- A complete plan is allowed, but unrelated working behaviour must be preserved.",
+      "- Never delete unrelated files and never touch `.mavly`.",
+    ].join("\n");
+  }
+  return "";
 }
 
 export function changeClassRule(changeClass: ChangeClass | null): string {
@@ -54,6 +97,7 @@ export function changeClassRule(changeClass: ChangeClass | null): string {
 export function projectRulesSystemBlock(
   rules: string | null | undefined,
   changeClass: ChangeClass | null,
+  changeScope?: ChangeScope | null,
 ): string {
   const text = bounded(rules, MAX_RULES_CHARS);
   if (!text) return "";
@@ -68,6 +112,7 @@ export function projectRulesSystemBlock(
     text,
     "",
     changeClassRule(changeClass),
+    ...(changeScope ? [changeScopeRule(changeScope)] : []),
   ].join("\n");
 }
 
@@ -75,6 +120,7 @@ export function projectRulesSystemBlock(
 export function projectGenerationContext(input: {
   workState: string | null | undefined;
   changeClass: ChangeClass | null;
+  changeScope?: ChangeScope | null;
 }): string {
   const work = bounded(input.workState, MAX_WORK_STATE_CHARS);
   const block = [
@@ -83,6 +129,7 @@ export function projectGenerationContext(input: {
     "",
     `Rules in force: ${AGENT_RULES_PATH}. Never return a path under .mavly/.`,
     changeClassRule(input.changeClass),
+    ...(input.changeScope ? [changeScopeRule(input.changeScope)] : []),
   ];
   return `\n${block.filter((line) => line !== "").join("\n")}`;
 }

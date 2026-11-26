@@ -3,10 +3,10 @@
  *
  * A complete, honest workflow:
  *
- *   register (ownership challenge) → attach to the project's Railway service →
- *   customer adds the shown records at THEIR DNS provider → Mavly proves the
- *   ownership TXT → Railway verifies routing DNS + issues TLS → Mavly probes
- *   HTTPS → `live`.
+ *   register (ownership challenge) → customer adds the ownership TXT → Mavly
+ *   proves it → attach to the project's Railway service → customer adds the
+ *   exact routing/verification records shown next → Railway verifies DNS and
+ *   issues TLS → Mavly probes HTTPS → `live`.
  *
  * ⚠️ MAVLY DOES NOT WRITE THE CUSTOMER'S ZONE. The platform owns `mavly.xyz`;
  * `example.com` belongs to the customer. The UI shows exact CNAME/TXT records and
@@ -23,7 +23,7 @@
 
 import { getDeploymentRow, isDeploymentStoreFailure } from "@/lib/deployments/store";
 import { getProject, isStoreFailure } from "@/lib/mavly/store";
-import { readRailwayConfig } from "@/lib/hosting/railway/config";
+import { railwayExistingDeploymentEligibility } from "@/lib/hosting/railway/config";
 import {
   checkCustomDomainAvailable,
   createCustomDomain,
@@ -39,6 +39,7 @@ import {
   detachCustomerDomain,
   isHostingStoreFailure,
   listCustomerDomains,
+  hostingSchemaVersionForOwner,
   requestCustomerDomain,
   setCustomerDomainState,
   verifyCustomerDomainOwnership,
@@ -55,6 +56,7 @@ import {
 import { routingEvidence, verifyOwnershipTxt } from "./dns-verify";
 import { probeHostname } from "./site-health";
 import { sanitizeHostingMessage } from "./lifecycle";
+import { requireProviderInstructions } from "./provider-instructions";
 
 export interface CustomerDomainFailure {
   status: number;
@@ -68,6 +70,38 @@ export type CustomerDomainResult<T> =
 
 function fail(status: number, code: string, error: string): CustomerDomainResult<never> {
   return { ok: false, status, code, error };
+}
+
+/**
+ * Every domain read/write maps a missing migration to one code. A schema error is
+ * an operator prerequisite, not a DNS failure, a generic list failure or a silent
+ * empty domain list.
+ */
+function isDomainSchemaFailure(failure: { code?: string }): boolean {
+  return (
+    failure.code === "MIGRATION_REQUIRED" ||
+    failure.code === "42P01" ||
+    failure.code === "42883"
+  );
+}
+
+function domainSchemaFailure(): CustomerDomainResult<never> {
+  return fail(
+    503,
+    "DOMAIN_SCHEMA_REQUIRED",
+    "Apply migrations 72 and 76 before using customer domains.",
+  );
+}
+
+/**
+ * Domain writes use migration-72 RPCs, but migration 76 is what makes their
+ * provider state and hostname fencing safe. Refuse before a TXT challenge,
+ * Railway attach or detach when the worker would refuse the same database.
+ */
+async function requireDomainSchema(): Promise<CustomerDomainResult<null>> {
+  const version = await hostingSchemaVersionForOwner();
+  if (version === null || version < 76) return domainSchemaFailure();
+  return { ok: true, data: null };
 }
 
 /**
@@ -247,19 +281,18 @@ export async function listCustomerDomainViews(
 
   const domains = await listCustomerDomains(projectId);
   if (isHostingStoreFailure(domains)) {
-    if (domains.code === "MIGRATION_REQUIRED" || domains.code === "42P01" || domains.code === "42883") {
-      return fail(
-        503,
-        "DOMAIN_SCHEMA_REQUIRED",
-        "Apply migration 72 before using customer domains.",
-      );
-    }
+    if (isDomainSchemaFailure(domains)) return domainSchemaFailure();
     return fail(500, "DOMAIN_LIST_FAILED", "Could not load customer domains.");
   }
   return { ok: true, data: domains.data.map(toView) };
 }
 
-/** The first registered domain, for the project document's `customDomain` field. */
+/**
+ * The first registered domain, for the project document's `customDomain` field.
+ * The project-document shape has no error channel, so a schema/read failure is
+ * represented as no domain here; the dedicated domain API reports the exact
+ * `DOMAIN_SCHEMA_REQUIRED` code instead of hiding it.
+ */
 export async function primaryCustomerDomainWire(
   projectId: string,
 ): Promise<VcaasDomain | null> {
@@ -276,15 +309,21 @@ async function ensureRailwayDomain(input: {
   | { ok: true; status: RailwayCustomDomainStatus }
   | { ok: false; status: number; code: string; error: string }
 > {
-  const railway = readRailwayConfig();
-  if (!railway.enabled || railway.problem !== null) {
+  /**
+   * This hostname is already attached to an existing Railway deployment. An
+   * operator may disable new publishes or narrow the canary without stranding
+   * domain management; only missing/invalid provider credentials fail closed.
+   */
+  const eligibility = railwayExistingDeploymentEligibility();
+  if (eligibility.eligible === false) {
     return {
       ok: false,
-      status: 503,
-      code: "BACKEND_NOT_CONFIGURED",
-      error: "Railway customer hosting is not configured.",
+      status: eligibility.status,
+      code: eligibility.code,
+      error: eligibility.error,
     };
   }
+  const railway = eligibility.config;
   if (!input.project.railwayProjectId || !input.project.railwayServiceId || !input.project.railwayEnvironmentId) {
     return {
       ok: false,
@@ -351,33 +390,47 @@ async function persistProviderState(input: {
   projectId: string;
   record: CustomerDomainRecord;
   status: RailwayCustomDomainStatus;
+  /** `live` is only allowed on a call that just re-proved the ownership TXT. */
+  ownershipProofFresh: boolean;
+  /** The exact ownership TXT was checked and is no longer present. */
+  ownershipProofMissing?: boolean;
   healthOk: boolean | null;
   secretHash: string;
 }): Promise<CustomerDomainResult<CustomerDomainReadiness>> {
   const { record, status } = input;
+  const instructions = requireProviderInstructions({
+    statusDnsTarget: status.dns[0]?.requiredValue ?? null,
+    statusVerificationToken: status.verificationToken,
+    storedDnsTarget: record.dnsTarget,
+    storedVerificationToken: railwayTokenOf(record),
+  });
+  if (instructions.ok === false) {
+    return fail(502, instructions.code, instructions.error);
+  }
+
   const ownershipVerified = record.ownershipStatus === "verified";
+  const ownershipProofMissing = input.ownershipProofMissing === true;
   const certificateFailed = /FAIL|ERROR|TIMEOUT/i.test(status.certificateStatus ?? "");
-  const dnsTarget = status.dns[0]?.requiredValue ?? record.dnsTarget;
   const routingRecords = [
-    ...(dnsTarget
-      ? [{ type: "CNAME" as const, name: record.hostname, value: dnsTarget }]
-      : []),
-    ...(status.verificationToken
-      ? [
-          {
-            type: "TXT" as const,
-            name: `_railway-verify.${record.hostname}`,
-            value: `railway-verify=${status.verificationToken}`,
-          },
-        ]
-      : []),
+    { type: "CNAME" as const, name: record.hostname, value: instructions.dnsTarget },
+    {
+      type: "TXT" as const,
+      name: `_railway-verify.${record.hostname}`,
+      value: `railway-verify=${instructions.verificationToken}`,
+    },
   ];
 
   let readiness: CustomerDomainReadiness = "pending";
   let failureCode: string | null = null;
   let failureMessage: string | null = null;
 
-  if (!ownershipVerified) {
+  if (ownershipProofMissing) {
+    // A previously verified domain whose ownership TXT was removed must not keep
+    // reporting `live`, even while Railway's certificate remains valid.
+    readiness = "failed";
+    failureCode = "DOMAIN_OWNERSHIP_NOT_VERIFIED";
+    failureMessage = "The Mavly ownership TXT no longer matches. Restore it and verify ownership again.";
+  } else if (!ownershipVerified || !input.ownershipProofFresh) {
     readiness = "pending";
   } else if (certificateFailed) {
     readiness = "failed";
@@ -392,8 +445,8 @@ async function persistProviderState(input: {
   const saved = await setCustomerDomainState({
     projectId: input.projectId,
     hostname: record.hostname,
-    railwayDomainId: status.id,
-    dnsTarget,
+    railwayDomainId: status.id || record.railwayDomainId,
+    dnsTarget: instructions.dnsTarget,
     routingRecords,
     dnsStatus: status.dnsValid ? "valid" : (status.dns[0]?.status.toLowerCase() ?? "pending"),
     certificateStatus: status.certificateStatus,
@@ -404,6 +457,7 @@ async function persistProviderState(input: {
     healthOk: input.healthOk,
   });
   if (isHostingStoreFailure(saved)) {
+    if (isDomainSchemaFailure(saved)) return domainSchemaFailure();
     return fail(
       saved.code === "42501" || saved.code === "23514" ? 503 : 500,
       "DOMAIN_STATE_WRITE_FAILED",
@@ -419,8 +473,8 @@ async function persistProviderState(input: {
    * `dnsValid` remains authoritative for certificate issuance, so this never
    * upgrades readiness; it only runs when the records still look missing.
    */
-  if (!status.dnsValid && ownershipVerified && dnsTarget) {
-    await routingEvidence({ hostname: record.hostname, expectedTarget: dnsTarget });
+  if (!status.dnsValid && ownershipVerified && !ownershipProofMissing) {
+    await routingEvidence({ hostname: record.hostname, expectedTarget: instructions.dnsTarget });
   }
 
   return { ok: true, data: readiness };
@@ -432,12 +486,44 @@ async function readRecord(
 ): Promise<CustomerDomainResult<CustomerDomainRecord>> {
   const domains = await listCustomerDomains(projectId);
   if (isHostingStoreFailure(domains)) {
+    if (isDomainSchemaFailure(domains)) return domainSchemaFailure();
     return fail(500, "DOMAIN_LIST_FAILED", "Could not load customer domains.");
   }
   const record = domains.data.find((entry) => entry.hostname === hostname);
   return record
     ? { ok: true, data: record }
     : fail(404, "DOMAIN_NOT_FOUND", "The domain is not registered to this project.");
+}
+
+/**
+ * Demote a domain whose ownership proof no longer resolves. It keeps the last
+ * known provider facts but removes the `live` claim; the next verification is the
+ * only way back. No DNS record is mutated here.
+ */
+async function demoteUnverifiedDomain(
+  projectId: string,
+  record: CustomerDomainRecord,
+  secretHash: string,
+): Promise<CustomerDomainResult<CustomerDomainReadiness>> {
+  const saved = await setCustomerDomainState({
+    projectId,
+    hostname: record.hostname,
+    railwayDomainId: record.railwayDomainId,
+    dnsTarget: null,
+    routingRecords: null,
+    dnsStatus: record.dnsStatus,
+    certificateStatus: record.certificateStatus,
+    readiness: "failed",
+    failureCode: "DOMAIN_OWNERSHIP_NOT_VERIFIED",
+    failureMessage: "The Mavly ownership TXT no longer matches. Restore it and verify ownership again.",
+    secretHash,
+    healthOk: false,
+  });
+  if (isHostingStoreFailure(saved)) {
+    if (isDomainSchemaFailure(saved)) return domainSchemaFailure();
+    return fail(500, "DOMAIN_STATE_WRITE_FAILED", "The domain state could not be updated.");
+  }
+  return { ok: true, data: "failed" };
 }
 
 export async function attachCustomerDomain(
@@ -453,16 +539,13 @@ export async function attachCustomerDomain(
 
   const project = await loadOwnedProject(userId, projectId);
   if (project.ok === false) return project;
-  const proof = customerDomainProof();
-  if (proof.ok === false) return proof;
+  const schema = await requireDomainSchema();
+  if (schema.ok === false) return schema;
 
   const existing = await listCustomerDomains(projectId);
   if (isHostingStoreFailure(existing)) {
-    return fail(
-      existing.code === "42P01" || existing.code === "42883" ? 503 : 500,
-      existing.code === "42P01" || existing.code === "42883" ? "DOMAIN_SCHEMA_REQUIRED" : "DOMAIN_LIST_FAILED",
-      "Customer domains are not available on this deployment yet.",
-    );
+    if (isDomainSchemaFailure(existing)) return domainSchemaFailure();
+    return fail(500, "DOMAIN_LIST_FAILED", "Customer domains are not available on this deployment yet.");
   }
   const already = existing.data.find((entry) => entry.hostname === hostname);
   if (existing.data.length >= CUSTOMER_DOMAINS_PER_PROJECT && !already) {
@@ -473,14 +556,14 @@ export async function attachCustomerDomain(
     );
   }
 
-  const railway = readRailwayConfig();
-  if (!railway.enabled || railway.problem !== null) {
-    return fail(503, "BACKEND_NOT_CONFIGURED", "Railway customer hosting is not configured.");
+  const eligibility = railwayExistingDeploymentEligibility();
+  if (eligibility.eligible === false) {
+    return fail(eligibility.status, eligibility.code, eligibility.error);
   }
   try {
     /** A hostname this project already owns is never "taken" by itself. */
     if (!already) {
-      const availability = await checkCustomDomainAvailable(railway, hostname);
+      const availability = await checkCustomDomainAvailable(eligibility.config, hostname);
       if (!availability.available) {
         return fail(
           409,
@@ -499,6 +582,7 @@ export async function attachCustomerDomain(
 
   const requested = await requestCustomerDomain({ projectId, hostname });
   if (requested.ok === false) {
+    if (isDomainSchemaFailure(requested)) return domainSchemaFailure();
     if (requested.code === "23505") {
       return fail(409, "DOMAIN_TAKEN", "This hostname is already assigned to another project.");
     }
@@ -508,30 +592,15 @@ export async function attachCustomerDomain(
     return fail(409, "DOMAIN_REGISTRATION_REFUSED", "The domain could not be registered.");
   }
 
+  /**
+   * ⚠️ OWNER PROOF COMES FIRST. Railway's `_railway-verify` token is only known
+   * after attach, so this first response intentionally contains only the Mavly
+   * ownership TXT. The exact routing records appear after verification attaches
+   * the hostname. No Railway custom domain is created before TXT proof.
+   */
   const record = await readRecord(projectId, hostname);
   if (record.ok === false) return record;
-
-  const attached = await ensureRailwayDomain({
-    project: project.data,
-    hostname,
-    existingDomainId: record.data.railwayDomainId,
-  });
-  if (attached.ok === false) {
-    return fail(attached.status, attached.code, attached.error);
-  }
-
-  const persisted = await persistProviderState({
-    projectId,
-    record: { ...record.data, verificationToken: requested.data.token },
-    status: attached.status,
-    healthOk: null,
-    secretHash: proof.data,
-  });
-  if (persisted.ok === false) return persisted;
-
-  const refreshed = await readRecord(projectId, hostname);
-  if (refreshed.ok === false) return refreshed;
-  return { ok: true, data: toView(refreshed.data) };
+  return { ok: true, data: toView(record.data) };
 }
 
 export async function verifyCustomerDomain(
@@ -547,42 +616,51 @@ export async function verifyCustomerDomain(
 
   const project = await loadOwnedProject(userId, projectId);
   if (project.ok === false) return project;
+  const schema = await requireDomainSchema();
+  if (schema.ok === false) return schema;
   const proof = customerDomainProof();
   if (proof.ok === false) return proof;
   const record = await readRecord(projectId, hostname);
   if (record.ok === false) return record;
+  if (!record.data.verificationToken) {
+    return fail(
+      409,
+      "DOMAIN_TOKEN_MISSING",
+      "The domain ownership challenge is missing; remove and re-add the domain.",
+    );
+  }
 
-  if (record.data.ownershipStatus !== "verified") {
-    if (!record.data.verificationToken) {
-      return fail(409, "DOMAIN_TOKEN_MISSING", "The domain ownership challenge is missing; remove and re-add the domain.");
-    }
-    const txtProof = await verifyOwnershipTxt({
-      hostname,
-      token: record.data.verificationToken,
-    });
-    if (txtProof.ok === false) {
-      return fail(
-        503,
-        "DOMAIN_DNS_UNAVAILABLE",
-        "The domain's DNS could not be checked right now. Try again shortly.",
-      );
-    }
-    if (txtProof.values.length === 0) {
-      return fail(
-        409,
-        "DOMAIN_OWNERSHIP_NOT_VERIFIED",
-        "The required Mavly verification TXT record was not found yet.",
-      );
-    }
+  /**
+   * Re-prove on every verification, including a retry after a provider outage.
+   * The exact TXT value must still be present before attach or any `live` write.
+   */
+  const txtProof = await verifyOwnershipTxt({
+    hostname,
+    token: record.data.verificationToken,
+  });
+  if (txtProof.ok === false) {
+    return fail(
+      503,
+      "DOMAIN_DNS_UNAVAILABLE",
+      "The domain's DNS could not be checked right now. Try again shortly.",
+    );
+  }
+  if (txtProof.values.length === 0) {
+    return fail(
+      409,
+      "DOMAIN_OWNERSHIP_NOT_VERIFIED",
+      "The required Mavly verification TXT record was not found yet.",
+    );
+  }
 
-    const verified = await verifyCustomerDomainOwnership({
-      projectId,
-      hostname,
-      secretHash: proof.data,
-    });
-    if (verified.ok === false) {
-      return fail(500, "DOMAIN_VERIFICATION_FAILED", "Could not save the domain ownership proof.");
-    }
+  const verified = await verifyCustomerDomainOwnership({
+    projectId,
+    hostname,
+    secretHash: proof.data,
+  });
+  if (verified.ok === false) {
+    if (isDomainSchemaFailure(verified)) return domainSchemaFailure();
+    return fail(500, "DOMAIN_VERIFICATION_FAILED", "Could not save the domain ownership proof.");
   }
 
   const attached = await ensureRailwayDomain({
@@ -601,6 +679,7 @@ export async function verifyCustomerDomain(
     projectId,
     record: { ...record.data, ownershipStatus: "verified" },
     status: attached.status,
+    ownershipProofFresh: true,
     healthOk: health ? health.ok : null,
     secretHash: proof.data,
   });
@@ -623,28 +702,74 @@ export async function refreshCustomerDomain(
   }
   const project = await loadOwnedProject(userId, projectId);
   if (project.ok === false) return project;
+  const schema = await requireDomainSchema();
+  if (schema.ok === false) return schema;
   const proof = customerDomainProof();
   if (proof.ok === false) return proof;
   const record = await readRecord(projectId, normalized.hostname);
   if (record.ok === false) return record;
-  if (!record.data.railwayDomainId) {
+
+  const eligibility = railwayExistingDeploymentEligibility();
+  if (eligibility.eligible === false) {
+    return fail(eligibility.status, eligibility.code, eligibility.error);
+  }
+
+  /**
+   * A refresh is allowed to re-prove TXT ownership, but it must not turn a stale
+   * database `verified` flag into a fresh `live` claim. A DNS lookup error is
+   * transient and leaves the last authoritative state untouched; an exact miss
+   * demotes the domain so it stops reporting live.
+   */
+  if (!record.data.verificationToken) {
     return fail(
       409,
-      "DOMAIN_NOT_ATTACHED",
-      "The domain is not attached to the deployment yet. Verify it again.",
+      "DOMAIN_TOKEN_MISSING",
+      "The domain ownership challenge is missing; remove and re-add the domain.",
+    );
+  }
+  const txtProof = await verifyOwnershipTxt({
+    hostname: record.data.hostname,
+    token: record.data.verificationToken,
+  });
+  if (txtProof.ok === false) {
+    return fail(
+      503,
+      "DOMAIN_DNS_UNAVAILABLE",
+      "The domain's DNS could not be checked right now. Try again shortly.",
+    );
+  }
+  if (txtProof.values.length === 0) {
+    const demoted = await demoteUnverifiedDomain(projectId, record.data, proof.data);
+    if (demoted.ok === false) return demoted;
+    return fail(
+      409,
+      "DOMAIN_OWNERSHIP_NOT_VERIFIED",
+      "The Mavly ownership TXT no longer matches. Restore it and verify ownership again.",
     );
   }
 
-  const railway = readRailwayConfig();
-  if (!railway.enabled || railway.problem !== null) {
-    return fail(503, "BACKEND_NOT_CONFIGURED", "Railway customer hosting is not configured.");
-  }
+  /**
+   * A verification that proved ownership but died before attach is recoverable:
+   * the refresh adopts or creates the Railway domain, never a second one.
+   */
+  let attachedId = record.data.railwayDomainId;
   let status: RailwayCustomDomainStatus;
   try {
-    status = await getCustomDomainStatus(railway, {
-      id: record.data.railwayDomainId,
-      projectId: project.data.railwayProjectId as string,
-    });
+    if (!attachedId) {
+      const attached = await ensureRailwayDomain({
+        project: project.data,
+        hostname: record.data.hostname,
+        existingDomainId: null,
+      });
+      if (attached.ok === false) return fail(attached.status, attached.code, attached.error);
+      status = attached.status;
+      attachedId = status.id;
+    } else {
+      status = await getCustomDomainStatus(eligibility.config, {
+        id: attachedId,
+        projectId: project.data.railwayProjectId as string,
+      });
+    }
   } catch (error) {
     return fail(
       502,
@@ -654,16 +779,17 @@ export async function refreshCustomerDomain(
   }
 
   const health =
-    record.data.ownershipStatus === "verified" &&
-    status.dnsValid &&
-    status.certificateIssued
-      ? await probeHostname(record.data.hostname)
-      : null;
+    status.dnsValid && status.certificateIssued ? await probeHostname(record.data.hostname) : null;
 
   const persisted = await persistProviderState({
     projectId,
-    record: record.data,
+    record: {
+      ...record.data,
+      ownershipStatus: "verified",
+      railwayDomainId: attachedId,
+    },
     status,
+    ownershipProofFresh: true,
     healthOk: health ? health.ok : null,
     secretHash: proof.data,
   });
@@ -685,6 +811,8 @@ export async function removeCustomerDomain(
   }
   const project = await loadOwnedProject(userId, projectId);
   if (project.ok === false) return project;
+  const schema = await requireDomainSchema();
+  if (schema.ok === false) return schema;
   const record = await readRecord(projectId, normalized.hostname);
   if (record.ok === false) return record;
 
@@ -694,22 +822,27 @@ export async function removeCustomerDomain(
    * already gone and removal can proceed.
    */
   if (record.data.railwayDomainId) {
-    const railway = readRailwayConfig();
-    if (railway.enabled && railway.problem === null) {
-      try {
-        await deleteCustomDomain(railway, record.data.railwayDomainId);
-      } catch (error) {
-        const status =
-          typeof error === "object" && error !== null && "status" in error
-            ? Number((error as { status?: number }).status ?? 0)
-            : 0;
-        if (status !== 404) {
-          return fail(
-            502,
-            "DOMAIN_PROVIDER_UNAVAILABLE",
-            "Railway could not detach this hostname. Nothing was removed; try again.",
-          );
-        }
+    const eligibility = railwayExistingDeploymentEligibility();
+    if (eligibility.eligible === false) {
+      return fail(
+        eligibility.status,
+        eligibility.code,
+        "Railway must be configured before this attached domain can be removed. Nothing was removed.",
+      );
+    }
+    try {
+      await deleteCustomDomain(eligibility.config, record.data.railwayDomainId);
+    } catch (error) {
+      const status =
+        typeof error === "object" && error !== null && "status" in error
+          ? Number((error as { status?: number }).status ?? 0)
+          : 0;
+      if (status !== 404) {
+        return fail(
+          502,
+          "DOMAIN_PROVIDER_UNAVAILABLE",
+          "Railway could not detach this hostname. Nothing was removed; try again.",
+        );
       }
     }
   }

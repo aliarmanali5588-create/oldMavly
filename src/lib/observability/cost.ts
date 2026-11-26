@@ -34,3 +34,39 @@ export function reportedCostOf(attempts: readonly AttemptCost[]): ReportedCost {
 
   return { costUsd: Math.round(total * 1_000_000) / 1_000_000, known: true };
 }
+
+/**
+ * ═══ A RUN'S TOTAL, INDEPENDENT OF RETAINED EVENT HISTORY ═══════════════════
+ *
+ * `project_runs.provider_attempts` is a bounded list (the newest 60 records).
+ * Deriving the run total from it alone silently drops the cost of every earlier
+ * attempt — it can even report the total as KNOWN while an unretained attempt's
+ * cost was never reported.
+ *
+ * This combines the cost already persisted on the run row with the attempts of the
+ * current invocation, so the total survives truncation:
+ *
+ *   · `prior` is the row's own `reported_cost_usd` + `cost_known`;
+ *   · the result is `known` only when the prior total is known AND every new
+ *     attempt reported a finite, non-negative cost;
+ *   · an unknown total is `null`, never a partial sum presented as a total.
+ *
+ * ⚠️ CALLERS MUST PASS THE PRIOR TOTAL ONCE. Passing the persisted attempts *and*
+ * the prior cost would count those attempts twice.
+ */
+export function combineReportedCost(
+  prior: ReportedCost | null | undefined,
+  attempts: readonly AttemptCost[],
+): ReportedCost {
+  const next = reportedCostOf(attempts);
+  if (!prior) return next;
+  if (attempts.length === 0) return prior;
+  if (!prior.known || !next.known) return { costUsd: null, known: false };
+  if (prior.costUsd === null || next.costUsd === null) {
+    return { costUsd: null, known: false };
+  }
+  return {
+    costUsd: Math.round((prior.costUsd + next.costUsd) * 1_000_000) / 1_000_000,
+    known: true,
+  };
+}

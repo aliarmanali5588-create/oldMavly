@@ -39,7 +39,7 @@ Mavly platform secret.
 |---|---|---|
 | Publish / republish / status / unpublish UI | Wired to the real handlers | `src/app/project/[projectId]/page.tsx`, `DeployControl.tsx` |
 | Publish / status / unpublish API | Provider-neutral dispatch; truthful `503 BACKEND_NOT_CONFIGURED` when nothing is configured | `src/lib/mavly/api.ts`, `src/lib/deployments/service.ts` |
-| Railway customer publish | **Wired, not live-verified** for the explicit `MAVLY_RAILWAY_PROJECTS` cohort | `src/lib/hosting/customer-hosting/service.ts` |
+| Railway customer publish | **Wired, not live-verified** when `MAVLY_RAILWAY_HOSTING_ENABLED` is on and the optional `MAVLY_RAILWAY_PROJECTS` canary does not exclude the project | `src/lib/hosting/customer-hosting/service.ts` |
 | Customer source profiles | **Implemented in source; provider behavior unverified** — Next App Router, Vite, Expo Web; generated Dockerfile/static server; rejects ambiguous or custom build configurations | `src/lib/hosting/customer-hosting/profile.ts` |
 | Private deployment source repository | **Wired** — `mavly-app-<hash>` created private in the owner's GitHub account, every publish a normal commit | `src/lib/integrations/github/service.ts` |
 | Immutable deployment | **Wired** — Railway deploys the exact commit SHA returned by GitHub | `deployServiceAtCommit` |
@@ -62,7 +62,7 @@ Mavly platform secret.
 ```text
 POST …/deployments/deploy
   → auth + ownership (RLS)
-  → Railway cohort check (explicit project ids only)
+  → global Railway switch + optional canary restriction ('*' refused)
   → GitHub App token
   → ensure private repo  (create once, then commit on top of main)
   → push project_files as ONE commit  → GitHub returns commit sha
@@ -71,11 +71,12 @@ POST …/deployments/deploy
   → validate source and add the Mavly-owned Dockerfile/runtime helper
   → clear generic build/start overrides and set health/restart policy
   → verify every saved production secret has a synced metadata row
-  → serviceInstanceDeployV2(commitSha)
+  → durable migration-72 attempt admission (unique per commit)
+  → serviceInstanceDeployV2(commitSha) and checkpoint its deployment id
   → customDomainAvailable + customDomainCreate
   → Cloudflare CNAME → Railway routing target
   → Cloudflare TXT  → railway-verify=<token>
-  → row = building, url = null
+  → row = building, url = null; worker reconciles the durable attempt
 ```
 
 `GET …/deployments/status` then advances the row:
@@ -109,10 +110,11 @@ Railway service or the customer's source.
    features depend on the Railway plan.
 5. **Wildcard DNS.** `*.mavly.xyz` must not shadow the per-project CNAME; a
    specific CNAME takes precedence at Cloudflare.
-6. **Disjoint cohorts.** A project id must not appear in both
-   `MAVLY_RAILWAY_PROJECTS` and `MAVLY_SHARED_HOSTING_PROJECTS` (or the Phase 5
-   cohort). Railway is checked first, so an overlap routes to Railway; the other
-   configuration is then dead for that project. Keep the lists disjoint.
+6. **Disjoint legacy cohorts.** If the optional `MAVLY_RAILWAY_PROJECTS` canary is
+   set, a project id must not appear in both it and `MAVLY_SHARED_HOSTING_PROJECTS`
+   (or the Phase 5 cohort). Railway is checked first, so an overlap routes to
+   Railway; the other configuration is then dead for that project. The retired
+   lists no longer serve anything, but keep them disjoint during cleanup.
 7. **Edge routing is separately opt-in.** Migration 59, the route-proof hash,
    the Worker script and a Cloudflare token with `Workers Routes:Edit` are
    required before enabling `MAVLY_CLOUDFLARE_CUSTOMER_ROUTING_ENABLED`. The
@@ -202,7 +204,7 @@ not claimed anywhere in the UI.
 - No generated application has been built or deployed end-to-end.
 - Neither the Railway worker container nor a production tick has been invoked.
 
-## Durable lifecycle, reconciliation and domains (migration 72)
+## Durable lifecycle, reconciliation and domains (migrations 72 and 76)
 
 ```
 Publish ──► GitHub commit (immutable SHA)
@@ -236,7 +238,9 @@ tab cannot strand a deployment.
   zone.
 - **Isolation is unchanged.** Owner RPCs re-check `projects (project_id, user_id)`;
   worker RPCs are `service_role` only and lease-fenced; no provider credential is
-  stored or returned.
+  stored or returned. Migration 76 additionally derives every attempt hostname and
+  public URL from the owned project id, clears stale evidence on retry, and makes
+  the fenced attempt/mapping write atomic.
 - **Known ordering residual:** the immutable GitHub commit is produced before
   `begin_hosting_attempt`, because admission is keyed by that exact SHA. A
   capacity or concurrency refusal can leave an append-only commit that was never
@@ -245,7 +249,7 @@ tab cannot strand a deployment.
 
 ### What is still unverified
 
-- Migration 72 has not been applied to any database by this change.
+- Migrations 72 and 76 have not been applied to any database by this change.
 - No Railway project/service/domain, Cloudflare record, certificate or customer
   domain has been created or verified live.
 - The hosting worker loop has not been executed; only static inspection exists.
@@ -264,8 +268,8 @@ tab cannot strand a deployment.
    `generation_worker.tick_finished`. Do not configure a remote origin; no
    Vercel/AWS/Render fallback is available.
 4. Connect a test owner's GitHub account with repository-creation permission.
-5. Add one project id to `MAVLY_RAILWAY_PROJECTS`, set the Railway and Cloudflare
-   variables, and publish.
+5. Leave `MAVLY_RAILWAY_PROJECTS` unset (or, if a canary restriction is active,
+   add only the disposable id), set the Railway and Cloudflare variables, and publish.
 6. Confirm the repository is **private**, the commit SHA matches the row, Railway
    builds that SHA, and the hostname resolves only after TXT + CNAME.
 7. Roll back and confirm Railway's previous deployment becomes current.

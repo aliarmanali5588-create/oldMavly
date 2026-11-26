@@ -23,7 +23,8 @@ import {
     normalizeCustomerHostname,
 } from "@/lib/hosting/customer-hosting/hostnames";
 import type { CustomerDomainView } from "@/lib/hosting/customer-hosting/customer-domains";
-import type { VcaasProject } from "@/lib/vcaas-types";
+import { vcaasApi } from "@/lib/vcaas";
+import type { DeploymentStatus, VcaasProject } from "@/lib/vcaas-types";
 
 /**
  * ═══ CUSTOM DOMAINS — REAL BACKEND STATE ════════════════════════════════════
@@ -49,7 +50,12 @@ interface DomainsResponse {
     ok: boolean;
     error: string | null;
     code: string;
-    data: { domains: CustomerDomainView[]; limit?: number } | null;
+    data: {
+        domains: CustomerDomainView[];
+        limit?: number;
+        refreshed?: string[];
+        failures?: Array<{ hostname: string; code: string; message: string }>;
+    } | null;
 }
 
 function readinessTone(readiness: string): "success" | "warning" | "danger" | "neutral" {
@@ -74,6 +80,49 @@ function readinessLabel(readiness: string): string {
     }
 }
 
+/** Backend lifecycle labels; unknown values are shown verbatim, never guessed. */
+function deploymentPhaseLabel(phase: string): string {
+    const labels: Record<string, string> = {
+        queued: "Queued",
+        provisioning: "Creating infrastructure",
+        preparing_source: "Preparing source",
+        committing_source: "Committing source",
+        creating_service: "Creating service",
+        building: "Building",
+        deploying: "Deploying",
+        configuring_domain: "Configuring domain",
+        verifying_dns: "Verifying DNS",
+        issuing_certificate: "Issuing certificate",
+        verifying_site: "Checking the live site",
+        ready: "Live",
+        failed: "Failed",
+        cancelling: "Cancelling",
+        cancelled: "Cancelled",
+        deleting: "Deleting",
+        deleted: "Deleted",
+        unpublished: "Unpublished",
+        unpublishing: "Unpublishing",
+    };
+    return labels[phase] ?? phase;
+}
+
+const DEPLOYMENT_SETTLING_PHASES = new Set([
+    "queued",
+    "provisioning",
+    "preparing_source",
+    "committing_source",
+    "creating_service",
+    "building",
+    "deploying",
+    "configuring_domain",
+    "verifying_dns",
+    "issuing_certificate",
+    "verifying_site",
+    "cancelling",
+    "deleting",
+    "unpublishing",
+]);
+
 export function ProjectDomainPanel({
     project,
     open = true,
@@ -87,24 +136,53 @@ export function ProjectDomainPanel({
 }) {
     const t = useT();
     const projectId = project.projectId;
-    const liveHost = project.productionProjectUrl?.trim() ?? "";
-    const deployment = project.deployment;
 
     const [domains, setDomains] = React.useState<CustomerDomainView[]>([]);
+    /** The deployment projection comes from the authoritative status route. */
+    const [deploymentStatus, setDeploymentStatus] = React.useState<DeploymentStatus | null>(null);
+    const [statusError, setStatusError] = React.useState<string | null>(null);
     const [limit, setLimit] = React.useState(CUSTOMER_DOMAINS_PER_PROJECT);
     const [loading, setLoading] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
+    const [pollFailures, setPollFailures] = React.useState<
+        Array<{ hostname: string; code: string; message: string }>
+    >([]);
     const [hostname, setHostname] = React.useState("");
     const [busy, setBusy] = React.useState<string | null>(null);
     const [removing, setRemoving] = React.useState<string | null>(null);
 
     const mounted = React.useRef(true);
+    const polling = React.useRef(false);
     React.useEffect(() => {
         mounted.current = true;
         return () => {
             mounted.current = false;
         };
     }, []);
+
+    const loadDeploymentStatus = React.useCallback(async () => {
+        /**
+         * The project document can lag behind the durable row. The domain panel
+         * shows the deployment phase/history from the same status route the
+         * publish dialog uses, so it never invents progress from stale copy.
+         */
+        try {
+            const status = await vcaasApi.deployments.status(projectId);
+            if (!mounted.current) return;
+            if (status.ok && status.data) {
+                setDeploymentStatus(status.data);
+                setStatusError(null);
+            } else {
+                setDeploymentStatus(null);
+                setStatusError(status.error ?? "Deployment status is unavailable.");
+            }
+        } catch {
+            if (mounted.current) {
+                setDeploymentStatus(null);
+                setStatusError("Deployment status is unavailable.");
+            }
+        }
+    }, [projectId]);
 
     const load = React.useCallback(async () => {
         setLoading(true);
@@ -127,22 +205,67 @@ export function ProjectDomainPanel({
         } finally {
             if (mounted.current) setLoading(false);
         }
-    }, [projectId]);
+        await loadDeploymentStatus();
+    }, [projectId, loadDeploymentStatus]);
 
     React.useEffect(() => {
         if (open) void load();
     }, [open, load]);
 
-    /** Poll only while something is still moving; a live or empty list costs nothing. */
-    const settling = domains.some((entry) => entry.readiness !== "live" && entry.readiness !== "failed");
+    /**
+     * A plain GET only lists persisted rows. While a domain is waiting for
+     * Railway DNS/certificate, poll through the explicit `poll` action so the
+     * server re-queries the provider and re-proves ownership. Failures are kept
+     * in the response; one blocked domain never hides another domain's progress.
+     */
+    const poll = React.useCallback(async () => {
+        if (polling.current) return;
+        polling.current = true;
+        try {
+            const response = await fetch("/api/customer-domains", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ action: "poll", projectId }),
+                cache: "no-store",
+                redirect: "error",
+            });
+            const payload = (await response.json().catch(() => null)) as DomainsResponse | null;
+            if (!mounted.current) return;
+            if (response.ok && payload?.ok && payload.data) {
+                setDomains(payload.data.domains);
+                if (payload.data.limit) setLimit(payload.data.limit);
+                setPollFailures(payload.data.failures ?? []);
+                setError(null);
+                /**
+                 * A domain can settle while the Railway deployment is still
+                 * moving (or vice versa). Refresh the authoritative phase in
+                 * the same poll so the dialog never shows one half stale while
+                 * the other half advances.
+                 */
+                await loadDeploymentStatus();
+            } else {
+                setError(payload?.error ?? "Could not refresh customer domain status.");
+            }
+        } finally {
+            polling.current = false;
+        }
+    }, [projectId, loadDeploymentStatus]);
+
+    /** Poll only while something can still move; a settled list costs nothing. */
+    const domainSettling = domains.some((entry) => entry.readiness === "verified");
+    const deploymentSettling = deploymentStatus?.phase
+        ? DEPLOYMENT_SETTLING_PHASES.has(deploymentStatus.phase)
+        : deploymentStatus?.status === "deploying" || deploymentStatus?.status === "unpublishing";
+    const settling = domainSettling || deploymentSettling;
     React.useEffect(() => {
         if (!open || !settling) return;
         const timer = setInterval(() => {
             if (document.hidden) return;
-            void load();
+            if (domainSettling) void poll();
+            else void load();
         }, POLL_INTERVAL_MS);
         return () => clearInterval(timer);
-    }, [open, settling, load]);
+    }, [open, settling, domainSettling, poll, load]);
 
     async function act(action: "verify" | "refresh" | "remove", value: string) {
         setBusy(value);
@@ -164,6 +287,7 @@ export function ProjectDomainPanel({
                 );
                 return false;
             }
+            setPollFailures((previous) => previous.filter((entry) => entry.hostname !== value));
             toast.success(action === "remove" ? "Domain removed" : "Domain status refreshed");
             await load();
             onChanged();
@@ -208,8 +332,9 @@ export function ProjectDomainPanel({
                 return;
             }
             setHostname("");
-            toast.success("Domain attached", {
-                description: "Add the listed records at your DNS provider, then verify ownership.",
+            setPollFailures((previous) => previous.filter((entry) => entry.hostname !== normalized.hostname));
+            toast.success("Ownership record saved", {
+                description: "Add the Mavly TXT at your DNS provider, then verify ownership to attach it to Railway.",
             });
             await load();
             onChanged();
@@ -231,34 +356,64 @@ export function ProjectDomainPanel({
                     <div className="flex flex-wrap items-center gap-2">
                         <GlobeIcon className="text-muted-foreground size-4" aria-hidden />
                         <span className="text-sm font-medium">Mavly address</span>
-                        {deployment ? (
+                        {deploymentStatus ? (
                             <StatusPill
                                 tone={
-                                    deployment.status === "success"
+                                    deploymentStatus.status === "success"
                                         ? "success"
-                                        : deployment.status === "error"
+                                        : deploymentStatus.status === "error"
                                           ? "danger"
                                           : "warning"
                                 }
+                                dot={deploymentSettling}
+                                pulse={deploymentSettling}
                             >
-                                {deployment.status}
+                                {deploymentStatus.phase
+                                    ? deploymentPhaseLabel(deploymentStatus.phase)
+                                    : deploymentStatus.status}
                             </StatusPill>
                         ) : null}
                     </div>
-                    {liveHost ? (
+                    {deploymentStatus?.liveUrl ? (
                         <p className="flex items-center gap-1.5 font-mono text-sm" data-testid="mavly-address">
                             <CheckCircle2Icon className="text-success size-4" aria-hidden />
-                            {liveHost}
+                            {deploymentStatus.liveUrl}
                         </p>
                     ) : (
                         <p className="text-muted-foreground text-sm">
-                            Publish this project to get a permanent mavly.xyz address.
+                            {deploymentSettling
+                                ? "Railway is still building or verifying this deployment. The address appears only after DNS, certificate and HTTPS checks pass."
+                                : "Publish this project to get a permanent mavly.xyz address."}
                         </p>
                     )}
-                    {project.lastDeployError ? (
-                        <p className="text-destructive text-xs">
-                            {project.lastDeployError.title}: {project.lastDeployError.message}
-                        </p>
+                    {typeof deploymentStatus?.progress === "number" ? (
+                        <div className="bg-[var(--clay-sunken)] h-1.5 overflow-hidden rounded-full">
+                            <div
+                                className="bg-primary h-full rounded-full transition-[width]"
+                                style={{ width: `${Math.max(0, Math.min(100, deploymentStatus.progress))}%` }}
+                            />
+                        </div>
+                    ) : null}
+                    {statusError ? (
+                        <p className="text-destructive text-xs">{statusError}</p>
+                    ) : null}
+                    {deploymentStatus?.history?.length ? (
+                        <details className="text-muted-foreground text-xs">
+                            <summary className="cursor-pointer">Deployment history</summary>
+                            <ul className="mt-2 max-h-32 space-y-1 overflow-y-auto">
+                                {deploymentStatus.history.slice(0, 8).map((attempt) => (
+                                    <li key={attempt.id} className="flex flex-wrap items-center gap-2">
+                                        <span className="font-medium">{deploymentPhaseLabel(attempt.lifecycle)}</span>
+                                        {attempt.sourceCommitSha ? (
+                                            <code className="opacity-80">{attempt.sourceCommitSha.slice(0, 8)}</code>
+                                        ) : null}
+                                        {attempt.errorSummary ? (
+                                            <span className="text-destructive">{attempt.errorSummary}</span>
+                                        ) : null}
+                                    </li>
+                                ))}
+                            </ul>
+                        </details>
                     ) : null}
                 </section>
 
@@ -274,6 +429,21 @@ export function ProjectDomainPanel({
                         <p className="border-destructive/30 bg-destructive/10 text-destructive rounded-lg border p-3 text-xs">
                             {error}
                         </p>
+                    ) : null}
+
+                    {/*
+                     * One blocked hostname must not hide the others. `poll` returns
+                     * each failure alongside the refreshed rows, so keep every
+                     * reason visible instead of stopping at the first error.
+                     */}
+                    {pollFailures.length ? (
+                        <ul className="border-warning/40 bg-warning-subtle text-warning-subtle-foreground space-y-1 rounded-lg border p-3 text-xs">
+                            {pollFailures.map((failure) => (
+                                <li key={`${failure.hostname}-${failure.code}`}>
+                                    <span className="font-mono">{failure.hostname}</span>: {failure.message}
+                                </li>
+                            ))}
+                        </ul>
                     ) : null}
 
                     {loading && domains.length === 0 ? (

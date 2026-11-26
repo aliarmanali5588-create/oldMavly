@@ -7,7 +7,7 @@ repository.
 ## 1. Apply the hosting migration
 
 ```sql
--- after 53, before enabling the cohort
+-- after 53, before enabling Railway publishing
 \i supabase/migrations/56_customer_railway_hosting.sql
 ```
 
@@ -29,8 +29,23 @@ non-destructive. It preflights migration 71's
 `MIGRATION_71_REQUIRED` when that private proof is absent.
 `select public.hosting_schema_version();` must return `72`.
 
-Without it, publishing a Railway project fails closed with
-`HOSTING_SCHEMA_REQUIRED` and custom domains fail with `DOMAIN_SCHEMA_REQUIRED`.
+Apply the forward-only fencing migration only after 75 (and after 72):
+
+```sql
+-- after 72, 73, 74 and 75; never rewrite or re-run 72
+\i supabase/migrations/76_customer_hosting_fencing_hardening.sql
+```
+
+It derives every attempt hostname from the owned project id, clears stale
+deployment/domain/DNS/TLS/health evidence when a terminal attempt is reopened for
+a retry or rollback, and locks the current deployment mapping before the fenced
+result write. `select public.hosting_schema_version();` must then return `76`;
+the hosting reconciler and the browser-facing publish, rollback and domain paths
+refuse older markers before any provider mutation.
+
+Without migrations 72 and 76, publishing or rolling back a Railway project fails
+closed with `HOSTING_SCHEMA_REQUIRED` and custom domains fail with
+`DOMAIN_SCHEMA_REQUIRED`.
 
 ## 2. Configure the server environment (Vercel only)
 
@@ -39,7 +54,7 @@ Without it, publishing a Railway project fails closed with
 | `MAVLY_RAILWAY_HOSTING_ENABLED=1` | Enables the Railway publish path |
 | `RAILWAY_API_TOKEN` | Workspace-scoped control-plane token |
 | `RAILWAY_WORKSPACE_ID` | Workspace that will own customer projects |
-| `MAVLY_RAILWAY_PROJECTS` | Explicit Mavly project ids, comma-separated, never `*` |
+| `MAVLY_RAILWAY_PROJECTS` | Optional canary restriction: comma-separated Mavly project ids, never `*`; empty/unset = every eligible project |
 | `MAVLY_CLOUDFLARE_DNS_ENABLED=1` | Enables DNS writes |
 | `CLOUDFLARE_API_TOKEN` | `Zone:DNS:Edit` on the one zone |
 | `CLOUDFLARE_ZONE_ID` / `CLOUDFLARE_ZONE_NAME` | The `mavly.xyz` zone |
@@ -83,7 +98,8 @@ customer app uses Mavly's HTTPS data API; the Neon credential stays server-side.
 2. Connect the test owner's GitHub account in Mavly.
 3. If the project uses persistent data, confirm its managed backend reports
    `ready` and its data model is present before deploying.
-4. Add only the disposable project id to `MAVLY_RAILWAY_PROJECTS`.
+4. Leave `MAVLY_RAILWAY_PROJECTS` unset for a disposable smoke test, or add only the
+   disposable project id if a canary restriction is already in use.
 5. Publish from the workspace.
 6. Expect `deploying` with no live URL. Check:
    - GitHub: a **private** `mavly-app-<hash>` repository exists;
@@ -114,7 +130,14 @@ disposable project id and do not point production customer traffic at staging.
 
 `POST /api/vcaas/projects/{projectId}/deployments/rollback` (the existing
 authenticated route) rolls the Railway service back to the stored previous
-deployment and keeps the hostname.
+deployment and keeps the hostname. The server refuses an in-flight attempt before
+any provider call, reuses the immutable attempt for the target commit, admits the
+attempt durably, checkpoints the **new** Railway deployment id returned by the
+rollback, and returns `deploying`. No client reports success at that point: the
+hosting reconciler must observe Railway `SUCCESS`, every routing record `VALID`,
+certificate `ISSUED` and a successful HTTPS probe before it writes `ready`.
+A failed rollback terminalizes the attempt with a sanitized code and leaves the
+previously recorded provider state intact.
 
 ## 7. Takedown
 
@@ -126,9 +149,10 @@ Railway service or any source. Delete those manually only if the owner asks.
 
 - Do not publish from a repository that is not private.
 - Do not point a hostname at an origin that is not the recorded deployment.
-- Do not mark a row ready without DNS `VALID` and certificate `ISSUED`.
-- Do not remove a project from the cohort to "fix" a failure; an existing
-  Railway row keeps the Railway contract by design.
+- Do not mark a row ready without DNS `VALID`, certificate `ISSUED` and a
+  successful Mavly HTTPS probe.
+- Do not remove a project from the optional canary to "fix" a failure; an
+  existing Railway row keeps the Railway contract by design.
 
 ## 9. Opt-in exact-host Cloudflare routing
 
@@ -157,11 +181,17 @@ before enabling it.
 Custom-domain registration and TXT verification use
 `POST /api/customer-domains` with `{ "action": "register", "projectId": "...",
 "hostname": "www.example.com" }`, followed by the returned TXT record and
-`{ "action": "verify", ... }`. The verification response explicitly says
-`awaiting_cloudflare_custom_hostname_ingress`: a verified custom hostname is not
-live. Do not point it at a guessed CNAME or remove the Worker host restriction.
-Cloudflare for SaaS/custom-host ingress is an external prerequisite and no
-account-specific target is assumed here.
+`{ "action": "verify", ... }`. Registration is ownership-first: Mavly stores the
+`_mavly-verification` challenge and does **not** attach a Railway custom domain
+until the customer's TXT proof is verified. Only after Railway returns the exact
+CNAME target and `_railway-verify` token does the panel show routing instructions;
+a partial provider answer fails closed with `DOMAIN_PROVIDER_INCOMPLETE` instead
+of inventing records. `verify` re-proves ownership, and `refresh` re-proves it
+again before a hostname may become `live`. A hostname that no longer matches its
+Railway custom domain is demoted, not assumed live. While DNS/certificates settle,
+the panel calls `{ "action": "poll", "projectId": "..." }`, which re-queries the
+provider for the owner's persisted hostnames; one blocked hostname never hides
+another's progress. The exact-host Cloudflare Worker is not part of this path.
 
 ### Routing rollback
 
@@ -173,7 +203,7 @@ route row is inert without the Worker route; do not delete or overwrite another
 Worker's route. Existing host records and unrelated routes are not changed by
 this rollback.
 
-## Reconciler, custom domains and cleanup (migration 72)
+## Reconciler, custom domains and cleanup (migrations 72 and 76)
 
 The Railway worker service runs two independent loops:
 
@@ -185,8 +215,9 @@ The Railway worker service runs two independent loops:
 Both are loopback-only and require `Authorization: Bearer $CRON_SECRET`, a
 non-Vercel process and the runtime marker. Hosting claims additionally reuse
 migration 71's `MAVLY_GENERATION_WORKER_CLAIM_SECRET` and refuse any worker label
-other than `railway-generation-worker`. The hosting interval is
-`MAVLY_HOSTING_RECONCILE_INTERVAL_MS` (15000–300000, default 60000). Expected
+other than `railway-generation-worker`. Migration 76 is a forward-only hardening
+after 75: the reconciler tick fails closed unless the hosting schema marker is at
+least 76. Expected
 logs: `hosting_worker.started`, `hosting_worker.tick_finished` with
 `reconcile`/`cleanup` summaries, and `hosting_worker.tick_failed` with a bounded
 `reason`. A provider read failure returns the attempt to `retry_wait` with
@@ -195,6 +226,13 @@ bounded backoff; it never marks a deployment ready.
 `ready` requires ALL of: Railway deployment `SUCCESS`, every routing DNS record
 `VALID`, certificate `ISSUED`, and Mavly's own HTTPS probe succeeding. Anything
 less stays `deploying`/`verifying_*` and is visible in the workspace phase.
+Migration 76 clears stale deployment, domain, DNS, TLS and health evidence when a
+terminal attempt is reopened (including a terminal `ready` rollback target),
+derives every live URL from the owned project id, and locks the current deployment
+mapping before the fenced attempt write so the two rows cannot diverge. The
+reconciler additionally rejects a provider deployment whose creation time
+predates its own attempt, so evidence from a previous deployment cannot promote a
+new attempt to `ready`.
 
 Server-side hosting limits are operational safeguards, not pricing (no plan,
 price or credit policy is changed by migration 72):
@@ -217,9 +255,10 @@ needed to eliminate the side effect entirely.
 
 ### Customer-owned domains
 
-The workspace domain panel calls `/api/customer-domains`. Mavly attaches the
-hostname to the project's Railway service, then shows the records the customer
-must add at **their** DNS provider:
+The workspace domain panel calls `/api/customer-domains`. Registration first
+stores only Mavly's ownership challenge; after the customer proves it, Mavly
+attaches the hostname to the project's Railway service and shows the exact
+records to add at **their** DNS provider:
 
 - `CNAME <hostname> → <railway target>`
 - `TXT _railway-verify.<hostname> = railway-verify=<token>`
@@ -244,7 +283,11 @@ never deleted.
 
 ### Rollback
 
-- Application rollback: deploy the previous build. Attempts and cleanup jobs are
-  durable; reconciliation resumes from the database, not from an open tab.
-- Database rollback: migration 72 is additive. Leaving it applied with the
-  previous application version is safe; the old code never reads the new tables.
+- Application rollback: deploy the previous build through the durable attempt
+  described in section 6. It returns `deploying`, never an instant success.
+  Attempts and cleanup jobs are durable; reconciliation resumes from the database,
+  not from an open tab.
+- Database rollback: migrations 72 and 76 are additive/forward-only. Leaving them
+  applied with the previous application version is safe, but a worker that expects
+  the 76 fencing guarantees must be paired with migration 76; older workers see
+  the marker only through the reconciler route's fail-closed preflight.

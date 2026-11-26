@@ -26,6 +26,20 @@ export const GENERATION_EVENTS = [
   "generation.orphaned_run_recovered",
   "generation.lease_lost",
   "generation.completed",
+  /**
+   * One measured execution stage of a generation run (queue wait, planning, a
+   * batch, a checkpoint, the image stage, static verification, completion).
+   * Carries a duration and the cold/warm path — never a prompt or a file body.
+   */
+  "generation.stage_timing",
+  /** The run's cumulative provider usage and reported cost, once at the end. */
+  "generation.usage_summary",
+  /**
+   * One durable write of a run's cumulative reported cost outside the worker
+   * (migration 76's inline path), including the truthful reason it was skipped
+   * or unavailable. Never carries a prompt, a file body or a credential.
+   */
+  "generation.provider_cost",
   "generation.failed",
   "generation.cancelled",
   "generation.dead_letter",
@@ -150,6 +164,10 @@ const ALLOWED_FIELDS = new Set([
   "reason",
   "durationMs",
   "queueLagMs",
+  "coldStart",
+  "providerRequests",
+  "retryRequests",
+  "repairRequests",
   "retryAfterSeconds",
   "filesWritten",
   "checkpoints",
@@ -230,6 +248,9 @@ const NUMERIC_FIELDS = new Set([
   "phaseAttempt",
   "maxAttempts",
   "durationMs",
+  "providerRequests",
+  "retryRequests",
+  "repairRequests",
   "scheduledTime",
   "queueLagMs",
   "retryAfterSeconds",
@@ -267,6 +288,7 @@ const NUMERIC_FIELDS = new Set([
 ]);
 
 const BOOLEAN_FIELDS = new Set([
+  "coldStart",
   "costKnown",
   "cleanupComplete",
   "cleanupThresholdExceeded",
@@ -438,6 +460,17 @@ export interface GenerationEventFields {
   errorClass?: string | null;
   reason?: string | null;
   durationMs?: number | null;
+  /** True when this sample is the first execution for a source state. */
+  coldStart?: boolean | null;
+  /** Cumulative provider requests for the run. */
+  providerRequests?: number | null;
+  /** Cumulative provider retries for the run. */
+  retryRequests?: number | null;
+  /**
+   * Repair requests derived from RETAINED attempt records (bounded at 60), so it
+   * is a floor, never a claim of completeness.
+   */
+  repairRequests?: number | null;
   scheduledTime?: number | null;
   model?: string | null;
   requestedModel?: string | null;

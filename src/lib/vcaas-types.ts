@@ -211,6 +211,8 @@ export interface DeploymentStatus {
   liveUrl?: string;
   /** True when the backend can safely take this deployment down. */
   canUnpublish?: boolean;
+  /** True when a stored previous Railway deployment can be restored. */
+  canRollback?: boolean;
   errorDetails?: VcaasDeployError;
   /**
    * The durable hosting lifecycle (`queued` … `verifying_site` / `ready` /
@@ -226,6 +228,18 @@ export interface DeploymentStatus {
   history?: DeploymentAttemptView[];
   /** Customer-owned domains attached to this project, with real provider state. */
   domains?: DeploymentDomainView[];
+  /**
+   * Whether the backend can start a NEW publish right now, and the exact reason
+   * when it cannot. Never inferred client-side; `available: false` means an
+   * operator prerequisite or canary restriction genuinely blocks publishing.
+   */
+  availability?: DeploymentAvailability;
+}
+
+export interface DeploymentAvailability {
+  available: boolean;
+  code?: string;
+  message?: string;
 }
 
 export interface DeploymentAttemptView {

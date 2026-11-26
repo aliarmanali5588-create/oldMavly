@@ -164,7 +164,7 @@ lease tokens, bounded retries and recovery. See
 | `MAVLY_RAILWAY_HOSTING_ENABLED` | Gate for customer Railway hosting | no (off) | no |
 | `RAILWAY_API_TOKEN` | Workspace token for the Railway public API | only when enabled | **yes** |
 | `RAILWAY_WORKSPACE_ID` | Workspace that owns customer projects | only when enabled | no |
-| `MAVLY_RAILWAY_PROJECTS` | Explicit Mavly project cohort | only when enabled | no |
+| `MAVLY_RAILWAY_PROJECTS` | Optional canary restriction: comma-separated Mavly project ids, `*` refused. Empty/unset = every eligible owned project may publish | no | no |
 | `MAVLY_HOSTING_RECONCILE_INTERVAL_MS` | Interval (15000–300000 ms, default 60000) of the Railway worker's customer-hosting reconcile loop | no (default) | no |
 
 These are **not** customer runtime variables. The customer-hosting reconciler and
@@ -298,7 +298,8 @@ generated app's own build config. It is intentionally absent from `.env.example`
 - [ ] Supabase: migrations applied in order; the service-role key is scoped to
       the platform project only, including migration 68 before the model status
       gate is enabled.
-- [ ] Railway: workspace token stored in Vercel secrets only; cohort named;
+- [ ] Railway: workspace token stored in Vercel secrets only;
+      `MAVLY_RAILWAY_HOSTING_ENABLED` set with any optional canary named explicitly;
       Railway GitHub App installed on the repository owner.
 - [ ] Cloudflare: DNS token limited to `DNS:Edit` on one allowlisted zone
       (`Zone:DNS:Edit`, and the zone is allowlisted).

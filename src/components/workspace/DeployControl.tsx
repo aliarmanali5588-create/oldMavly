@@ -10,17 +10,16 @@ import {
     GlobeIcon,
     LoaderIcon,
     RocketIcon,
+    RotateCcwIcon,
     TriangleAlertIcon,
 } from "lucide-react";
 import { ConfirmDialog, CopyButton, Modal, StatusPill } from "@/components/primitives";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n";
-import { getDomainProgress } from "@/lib/domain-status";
 import { engineOf, getPublishedHost } from "@/lib/project-status";
 import { usePrice } from "@/components/credits/CreditsProvider";
 import { cn } from "@/lib/utils";
 import type { DeploymentStatus, VcaasProject } from "@/lib/vcaas-types";
-import { DomainPendingBadge, DomainProgressCompact } from "./DomainProgress";
 
 /**
  * ═══ THE PUBLISH DIALOG ═════════════════════════════════════════════════════
@@ -68,11 +67,10 @@ import { DomainPendingBadge, DomainProgressCompact } from "./DomainProgress";
  * remembered them for you — so people added a domain, closed the dialog, and only
  * found out days later that the records were never added.
  *
- * `DomainPendingBadge` sits directly beside Publish for exactly as long as that is
- * true, and opens the domain modal where the records are. Inside this dialog the
- * same state renders as `DomainProgressCompact` under the domain row: a bar, the
- * step it is on, and how far along it is. Both read `project.customDomain` through
- * `@/lib/domain-status`, so removing the domain removes them.
+ * ⚠️ The old badge/progress pair inferred steps from a stale project document and
+ * could show a fabricated 100%. This dialog now reads only the domain facts on the
+ * authoritative `GET deployments/status` response; a pending domain opens the
+ * domain modal, where Railway's actual DNS/certificate/probe state is shown.
  */
 
 export interface DeployControlProps {
@@ -100,6 +98,8 @@ export interface DeployControlProps {
     onOpenDomain: () => void;
     /** Runs the real unpublish and rejects when the backend did not confirm it. */
     onUnpublish: () => Promise<void>;
+    /** Restores the previous verified deployment; the returned state must be polled. */
+    onRollback?: () => Promise<void>;
     /** Optional controlled state, so a mobile menu item can open the same dialog. */
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
@@ -116,6 +116,7 @@ export function DeployControl({
     onDeploy,
     onOpenDomain,
     onUnpublish,
+    onRollback,
     open: openProp,
     onOpenChange,
 }: DeployControlProps) {
@@ -124,6 +125,9 @@ export function DeployControl({
     const [internalOpen, setInternalOpen] = React.useState(false);
     const [confirmUnpublish, setConfirmUnpublish] = React.useState(false);
     const [unpublishError, setUnpublishError] = React.useState<string | null>(null);
+    const [confirmRollback, setConfirmRollback] = React.useState(false);
+    const [rollbackError, setRollbackError] = React.useState<string | null>(null);
+    const [rollingBack, setRollingBack] = React.useState(false);
     const open = openProp ?? internalOpen;
     const setOpen = onOpenChange ?? setInternalOpen;
 
@@ -141,17 +145,57 @@ export function DeployControl({
     const canUnpublish =
         !isUnpublishing && !isPublishing && (Boolean(deploymentStatus?.canUnpublish) || isPublished);
     const domain = project?.customDomain;
-    const domainProgress = getDomainProgress(domain);
+    /**
+     * The publish dialog reads the domain facts carried by the SAME authoritative
+     * deployment status response. The old `getDomainProgress` percentages were
+     * inferred from a stale project document and could show 100% while Railway
+     * had not even issued a certificate.
+     */
+    const backendDomain =
+        deploymentStatus?.domains?.find((entry) => entry.hostname === domain?.hostname) ??
+        deploymentStatus?.domains?.[0] ??
+        null;
+    const backendDomainLabel =
+        backendDomain?.readiness === "live"
+            ? "Live"
+            : backendDomain?.readiness === "failed"
+                ? "Blocked"
+                : backendDomain?.readiness === "verified"
+                    ? "Waiting for DNS / certificate"
+                    : "Ownership not verified";
+    const backendDomainTone =
+        backendDomain?.readiness === "live"
+            ? "success"
+            : backendDomain?.readiness === "failed"
+                ? "danger"
+                : backendDomain?.readiness === "verified"
+                    ? "warning"
+                    : "neutral";
 
     /**
-     * The host the project serves on once published.
-     *
-     * ⚠️ SHARED WITH THE JUST-PUBLISHED DIALOG through `getPublishedHost`. The two
-     * screens name the same address seconds apart — "it will be live at X" and then
-     * "it is live at X" — so a second copy of this fallback chain is a second chance
-     * for them to disagree.
+     * The backend's own eligibility projection. A real operator prerequisite or
+     * canary restriction disables the primary action and explains itself; it is
+     * never a client-side guess and never a fabricated "ready".
      */
-    const publishedHost = getPublishedHost(project, projectId);
+    const publishingBlockedReason =
+        deploymentStatus?.availability?.available === false
+            ? deploymentStatus.availability.message ?? "Publishing is not available on this deployment."
+            : null;
+
+    /**
+     * The host the project serves on once published. Prefer the authoritative
+     * status response: a live custom domain wins, then the worker-verified Railway
+     * URL. Only when the status route has no answer do we fall back to the project
+     * document through `getPublishedHost`.
+     */
+    const backendLiveDomain = deploymentStatus?.domains?.find(
+        (entry) => entry.readiness === "live",
+    )?.hostname;
+    const publishedHost =
+        backendLiveDomain ??
+        (deploymentStatus?.liveUrl
+            ? deploymentStatus.liveUrl.replace(/^https:\/\//, "")
+            : getPublishedHost(project, projectId));
 
     const liveUrl = `https://${publishedHost}`;
 
@@ -174,6 +218,28 @@ export function DeployControl({
         }
     }
 
+    async function handleRollback() {
+        if (!onRollback) return;
+        setRollbackError(null);
+        setRollingBack(true);
+        try {
+            await onRollback();
+            setOpen(false);
+            setConfirmRollback(false);
+        } catch (error) {
+            // Keep the reason on screen. The provider may already have started;
+            // only the status watcher can say whether the rollback completed.
+            setRollbackError(
+                error instanceof Error && error.message
+                    ? error.message
+                    : "The rollback could not be started.",
+            );
+            throw error;
+        } finally {
+            setRollingBack(false);
+        }
+    }
+
     return (
         <>
             {/*
@@ -181,7 +247,22 @@ export function DeployControl({
               a state, and the button is the action — and on a narrow header the
               action must never be the thing that gets pushed off the edge.
             */}
-            <DomainPendingBadge domain={domain} onOpen={onOpenDomain} className="mr-1" />
+            {backendDomain && backendDomain.readiness !== "live" ? (
+                <button
+                    type="button"
+                    onClick={onOpenDomain}
+                    className="mr-1 shrink-0"
+                    aria-label={`Open domain setup for ${backendDomain.hostname}`}
+                >
+                    <StatusPill tone={backendDomainTone} dot className="shrink-0">
+                        {backendDomain.readiness === "failed"
+                            ? "Domain blocked"
+                            : backendDomain.readiness === "verified"
+                              ? "Domain DNS pending"
+                              : "Domain unverified"}
+                    </StatusPill>
+                </button>
+            ) : null}
 
             <Button
                 size="sm"
@@ -249,6 +330,20 @@ export function DeployControl({
                         <Button variant="outline" onClick={() => setOpen(false)}>
                             {t("common.close")}
                         </Button>
+                        {deploymentStatus?.canRollback === true && onRollback ? (
+                            <Button
+                                variant="outline"
+                                className="gap-1.5"
+                                disabled={isPublishing || isUnpublishing || isRunning || rollingBack}
+                                onClick={() => {
+                                    setRollbackError(null);
+                                    setConfirmRollback(true);
+                                }}
+                            >
+                                <RotateCcwIcon className="size-4" aria-hidden />
+                                Roll back
+                            </Button>
+                        ) : null}
                         {canUnpublish ? (
                             <Button
                                 variant="outline"
@@ -265,7 +360,7 @@ export function DeployControl({
                         ) : null}
                         <Button
                             className="gap-2"
-                            disabled={isPublishing || isUnpublishing || isRunning || !!blockedReason}
+                            disabled={isPublishing || isUnpublishing || isRunning || !!blockedReason || !!publishingBlockedReason}
                             onClick={() => {
                                 setOpen(false);
                                 onDeploy();
@@ -297,6 +392,17 @@ export function DeployControl({
                         >
                             <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
                             {blockedReason}
+                        </p>
+                    ) : null}
+
+                    {publishingBlockedReason ? (
+                        <p
+                            role="status"
+                            data-testid="publishing-unavailable"
+                            className="border-warning/40 bg-warning-subtle text-warning-subtle-foreground flex items-start gap-2 rounded-xl border p-3 text-xs leading-relaxed"
+                        >
+                            <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                            {publishingBlockedReason}
                         </p>
                     ) : null}
 
@@ -474,14 +580,9 @@ export function DeployControl({
                                 </span>
                             </span>
 
-                            {domainProgress ? (
-                                <StatusPill
-                                    tone={domainProgress.tone}
-                                    dot
-                                    pulse={domainProgress.isSettling}
-                                    className="shrink-0"
-                                >
-                                    {t(domainProgress.labelKey)}
+                            {backendDomain ? (
+                                <StatusPill tone={backendDomainTone} dot className="shrink-0">
+                                    {backendDomainLabel}
                                 </StatusPill>
                             ) : (
                                 <ArrowRightIcon
@@ -492,24 +593,25 @@ export function DeployControl({
                         </button>
 
                         {/*
-                          ⭐ HOW FAR ALONG, NOT JUST "NOT YET". The bar and the step
-                          line replace a bare warning that read identically at minute
-                          two and hour four. The notice below it stays, because the
-                          bar answers "where are we" and the notice answers "why is
-                          this taking so long" — and only the second one stops people
-                          concluding it is broken.
+                          ⚠️ NO SYNTHESIZED PERCENTAGE. Only the backend's own facts
+                          appear here: Railway's DNS status, Railway's certificate
+                          state, ownership proof and Mavly's HTTPS probe. A blocked
+                          domain must never look 100% complete.
                         */}
-                        {domain && domainProgress && !domainProgress.isLive ? (
+                        {backendDomain && backendDomain.readiness !== "live" ? (
                             <div className="mt-3 space-y-2.5">
-                                <DomainProgressCompact domain={domain} />
-
+                                <p className="text-muted-foreground text-xs leading-relaxed">
+                                    {backendDomain.hostname}: ownership {backendDomain.ownership},
+                                    DNS {backendDomain.dnsStatus ?? "unknown"}, certificate{" "}
+                                    {backendDomain.certificateStatus ?? "unknown"}.
+                                </p>
                                 <p className="text-warning-subtle-foreground flex items-start gap-2 text-xs leading-relaxed">
                                     <TriangleAlertIcon
                                         aria-hidden
                                         className="mt-0.5 size-3.5 shrink-0"
                                     />
-                                    {domainProgress.isFailed
-                                        ? t(domainProgress.helpKey)
+                                    {backendDomain.readiness === "failed"
+                                        ? "The domain is blocked. Open its setup to see the exact records and error."
                                         : t("workspace.deploy.dnsNotice")}
                                 </p>
 
@@ -529,6 +631,41 @@ export function DeployControl({
                     </section>
                 </div>
             </Modal>
+
+            {/*
+              Rollback is a provider mutation, so it needs its own explicit
+              confirmation. The server returns `deploying`; the shared status
+              watcher decides when the restored deployment is actually live.
+            */}
+            <ConfirmDialog
+                open={confirmRollback}
+                onOpenChange={setConfirmRollback}
+                tone="danger"
+                title="Roll back to the previous deployment?"
+                description="Railway will serve the previous successful commit again. Mavly rechecks DNS, the certificate and HTTPS before reporting it live."
+                confirmLabel="Roll back"
+                confirmDisabled={rollingBack}
+                onConfirm={handleRollback}
+            >
+                {deploymentStatus?.previousLiveUrl ? (
+                    <div className="border-[var(--clay-line)] bg-card bg-surface-sunken rounded-xl border p-3 shadow-[var(--clay-elev-1)]">
+                        <p className="text-muted-foreground text-2xs font-medium tracking-wider uppercase">
+                            Currently serving
+                        </p>
+                        <p className="mt-1 font-mono text-sm break-all">
+                            {deploymentStatus.previousLiveUrl}
+                        </p>
+                    </div>
+                ) : null}
+                {rollbackError ? (
+                    <p
+                        role="alert"
+                        className="border-destructive/30 bg-destructive/10 text-destructive mt-3 rounded-xl border p-3 text-xs leading-relaxed"
+                    >
+                        {rollbackError}
+                    </p>
+                ) : null}
+            </ConfirmDialog>
 
             {/*
               ⚠️ THE CONFIRMATION IS A SECOND, SMALLER DIALOG on purpose: the publish

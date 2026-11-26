@@ -71,7 +71,10 @@ import {
   generateRepair,
   mergedRepairWithinBounds,
   repairAllowedFor,
+  repairFailureFingerprint,
+  repairSummaryWithFingerprint,
   selectRepairContext,
+  shouldSkipDuplicateRepair,
 } from "./repair";
 import {
   VERIFICATION_BUILD_TIMEOUT_MS,
@@ -90,6 +93,7 @@ import {
   clearVerificationSandbox,
   completeVerification,
   finishVerificationRepair,
+  latestVerificationRepair,
   markVerificationCleanup,
   noteVerificationStage,
   recoverVerificationLeases,
@@ -1216,6 +1220,46 @@ async function finalizeRepairable(
   ) {
     return finalize(options, adapter, record, input);
   }
+
+  /**
+   * ⚠️ AN IDENTICAL REPAIR IS NEVER PAID FOR TWICE.
+   *
+   * The fingerprint covers the error class, the effective source hash and the
+   * normalized diagnostics. It is compared with the previous attempt's own
+   * recorded fingerprint, so a repair is refused ONLY when nothing about the
+   * failure or the source has changed. A repair that produced a new snapshot
+   * changes the effective hash, which changes the fingerprint and permits the
+   * next attempt legitimately.
+   *
+   * This is checked BEFORE the sandbox teardown, so a duplicate costs neither a
+   * provider call nor a rebuild.
+   */
+  const sanitized = sanitizeDiagnostics(input.rawDiagnostics);
+  const fingerprint = repairFailureFingerprint({
+    errorClass,
+    diagnostics: sanitized.lines,
+    sourceHash: record.effectiveSourceHash ?? record.sourceHash,
+  });
+  const previousRepair =
+    record.repairAttempts > 0
+      ? await latestVerificationRepair(options.client, record.id)
+      : null;
+  if (shouldSkipDuplicateRepair({ fingerprint, previous: previousRepair })) {
+    emitVerificationEvent("verification.repair", {
+      traceId: record.correlationId,
+      runId: record.runId,
+      projectId: record.projectId,
+      verificationId: record.id,
+      workerId: options.workerId,
+      stage: "repairing",
+      status: "skipped",
+      repairAttempt: record.repairAttempts,
+      errorClass,
+      reason: "duplicate_failure",
+    });
+    return finalize(options, adapter, record, input);
+  }
+
   const leaseToken = record.leaseToken;
 
   const renewed = await renew(options.client, record);
@@ -1287,7 +1331,6 @@ async function finalizeRepairable(
   }
 
   const attempt = begun.attempt;
-  const sanitized = sanitizeDiagnostics(input.rawDiagnostics);
   const context = selectRepairContext(bundle.files, sanitized.lines);
   /**
    * Only files the model actually saw may be replaced. The context is bounded,
@@ -1320,7 +1363,7 @@ async function finalizeRepairable(
       attempt,
       status: outcome,
       errorClass,
-      summary: `AI repair ${outcome} (${reason}).`.slice(0, 400),
+      summary: repairSummaryWithFingerprint(`AI repair ${outcome} (${reason}).`, fingerprint),
       model: generated.model,
       promptTokens: generated.promptTokens,
       completionTokens: generated.completionTokens,
@@ -1420,7 +1463,10 @@ async function finalizeRepairable(
     repairedSnapshotId: snapshot.data.id,
     repairedHash: snapshot.data.sourceHash,
     errorClass: null,
-    summary: `AI repair attempt ${attempt} produced a new immutable snapshot.`.slice(0, 400),
+    summary: repairSummaryWithFingerprint(
+      `AI repair attempt ${attempt} produced a new immutable snapshot.`,
+      fingerprint,
+    ),
     model: generated.model,
     promptTokens: generated.promptTokens,
     completionTokens: generated.completionTokens,

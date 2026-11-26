@@ -77,7 +77,7 @@ Never in this service: `RAILWAY_API_TOKEN`, `RAILWAY_WORKSPACE_ID`,
 | `MAVLY_RAILWAY_HOSTING_ENABLED` | Gate customer Railway hosting | no | no |
 | `RAILWAY_API_TOKEN` | Create/deploy customer services | when enabled | **yes** |
 | `RAILWAY_WORKSPACE_ID` | Workspace that owns customer projects | when enabled | no |
-| `MAVLY_RAILWAY_PROJECTS` | Explicit project cohort; `*` refused | when enabled | no |
+| `MAVLY_RAILWAY_PROJECTS` | Optional canary restriction; empty/unset = all eligible; `*` refused | no | no |
 
 ## 4. Railway customer runtime (per service)
 
