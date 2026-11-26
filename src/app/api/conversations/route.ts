@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
   if (preferred && !isSupportedLanguage(preferred)) {
     return refusal(400, "VALIDATION", "Unsupported language code.");
   }
-  const result = await createConversation(rawTitle || "New conversation", preferred);
+  const result = await createConversation(rawTitle || "New conversation", preferred, auth.team.userId);
   if (!result.ok) {
     const problem = result as { code: string; error: string };
     return refusal(500, problem.code, problem.error);

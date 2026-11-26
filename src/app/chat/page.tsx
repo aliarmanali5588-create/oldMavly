@@ -1,12 +1,13 @@
-import { redirect } from "next/navigation";
-import ConversationWorkspace from "@/components/conversations/ConversationWorkspace";
-import { loginUrlFor } from "@/lib/auth/redirect";
-import { getCurrentUser } from "@/lib/supabase/server";
+import { permanentRedirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export default async function ChatPage() {
-  const user = await getCurrentUser();
-  if (!user) redirect(loginUrlFor("/chat"));
-  return <ConversationWorkspace />;
+/**
+ * The standalone chat product is retired. Conversation is native to the
+ * Builder Workspace; old bookmarks land on the dashboard composer, which is
+ * the single entry point. This stub remains so /chat never 404s or renders a
+ * duplicate experience.
+ */
+export default function ChatPage() {
+  permanentRedirect("/dashboard");
 }

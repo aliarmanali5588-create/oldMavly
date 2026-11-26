@@ -40,6 +40,7 @@ import {
 import Link from "next/link";
 import Image from "next/image";
 import { toast } from "sonner";
+import { routeInitialMessage } from "@/lib/workspace/initial-route";
 import { uploadFilesToProjectDetailed, splitBySize, MAX_UPLOAD_MB, TOO_LARGE_ADVICE } from "@/lib/upload";
 import type { AgentInputFile, ProjectType, VcaasProjectSummary } from "@/lib/vcaas-types";
 import type { ProfileSummary } from "@/lib/user-profile";
@@ -662,12 +663,54 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
       return;
     }
 
+    /**
+     * ═══ THE DASHBOARD COMPOSER IS THE SINGLE ENTRY POINT ═══════════════════
+     * A greeting or ordinary question opens the unified Builder Workspace in
+     * conversation-only mode. No project, no generation job, no credit hold.
+     * The initial message is stashed for the workspace to send exactly once.
+     */
+    const initialRoute = routeInitialMessage(prompt, typeof navigator !== "undefined" ? navigator.language : "en");
+    let navigating = false;
+    if (initialRoute.kind === "conversation") {
+      buildCreatingRef.current = true;
+      setBuildCreating(true);
+      setBuildError(null);
+      try {
+        const created = await fetch("/api/conversations", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({ title: prompt.slice(0, 80), preferredLanguage: initialRoute.language }),
+        });
+        const body = await created.json().catch(() => ({}));
+        if (!created.ok || body?.ok !== true || !body?.data?.conversation?.id) {
+          setBuildError(body?.error || "Could not start the conversation. Please try again.");
+          return;
+        }
+        const conversationId = body.data.conversation.id as string;
+        try {
+          sessionStorage.setItem(`mavly:pendingConversationMessage:${conversationId}`, prompt);
+        } catch { /* sessionStorage is optional */ }
+        clearDraftPrompt();
+        router.push(`/conversation/${conversationId}`);
+        navigating = true;
+        return;
+      } catch (error) {
+        setBuildError(error instanceof Error ? error.message : "Could not start the conversation.");
+        return;
+      } finally {
+        if (!navigating) {
+          buildCreatingRef.current = false;
+          setBuildCreating(false);
+        }
+      }
+    }
+
     const proposedId = suggestProjectSlug(prompt, "my-app");
     const id = validateProjectSlug(proposedId) === null ? proposedId : "my-app";
     buildCreatingRef.current = true;
     setBuildCreating(true);
     setBuildError(null);
-    let navigating = false;
 
     try {
       if (promptMode === "android") {
@@ -1013,12 +1056,6 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
             <span className="font-semibold tracking-tight text-foreground text-sm">Mavly</span>
           </Link>
           <div className="flex items-center gap-3">
-            <Link
-              href="/chat"
-              className="text-xs font-medium text-muted-foreground hover:text-foreground"
-            >
-              Chat
-            </Link>
             <CreditsIndicator className="ml-[-12px]" />
             <AuthNav profile={profile} />
           </div>

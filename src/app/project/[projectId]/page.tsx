@@ -20,6 +20,7 @@ import { PreviewPanel } from "@/components/workspace/PreviewPanel";
 import { LiveRuntimePreview } from "@/components/workspace/LiveRuntimePreview";
 import { useRunProgress } from "@/components/workspace/generation/useRunProgress";
 import { isRunOver } from "@/lib/run-progress";
+import { workspacePresentation } from "@/lib/workspace/presentation";
 import { WorkspaceMore } from "@/components/workspace/v2/WorkspaceMore";
 import { V2Banner } from "@/components/workspace/v2/V2Banner";
 import { CodePanel, invalidateCodeCache } from "@/components/workspace/CodePanel";
@@ -1124,6 +1125,40 @@ export default function WorkspacePage() {
     if (hasFiles) sentFilesRef.current.push({ message: text, files: readyFiles });
     setMessages((prev) => [...prev, { author: "user", message: text, messageType: "regular", createdAt: new Date().toISOString(), files: hasFiles ? readyFiles : undefined, inputFiles: hasFiles ? readyFiles : undefined }]);
     setPrompt("");
+
+    /**
+     * ═══⭐ A PROJECT QUESTION IS NOT AN EDIT ═════════════════════════════════
+     * Ask the existing intent router before admitting generation. A CHAT,
+     * CLARIFY, EXPLAIN or PROJECT_QUESTION answer is persisted server-side and
+     * shown here; no run starts, no credit is reserved and the website preview
+     * is untouched. Only `generationRequired` enters the unchanged pipeline.
+     * Attachments always mean real work, so they skip the conversational route.
+     */
+    if (!hasFiles) {
+      try {
+        const chatRes = await fetch(`/api/projects/${encodeURIComponent(projectId)}/conversation`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({ message: text }),
+        });
+        const chatBody = await chatRes.json().catch(() => ({}));
+        if (chatRes.ok && chatBody?.ok === true && chatBody?.data?.generationDispatched === false) {
+          setMessages((prev) => [...prev, {
+            author: "agent",
+            message: chatBody.data.message?.message ?? "",
+            messageType: "regular",
+            createdAt: new Date().toISOString(),
+          }]);
+          setSending(false);
+          sendingRef.current = false;
+          return;
+        }
+      } catch {
+        // A routing failure falls through to the established generation path.
+      }
+    }
+
     /** The model is selected and authorized exclusively by the server. */
     const res = await vcaasApi.agent.start(projectId, {
       ...requestPayload,
@@ -1885,6 +1920,17 @@ export default function WorkspacePage() {
     Boolean(previewUrl) ||
     messages.some((message) => message.messageType === "finished");
   const showInitialGenerationLoader = isBuilding && !hasSuccessfulWebsite;
+  /**
+   * A presentation projection only. It never starts, stops or changes a run;
+   * the durable facts above remain authoritative for the preview and chat.
+   */
+  const workspaceState = workspacePresentation({
+    projectId,
+    isBuilding,
+    isInitialBuild: showInitialGenerationLoader,
+    hasPreview: Boolean(previewUrl),
+    hasError: Boolean(project?.previewState?.status === "unavailable"),
+  });
   const verifiedInitialPreviewUrl = showInitialGenerationLoader && isV2 && previewReady
     ? `/api/preview/${encodeURIComponent(projectId)}/`
     : null;
@@ -2027,7 +2073,7 @@ export default function WorkspacePage() {
   };
 
   return (
-    <div className="h-[100dvh] flex flex-col overflow-hidden " style={{ background: pageBg }} onClickCapture={markWorkspaceTouched}>
+    <div className="h-[100dvh] flex flex-col overflow-hidden " style={{ background: pageBg }} onClickCapture={markWorkspaceTouched} data-workspace-state={workspaceState}>
       {isResizing && <div className="fixed inset-0 z-50 cursor-col-resize" />}
 
       {/* ═══ DESKTOP LAYOUT ═══ */}

@@ -36,12 +36,22 @@ async function client(supabase?: SupabaseClient | null): Promise<SupabaseClient 
 export async function createConversation(
   title: string,
   preferredLanguage: string | null,
+  ownerUserId: string,
   supabase?: SupabaseClient | null,
 ): Promise<ConversationStoreResult<ConversationRow>> {
   const db = await client(supabase);
   if (!db) return { ok: false, error: "Supabase is not configured", code: "UNAVAILABLE" };
+  /**
+   * ⚠️ THE OWNER COMES FROM THE VERIFIED SERVER SESSION, NEVER THE BROWSER.
+   * Migration 78 requires `user_id NOT NULL` and its INSERT policy checks
+   * `auth.uid() = user_id`. Omitting it produced the reported RLS violation.
+   */
   const { data, error } = await db.from("conversations")
-    .insert({ title: title.slice(0, 200) || "New conversation", preferred_language: preferredLanguage })
+    .insert({
+      user_id: ownerUserId,
+      title: title.slice(0, 200) || "New conversation",
+      preferred_language: preferredLanguage,
+    })
     .select("id,title,preferred_language,created_at,updated_at")
     .single();
   if (error || !data) return { ok: false, error: error?.message ?? "Could not create conversation", code: "UNKNOWN" };
