@@ -272,6 +272,8 @@ export interface AgentGenerationInput {
   mode: "create" | "update";
   /** Selects the source profile. Website remains the default. */
   projectType?: AgentProjectType;
+  /** Premium 3D Studio strategy. Standard is the default and remains unchanged. */
+  generationMode?: "standard" | "3d";
   /**
    * Opt this website run into the Expo + React Native Web profile. Ignored for
    * an Android project. The caller decides this from an explicit request; it is
@@ -980,6 +982,7 @@ function systemPromptFor(
   rules?: AgentGenerationInput["projectRules"],
   backendAgentContext?: BackendAgentContext | null,
   starterProfile?: StarterProfile | null,
+  generationMode?: AgentGenerationInput["generationMode"],
 ): string {
   const prompt =
     profile === "android"
@@ -1034,19 +1037,24 @@ function systemPromptFor(
     return `${prompt}${starterBlock}${backendBlock}`;
   }
 
+  const modeBlock =
+    profile === "website" && generationMode === "3d"
+      ? "\n\n3D Studio is active. Follow the server-authored creative direction, validated blueprint and asset plan in the user message. Keep ordinary content outside src/features/3d/, lazy-load 3D scenes, respect reduced motion, provide a WebGL fallback, and use only dependencies already present in package.json."
+      : "";
+
   if (!managedBackendContext) {
-    return `${prompt}${rulesBlock}${starterBlock}${backendBlock}`;
+    return `${prompt}${modeBlock}${rulesBlock}${starterBlock}${backendBlock}`;
   }
 
   if (managedBackendContext === "ready" && backendContract) {
-    return `${prompt}${rulesBlock}${starterBlock}${backendBlock}\n\nManaged database boundary (server-controlled):\nA managed database is provisioned, its application schema was applied and verified, and Mavly's data API is configured for this project. The contract below is the ONLY data layer: build the UI against exactly these endpoints and fields, with real loading, empty, error and signed-out states. Do not add a database client, a direct SQL call, DATABASE_URL, your own password storage or any endpoint not listed.\n${backendContract}`;
+    return `${prompt}${modeBlock}${rulesBlock}${starterBlock}${backendBlock}\n\nManaged database boundary (server-controlled):\nA managed database is provisioned, its application schema was applied and verified, and Mavly's data API is configured for this project. The contract below is the ONLY data layer: build the UI against exactly these endpoints and fields, with real loading, empty, error and signed-out states. Do not add a database client, a direct SQL call, DATABASE_URL, your own password storage or any endpoint not listed.\n${backendContract}`;
   }
 
   const backendBoundary =
     managedBackendContext === "provisioned_without_runtime"
       ? "A Neon database project has been provisioned and its server-side connection was checked, but its application schema was not applied and the data API is not configured. Do not include or request DATABASE_URL, do not connect from browser code, do not create or claim working persistent CRUD/auth, and do not claim schema migrations were applied. Use clearly labeled prototype-only in-memory data and state this limitation in README.md."
       : "No managed database was provisioned for this run. Do not include or request DATABASE_URL, do not connect from browser code, and do not claim working persistent CRUD/auth. Use clearly labeled prototype-only in-memory data and state this limitation in README.md.";
-  return `${prompt}${rulesBlock}${starterBlock}${backendBlock}\n\nManaged database boundary (server-controlled):\n${backendBoundary}`;
+  return `${prompt}${modeBlock}${rulesBlock}${starterBlock}${backendBlock}\n\nManaged database boundary (server-controlled):\n${backendBoundary}`;
 }
 
 /** The files the first generated version must contain for this profile. */
@@ -3191,6 +3199,9 @@ function buildManifestMessages(input: AgentGenerationInput, model: AiModel): Cha
     engineeringContext,
     rulesContext,
     starterContext,
+    input.generationMode === "3d" && profile === "website"
+      ? "\n3D Studio mode: follow the server-authored creative direction, validated blueprint and asset plan below. Keep normal content outside src/features/3d/."
+      : "",
     batchFocusBlock(input.incrementalFocus ?? null),
     existingIndex ? `\nExisting project files (selected context):\n${existingIndex}` : "",
     "",
@@ -3293,6 +3304,9 @@ function buildBatchMessages(
     engineeringContext,
     rulesContext,
     starterContext,
+    input.generationMode === "3d" && profile === "website"
+      ? "\n3D Studio mode: implement the validated blueprint using the dependencies already present in package.json; do not add or alter dependencies."
+      : "",
     focus,
     imagePlanText,
     imageAssetText,
@@ -3339,6 +3353,7 @@ function buildBatchMessages(
         rules,
         input.backendAgentContext,
         starterProfile,
+        input.generationMode,
       ),
     },
     { role: "user", content: userMessageContent(user, input.attachmentImages) },

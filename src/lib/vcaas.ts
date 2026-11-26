@@ -415,6 +415,8 @@ export const vcaasApi = {
         maxInfrastructureCreditsPerMonth?: number;
       };
       figma?: { token: string };
+      /** Optional 3D Studio mode. Omit for Standard; the server validates this field. */
+      generationMode?: "standard" | "3d";
       /**
        * Idempotency key for this launch. A retry with the same id returns the SAME
        * run (never a second run and never a second generation charge); a different

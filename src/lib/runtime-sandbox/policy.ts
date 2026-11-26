@@ -92,6 +92,7 @@ function unsupported(
     detail,
     entryHtml: null,
     hasLockfile: false,
+    lockfileStale: false,
     hasViteConfig: false,
     scriptWarnings: [],
   };
@@ -101,6 +102,38 @@ function dependencyMap(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+}
+
+/**
+ * `npm ci` requires package.json and the committed lockfile to agree. A
+ * server-authored dependency patch (3D Studio) updates the manifest only, so
+ * the isolated install must use `npm install` for that project; the same
+ * registry-source allowlist and `--ignore-scripts` still apply.
+ */
+function lockfileIsStale(byPath: ReadonlyMap<string, string>): boolean {
+  const packageJson = byPath.get("package.json");
+  const lockfile = byPath.get(LOCKFILES.npm);
+  if (!packageJson || !lockfile) return false;
+  try {
+    const manifest = JSON.parse(packageJson) as Record<string, unknown>;
+    const lock = JSON.parse(lockfile) as Record<string, unknown>;
+    const packages = lock.packages as Record<string, unknown> | undefined;
+    const root = packages?.[""] as Record<string, unknown> | undefined;
+    /** Lockfile v1 has no `packages[""]`; its top-level `dependencies` is the root. */
+    const lockedRoot = root ?? (lock.dependencies as Record<string, unknown> | undefined);
+    if (!lockedRoot) return false;
+    for (const section of DEPENDENCY_SECTIONS) {
+      const declared = dependencyMap(manifest[section]) as Record<string, unknown>;
+      const locked = dependencyMap(lockedRoot[section]) as Record<string, unknown>;
+      for (const [name, spec] of Object.entries(declared)) {
+        if (typeof spec !== "string") continue;
+        if (typeof locked[name] !== "string") return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 function unsafeDependency(problems: readonly string[]): RuntimeProjectSupport {
@@ -299,6 +332,7 @@ export function detectRuntimeProject(files: readonly SyncSourceFile[]): RuntimeP
       detail: null,
       entryHtml: nextEntry,
       hasLockfile: byPath.has(LOCKFILES.npm),
+      lockfileStale: lockfileIsStale(byPath),
       hasViteConfig: false,
       scriptWarnings: warnings,
     };
@@ -348,6 +382,7 @@ export function detectRuntimeProject(files: readonly SyncSourceFile[]): RuntimeP
         detail: null,
         entryHtml: expo.entry,
         hasLockfile: byPath.has(LOCKFILES.npm),
+        lockfileStale: lockfileIsStale(byPath),
         hasViteConfig: false,
         scriptWarnings: warnings,
       };
@@ -421,6 +456,7 @@ export function detectRuntimeProject(files: readonly SyncSourceFile[]): RuntimeP
     detail: null,
     entryHtml: "index.html",
     hasLockfile: byPath.has(LOCKFILES.npm),
+    lockfileStale: lockfileIsStale(byPath),
     hasViteConfig: VITE_CONFIG_FILES.some((file) => byPath.has(file)),
     scriptWarnings: warnings,
   };
@@ -439,8 +475,9 @@ export interface RuntimeCommand {
  * generated lifecycle scripts never run. `npm ci` is used only when a lockfile
  * exists, so the resolved tree matches what the project committed.
  */
-export function installCommand(input: { hasLockfile: boolean }): RuntimeCommand {
-  const args = input.hasLockfile
+export function installCommand(input: { hasLockfile: boolean; lockfileStale?: boolean }): RuntimeCommand {
+  const useCi = input.hasLockfile && !input.lockfileStale;
+  const args = useCi
     ? ["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--no-progress"]
     : ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--no-progress"];
   return { command: "npm", args, cwd: RUNTIME_PROJECT_DIR };

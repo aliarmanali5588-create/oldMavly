@@ -28,10 +28,11 @@ import { ATTACHMENT_ACCEPT, filesFromClipboard } from "@/lib/attachments";
 import { t } from "@/i18n";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ThreeDModeButton } from "@/components/prompt/ThreeDModeButton";
 import {
   Plus, Loader2, Trash2, Send, Paperclip, X, ArrowRight, Copy, Upload,
   Search, LayoutGrid, Table as TableIcon, ArrowUpDown, ChevronLeft, ChevronRight,
-  AlertCircle, MoreVertical, AlertTriangle, Monitor, Globe, Smartphone, Box,
+  AlertCircle, MoreVertical, AlertTriangle, Monitor, Globe, Smartphone,
 } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
@@ -291,13 +292,11 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
   const [uploading, setUploading] = useState(false);
 
   /**
-   * ═══⭐ "3D" — A LOCAL, PRESENTATION-ONLY TOGGLE ═══════════════════════════════
+   * ═══⭐ "3D" — EXPLICIT PREMIUM GENERATION MODE ═══════════════════════════════
    *
-   * The chip beside Attach used to hold the Figma and GitHub entry points; it now
-   * holds one button that says "I want a 3D website". Nothing reads this state yet:
-   * it is NOT sent to `submitBuild`, `projects.launch` or the agent, so the Standard
-   * Generation flow is byte-for-byte the same as before. Wire it to the backend only
-   * when the generation side actually understands a 3D brief.
+   * The chip beside Attach selects the validated `generationMode` sent with the
+   * launch/start request. It defaults to false (Standard), is websites-only, and
+   * is cleared when switching to Android Apps. The server re-validates it.
    */
   const [threeDMode, setThreeDMode] = useState(false);
   const heroTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -520,6 +519,11 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
   const chooseProjectType = (projectType: ProjectType) => {
     if (projectType === promptMode) return;
     setPromptMode(projectType);
+    /**
+     * ⭐ "3D" IS A WEBSITE-ONLY CHOICE. Switching to Android Apps must not carry
+     * a 3D selection into app generation, so the local toggle is cleared here.
+     */
+    if (projectType === "android") setThreeDMode(false);
     setProjects([]);
     setLoading(true);
     setProjectLoadError(null);
@@ -789,7 +793,7 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
        * not fail the launch — it comes back as a `figma` warning, surfaced below.
        */
       /** The same logical submission keeps one id until it is accepted. */
-      const launchFingerprint = `${id}\n${prompt}\n${promptMode}`;
+      const launchFingerprint = `${id}\n${prompt}\n${promptMode}\n${threeDMode ? "3d" : "standard"}`;
       let launchRequestId =
         launchRequestRef.current?.fingerprint === launchFingerprint
           ? launchRequestRef.current.requestId
@@ -822,6 +826,7 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
         prompt,
         description: prompt.slice(0, 200),
         projectType: promptMode,
+        ...(threeDMode && promptMode === "website" ? { generationMode: "3d" as const } : {}),
         clientRequestId: launchRequestId,
         ...(figmaToken ? { figma: { token: figmaToken } } : {}),
       });
@@ -857,6 +862,9 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
         });
         try {
           sessionStorage.setItem(`vibebuild:pendingPrompt:${created}`, prompt);
+          if (threeDMode && promptMode === "website") {
+            sessionStorage.setItem(`vibebuild:pendingMode:${created}`, "3d");
+          }
         } catch { /* ignore */ }
       }
       if (launched.data.warnings?.some(w => w?.step === "figma")) {
@@ -914,6 +922,7 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
     // Stash the first prompt (and uploaded files, with real URLs) so the workspace auto-submits it.
     try {
       sessionStorage.setItem(`vibebuild:pendingPrompt:${id2}`, prompt);
+      if (threeDMode && promptMode === "website") sessionStorage.setItem(`vibebuild:pendingMode:${id2}`, "3d");
       if (uploadedFiles.length > 0) sessionStorage.setItem(`vibebuild:pendingFiles:${id2}`, JSON.stringify(uploadedFiles));
     } catch { /* ignore */ }
     clearDraftPrompt();
@@ -1109,33 +1118,19 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
                     <span className="hidden sm:inline">Attach</span>
                   </label>
                   {/*
-                    ⭐ "3D" — THE CHIP THAT USED TO HOLD FIGMA AND GITHUB.
+                    ⭐ "3D" — EXPLICIT PREMIUM GENERATION MODE.
 
-                    Those two entry points now live only in the project workspace, where
-                    there is a project for a connection to belong to. This button is purely
-                    local: `threeDMode` is not read by `submitBuild` or the launch request,
-                    so the standard generation flow is unchanged.
+                    The selected mode is included in the launch/start request and
+                    re-validated on the server. Figma and GitHub remain in the project
+                    workspace. Websites only; Android Apps never show this chip.
                   */}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        aria-pressed={threeDMode}
-                        aria-label="Create a 3D website"
-                        onClick={() => setThreeDMode((current) => !current)}
-                        disabled={buildCreating}
-                        className={`flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs transition-[background-color,color,box-shadow] duration-200 outline-none focus-visible:shadow-[var(--clay-focus)] disabled:opacity-40 disabled:pointer-events-none clay-press ${
-                          threeDMode
-                            ? "bg-[var(--clay-sunken)] text-foreground ring-1 ring-inset ring-[var(--clay-line)] shadow-[var(--clay-well-1)]"
-                            : "text-muted-foreground hover:bg-[var(--clay-sunken)] hover:text-foreground"
-                        }`}
-                      >
-                        <Box className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span className="font-medium leading-none">3D</span>
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent>Create a 3D website</TooltipContent>
-                  </Tooltip>
+                  {promptMode === "website" && (
+                    <ThreeDModeButton
+                      selected={threeDMode}
+                      onToggle={() => setThreeDMode((current) => !current)}
+                      disabled={buildCreating}
+                    />
+                  )}
                 </div>
                 <button
                   onClick={() => void submitBuild()}

@@ -484,6 +484,9 @@ export interface AgentInputFile {
   extractedChars?: number;
 }
 
+/** Generation mode for a website run. Omission preserves Standard behavior. */
+export type GenerationMode = "standard" | "3d";
+
 /** Idempotency metadata for an agent/start request; model selection is server-owned. */
 export interface AgentStartMetadata {
   /**
@@ -491,6 +494,8 @@ export interface AgentStartMetadata {
    * same key returns the same run instead of starting (and charging) a second.
    */
   clientRequestId?: string;
+  /** Optional 3D Studio selection. Validated server-side; never persisted as UI preference. */
+  generationMode?: GenerationMode;
 }
 
 export interface ConversationMessage {

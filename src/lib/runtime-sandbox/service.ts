@@ -602,6 +602,7 @@ export async function getRuntimeSandboxStatus(input: {
     detail: null,
     entryHtml: null,
     hasLockfile: false,
+    lockfileStale: false,
     hasViteConfig: false,
     scriptWarnings: [],
   };
@@ -1247,7 +1248,7 @@ export async function startRuntimeSandbox(input: {
   const install = await runCommand(
     ctx,
     record,
-    installCommand({ hasLockfile: support.hasLockfile }),
+    installCommand({ hasLockfile: support.hasLockfile, lockfileStale: support.lockfileStale }),
     ctx.config.installTimeoutMs,
   );
   if (!install || install.exitCode !== 0) {

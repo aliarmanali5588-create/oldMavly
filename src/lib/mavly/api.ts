@@ -84,6 +84,8 @@ import {
   type EnrollmentReasonCode,
 } from "@/lib/managed-backend/enrollment";
 import { generationWorkerConfig } from "@/lib/generation/worker-config";
+import { parseGenerationMode } from "@/lib/generation/strategy-router";
+import type { GenerationMode } from "@/lib/generation/strategies/types";
 import { isOrphanedQueuedRun } from "@/lib/generation/run-recovery";
 import {
   creditAdmissionForProject,
@@ -139,6 +141,7 @@ import {
   listRunBatches,
   recoverOrphanedQueuedRuns,
   resumeRun,
+  setRunManifest,
   updateProject,
   writeFiles,
   type MessageRow,
@@ -942,6 +945,11 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
   const record = recordOf(body);
   const projectType = projectTypeOf(record.projectType);
   if (!projectType) return fail(400, "VALIDATION", "Project type must be website or android.");
+  const generationMode = parseGenerationMode(record.generationMode);
+  if (!generationMode) return fail(400, "VALIDATION", "Generation mode must be standard or 3d.");
+  if (generationMode === "3d" && projectType !== "website") {
+    return fail(400, "VALIDATION", "3D Studio is available for website projects only.");
+  }
   const creationRequestId = stringOf(record.clientRequestId)?.trim() ?? "";
   if (projectType === "android" && !isRequestId(creationRequestId)) {
     return fail(400, "VALIDATION", "A valid clientRequestId is required to launch an Android project.");
@@ -1076,6 +1084,7 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
     idempotencyKey: idempotencyKeyOf(record),
     dispatchMode,
     creditCost,
+    generationMode,
   });
   if (admission.kind === "failure") {
     emitGenerationEvent("generation.rejected", {
@@ -1250,6 +1259,29 @@ function projectTypeOf(value: unknown): ProjectType | null {
   return null;
 }
 
+/**
+ * Persist the validated mode in the existing run manifest. No RPC signature or
+ * schema migration is needed: `project_runs.generation_manifest` already carries
+ * the versioned checkpoint envelope that every retry and resume reads.
+ */
+function modeCheckpoint(mode: GenerationMode): {
+  type: "mavly_generation_checkpoint";
+  version: 1;
+  manifest: null;
+  planningCheckpoint: null;
+  partialResponse: null;
+  generationMode: GenerationMode;
+} {
+  return {
+    type: "mavly_generation_checkpoint",
+    version: 1,
+    manifest: null,
+    planningCheckpoint: null,
+    partialResponse: null,
+    generationMode: mode,
+  };
+}
+
 function isRequestId(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
@@ -1281,6 +1313,7 @@ async function admitGeneration(input: {
   idempotencyKey: string | null;
   dispatchMode: "inline" | "worker";
   creditCost: number | null;
+  generationMode: GenerationMode;
 }): Promise<LaunchAdmission> {
   if (input.creditCost !== null) {
     if (!input.idempotencyKey || !isRequestId(input.idempotencyKey)) {
@@ -1352,6 +1385,21 @@ async function admitGeneration(input: {
     };
   }
   if (admitted.data.status === "conflict") return { kind: "conflict" };
+  if (admitted.data.status === "created" && input.generationMode === "3d") {
+    const saved = await setRunManifest(
+      admitted.data.run.id,
+      modeCheckpoint(input.generationMode),
+      admitted.data.run.claimed_at ?? undefined,
+      admitted.data.run.lease_token ?? undefined,
+    );
+    if (isStoreFailure(saved)) {
+      return {
+        kind: "failure",
+        error: `Could not persist the validated generation mode: ${saved.error}`,
+        code: saved.code,
+      };
+    }
+  }
   return { kind: "run", status: admitted.data.status, run: admitted.data.run };
 }
 
@@ -2574,6 +2622,11 @@ async function startAgentResponse(userId: string, projectId: string, body: unkno
   const record = recordOf(body);
   const prompt = (stringOf(record.prompt)?.trim() ?? "").slice(0, 32_000);
   if (!prompt) return fail(400, "VALIDATION", "A prompt is required.");
+  const generationMode = parseGenerationMode(record.generationMode);
+  if (!generationMode) return fail(400, "VALIDATION", "Generation mode must be standard or 3d.");
+  if (generationMode === "3d" && projectRecord.data.project_type === "android") {
+    return fail(400, "VALIDATION", "3D Studio is available for website projects only.");
+  }
 
   const attachments = await verifyRequestAttachments(projectId, body);
   if (attachments.ok === false) {
@@ -2622,6 +2675,7 @@ async function startAgentResponse(userId: string, projectId: string, body: unkno
     idempotencyKey: idempotencyKeyOf(record),
     dispatchMode,
     creditCost,
+    generationMode,
   });
   if (admission.kind === "failure") {
     emitGenerationEvent("generation.rejected", {
@@ -2743,6 +2797,7 @@ async function startAgentResponse(userId: string, projectId: string, body: unkno
     projectId,
     model: run.model,
     dispatchMode: run.dispatch_mode,
+    generationMode,
     ...(dispatchMode === "inline" ? { reason: "non_production_dispatch" } : {}),
   });
 
@@ -2917,12 +2972,22 @@ async function resumeAgentResponse(userId: string, projectId: string): Promise<N
     });
   }
 
+  const checkpoint =
+    resumedRun.generation_manifest &&
+    typeof resumedRun.generation_manifest === "object" &&
+    !Array.isArray(resumedRun.generation_manifest)
+      ? (resumedRun.generation_manifest as Record<string, unknown>)
+      : null;
+  const resumedGenerationMode =
+    parseGenerationMode(checkpoint?.generationMode) ?? "standard";
+
   emitGenerationEvent("generation.accepted", {
     traceId: resumedRun.trace_id,
     runId: resumedRun.id,
     projectId,
     model: resumedRun.model,
     dispatchMode: resumedRun.dispatch_mode,
+    generationMode: resumedGenerationMode,
     status: "resumed",
   });
 

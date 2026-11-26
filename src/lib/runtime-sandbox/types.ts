@@ -171,6 +171,12 @@ export interface RuntimeProjectSupport {
   /** Server-only validation facts; never sent to the browser directly. */
   entryHtml: string | null;
   hasLockfile: boolean;
+  /**
+   * True when package.json names a dependency that a committed lockfile does
+   * not cover. `npm ci` refuses that tree, so the isolated install uses
+   * `npm install` instead; scripts stay disabled in both cases.
+   */
+  lockfileStale: boolean;
   hasViteConfig: boolean;
   /**
    * Package scripts Mavly will NOT execute but the Security Agent may review:

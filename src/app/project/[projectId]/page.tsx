@@ -1045,7 +1045,12 @@ export default function WorkspacePage() {
       kind: file.kind,
     }));
     if ((!text.trim() && requestFiles.length === 0) || sendingRef.current) return;
-    const requestPayload = { prompt: text, inputFiles: requestFiles };
+    let generationMode: "standard" | "3d" | undefined;
+    try {
+      generationMode = sessionStorage.getItem(`vibebuild:pendingMode:${projectId}`) === "3d" ? "3d" : undefined;
+    } catch { /* ignore */ }
+    sessionStorage.removeItem(`vibebuild:pendingMode:${projectId}`);
+    const requestPayload = { prompt: text, inputFiles: requestFiles, ...(generationMode ? { generationMode } : {}) };
     let fingerprint: string;
     try {
       fingerprint = await agentStartRequestFingerprint(requestPayload);

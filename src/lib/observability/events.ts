@@ -203,6 +203,8 @@ const ALLOWED_FIELDS = new Set([
   "credits",
   "imageAssets",
   "imageReady",
+  "generationMode",
+  "strategy",
   "runtimeSandboxId",
   "commandMs",
   "fileCount",
@@ -297,10 +299,32 @@ const BOOLEAN_FIELDS = new Set([
 
 const RUNTIME_NUMERIC_FIELDS = new Set(["commandMs", "fileCount", "fileBytes"]);
 
-type EmitValue = string | number | boolean | null | undefined;
+type EmitValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | Record<string, string | number | boolean | null>;
 
 function sanitize(name: string, value: EmitValue): string | number | boolean | null | undefined {
   if (value === undefined || value === null) return undefined;
+  if (typeof value === "object") {
+    if (name !== "strategy") return undefined;
+    const entries = Object.entries(value).filter(
+      ([key, item]) =>
+        /^[a-zA-Z][a-zA-Z0-9]{0,39}$/.test(key) &&
+        (typeof item === "string" || typeof item === "number" || typeof item === "boolean" || item === null),
+    );
+    if (entries.length === 0 || entries.length > 12) return undefined;
+    const limited = Object.fromEntries(
+      entries.map(([key, item]) => [
+        key,
+        typeof item === "string" ? redactSensitiveText(item.slice(0, 80), 80) || "" : item,
+      ]),
+    );
+    return JSON.stringify(limited).slice(0, 800);
+  }
 
   if (RUNTIME_NUMERIC_FIELDS.has(name)) {
     if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return undefined;
@@ -385,6 +409,8 @@ function sanitize(name: string, value: EmitValue): string | number | boolean | n
     name === "status" ||
     name === "providerStatus" ||
     name === "dispatchMode" ||
+    name === "generationMode" ||
+    name === "strategy" ||
     name === "errorClass" ||
     name === "reason" ||
     name === "repairStatus"
@@ -514,6 +540,10 @@ export interface GenerationEventFields {
   imageAssets?: number | null;
   /** Image assets durably persisted as ready. */
   imageReady?: number | null;
+  /** Validated generation strategy for a run. Omitted on legacy Standard runs. */
+  generationMode?: "standard" | "3d" | null;
+  /** Deterministic strategy metadata (no prompt or source). */
+  strategy?: Record<string, string | number | boolean | null> | null;
   /** Enrollment rollout cohort. Never a salt, never a secret. */
   cohort?: string | null;
   /** The enrollment policy version that produced the decision. */
