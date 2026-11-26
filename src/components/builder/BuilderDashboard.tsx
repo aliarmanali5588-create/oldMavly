@@ -1013,6 +1013,12 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
             <span className="font-semibold tracking-tight text-foreground text-sm">Mavly</span>
           </Link>
           <div className="flex items-center gap-3">
+            <Link
+              href="/chat"
+              className="text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              Chat
+            </Link>
             <CreditsIndicator className="ml-[-12px]" />
             <AuthNav profile={profile} />
           </div>

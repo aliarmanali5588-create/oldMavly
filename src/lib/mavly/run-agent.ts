@@ -98,6 +98,8 @@ import {
   generationWorkerConfig,
 } from "@/lib/generation/worker-config";
 import { handoffDecision } from "@/lib/generation/dispatch";
+import { planContext, renderContextPlan } from "@/lib/intelligence/context-engine";
+import { retrievalMetrics } from "@/lib/intelligence/observability";
 import { routeGenerationStrategy } from "@/lib/generation/strategy-router";
 import {
   checkPerformanceBudget,
@@ -2509,6 +2511,52 @@ async function execute(
     ? generationPlanContextParts.join("\n\n")
     : null;
 
+  /**
+   * Progressive retrieval: rank the CURRENT authoritative files for this task
+   * and pass a bounded evidence block. The full file set still backs
+   * persistence, snapshots and verification; nothing here replaces it.
+   */
+  const retrievalPlan = planContext(
+    before.map((file) => ({ path: file.path, content: file.content })),
+    {
+      prompt: input.prompt,
+      requirements: strategyPromptBlock ? ["3D Studio premium website"] : [],
+      focusPaths: incrementalFocus?.paths ?? [],
+      maxFiles: 24,
+      maxChars: 48_000,
+    },
+  );
+  const retrievalContext = renderContextPlan(
+    before.map((file) => ({ path: file.path, content: file.content })),
+    retrievalPlan,
+  );
+  const retrievalMetricsForRun = retrievalMetrics(retrievalPlan, {
+    intent: {
+      version: 1,
+      originalMessage: input.prompt,
+      action: mode === "create" ? "CREATE_PROJECT" : "MODIFY_PROJECT",
+      actionConfidence: 1,
+      language: {
+        detectedCode: "en", confidence: 1, script: "Latn", transliterated: false,
+        mixedLanguage: false, conversationCode: "en", websiteCode: "en",
+      },
+      goal: "", requirements: [], constraints: [], missingInformation: [],
+      needsClarification: false, clarificationQuestion: null, projectId: input.projectId,
+      proposedAction: "",
+    },
+    fallback: true,
+    reason: "generation_context_metrics",
+    generationAllowed: true,
+  });
+  emitGenerationEvent("conversation.routed", {
+    projectId: input.projectId,
+    action: retrievalMetricsForRun.routingAction,
+    retrievedFiles: retrievalMetricsForRun.retrievedFiles,
+    retrievedBytes: retrievalMetricsForRun.retrievedBytes,
+    omittedFiles: retrievalMetricsForRun.omittedFiles,
+    contextChars: retrievalMetricsForRun.contextChars,
+  });
+
   const nextGenerationInput: AgentGenerationInput = {
     projectId: input.projectId,
     prompt: `${input.prompt}${strategyPromptBlock}`,
@@ -2544,6 +2592,7 @@ async function execute(
           planning: true,
         }
       : {}),
+    retrievalContext,
     requestedModel: resolveModel().id,
     designContext: design.data,
     supabaseSchemaContext: supabaseSchema,

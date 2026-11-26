@@ -58,6 +58,8 @@ export const GENERATION_EVENTS = [
   /** A hand-off was considered and refused, with the exact reason. */
   "generation.handoff_skipped",
   "orchestration.skipped",
+  /** A conversation-only routing decision. Never a generation run. */
+  "conversation.routed",
   "image.plan",
   "image.asset",
   "managed_backend.stage",
@@ -205,6 +207,15 @@ const ALLOWED_FIELDS = new Set([
   "imageReady",
   "generationMode",
   "strategy",
+  "conversationId",
+  "action",
+  "language",
+  "responseLanguage",
+  "routingFallback",
+  "retrievedFiles",
+  "retrievedBytes",
+  "omittedFiles",
+  "contextChars",
   "runtimeSandboxId",
   "commandMs",
   "fileCount",
@@ -339,6 +350,14 @@ function sanitize(name: string, value: EmitValue): string | number | boolean | n
   }
   if (typeof value !== "string") return undefined;
 
+  if (name === "conversationId") return isUuid(value) ? value : undefined;
+  if (name === "routingFallback") return typeof value === "boolean" ? value : undefined;
+  if (name === "retrievedFiles" || name === "retrievedBytes" || name === "omittedFiles" || name === "contextChars") {
+    return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined;
+  }
+  if (name === "action" || name === "language" || name === "responseLanguage") {
+    return typeof value === "string" && /^[a-zA-Z_]{1,40}$/.test(value) ? value : undefined;
+  }
   if (name === "runId") return isUuid(value) ? value : undefined;
   if (name === "verificationId" || name === "snapshotId" || name === "runtimeSandboxId") {
     return isUuid(value) ? value : undefined;
@@ -544,6 +563,18 @@ export interface GenerationEventFields {
   generationMode?: "standard" | "3d" | null;
   /** Deterministic strategy metadata (no prompt or source). */
   strategy?: Record<string, string | number | boolean | null> | null;
+  /** Conversation-only session id. Never a project id. */
+  conversationId?: string | null;
+  /** Routed action from the typed action contract. */
+  action?: string | null;
+  /** Detected or response language code. */
+  language?: string | null;
+  responseLanguage?: string | null;
+  routingFallback?: boolean | null;
+  retrievedFiles?: number | null;
+  retrievedBytes?: number | null;
+  omittedFiles?: number | null;
+  contextChars?: number | null;
   /** Enrollment rollout cohort. Never a salt, never a secret. */
   cohort?: string | null;
   /** The enrollment policy version that produced the decision. */
