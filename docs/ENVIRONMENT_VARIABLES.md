@@ -122,7 +122,7 @@ must be `runtime`; a legacy remote origin or any other value fails startup.
 | `MAVLY_WORKER_POLL_INTERVAL_MS` | Tick cadence, 5 000–300 000 | no | no |
 | `MAVLY_WORKER_MAX_IN_FLIGHT` | Concurrent bounded ticks, 1–8 | no | no |
 | `CRON_SECRET` | Bearer secret for every tick; ≥ 32 random characters | yes | **yes** |
-| `MAVLY_GENERATION_WORKER_CLAIM_SECRET` | Railway-only proof required by migration 71's fenced generation claim RPC and reused by migration 72's hosting claim RPCs; ≥ 32 random characters, with only its SHA-256 hash stored in the private database schema | yes after migration 71 | **yes** |
+| `MAVLY_GENERATION_WORKER_CLAIM_SECRET` | Railway-only proof required by migration 71's fenced generation claim RPC and reused by migration 72's hosting claim RPCs; ≥ 32 random characters, with only its SHA-256 hash stored in the private database schema. Migration 75 makes the stored-hash comparison fixed-length; the Railway IDs are presence/format assertions, not provider attestation. | yes after migration 71 | **yes** |
 | `NEXT_PUBLIC_SUPABASE_URL` | Queue endpoint (also build-time) | yes | no |
 | `SUPABASE_SERVICE_ROLE_KEY` | Lease-fenced queue access, credit settlement, verification, cleanup | yes | **yes** |
 | `OPENROUTER_API_KEY` | Production website/Android generation and planned image stage | yes | **yes** |

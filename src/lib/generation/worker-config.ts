@@ -106,12 +106,15 @@ export function isSelfHostedWorkerExecution(
 }
 
 /**
- * Production runs use the durable worker globally; local development and
- * preview deployments preserve the existing inline path.
+ * Production admissions use the durable worker globally. Railway must not need
+ * a Vercel marker to be recognized: `railwayRuntime` is the positive Railway
+ * signal. It still requires the runtime marker, production NODE_ENV, the absence
+ * of Vercel identity and all four provider-injected Railway ids. The worker tick
+ * routes separately refuse every Vercel process, so this is admission only.
  */
 export function dispatchModeForProject(
   _projectId: string,
   config: GenerationWorkerConfig = generationWorkerConfig(),
 ): "worker" | "inline" {
-  return config.production ? "worker" : "inline";
+  return config.production || config.railwayRuntime ? "worker" : "inline";
 }

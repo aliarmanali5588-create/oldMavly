@@ -1,9 +1,10 @@
-# ═══ MAVLY GENERATION WORKER — RAILWAY ═══════════════════════════════════════
+# ═══ MAVLY RAILWAY WORKER — GENERATION + HOSTING LOOPS ════════════════════════
 #
 # This image runs the SAME application code as Vercel, but only to execute the
-# generation worker: `workers/supervisor.mjs` starts the Next.js standalone
-# server bound to 127.0.0.1 and invokes the authenticated tick route over
-# loopback. No public page, API, login or preview is served from this container.
+# two Railway-only loops: `workers/supervisor.mjs` starts the Next.js standalone
+# server bound to 127.0.0.1 and invokes the authenticated generation and hosting
+# tick routes over loopback. No public page, API, login or preview is served
+# from this container, and neither loop dispatches the other.
 #
 # `next.config.ts` sets `output: "standalone"` whenever `VERCEL` is unset, which
 # is the case here. The standalone server needs the traced output plus
@@ -42,6 +43,8 @@ COPY --from=builder --chown=node:node /app/.next/standalone ./
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static
 COPY --from=builder --chown=node:node /app/public ./public
 COPY --chown=node:node workers/generation-poller.mjs ./workers/generation-poller.mjs
+COPY --chown=node:node workers/hosting-poller.mjs ./workers/hosting-poller.mjs
+COPY --chown=node:node workers/schema-check-proxy.mjs ./workers/schema-check-proxy.mjs
 COPY --chown=node:node workers/supervisor.mjs ./workers/supervisor.mjs
 
 USER node

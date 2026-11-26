@@ -201,6 +201,23 @@ test("a self-hosted worker requires the production marker and complete Railway i
   assert.equal(dispatchModeForProject("any-project", config), "inline");
 });
 
+test("Railway runtime dispatches to the worker without a Vercel production marker", () => {
+  const railway = parseWorkerConfig(railwayEnv());
+  assert.equal(railway.production, false);
+  assert.equal(railway.railwayRuntime, true);
+  assert.equal(dispatchModeForProject("railway-project", railway), "worker");
+
+  // A partial Railway identity is still a local/inline process.
+  const partial = parseWorkerConfig(railwayEnv({ RAILWAY_SERVICE_ID: undefined }));
+  assert.equal(partial.railwayRuntime, false);
+  assert.equal(dispatchModeForProject("partial-project", partial), "inline");
+
+  // Vercel production remains an admission source, never an execution host.
+  const vercel = parseWorkerConfig(env());
+  assert.equal(vercel.railwayRuntime, false);
+  assert.equal(dispatchModeForProject("vercel-project", vercel), "worker");
+});
+
 test("the worker reports unavailable when Supabase credentials are missing", async () => {
   const config = parseWorkerConfig(
     env({

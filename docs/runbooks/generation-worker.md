@@ -25,13 +25,15 @@ retry and recovery remain authoritative. Multiple ticks work on different jobs;
 the database never lets two workers own the same live run. **Still run only one
 consumer** — the fence prevents corruption, not double provider spend.
 
-The worker preflight requires generation-worker schema marker 71 and account
+The worker preflight requires generation-worker schema marker 75 and account
 restriction marker 49. The exact-model readiness gate also requires migration
 68, which stores the Railway worker's model-list outcome for at most 90 seconds.
 Migration 71 adds the Railway-only claim proof, fences the database claim
 boundary, and retires the legacy AWS publisher and generation-dispatch paths.
-Apply it after migration 70 through the normal Supabase process. The worker
-refuses claims until both its schema preflight and the claim-proof setup succeed.
+Forward-only migration 75 makes the proof comparison fixed-length and advances
+the marker to 75. Apply 71 after migration 70 and 75 after the attachment
+hardening migration 74 through the normal Supabase process. The worker refuses
+claims until both its schema preflight and the claim-proof setup succeed.
 
 ## Required configuration (Railway-only)
 
@@ -53,7 +55,17 @@ refuses claims until both its schema preflight and the claim-proof setup succeed
 The fixed claim identity is `railway-generation-worker`; it is not supplied by an
 environment variable or request. The database claim RPC additionally requires
 the secret proof stored only as a SHA-256 hash in the private
-`mavly_private.generation_worker_claim_authorization` table.
+`mavly_private.generation_worker_claim_authorization` table. Migration 75 replaces
+the hash comparison with a fixed 64-character XOR accumulation; migration 71 is
+not rewritten.
+
+The four Railway IDs are provider-injected environment assertions checked for
+presence and format. They are **not** a Railway-issued attestation and cannot by
+themselves prove which host is calling. Execution authority is the combination of
+the loopback tick gate, the missing `VERCEL_ENV` identity refusal, and the
+database-held claim proof. Positive Railway detection also drives worker dispatch
+without requiring `VERCEL_ENV`; Vercel production remains an admission source only,
+never an execution host.
 
 Generate the secret on a trusted operator workstation, without printing it:
 
@@ -132,8 +144,8 @@ authority; the poller only decides when to look for the next ready job.
    Supabase `pg_cron`, Cloudflare and AWS worker schedules; migration 71 removes
    the known in-repository database paths but cannot disable an unknown external
    scheduler.
-3. Apply migration 71 after migration 70; confirm
-   `select public.generation_worker_schema_version();` returns at least `71`.
+3. Apply migration 71 after migration 70, then forward-only migration 75 after
+   74; confirm `select public.generation_worker_schema_version();` returns `75`.
 4. Generate a new ≥32-character claim secret, set
    `MAVLY_GENERATION_WORKER_CLAIM_SECRET` on Railway only, and seed its SHA-256
    hash using the privileged SQL above.
@@ -275,11 +287,11 @@ worker evidence.
 | Container exits at startup | Missing/weak `CRON_SECRET`, missing `MAVLY_GENERATION_WORKER_EXECUTION`, missing/short `MAVLY_GENERATION_WORKER_CLAIM_SECRET`, invalid `PORT`/internal port, or Next binary missing | Fix variables; never copy control-plane secrets into this service |
 | `generation_worker.startup_failed` reason `worker_claim_secret_missing` | `MAVLY_GENERATION_WORKER_CLAIM_SECRET` is absent or shorter than 32 characters on Railway | Provision the secret and matching database hash with the procedure above; do not bypass the proof check |
 | Tick `unavailable` reason `worker_claim_not_provisioned` (database error `WORKER_CLAIM_NOT_CONFIGURED`) | Migration 71 is applied, but no hash is seeded in `mavly_private.generation_worker_claim_authorization` | Seed the SHA-256 hash of the exact Railway secret in a privileged database session |
-| Tick `unavailable` reason `schema_outdated` | Migration 71 not applied or marker below 71 | Apply migration 71 through the approved process, then restart the worker |
+| Tick `unavailable` reason `schema_outdated` | Migration 75 not applied or marker below 75 | Apply migration 75 through the approved process, then restart the worker |
 | Healthy process, every tick `401` | Marker or `NODE_ENV` wrong, secret mismatch, or the app started without the marker | Set `MAVLY_GENERATION_WORKER_EXECUTION=runtime`, `NODE_ENV=production`, and one exact `CRON_SECRET` |
 | `/health` 503 | App not ready, stopping, or no activity for 10 min | Check `generation_worker.next_*` logs and the loopback port |
 | Logs show `next_not_ready` | Build output or env missing, or the app failed to bind | Inspect app stderr; confirm the image built and `NEXT_PUBLIC_*` values were present at build |
-| Runs stay `queued` | Worker stopped/unhealthy, or schema preflight `unavailable` | Check `/health`, startup logs and migrations 16/32/49/71 |
+| Runs stay `queued` | Worker stopped/unhealthy, or schema preflight `unavailable` | Check `/health`, startup logs and migrations 16/32/49/71/75 |
 | Tick `unavailable` | Supabase credentials or schema marker missing | Fix worker variables/migrations |
 | Runs enter `retry_wait` | Retryable provider/timeout/persistence failure | Bounded retries resume from checkpoints; inspect safe run error metadata |
 | Chat completion returns HTTP 401 while `/provider-check` succeeds | The key check validates `/api/v1/key`, not the specific chat-completion response path | Inspect the failure-only `generation.provider_response_diagnostic` event for model, phase, sanitized error and allowlisted response-origin headers. An OpenRouter-specific request ID can be correlated with OpenRouter support/activity; `server`, `via` and generic request IDs are clues, not proof of origin. Missing IDs do not establish that an intermediary generated the response. |

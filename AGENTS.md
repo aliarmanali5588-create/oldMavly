@@ -274,6 +274,19 @@ the worker service's `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET` and migration
 credentials. Both hosting claim RPCs require the fixed
 `railway-generation-worker` identity. A cleanup job that cannot be queued blocks
 project deletion with `HOSTING_CLEANUP_UNAVAILABLE`.
+Apply `74_project_attachments_hardening.sql` after 73 and before enabling chat
+attachments in an environment that already applied migration 73. It is forward-only:
+it adds same-project composite keys, a unique `(run_id, ordinal)` order, a strict
+server-derived Storage path check, owner-checked SECURITY DEFINER write RPCs, and
+private Storage policies that require an exact metadata row in the caller's own
+project. It removes direct owner INSERT grants/policies; the server writes through
+`register_project_attachment` and `bind_project_run_attachments`. Migration 73 is
+not rewritten, and an already-applied 73 needs 74 before attachments are used.
+Apply `75_worker_claim_constant_time.sql` after 74 (it only depends on migration
+71's private table and function) before relying on the Railway claim proof. It
+replaces `mavly_private.assert_generation_worker_claim` with a fixed 64-character
+XOR accumulation so the stored SHA-256 comparison does not short-circuit on the
+first differing character. Migration 71 remains unchanged.
 
 Customer databases are encrypted with the server-only
 `MAVLY_CUSTOMER_INFRA_ENCRYPTION_KEY` (32 base64-encoded bytes) and key version;
@@ -515,7 +528,8 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   comparison, refuses every Vercel process, and admits only a production process with
   the runtime marker and all four Railway identity variables. Migration 71 adds the
   separate private claim-proof check, revokes direct `claim_generation_job` access, and
-  requires schema marker 71. Each invocation claims one job through that proof-gated RPC.
+  requires schema marker 75 after the forward-only constant-time hardening. Each invocation
+  claims one job through that proof-gated RPC.
   The pipeline's own budget is 240 s (route limit 300 s) and every batch is checkpointed,
   so a run that cannot finish returns to `retry_wait` and the next tick resumes the
   remaining paths. No Vercel Cron, Supabase `pgmq`/`pg_cron`, or public unauthenticated
@@ -915,7 +929,7 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   output are static, generated server code is not executed, and the UI says so. Do not
   claim generated apps can read saved secrets until a real server-side injection path and
   tests exist.
-- Anything not implemented (uploads, rebuild, production dynamic hosting beyond the
+- Anything not implemented (generic uploads, rebuild, production dynamic hosting beyond the
   opt-in React + Vite / Next.js / Expo live preview, domains, versions, usage, visual-edit apply, Android
   release signing/AAB/store publishing, …)
   still authenticates and authorizes, then returns:
@@ -1015,7 +1029,8 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `src/lib/generation/verification.ts` | Claim parsing plus owner re-verification for the service-role worker. |
 | `src/lib/generation/worker.ts` | One bounded worker tick: preflight → recover → claim → verify → execute → renew. |
 | `src/app/api/internal/generation-worker/tick/route.ts`, `workers/supervisor.mjs`, `workers/generation-poller.mjs`, `railway.generation-worker.json`, `workers/Dockerfile` | The Railway worker runs the app on loopback and drives authenticated, bounded ticks; it requires provider-injected Railway identity and a separate claim proof, and executes one job per tick with lease fencing and a 240 s budget. Only `runtime` mode is accepted; no remote Vercel rollback path remains. |
-| `supabase/migrations/71_railway_worker_identity_and_aws_retirement.sql` | Private Railway claim-proof hash, fixed worker-ID/lease trigger, proof-gated claim RPC and schema marker 71; invalidates all active worker leases while preserving runs/checkpoints, and retires known AWS publication/dispatch routines without deleting historical rows. |
+| `supabase/migrations/71_railway_worker_identity_and_aws_retirement.sql` | Private Railway claim-proof hash, fixed worker-ID/lease trigger, proof-gated claim RPC and original schema marker 71; invalidates all active worker leases while preserving runs/checkpoints, and retires known AWS publication/dispatch routines without deleting historical rows. |
+| `supabase/migrations/74_project_attachments_hardening.sql`, `supabase/migrations/75_worker_claim_constant_time.sql` | Forward-only hardening after 73/71 respectively: composite same-project attachment keys, exact Storage-path ownership RPCs, and a fixed-length SHA-256 claim comparison that advances the worker marker to 75 without rewriting migration history. |
 | `src/lib/hosting/railway/` | Server-only Railway control plane (config, bounded GraphQL client, deploy/status/domain calls). Never injected into customer runtime. |
 | `src/lib/cloudflare/` | Server-only Cloudflare DNS writer for tenant CNAMEs, with an explicit zone allowlist. |
 | `infra/cloudflare/customer-router/` | Opt-in Worker for exact Railway tenant hosts; its route list is empty by default and customer-owned hosts fail closed. |

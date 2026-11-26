@@ -26,6 +26,7 @@ const migration = source("../supabase/migrations/72_customer_hosting_lifecycle.s
 const generationMigration = source(
   "../supabase/migrations/71_railway_worker_identity_and_aws_retirement.sql",
 );
+const claimHardening = source("../supabase/migrations/75_worker_claim_constant_time.sql");
 const store = source("../src/lib/hosting/customer-hosting/store.ts");
 const service = source("../src/lib/hosting/customer-hosting/service.ts");
 const deploymentStore = source("../src/lib/deployments/store.ts");
@@ -34,6 +35,7 @@ const reconciler = source("../src/lib/hosting/customer-hosting/reconciler.ts");
 const cleanup = source("../src/lib/hosting/customer-hosting/cleanup.ts");
 const poller = source("../workers/hosting-poller.mjs");
 const supervisor = source("../workers/supervisor.mjs");
+const dockerfile = source("../workers/Dockerfile");
 
 function railwayEnv(overrides: Record<string, string | undefined> = {}) {
   return {
@@ -76,6 +78,34 @@ test("apply-time capability checks are valid top-level SQL", () => {
   assert.equal(/^if /m.test(migration), false);
 });
 
+test("the Railway proof hash comparison does not short-circuit on content", () => {
+  assert.match(
+    claimHardening,
+    /create or replace function mavly_private\.assert_generation_worker_claim\(\s*p_claim_secret text,\s*p_worker_id text\s*\)/,
+  );
+  assert.match(claimHardening, /length\(v_expected_hash\) <> 64/);
+  assert.match(claimHardening, /for v_index in 1\.\.64 loop/);
+  assert.match(claimHardening, /v_diff := v_diff # \(/);
+  assert.match(
+    claimHardening,
+    /raise exception 'WORKER_CLAIM_UNAUTHORIZED' using errcode = '42501'/,
+  );
+  assert.doesNotMatch(
+    claimHardening,
+    /encode\(sha256\(convert_to\(p_claim_secret, 'UTF8'\)\), 'hex'\) <> v_expected_hash/,
+  );
+  assert.match(claimHardening, /raise exception 'MIGRATION_71_REQUIRED'/);
+  assert.match(claimHardening, /select 75;/);
+  assert.match(
+    claimHardening,
+    /revoke all on function public\.generation_worker_schema_version\(\)\s+from public, anon, authenticated;/,
+  );
+  assert.match(
+    claimHardening,
+    /grant execute on function public\.generation_worker_schema_version\(\) to service_role;/,
+  );
+});
+
 test("missing or invalid proof and non-Railway hosts fail closed before a claim", () => {
   assert.ok(route.includes("if (!generationWorkerConfig().claimReady) return false;"));
   assert.ok(route.includes("if (process.env.VERCEL_ENV) return false;"));
@@ -111,6 +141,11 @@ test("retired AWS identities and non-loopback dispatch targets cannot host-claim
   assert.ok(poller.includes("origin.search"));
   assert.ok(poller.includes("origin.hash"));
   assert.ok(supervisor.includes("legacy_remote_dispatch_disabled"));
+
+  // The supervisor imports both helper scripts; the Railway image must carry
+  // them or the independent loops cannot start at all.
+  assert.ok(dockerfile.includes("workers/hosting-poller.mjs"));
+  assert.ok(dockerfile.includes("workers/schema-check-proxy.mjs"));
 });
 
 test("every hosting retry and terminal write is lease-fenced", () => {

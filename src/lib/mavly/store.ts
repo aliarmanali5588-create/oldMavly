@@ -1372,7 +1372,7 @@ export interface WorkerSchemaVersionRpcError {
   message: string;
 }
 
-/** The current worker-schema marker (32). `null` means this database cannot run the worker. */
+/** The current worker-schema marker (75). `null` means this database cannot run the worker. */
 export async function generationWorkerSchemaVersion(
   supabase: SupabaseClient,
   onRpcError?: (error: WorkerSchemaVersionRpcError) => void,

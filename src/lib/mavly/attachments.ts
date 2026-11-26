@@ -8,6 +8,7 @@
  * ⚠️ THE CLIENT SENDS AN ID, NOT EVIDENCE. `resolveAttachmentIds` re-reads each
  * row through RLS; `loadRunAttachmentContext` re-reads the immutable run binding.
  * A forged name, URL, MIME or extracted string in `inputFiles` is ignored.
+ * Writes go through migration 74's owner-checked RPCs, never a direct INSERT.
  */
 
 import { randomUUID } from "node:crypto";
@@ -93,6 +94,39 @@ export async function storeUploadedAttachment(input: {
   const id = randomUUID();
   const storagePath = `${projectId}/${id}.${validation.ext}`;
 
+  const extractedText = extraction.ok === true ? extraction.text : null;
+  const status = extraction.ok === true ? "ready" : "unreadable";
+  const warning = extraction.ok === true ? extraction.warning ?? null : extraction.error;
+
+  // Direct owner INSERT was removed in migration 74. The RPC re-checks project
+  // ownership and proves that this path was server-derived for this row id. It
+  // runs before upload, so a refused metadata row can never orphan object bytes.
+  const { error: registerError } = await client.rpc("register_project_attachment", {
+    p_project_id: projectId,
+    p_attachment_id: id,
+    p_name: validation.name,
+    p_mime: validation.mime,
+    p_size_bytes: bytes.length,
+    p_kind: validation.kind,
+    p_storage_path: storagePath,
+    p_extracted_text: extractedText,
+    p_status: status,
+    p_warning: warning,
+  });
+  if (registerError) {
+    const code = registerError.code;
+    const migrationRequired =
+      code === "42P01" || code === "42703" || code === "42883" || code === "PGRST202";
+    return {
+      ok: false,
+      code: migrationRequired ? "MIGRATION_REQUIRED" : "ATTACHMENT_PERSIST_FAILED",
+      error: migrationRequired
+        ? "Attachments need supabase/migrations/73_project_attachments.sql and 74_project_attachments_hardening.sql to be applied."
+        : "The attachment could not be saved.",
+      retryable: !migrationRequired,
+    };
+  }
+
   const upload = await client.storage
     .from(ATTACHMENT_BUCKET)
     .upload(storagePath, bytes, {
@@ -101,47 +135,20 @@ export async function storeUploadedAttachment(input: {
       upsert: false,
     });
   if (upload.error) {
+    // The exact-row Storage delete policy needs the metadata row, so remove it
+    // only after the object is gone. No bytes were uploaded on this path.
+    await client.from("project_attachments").delete().eq("id", id);
     return { ok: false, code: "STORAGE_FAILED", error: "The attachment could not be stored.", retryable: true };
-  }
-
-  const row: Omit<AttachmentRow, "created_at"> = {
-    id,
-    project_id: projectId,
-    name: validation.name,
-    mime: validation.mime,
-    size_bytes: bytes.length,
-    kind: validation.kind,
-    storage_path: storagePath,
-    extracted_text: extraction.ok === true ? extraction.text : null,
-    status: extraction.ok === true ? "ready" : "unreadable",
-    warning: extraction.ok === true ? extraction.warning ?? null : extraction.error,
-  };
-  const inserted = await client
-    .from("project_attachments")
-    .insert(row)
-    .select(ATTACHMENT_COLUMNS)
-    .single();
-  if (inserted.error || !inserted.data) {
-    // Never leave an orphan object behind when the metadata write fails.
-    await client.storage.from(ATTACHMENT_BUCKET).remove([storagePath]);
-    const code = inserted.error?.code;
-    const migrationRequired = code === "42P01" || code === "42703";
-    return {
-      ok: false,
-      code: migrationRequired ? "MIGRATION_REQUIRED" : "ATTACHMENT_PERSIST_FAILED",
-      error: migrationRequired
-        ? "Attachments need supabase/migrations/73_project_attachments.sql to be applied."
-        : "The attachment could not be saved.",
-      retryable: !migrationRequired,
-    };
   }
 
   const signed = await client.storage
     .from(ATTACHMENT_BUCKET)
     .createSignedUrl(storagePath, SIGNED_URL_SECONDS);
   if (signed.error || !signed.data?.signedUrl) {
-    await client.from("project_attachments").delete().eq("id", id);
+    // Reverse order: the object can only be deleted while its exact metadata
+    // row still exists, then the unbound row is removed.
     await client.storage.from(ATTACHMENT_BUCKET).remove([storagePath]);
+    await client.from("project_attachments").delete().eq("id", id);
     return {
       ok: false,
       code: "ATTACHMENT_PREVIEW_FAILED",
@@ -150,19 +157,18 @@ export async function storeUploadedAttachment(input: {
     };
   }
 
-  const persisted = inserted.data as AttachmentRow;
   return {
     ok: true,
     data: {
-      id: persisted.id,
+      id,
       url: signed.data.signedUrl,
-      name: persisted.name,
-      mime: persisted.mime,
-      size: persisted.size_bytes,
-      kind: persisted.kind,
-      status: persisted.status,
-      extractedChars: persisted.extracted_text?.length ?? 0,
-      ...(persisted.warning ? { warning: persisted.warning } : {}),
+      name: validation.name,
+      mime: validation.mime,
+      size: bytes.length,
+      kind: validation.kind,
+      status,
+      extractedChars: extractedText?.length ?? 0,
+      ...(warning ? { warning } : {}),
     },
   };
 }
@@ -219,15 +225,14 @@ export async function associateRunAttachments(input: {
 }): Promise<AssociateResult> {
   if (input.ids.length === 0) return { ok: true };
   if (!UUID_PATTERN.test(input.runId)) return { ok: false, error: "Invalid run identity." };
-  const rows = input.ids.map((id, ordinal) => ({
-    run_id: input.runId,
-    project_id: input.projectId,
-    attachment_id: id,
-    ordinal,
-  }));
-  const { error } = await input.client
-    .from("project_run_attachments")
-    .upsert(rows, { onConflict: "run_id,attachment_id", ignoreDuplicates: true });
+
+  // Direct owner INSERT/UPSERT was removed in migration 74. The RPC verifies
+  // that the run and every attachment belong to this same owned project.
+  const { error } = await input.client.rpc("bind_project_run_attachments", {
+    p_project_id: input.projectId,
+    p_run_id: input.runId,
+    p_attachment_ids: [...input.ids],
+  });
   if (error) return { ok: false, error: "Could not bind the attachments to this run." };
   return { ok: true };
 }

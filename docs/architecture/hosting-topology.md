@@ -54,7 +54,7 @@ Mavly platform secret.
 | Rollback | **Wired** — `POST …/deployments/rollback` uses the stored previous deployment id | `rollbackRailwayProject` |
 | Shared tenant hosting | Implemented, cohort-gated, unchanged | `src/lib/hosting/`, migrations 14/15 |
 | Vercel static / Phase 5 full-stack | Preserved, off by default | `src/lib/deployments/`, `src/lib/vercel/` |
-| Platform generation worker | **Railway-only** (app on loopback + bounded supervisor); identity `railway-generation-worker`; no Vercel/AWS/Render dispatch target | `workers/supervisor.mjs`, `workers/generation-poller.mjs`, `workers/Dockerfile`, `railway.generation-worker.json`, `src/app/api/internal/generation-worker/tick/route.ts` |
+| Platform generation and hosting workers | **Railway-only** (app on loopback + bounded supervisor with independent generation/hosting schedulers); identity `railway-generation-worker`; no Vercel/AWS/Render dispatch target. The Railway IDs are presence/format assertions, not provider attestation; the database proof is the authority. | `workers/supervisor.mjs`, `workers/generation-poller.mjs`, `workers/hosting-poller.mjs`, `workers/schema-check-proxy.mjs`, `workers/Dockerfile`, `railway.generation-worker.json`, `src/app/api/internal/generation-worker/tick/route.ts`, `src/app/api/internal/hosting-reconciler/tick/route.ts` |
 | Zero AWS / zero Render | Removed from runtime, deployment config and dependencies | — |
 
 ## The Railway publish sequence
