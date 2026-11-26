@@ -198,13 +198,21 @@ export interface FailureSignals {
 export function hasRecoverableTruncationProgress(
   completedPaths: readonly string[],
   plannedPaths: readonly string[],
+  options: { hasPartialCheckpoint?: boolean } = {},
 ): boolean {
   const planned = new Set(plannedPaths);
   const completed = new Set(completedPaths.filter((path) => planned.has(path)));
   if (completed.size === 0) return false;
 
   const remaining = [...planned].filter((path) => !completed.has(path));
-  return remaining.length > 1;
+  if (remaining.length > 1) return true;
+  /**
+   * A lone unfinished path is normally terminal: the agent already split and
+   * compact-retried it. The AUREX case is different — a partial response was
+   * checkpointed, so a fresh invocation has concrete evidence to continue from
+   * instead of blindly repeating the same oversized request.
+   */
+  return options.hasPartialCheckpoint === true && remaining.length === 1;
 }
 
 const TRANSIENT_PATTERNS =

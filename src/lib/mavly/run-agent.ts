@@ -123,6 +123,7 @@ import {
   type SnapshotSummary,
 } from "./snapshots";
 import { verifyCheckpointBatches } from "./checkpoints";
+import { verifyRunCompletion } from "./completion-gate";
 import { resolveModel } from "@/lib/ai/models";
 import { isProjectInRuntimeCohort, runtimeSandboxConfig } from "@/lib/runtime-sandbox/config";
 import {
@@ -2936,6 +2937,29 @@ async function execute(
           message: `${resultWithBackendBoundary.message}\n\n${imageStageSummary}`,
         };
 
+  /**
+   * ⚠️ A RUN IS NOT COMPLETE UNTIL EVERY PLANNED FILE IS VERIFIED. The failed
+   * AUREX run had 15 written files and a 24-file partial snapshot while
+   * `app/page.tsx` was still starter content. Path presence alone cannot be the
+   * completion rule: a truncated response must never become a usable website.
+   */
+  const afterCompletionGateFiles = await readCurrentFiles(input.projectId, guard.client);
+  const completionGate = verifyRunCompletion({
+    manifest: resumeManifest,
+    files: afterCompletionGateFiles,
+    mode,
+    profile: projectType === "android" ? "android" : expoWeb ? "expo" : "website",
+    completedPaths,
+  });
+  if (!completionGate.ok) {
+    return fail(input, guard, {
+      message: `The generated project is incomplete: ${completionGate.reason ?? "planned files were not verified"}`,
+      before,
+      baseline,
+      signals: { code: "GENERATION_INCOMPLETE" },
+    });
+  }
+
   return complete(
     input,
     guard,
@@ -3358,6 +3382,9 @@ async function fail(
     hasRecoverableProgress: hasRecoverableTruncationProgress(
       failure?.partial.completedPaths ?? [],
       parseManifest(current.generation_manifest)?.files.map((file) => file.path) ?? [],
+      {
+        hasPartialCheckpoint: !!generationCheckpointParts(current.generation_manifest).partialResponse,
+      },
     ),
   });
 

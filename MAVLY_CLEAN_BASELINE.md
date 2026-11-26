@@ -9,7 +9,7 @@ sessions, project ownership and RLS are preserved. OpenRouter is the active serv
 website/code-generation provider, and its server-only key serves the image path. Production
 source generation executes on Railway; Vercel remains Mavly's platform and may host the
 standalone image/inline preview paths and isolated Vercel Sandbox consumers. Text generation
-is fixed to `anthropic/claude-opus-5.5`. Production admission and worker claims fail closed
+is fixed to `deepseek/deepseek-v4.1-flash-1017`. Production admission and worker claims fail closed
 until migration 68 is applied and the Railway worker records fresh account-model-list
 evidence; no deployed Railway evidence has been observed here. There are no text-model
 tiers, role-specific models, or fallback models. Customer Vercel publishing and shared
@@ -42,7 +42,7 @@ revocation or database mutation was performed while preparing this document.
 | Generation preview | New-project plans always include `preview.html`; it is generated in its own batch. Batch parsing accepts only requested paths and refuses an incomplete HTML document. Progress stages use durable run state, manifest/checkpoints, and the static-preview resolver; the UI uses an indeterminate bar rather than estimated completion percentages. The workspace labels the preview `ready`/`stale`/`incomplete`/`unavailable` from the saved entry plus the latest durable run, and offers `agent/resume` when a failed run can be recovered. |
 | Project starter | Every website project persists the server-authored Next.js App Router + TypeScript + Tailwind CSS v4 starter (`package.json`, `tsconfig.json`, `next.config.ts`, `postcss.config.mjs`, `app/layout.tsx`, `app/page.tsx`, `app/globals.css`, `README.md`, `.mavly/.starter.json`) in `project_files` at creation, so the explorer, snapshots, ZIP, GitHub, preview and runtime see a real project before the first generation. The starter is seeded only into a website project with no application files and never overwrites a persisted file; an existing generated or imported project is untouched. A starter-seeded project keeps `mode = create` until the server-written work log records a completed run, and `package.json` is merged (dependency additions only) while `tsconfig.json`, `next.config.ts` and `postcss.config.mjs` keep their persisted content. A website project whose run selects the Expo (React Native Web) profile instead receives the Expo Router starter (`package.json`, `app.json`, `babel.config.js`, `app/_layout.tsx`, `app/index.tsx`, `README.md`, `.mavly/.starter.json`) after the pristine Next.js files are removed; its `package.json`, `app.json` and `babel.config.js` are managed the same way, and native Android keeps its Kotlin/Compose profile. Neither starter contains `preview.html`, a lockfile or an installed dependency set; `infra/e2b/` warms the npm tarball cache at template build time. No live creation, generation or runtime run has been exercised. |
 | Persistent website project rules | Website projects persist the server-authored `.mavly/.agentrules.md` and initially empty `.mavly/.agentwork.md` in the existing RLS-scoped `project_files` table (no schema migration). Rules and bounded work history are injected into the single engineering-model generation prompt and are framed as untrusted data. The source explorer shows both files, while source-editor writes, generation manifests, restores and GitHub imports cannot overwrite the website control directory. Website completion requires structural static checks, the black-background/white-text global selection rule and a verified work-state write before the fenced terminal success. The files are excluded from preview/published/runtime source; Android prompt, file and restore behavior does not apply the website control-file policy. These checks do **not** claim a build, render or runtime verification. Live provider/model behavior has not been exercised. |
-| Text generation | `src/lib/ai/provider.ts` serves every website/Android generation request through OpenRouter (`src/lib/ai/openrouter.ts`) using only `anthropic/claude-opus-5.5`. The catalog marks account access unverified, so the API and worker fail closed and the adapter refuses network dispatch. There are no model tiers, specialist models or fallback. The shared chat contract lives in `src/lib/ai/chat-contract.ts`. Once separately verified and enabled, requests remain **streamed**: each call class has one absolute cap plus a shorter idle-progress window (`src/lib/ai/budget.ts`), and accumulation/completion rules live in `src/lib/ai/stream-contract.ts`. A cancelled, unknown-reason or prematurely closed stream is a failure even when text arrived; timeouts reduce batch scope instead of repeating an identical request; each run has a bounded provider-attempt ceiling. |
+| Text generation | `src/lib/ai/provider.ts` serves every website/Android generation request through OpenRouter (`src/lib/ai/openrouter.ts`) using only `deepseek/deepseek-v4.1-flash-1017`. The catalog marks account access unverified, so the API and worker fail closed and the adapter refuses network dispatch. There are no model tiers, specialist models or fallback. The shared chat contract lives in `src/lib/ai/chat-contract.ts`. Once separately verified and enabled, requests remain **streamed**: each call class has one absolute cap plus a shorter idle-progress window (`src/lib/ai/budget.ts`), and accumulation/completion rules live in `src/lib/ai/stream-contract.ts`. A cancelled, unknown-reason or prematurely closed stream is a failure even when text arrived; timeouts reduce batch scope instead of repeating an identical request; each run has a bounded provider-attempt ceiling. |
 | Conversation and runs | Persisted in `project_messages` and `project_runs`, polled by the workspace. |
 | Project settings | Owner-editable name/description through `PATCH /projects/{id}`; the derived Mavly address is read-only. |
 | Project secrets | Write-only AES-256-GCM ciphertext per project/environment; API responses carry metadata only. Values are not injected into the static output. |
@@ -266,7 +266,7 @@ fetcher (an SSRF surface).
 a slug with no entry (a typo, a chat-completions model, another provider's model)
 resolves to the locked model and never reaches OpenRouter. There is no second image model
 and no fallback. Catalog validation is what makes the enforced options trustworthy —
-aspect ratios and format support all come from the entry. Text generation is fixed to `anthropic/claude-opus-5.5` and is never read by the image
+aspect ratios and format support all come from the entry. Text generation is fixed to `deepseek/deepseek-v4.1-flash-1017` and is never read by the image
 path; the two catalogs share no entry.
 
 The response is validated, not trusted: the base64 has to decode, be non-empty, be within
@@ -478,7 +478,7 @@ and the stored token never reaches the model or a log.
 ### Generation
 
 - Website and native Android source generation use OpenRouter only, fixed to
-  `anthropic/claude-opus-5.5`. Access remains unverified, so launch, resume and worker
+  `deepseek/deepseek-v4.1-flash-1017`. Access remains unverified, so launch, resume and worker
   dispatch fail closed and the adapter sends no request. No tier, specialist model,
   environment override or fallback is supported.
 - The run plans a manifest, then requests bounded file batches. The model must return JSON
@@ -781,7 +781,7 @@ The Totalum client `src/lib/vcaas-server.ts` remains deleted and must not be rec
   `organizations:read` and `projects:read`.
 - Changing `MAVLY_INTEGRATION_ENCRYPTION_KEY`, the OAuth client ID or the OAuth app makes
   stored connections undecryptable; users must reconnect.
-- Text generation uses only the fixed `anthropic/claude-opus-5.5` catalog entry and remains
+- Text generation uses only the fixed `deepseek/deepseek-v4.1-flash-1017` catalog entry and remains
   blocked in production until fresh Railway evidence is stored; exact deployed access is
   unverified. Image generation remains on its separate FLUX image API and catalog.
 

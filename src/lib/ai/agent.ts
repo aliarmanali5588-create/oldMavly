@@ -93,6 +93,7 @@ import {
   type ProjectSummary,
 } from "./project-context";
 import { starterProfileOf, type StarterProfile } from "@/lib/project-starter/starter";
+import { classifyProviderFailureClass } from "@/lib/ai/timeout-classification";
 import {
   protectStarterBatchFiles,
   protectStarterDeletions,
@@ -427,6 +428,8 @@ export interface AgentProviderAttempt {
   cachedWriteTokens: number | null;
   providerRequestId: string | null;
   timeoutClassification: "idle" | "absolute" | "external" | null;
+  /** Precise failure class derived from the existing transport fields. */
+  failureClass?: ReturnType<typeof classifyProviderFailureClass> | null;
   retryReason: string | null;
   runAttempt: number;
   startedAt: string;
@@ -635,10 +638,24 @@ function callPolicy(input: {
   };
 }
 
+/**
+ * Reasoning models spend completion tokens on hidden reasoning. A fixed 12k
+ * ceiling leaves too little room for the visible JSON on a large group, which
+ * is exactly what produced `finish_reason: length` twice in the failed run.
+ * Scale the ceiling to the group's estimated bytes, never above the class cap.
+ */
+export function batchOutputTokensFor(groupBytes: number, previewBatch = false): number {
+  const cap = previewBatch ? PREVIEW_OUTPUT_TOKENS : BATCH_OUTPUT_TOKENS;
+  const estimatedTokens = Math.ceil(groupBytes / 3);
+  const scaled = Math.ceil(estimatedTokens / 1_000) * 1_000;
+  return Math.min(cap, Math.max(2_000, scaled));
+}
+
 export function providerCallPolicyFor(
   phase: "manifest" | "batch" | "repair",
   options: {
     previewBatch?: boolean;
+    groupBytes?: number;
     modelMaxTokens: number;
     /**
      * The smallest window this SPECIFIC call is worth starting in. A batch group
@@ -677,7 +694,9 @@ export function providerCallPolicyFor(
     timeoutMs: options.previewBatch ? PREVIEW_TIMEOUT_MS : BATCH_TIMEOUT_MS,
     maxTokens: Math.min(
       options.modelMaxTokens,
-      options.previewBatch ? PREVIEW_OUTPUT_TOKENS : BATCH_OUTPUT_TOKENS,
+      options.groupBytes === undefined || options.previewBatch
+        ? (options.previewBatch ? PREVIEW_OUTPUT_TOKENS : BATCH_OUTPUT_TOKENS)
+        : batchOutputTokensFor(options.groupBytes, options.previewBatch),
     ),
     maxAttempts: 2,
     retryTimeoutAsIs: false,
@@ -1591,6 +1610,7 @@ export async function generateApp(
     const groupBytes = batchGroupBytes(group);
     const batchPolicy = providerCallPolicyFor("batch", {
       previewBatch,
+      groupBytes,
       modelMaxTokens: model.maxOutputTokens,
       minAttemptMs: batchGroupFloorFor(group, profile),
     });
@@ -2921,8 +2941,21 @@ async function callModel(
        * caller answers it by REDUCING SCOPE instead. Classes that may retry a
        * timeout as-is opt in explicitly.
        */
+      const failureClass = classifyProviderFailureClass({
+        errorCode: result.code,
+        timeoutClassification: result.timeoutClassification ?? null,
+      });
+      /**
+       * A timeout is only retried identically when the call class explicitly
+       * opts in; every other class that can benefit from an identical retry
+       * goes through the same bounded taxonomy. Scope-reducing failures are
+       * handled by the batch loop, never by paying for the same request again.
+       */
       const retryable =
-        result.retryable && (result.code !== "TIMEOUT" || policy.retryTimeoutAsIs);
+        result.retryable &&
+        (result.code !== "TIMEOUT"
+          ? true
+          : failureClass === "provider_timeout_idle" && policy.retryTimeoutAsIs);
       return { retryable, retryAfterMs: result.retryAfterMs };
     },
     {
@@ -3064,6 +3097,11 @@ function attemptFromMetadata(
     cachedWriteTokens: metadata.usage.cachedWriteTokens,
     providerRequestId: metadata.providerRequestId,
     timeoutClassification,
+    failureClass: classifyProviderFailureClass({
+      errorCode: metadata.errorCode,
+      timeoutClassification,
+      finishReason: metadata.finishReason,
+    }),
     retryReason:
       code === "TIMEOUT"
         ? "timeout_scope_reduction"
