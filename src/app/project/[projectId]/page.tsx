@@ -196,6 +196,17 @@ const EMPTY_ATTACHMENTS: AgentInputFile[] = [];
 /** The splitter's drag boundaries, kept in sync with the panel's inline width. */
 const CHAT_MIN_WIDTH = 280;
 const CHAT_MAX_WIDTH = 600;
+/**
+ * Below `lg` the workspace is a tablet split: the chat keeps a narrower,
+ * readable column and the preview gets the rest. At `lg` and above the wider
+ * desktop default applies. The existing pointer-drag architecture is unchanged.
+ */
+const TABLET_CHAT_MIN_WIDTH = 240;
+const TABLET_CHAT_MAX_WIDTH = 420;
+const TABLET_CHAT_DEFAULT_WIDTH = 320;
+const NARROW_TABLET_CHAT_DEFAULT_WIDTH = 240;
+const TABLET_BREAKPOINT = 1024;
+const NARROW_TABLET_BREAKPOINT = 768;
 /** The desktop header's left cell ends where the chat column plus the divider does. */
 const CHAT_DIVIDER_WIDTH = 5;
 
@@ -477,7 +488,12 @@ export default function WorkspacePage() {
   const [resumingGeneration, setResumingGeneration] = useState(false);
   /** Bumped whenever an import or restore replaces the project's source. */
   const [sourceRevision, setSourceRevision] = useState(0);
-  const [chatWidth, setChatWidth] = useState(440);
+  const [chatWidth, setChatWidth] = useState(() => {
+    if (typeof window === "undefined") return 440;
+    if (window.innerWidth < NARROW_TABLET_BREAKPOINT) return NARROW_TABLET_CHAT_DEFAULT_WIDTH;
+    if (window.innerWidth < TABLET_BREAKPOINT) return TABLET_CHAT_DEFAULT_WIDTH;
+    return 440;
+  });
   const [isResizing, setIsResizing] = useState(false);
   const [chatCollapsed, setChatCollapsed] = useState(false);
   const [mobileTab, setMobileTab] = useState<"chat" | "panel">("panel");
@@ -590,6 +606,15 @@ export default function WorkspacePage() {
    * The DOM write for a drag frame. No layout reads: the start width and the pointer's
    * start X were captured once on pointerdown, so every move is pure arithmetic.
    */
+  const chatWidthBounds = useCallback(() => ({
+    min: typeof window !== "undefined" && window.innerWidth < TABLET_BREAKPOINT
+      ? TABLET_CHAT_MIN_WIDTH
+      : CHAT_MIN_WIDTH,
+    max: typeof window !== "undefined" && window.innerWidth < TABLET_BREAKPOINT
+      ? TABLET_CHAT_MAX_WIDTH
+      : CHAT_MAX_WIDTH,
+  }), []);
+
   const applyLiveChatWidth = useCallback((width: number) => {
     if (chatColumnRef.current) chatColumnRef.current.style.width = `${width}px`;
     if (leftHeaderRef.current) leftHeaderRef.current.style.width = `${width + CHAT_DIVIDER_WIDTH}px`;
@@ -626,7 +651,8 @@ export default function WorkspacePage() {
   const handleResizeMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     const drag = resizeRef.current;
     if (!drag || e.pointerId !== drag.pointerId) return;
-    drag.currentWidth = Math.max(CHAT_MIN_WIDTH, Math.min(CHAT_MAX_WIDTH, drag.startWidth + (e.clientX - drag.startX)));
+    const bounds = chatWidthBounds();
+    drag.currentWidth = Math.max(bounds.min, Math.min(bounds.max, drag.startWidth + (e.clientX - drag.startX)));
     // Coalesce however many pointer events the browser fires into one DOM write per frame.
     if (resizeFrameRef.current !== null) return;
     resizeFrameRef.current = window.requestAnimationFrame(() => {
@@ -634,7 +660,7 @@ export default function WorkspacePage() {
       const pending = resizeRef.current;
       if (pending) applyLiveChatWidth(pending.currentWidth);
     });
-  }, [applyLiveChatWidth]);
+  }, [applyLiveChatWidth, chatWidthBounds]);
 
   const handleResizeEnd = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     const drag = resizeRef.current;
@@ -645,15 +671,16 @@ export default function WorkspacePage() {
 
   const handleResizeKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
     const step = e.shiftKey ? 64 : 16;
+    const bounds = chatWidthBounds();
     let next: number | null = null;
     if (e.key === "ArrowLeft") next = chatWidth - step;
     else if (e.key === "ArrowRight") next = chatWidth + step;
-    else if (e.key === "Home") next = CHAT_MIN_WIDTH;
-    else if (e.key === "End") next = CHAT_MAX_WIDTH;
+    else if (e.key === "Home") next = bounds.min;
+    else if (e.key === "End") next = bounds.max;
     if (next === null) return;
     e.preventDefault();
-    setChatWidth(Math.max(CHAT_MIN_WIDTH, Math.min(CHAT_MAX_WIDTH, next)));
-  }, [chatWidth]);
+    setChatWidth(Math.max(bounds.min, Math.min(bounds.max, next)));
+  }, [chatWidth, chatWidthBounds]);
 
   useEffect(() => () => {
     if (resizeFrameRef.current !== null) window.cancelAnimationFrame(resizeFrameRef.current);
@@ -2153,8 +2180,8 @@ export default function WorkspacePage() {
               role="separator"
               aria-orientation="vertical"
               aria-label="Resize chat panel"
-              aria-valuemin={CHAT_MIN_WIDTH}
-              aria-valuemax={CHAT_MAX_WIDTH}
+              aria-valuemin={typeof window !== "undefined" && window.innerWidth < TABLET_BREAKPOINT ? TABLET_CHAT_MIN_WIDTH : CHAT_MIN_WIDTH}
+              aria-valuemax={typeof window !== "undefined" && window.innerWidth < TABLET_BREAKPOINT ? TABLET_CHAT_MAX_WIDTH : CHAT_MAX_WIDTH}
               aria-valuenow={chatWidth}
               tabIndex={0}
               className="flex w-1 hover:w-1.5 bg-transparent hover:bg-[var(--clay-sunken-deep)] dark:hover:bg-[var(--clay-sunken-deep)] cursor-col-resize transition-colors items-center justify-center shrink-0 touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--clay-line)]"
@@ -2192,7 +2219,7 @@ export default function WorkspacePage() {
                 <ServerWakeNotice wake={serverWake} manualRetry={!serverWake.willRetry} />
               </div>
             )}
-            <div className={`flex-1 min-h-0 overflow-hidden ${activeTab === "preview" ? "rounded-none" : "m-2 sm:m-3 rounded-xl border border-[var(--clay-line)] shadow-[var(--clay-elev-2)]"}`} style={{ background: cardBg }}>
+            <div className={`flex-1 min-h-0 overflow-hidden ${activeTab === "preview" ? "rounded-none" : "m-2 sm:m-3 rounded-xl border border-[var(--clay-line)] shadow-[var(--clay-elev-2)]"}`} style={{ background: activeTab === "preview" ? "#fff" : cardBg }}>
               {activeTab === "preview" && (
                 <LiveRuntimePreview
                   projectId={projectId}

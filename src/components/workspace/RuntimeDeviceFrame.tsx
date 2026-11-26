@@ -65,9 +65,14 @@ export function RuntimeDeviceFrame({
   const [available, setAvailable] = useState({ width: 0, height: 0 });
 
   const preset = PREVIEW_VIEWPORTS[viewport];
-  /** Logical viewport. Never derived from the container. */
-  const width = preset.width;
-  const height = preset.height;
+  /**
+   * Desktop is a real viewport, not a scaled 1280x800 screenshot. The iframe
+   * takes its dimensions from the shell; device presets keep their fixed
+   * logical viewport and only scale for display.
+   */
+  const desktop = viewport === "desktop";
+  const width = desktop ? Math.max(1, Math.round(available.width)) : preset.width;
+  const height = desktop ? Math.max(1, Math.round(available.height)) : preset.height;
 
   /** The only origin trusted for inbound preview messages. */
   const previewOrigin = useMemo(() => {
@@ -96,7 +101,13 @@ export function RuntimeDeviceFrame({
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
       if (!rect) return;
-      setAvailable({ width: rect.width, height: rect.height });
+      const nextWidth = Math.max(1, Math.round(rect.width));
+      const nextHeight = Math.max(1, Math.round(rect.height));
+      setAvailable((current) =>
+        current.width === nextWidth && current.height === nextHeight
+          ? current
+          : { width: nextWidth, height: nextHeight },
+      );
     });
     observer.observe(element);
     return () => observer.disconnect();
@@ -132,10 +143,11 @@ export function RuntimeDeviceFrame({
   const availableWidth = available.width;
   const availableHeight = available.height;
   /** The device shell's border is outside the iframe's logical viewport. */
-  const borderWidth = viewport === "desktop" ? 1 : 8;
-  /** Fit the whole logical viewport; never upscale past its native size. */
-  const scale =
-    availableWidth > 0 && availableHeight > 0
+  const borderWidth = desktop ? 0 : 8;
+  /** Desktop renders 1:1; device presets fit without upscaling. */
+  const scale = desktop
+    ? 1
+    : availableWidth > 0 && availableHeight > 0
       ? Math.min(
           1,
           availableWidth / (width + borderWidth * 2),
@@ -147,7 +159,7 @@ export function RuntimeDeviceFrame({
     <div className="flex h-full min-h-0 flex-col">
       <div
         ref={shellRef}
-        className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[var(--clay-surface)] p-3"
+        className={`flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[var(--clay-surface)] ${desktop ? "p-0" : "p-3"}`}
       >
         <div
           style={{
@@ -155,10 +167,10 @@ export function RuntimeDeviceFrame({
             height: `${height * scale + borderWidth * 2}px`,
             flex: "0 0 auto",
           }}
-          className={`relative overflow-hidden transition-[width,height] duration-200 ${
-            viewport === "desktop"
-              ? "rounded-lg border border-[var(--clay-line)] bg-white shadow-[var(--clay-elev-2)]"
-              : "rounded-[2rem] border-[8px] border-white/10 bg-white shadow-[var(--clay-float)]"
+          className={`relative overflow-hidden ${
+            desktop
+              ? "h-full w-full bg-white"
+              : "rounded-[2rem] border-[8px] border-white/10 bg-white shadow-[var(--clay-float)] transition-[width,height] duration-200"
           }`}
         >
           {!loaded && !loadTimedOut && (
@@ -195,12 +207,16 @@ export function RuntimeDeviceFrame({
               setLoaded(true);
               setLoadTimedOut(false);
             }}
-            style={{
-              width: `${width}px`,
-              height: `${height}px`,
-              transform: `scale(${scale})`,
-              transformOrigin: "top left",
-            }}
+            style={
+              desktop
+                ? { width: "100%", height: "100%" }
+                : {
+                    width: `${width}px`,
+                    height: `${height}px`,
+                    transform: `scale(${scale})`,
+                    transformOrigin: "top left",
+                  }
+            }
           />
         </div>
       </div>

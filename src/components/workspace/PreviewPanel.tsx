@@ -81,9 +81,14 @@ export function PreviewPanel({ previewUrl, loading, viewport = "desktop", iframe
    * frame: the preset fixes the iframe's layout size, and only the display
    * scale follows the available workspace area.
    */
+  /**
+   * Only fixed device presets need measurement. Desktop is a real viewport:
+   * the iframe fills the shell at its actual CSS pixel dimensions, so there is
+   * no screenshot-style scaling and no stale fixed 1280px layout to letterbox.
+   */
   useEffect(() => {
     const element = shellRef.current;
-    if (!element || typeof ResizeObserver === "undefined") return;
+    if (!element || viewport === "desktop" || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
       if (!rect) return;
@@ -91,10 +96,9 @@ export function PreviewPanel({ previewUrl, loading, viewport = "desktop", iframe
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [viewport]);
 
   const preset = PREVIEW_VIEWPORTS[viewport];
-  /** `contentRect` excludes padding, so no extra subtraction is needed here. */
   const availableWidth = available.width;
   const availableHeight = available.height;
   const scale =
@@ -142,7 +146,7 @@ export function PreviewPanel({ previewUrl, loading, viewport = "desktop", iframe
   return (
     <div className="h-full min-h-0 flex flex-col overflow-hidden">
       {/* iframe - no URL bar here, it's in the header now */}
-      <div ref={shellRef} className="flex-1 min-h-0 flex items-center justify-center overflow-hidden relative p-3" style={{ background: "var(--clay-surface)" }}>
+      <div ref={shellRef} className={`flex-1 min-h-0 flex items-center justify-center overflow-hidden relative ${viewport === "desktop" ? "p-0" : "p-3"}`} style={{ background: "var(--clay-surface)" }}>
         {/* Cached snapshot indicator: shown when the dev server is not active and
             we're displaying the cachedDevelopmentUrl static snapshot */}
         {previewUrl && cached && (
