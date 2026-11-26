@@ -25,9 +25,22 @@
 
 import type { AiModel } from "./models";
 
+/**
+ * A chat message may carry server-authored image parts alongside its text.
+ * Only the generation pipeline constructs these: no browser value is ever
+ * forwarded as an `image_url`. The URL is a `data:` URI decoded from Mavly's
+ * private attachment store, never a client-supplied fetch target.
+ */
+export type ChatMessageContentPart =
+  | { type: "text"; text: string }
+  | {
+      type: "image_url";
+      image_url: { url: string; detail?: "low" | "high" | "auto" };
+    };
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
-  content: string;
+  content: string | ChatMessageContentPart[];
 }
 
 export type ChatCompletionErrorCode =

@@ -354,6 +354,69 @@ export function DeployControl({
                         </div>
                     </section>
 
+                    {/*
+                      ── DURABLE LIFECYCLE ──────────────────────────────────
+                      ⭐ THE BACKEND'S PHASE, NOT A LOCAL GUESS. `phase` is written by
+                      the publish path and advanced by the server-side reconciler even
+                      when this tab is closed, so it stays truthful across reloads.
+                      Progress is the backend's own position, never a timer.
+                    */}
+                    {deploymentStatus?.phase &&
+                    (isPublishing || isFailed || isPublished || deploymentStatus.status === "unpublished") ? (
+                        <section aria-live="polite" data-testid="deployment-phase">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h3 className="text-2xs text-muted-foreground font-medium tracking-wider uppercase">
+                                    Deployment progress
+                                </h3>
+                                <span className="font-mono text-xs">
+                                    {phaseLabel(deploymentStatus.phase)}
+                                </span>
+                            </div>
+                            {typeof deploymentStatus.progress === "number" && !isPublished ? (
+                                <div
+                                    className="bg-[var(--clay-sunken)] mt-2 h-1.5 overflow-hidden rounded-full shadow-[var(--clay-well-1)]"
+                                    role="progressbar"
+                                    aria-valuemin={0}
+                                    aria-valuemax={100}
+                                    aria-valuenow={deploymentStatus.progress}
+                                >
+                                    <div
+                                        className="bg-primary h-full rounded-full transition-[width] motion-reduce:transition-none"
+                                        style={{ width: `${deploymentStatus.progress}%` }}
+                                    />
+                                </div>
+                            ) : null}
+                            {isFailed && deploymentStatus.previousLiveUrl ? (
+                                <p className="text-muted-foreground mt-2 text-xs leading-relaxed">
+                                    The previous live version was left in place:{" "}
+                                    <span className="font-mono">{deploymentStatus.previousLiveUrl}</span>
+                                </p>
+                            ) : null}
+                            {(deploymentStatus.history?.length ?? 0) > 1 ? (
+                                <details className="border-[var(--clay-line)] mt-3 rounded-lg border">
+                                    <summary className="cursor-pointer list-none px-3 py-2 text-xs font-medium">
+                                        Deployment history
+                                    </summary>
+                                    <ol className="divide-[var(--clay-line)] divide-y">
+                                        {deploymentStatus.history?.map((entry) => (
+                                            <li
+                                                key={entry.id}
+                                                className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs"
+                                            >
+                                                <span className="font-mono">
+                                                    #{entry.attempt} {phaseLabel(entry.lifecycle)}
+                                                </span>
+                                                <span className="text-muted-foreground ml-auto font-mono">
+                                                    {(entry.sourceCommitSha ?? "").slice(0, 7)}
+                                                </span>
+                                            </li>
+                                        ))}
+                                    </ol>
+                                </details>
+                            ) : null}
+                        </section>
+                    ) : null}
+
                     {/* ── What actually happens ─────────────────────────────── */}
                     <section>
                         <h3 className="text-2xs text-muted-foreground font-medium tracking-wider uppercase">
@@ -498,6 +561,37 @@ export function DeployControl({
             </ConfirmDialog>
         </>
     );
+}
+
+/**
+ * Backend lifecycle → a short label. Unknown values are shown verbatim rather
+ * than mapped to a friendly lie.
+ */
+function phaseLabel(phase: string): string {
+    const labels: Record<string, string> = {
+        queued: "Queued",
+        provisioning: "Creating infrastructure",
+        preparing_source: "Preparing source",
+        committing_source: "Committing source",
+        creating_service: "Creating service",
+        building: "Building",
+        deploying: "Deploying",
+        configuring_domain: "Configuring domain",
+        verifying_dns: "Verifying DNS",
+        issuing_certificate: "Issuing certificate",
+        verifying_site: "Checking the live site",
+        ready: "Live",
+        failed: "Failed",
+        cancelling: "Cancelling",
+        cancelled: "Cancelled",
+        deleting: "Deleting",
+        deleted: "Deleted",
+        unpublished: "Unpublished",
+        unpublishing: "Unpublishing",
+        success: "Live",
+        error: "Failed",
+    };
+    return labels[phase] ?? phase;
 }
 
 /** One line of "here is what this does", with a muted glyph in its own column. */

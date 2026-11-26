@@ -1,5 +1,6 @@
 "use client";
 
+import { MAX_ATTACHMENT_BYTES } from "@/lib/attachments";
 import type { AgentInputFile } from "@/lib/vcaas-types";
 import { vcaasApi } from "@/lib/vcaas";
 
@@ -31,16 +32,15 @@ import { vcaasApi } from "@/lib/vcaas";
  * ⚠️ KEEP IT IN STEP WITH THE API. If they ever disagree, be the SMALLER of the two: a
  * client that lets through what the server refuses just recreates the silent-drop bug.
  */
-export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = MAX_ATTACHMENT_BYTES;
 export const MAX_UPLOAD_MB = MAX_UPLOAD_BYTES / (1024 * 1024);
 
 /**
- * What to tell someone whose file is too big. There IS a way through, and saying so is
- * the difference between "impossible" and "not by this route": `inputFiles` accepts any
- * publicly reachable URL, so a hosted file needs no upload at all.
+ * Mavly does not fetch arbitrary client-supplied URLs, so "host it and paste the
+ * link" would be a promise the agent cannot keep. Say what is actually true.
  */
 export const TOO_LARGE_ADVICE =
-    `Files must be under ${MAX_UPLOAD_MB} MB. For something bigger, host it somewhere public and paste the link in your message instead.`;
+    `Files must be under ${MAX_UPLOAD_MB} MB. Split the file or paste the relevant text into your message instead.`;
 
 /** Split a selection into what can be uploaded and what is over the limit. */
 export function splitBySize(files: File[]): { allowed: File[]; tooLarge: File[] } {
@@ -78,8 +78,22 @@ export async function uploadFileToProject(
             formData.append("file", file);
             const json = await vcaasApi.upload(projectId, formData);
 
-            if (json.ok && json.data?.url) {
-                return { file: { name: file.name, url: json.data.url, imageDescription: file.name } };
+            if (json.ok && json.data?.id && json.data.url) {
+                const data = json.data;
+                return {
+                    file: {
+                        id: data.id,
+                        name: data.name || file.name,
+                        url: data.url,
+                        mime: data.mime,
+                        size: data.size,
+                        kind: data.kind,
+                        imageDescription: data.name || file.name,
+                        status: data.status === "unreadable" ? "error" : "ready",
+                        extractedChars: data.extractedChars,
+                        ...(data.warning ? { error: data.warning } : {}),
+                    },
+                };
             }
 
             lastError = json.error || lastError;
@@ -98,13 +112,27 @@ export async function uploadFileToProject(
 export async function uploadFilesToProjectDetailed(
     projectId: string,
     files: File[],
-    opts?: { retries?: number; delayMs?: number }
+    opts?: {
+        retries?: number;
+        delayMs?: number;
+        /**
+         * Called once per file, immediately after its terminal upload outcome.
+         * The index is the file's position in the original selection: callers with
+         * duplicate names need it to replace the correct pending chip.
+         */
+        onResult?: (
+            file: File,
+            result: { file: AgentInputFile } | { error: string },
+            index: number,
+        ) => void;
+    }
 ): Promise<UploadOutcome> {
     const uploaded: AgentInputFile[] = [];
     const failed: UploadFailure[] = [];
 
-    for (const file of files) {
+    for (const [index, file] of files.entries()) {
         const result = await uploadFileToProject(projectId, file, opts);
+        opts?.onResult?.(file, result, index);
         if ("file" in result) uploaded.push(result.file);
         else failed.push({ name: file.name, reason: result.error });
     }

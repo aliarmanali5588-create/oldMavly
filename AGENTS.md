@@ -258,6 +258,23 @@ user-model listing, and both production admission and the text adapter fail
 closed without fresh evidence. It does not prove a paid completion or replace
 the adapter's live pre-completion check. Do not edit or apply it without the
 normal migration approval and staging verification.
+
+Apply `72_customer_hosting_lifecycle.sql` after 56, 59, 60, 62 and 71 before
+enabling customer Railway publishing with durable reconciliation: it adds the
+per-commit hosting attempt lifecycle, the provider-operation idempotency ledger,
+per-hostname Railway/DNS/certificate state, the Mavly-owned DNS registry, the
+cleanup outbox and the fenced owner/worker RPCs, plus schema marker 72. It is
+additive and non-destructive, performs no provider call and does not attach a
+domain. Without it a Railway publish fails closed with `HOSTING_SCHEMA_REQUIRED`
+and a customer domain fails with `DOMAIN_SCHEMA_REQUIRED`. The reconciler and
+cleanup worker run on the Railway generation-worker service behind the
+authenticated loopback route `/api/internal/hosting-reconciler/tick`; they use
+the worker service's `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET` and migration
+71's `MAVLY_GENERATION_WORKER_CLAIM_SECRET` proof, and never the customer's
+credentials. Both hosting claim RPCs require the fixed
+`railway-generation-worker` identity. A cleanup job that cannot be queued blocks
+project deletion with `HOSTING_CLEANUP_UNAVAILABLE`.
+
 Customer databases are encrypted with the server-only
 `MAVLY_CUSTOMER_INFRA_ENCRYPTION_KEY` (32 base64-encoded bytes) and key version;
 without it provisioning and migration refuse to store a reference.
@@ -412,6 +429,27 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   (legacy static and Phase 5 full-stack) is retired at the Mavly API boundary; only the
   explicit Railway customer-hosting path remains. Existing Vercel projects and records are
   preserved, not remotely mutated. Their current public state needs manual operator review.
+- **Customer hosting has a durable, server-reconciled lifecycle (migration 72).**
+  Every publish creates one row in `hosting_deployment_attempts` (unique per
+  `(project_id, source_commit_sha)`), and the workspace reads its `phase` from the
+  backend. The Railway worker's authenticated loopback tick
+  `/api/internal/hosting-reconciler/tick` claims at most two attempts under a
+  short lease, reads Railway deployment/DNS/certificate state, repairs Mavly-owned
+  Cloudflare records, runs Mavly's own HTTPS probe, and writes the lifecycle plus
+  the current `project_deployments` row in one fenced RPC. `ready` requires
+  Railway `SUCCESS` + every routing record `VALID` + certificate `ISSUED` + a
+  successful HTTPS probe. Railway project/service creation is idempotent by
+  deterministic name (adopt before create); repeated Publish for the same commit
+  is refused while in flight, returns the live deployment when ready and reopens
+  only a terminal failure. Customer-owned domains are attached to the project's
+  own Railway service and require a customer-added ownership TXT; Mavly cannot
+  write a customer zone, shows exact CNAME/TXT instructions, and reports Railway
+  DNS/certificate plus its own probe truthfully. Unpublish and project deletion
+  enqueue a durable cleanup job that snapshots provider ids; deletion removes the
+  Railway service/project and Mavly-owned DNS but never the GitHub repository or
+  the customer's DNS records. **Unverified:** migration 72 has not been applied,
+  and no Railway, Cloudflare, certificate, customer-domain or worker tick has
+  been exercised live.
 - **Shared tenant hosting is retired.** `MAVLY_HOSTING_MODE` and
   `MAVLY_SHARED_HOSTING_PROJECTS` may still parse for historical compatibility, but neither
   can enable serving or publish. The tenant rewrite is disabled, and old shared publication
@@ -1361,6 +1399,15 @@ different contracts: `/payments/*` requires a hashed project API key carrying
     cannot establish its host, preserving run IDs and checkpoints as retries. Do not
     configure the claim secret on Vercel or a legacy AWS worker, do not restore the old
     RPC on rollback, and do not claim that migration 71 removes customer AWS resources.
+19. **Hosting claims are Railway-proofed and current-mapping writes are fenced.**
+    Migration 72's attempt and cleanup claim RPCs are service-role only, require the
+    fixed `railway-generation-worker` identity and reuse migration 71's private
+    proof; AWS, Vercel and caller-chosen labels are refused. Owner status reads are
+    projections only, so only the fenced worker may assert `ready`, a live URL, a
+    verified domain or a published timestamp. Cleanup is enqueued before provider
+    teardown. One known residual remains: the immutable GitHub commit is created
+    before durable admission, so a capacity refusal can leave an unreferenced
+    append-only commit that Mavly never deploys or reports live.
 
 ## UI conventions
 

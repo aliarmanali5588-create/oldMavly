@@ -134,18 +134,26 @@ function batchJson(files: ReadonlyArray<[string, string]>): string {
   });
 }
 
+function messageText(message: ChatMessage | undefined): string {
+  if (!message) return "";
+  if (typeof message.content === "string") return message.content;
+  return message.content
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join("\n");
+}
+
 function isPlanner(messages: ChatMessage[]): boolean {
-  return messages[0]?.content.includes("project planner") === true;
+  return messageText(messages[0]).includes("project planner");
 }
 
 function isRepair(messages: ChatMessage[]): boolean {
-  return messages[messages.length - 1]?.content.startsWith("Your previous answer") === true;
+  return messageText(messages[messages.length - 1]).startsWith("Your previous answer");
 }
 
 function requestedPaths(messages: ChatMessage[]): string[] {
   const paths: string[] = [];
   for (const message of messages) {
-    for (const match of message.content.matchAll(/^- (.+?) \(about \d+ bytes\)$/gm)) {
+    for (const match of messageText(message).matchAll(/^- (.+?) \(about \d+ bytes\)$/gm)) {
       paths.push(match[1]);
     }
   }
@@ -193,8 +201,8 @@ test("a planner output-limit response retries once with a compact complete plan"
               completionTokens: effectiveManifestOutputTokens,
             });
           }
-          assert.match(messages.at(-1)?.content ?? "", /complete replacement plan/i);
-          assert.match(messages.at(-1)?.content ?? "", /never omit paths/i);
+          assert.match(messageText(messages.at(-1)), /complete replacement plan/i);
+          assert.match(messageText(messages.at(-1)), /never omit paths/i);
           return success(JSON.stringify({
             message: "A focused notes app.",
             files: ["app/page.tsx"],
@@ -295,7 +303,7 @@ test("repeated planner output limits persist a compact-retry checkpoint for resu
       complete: async (_selectedModel, messages) => {
         if (isPlanner(messages)) {
           resumedPlannerCalls += 1;
-          assert.match(messages.at(-1)?.content ?? "", /previous project plan reached the output-token limit/i);
+          assert.match(messageText(messages.at(-1)), /previous project plan reached the output-token limit/i);
           return success(manifestJson(["app/page.tsx"]));
         }
         return success(batchJson([["app/page.tsx", "complete source"]]));
@@ -442,7 +450,7 @@ async function assertPreviewStaysInItsOwnBatch(mode: "create" | "update") {
         if (isPlanner(messages)) return success(manifestJson(plan));
         const requested = requestedPaths(messages.slice(0, 2));
         if (isRepair(messages)) {
-          assert.match(messages.at(-1)?.content ?? "", /only allowed file paths are/i);
+          assert.match(messageText(messages.at(-1)), /only allowed file paths are/i);
           assert.equal(requested.includes("preview.html"), false);
           return success(
             batchJson(requested.map((path) => [path, `valid:${path}`] as [string, string])),
@@ -521,7 +529,7 @@ test("a truncated single file gets exactly one compact retry", async () => {
     batchCalls += 1;
     if (batchCalls === 1) return failure("OUTPUT_LIMIT", { finishReason: "length" });
     sawCompactInstruction = messages.some((message) =>
-      message.content.includes("more compact version"),
+      messageText(message).includes("more compact version"),
     );
     return success(batchJson([["only.ts", "compact content"]]));
   });
@@ -564,7 +572,7 @@ test("a bounded incomplete response is checkpointed as context, never as file co
           return success(partialContent, "length");
         }
         sawPartialRecoveryContext = messages.some((message) =>
-          message.content.includes(JSON.stringify(partialContent)),
+          messageText(message).includes(JSON.stringify(partialContent)),
         );
         return success(batchJson([["only.ts", "complete replacement source"]]));
       },
@@ -633,7 +641,7 @@ test("completed checkpoint paths take precedence over a duplicate partial respon
         const paths = requestedPaths(messages);
         requested.push(paths);
         assert.equal(
-          messages.some((message) => message.content.includes("incomplete old response")),
+          messages.some((message) => messageText(message).includes("incomplete old response")),
           false,
         );
         return success(batchJson(paths.map((path) => [path, `complete:${path}`])));
@@ -678,7 +686,7 @@ test("partial response recovery rejects a checkpoint for changed source content"
     {
       complete: async (_selectedModel, messages) => {
         if (isPlanner(messages)) throw new Error("A persisted manifest should be reused.");
-        sawPartial = messages.some((message) => message.content.includes("stale partial"));
+        sawPartial = messages.some((message) => messageText(message).includes("stale partial"));
         return success(batchJson([["only.ts", "complete replacement"]]));
       },
       sleep: noop,

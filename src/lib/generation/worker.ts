@@ -266,15 +266,16 @@ export async function runGenerationWorkerOnce(
    * ⚠️ THE VERIFICATION RECORD IS A RAILWAY DUTY, NOT A UNIVERSAL GATE.
    *
    * `railwayGenerationRuntimeId()` returns null on every runtime that is not the
-   * Railway generation worker — a local dev worker, a Vercel worker, a test. The
-   * record itself is only meaningful for Railway because the admin Settings page
-   * reads it to explain *that* runtime's provider entitlement.
+   * Railway generation worker. In production the tick route and the proof-gated
+   * claim RPC already refuse local, Vercel and legacy processes, so no other host
+   * may execute a worker run; the null branch exists for non-production callers
+   * and tests. The record is only meaningful for Railway because the admin
+   * Settings page reads it to explain *that* runtime's provider entitlement.
    *
    * Requiring the record unconditionally would make `verificationRecorded` false
-   * on every non-Railway worker and return `unavailable` before a claim, which
-   * stops generation entirely on those deployments. So the record is written and
-   * enforced only where it applies; everywhere else the live `modelAccess` answer
-   * below is the gate.
+   * on a non-Railway caller and return `unavailable` before a claim. The record is
+   * therefore written and enforced only where it applies; the live `modelAccess`
+   * check below remains unconditional and is always the actual generation gate.
    */
   if (runtimeId !== null) {
     const recorded = await recordEngineeringModelVerification(client, {

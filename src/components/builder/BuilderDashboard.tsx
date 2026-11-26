@@ -26,7 +26,7 @@ import {
 } from "@/lib/animated-placeholder";
 import { PROJECT_SLUG_MAX_LENGTH, suggestProjectSlug, validateProjectSlug } from "@/lib/project-slug";
 import { AttachmentPreviews } from "@/components/workspace/AttachmentPreview";
-import { filesFromClipboard } from "@/lib/attachments";
+import { ATTACHMENT_ACCEPT, filesFromClipboard } from "@/lib/attachments";
 import { t } from "@/i18n";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -41,7 +41,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { toast } from "sonner";
 import { uploadFilesToProjectDetailed, splitBySize, MAX_UPLOAD_MB, TOO_LARGE_ADVICE } from "@/lib/upload";
-import type { ProjectType, VcaasProjectSummary } from "@/lib/vcaas-types";
+import type { AgentInputFile, ProjectType, VcaasProjectSummary } from "@/lib/vcaas-types";
 import type { ProfileSummary } from "@/lib/user-profile";
 
 type ViewMode = "cards" | "table";
@@ -911,7 +911,7 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
     // from the browser can't be read by the agent and don't survive navigation). The
     // upload endpoint needs the project to exist first, which is why this runs after
     // creation.
-    let uploadedFiles: { name: string; url: string; imageDescription: string }[] = [];
+    let uploadedFiles: AgentInputFile[] = [];
     setUploading(true);
     // Retries built in — a just-created project's storage can need a moment.
     const upload = await uploadFilesToProjectDetailed(id2, attachedFiles.map((f) => f.file));
@@ -1115,7 +1115,7 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
               <div className="flex items-center justify-between px-4 py-2.5 border-t border-[var(--clay-line)]">
                 <div className="flex items-center gap-1">
                   <label className="cursor-pointer flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors px-2 py-1.5 rounded-lg hover:bg-[var(--clay-sunken)] clay-press">
-                    <input type="file" multiple className="hidden" onChange={handleFileSelect} accept="image/*,.pdf,.svg" />
+                    <input type="file" multiple className="hidden" onChange={handleFileSelect} accept={ATTACHMENT_ACCEPT} />
                     {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Paperclip className="w-4 h-4" />}
                     <span className="hidden sm:inline">Attach</span>
                   </label>

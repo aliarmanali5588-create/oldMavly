@@ -23,7 +23,8 @@ export type MavlyDomainStatus = "pending" | "verified" | "error";
  * parsing only; new publishing, provider polling and customer takedown are retired;
  * `aws` — RETIRED legacy value. It is kept only so a historical row still
  * parses; no AWS runtime code exists. Such a row is presented as an actionable
- * error and its unpublish finalizes locally (the host is not served any more).
+ * error, and unpublish refuses with `CUSTOMER_HOSTING_RETIRED` before any
+ * provider mutation (the external host requires manual operator review).
  */
 export type DeploymentProvider = "vercel" | "shared" | "aws" | "railway";
 
@@ -120,6 +121,18 @@ export interface BeginDeploymentOptions {
    * that is still live. The legacy Vercel path keeps its existing behaviour.
    */
   preserveLastPublishedAt?: boolean;
+  /**
+   * Railway keeps the previous live URL visible to the caller while the next
+   * build is in flight. A legacy Vercel claim clears it so status polling cannot
+   * adopt the previous provider deployment as the new one.
+   */
+  preserveLiveUrl?: boolean;
+  /**
+   * A Railway republish moves the current mapping to a new immutable commit. The
+   * mapping's durable attempt history retains the previous commit, so the owner
+   * claim clears the current pointer before storing the newly committed SHA.
+   */
+  clearSourceCommitSha?: boolean;
 }
 
 export async function beginDeployment(
@@ -165,7 +178,8 @@ export async function beginDeployment(
     /** A Railway attempt never inherits the previous attempt's provider id. */
     railway_deployment_id: null,
     status: "queued",
-    url: null,
+    ...(options.preserveLiveUrl ? {} : { url: null }),
+    ...(options.clearSourceCommitSha ? { source_commit_sha: null } : {}),
     error_code: null,
     error_message: null,
     updated_at: now,

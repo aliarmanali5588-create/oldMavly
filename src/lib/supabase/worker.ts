@@ -72,6 +72,7 @@ function createServiceRoleClient(
     | "credit-accounting"
     | "account-administration"
     | "runtime-cleanup"
+    | "customer-hosting-worker"
     | "customer-infrastructure"
 ): SupabaseClient | null {
   if (!isServiceRoleConfigured()) return null;
@@ -107,6 +108,21 @@ export function createSupabaseRuntimeCleanupClient(): SupabaseClient | null {
 /** Used only by the server-side credit RPC wrappers; never expose to a client. */
 export function createSupabaseCreditClient(): SupabaseClient | null {
   return createServiceRoleClient("credit-accounting");
+}
+
+/**
+ * ═══ CUSTOMER HOSTING RECONCILER ════════════════════════════════════════════
+ *
+ * Used only by the trusted hosting worker entrypoint and its service layer
+ * (`src/lib/hosting/customer-hosting/reconciler.ts`, `cleanup.ts`). The RPCs it
+ * calls are lease-fenced and executable only by `service_role`; the reconciler
+ * re-verifies the attempt's owner before reading or mutating a project's
+ * deployment state.
+ *
+ * ⚠️ NEVER import this from a client component, a page or the browser catalog.
+ */
+export function createSupabaseHostingWorkerClient(): SupabaseClient | null {
+  return createServiceRoleClient("customer-hosting-worker");
 }
 
 /**

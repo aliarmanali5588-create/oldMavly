@@ -1446,13 +1446,35 @@ export const vcaasApi = {
   upload: async (
     projectId: string,
     formData: FormData
-  ): Promise<VcaasResponse<{ url: string; fileNameId: string }>> => {
+  ): Promise<
+    VcaasResponse<{
+      id: string;
+      url: string;
+      name: string;
+      mime: string;
+      size: number;
+      kind: string;
+      status: "ready" | "unreadable";
+      extractedChars: number;
+      warning?: string;
+    }>
+  > => {
     try {
       const res = await fetch(`${API}/upload/${encodeURIComponent(projectId)}`, {
         method: "POST",
         body: formData,
       });
-      return (await res.json()) as VcaasResponse<{ url: string; fileNameId: string }>;
+      return (await res.json()) as VcaasResponse<{
+        id: string;
+        url: string;
+        name: string;
+        mime: string;
+        size: number;
+        kind: string;
+        status: "ready" | "unreadable";
+        extractedChars: number;
+        warning?: string;
+      }>;
     } catch (err) {
       return {
         ok: false,

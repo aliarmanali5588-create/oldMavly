@@ -30,11 +30,18 @@ export function customerSiteProbeFailure(
   return `The customer app returned HTTP ${status}.`;
 }
 
-export async function probeCustomerSite(
-  projectId: string,
+/**
+ * Probe one exact HTTPS hostname. The URL is built from a validated hostname, the
+ * resolved address is checked against the private-range policy, redirects are
+ * never followed automatically and the body is never read.
+ */
+export async function probeHostname(
+  hostname: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
-  const hostname = customerHostname(projectId);
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(hostname)) {
+    return { ok: false, message: "The hostname is not valid." };
+  }
   const url = `https://${hostname}/`;
   let dnsTimer: ReturnType<typeof setTimeout> | undefined;
   const rejection = await Promise.race([
@@ -77,4 +84,15 @@ export async function probeCustomerSite(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Probe the project's own platform hostname. It exists as a named wrapper because
+ * the publish/reconcile path must never probe a browser-supplied address.
+ */
+export async function probeCustomerSite(
+  projectId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  return probeHostname(customerHostname(projectId), fetchImpl);
 }

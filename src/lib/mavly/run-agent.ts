@@ -91,6 +91,7 @@ import {
   type RunFinishPatch,
   type RunRow,
 } from "./store";
+import { loadRunAttachmentContext } from "@/lib/mavly/attachments";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   dispatchModeForProject,
@@ -2171,6 +2172,17 @@ async function execute(
     : null;
 
   /**
+   * Attachments are read from the immutable run binding, not from the request.
+   * An inline run uses the owner's RLS client; a worker run uses the client whose
+   owner and claim the worker already verified.
+   */
+  const attachmentContext = await loadRunAttachmentContext({
+    client: guard.client ?? (await createSupabaseServerClient()),
+    projectId: input.projectId,
+    runId: input.runId,
+  });
+
+  /**
    * The PLANNING policy (site type unknown yet) decides whether the planner is
    * asked for images at all; the RUN policy is recomputed after the plan names a
    * site category, because only an authorized large catalog may exceed the
@@ -2207,6 +2219,12 @@ async function execute(
     requestedModel: resolveModel().id,
     designContext: design.data,
     supabaseSchemaContext: supabaseSchema,
+    ...(attachmentContext.text
+      ? {
+          attachmentContext: attachmentContext.text,
+          attachmentImages: attachmentContext.images,
+        }
+      : {}),
     /**
      * The planner is asked for a structured image plan only when the feature is
      * enabled for this deployment. The guidance quotes the STANDARD ceiling (the

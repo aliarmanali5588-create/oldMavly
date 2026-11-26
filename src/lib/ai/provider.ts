@@ -23,6 +23,7 @@ export type {
   ChatCompletionSuccess,
   ChatCompletionUsage,
   ChatMessage,
+  ChatMessageContentPart,
 } from "./chat-contract";
 
 /** Whether the sole supported text provider is configured. */

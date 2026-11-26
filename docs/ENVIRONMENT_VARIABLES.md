@@ -122,7 +122,7 @@ must be `runtime`; a legacy remote origin or any other value fails startup.
 | `MAVLY_WORKER_POLL_INTERVAL_MS` | Tick cadence, 5 000–300 000 | no | no |
 | `MAVLY_WORKER_MAX_IN_FLIGHT` | Concurrent bounded ticks, 1–8 | no | no |
 | `CRON_SECRET` | Bearer secret for every tick; ≥ 32 random characters | yes | **yes** |
-| `MAVLY_GENERATION_WORKER_CLAIM_SECRET` | Railway-only proof required by migration 71's fenced claim RPC; ≥ 32 random characters, with only its SHA-256 hash stored in the private database schema | yes after migration 71 | **yes** |
+| `MAVLY_GENERATION_WORKER_CLAIM_SECRET` | Railway-only proof required by migration 71's fenced generation claim RPC and reused by migration 72's hosting claim RPCs; ≥ 32 random characters, with only its SHA-256 hash stored in the private database schema | yes after migration 71 | **yes** |
 | `NEXT_PUBLIC_SUPABASE_URL` | Queue endpoint (also build-time) | yes | no |
 | `SUPABASE_SERVICE_ROLE_KEY` | Lease-fenced queue access, credit settlement, verification, cleanup | yes | **yes** |
 | `OPENROUTER_API_KEY` | Production website/Android generation and planned image stage | yes | **yes** |
@@ -165,8 +165,12 @@ lease tokens, bounded retries and recovery. See
 | `RAILWAY_API_TOKEN` | Workspace token for the Railway public API | only when enabled | **yes** |
 | `RAILWAY_WORKSPACE_ID` | Workspace that owns customer projects | only when enabled | no |
 | `MAVLY_RAILWAY_PROJECTS` | Explicit Mavly project cohort | only when enabled | no |
+| `MAVLY_HOSTING_RECONCILE_INTERVAL_MS` | Interval (15000–300000 ms, default 60000) of the Railway worker's customer-hosting reconcile loop | no (default) | no |
 
-These are **not** customer runtime variables. Putting `RAILWAY_API_TOKEN` inside
+These are **not** customer runtime variables. The customer-hosting reconciler and
+cleanup worker run on the Railway generation-worker service and use that service's
+`SUPABASE_SERVICE_ROLE_KEY` + `CRON_SECRET`; they never need `RAILWAY_API_TOKEN`
+inside a customer service. Putting `RAILWAY_API_TOKEN` inside
 a customer service would let that customer control every other customer's
 deployments.
 

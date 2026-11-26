@@ -20,6 +20,7 @@ test("public exact API paths stay narrowly allowlisted", () => {
     "/api/config",
     "/api/public/announcement",
     "/api/internal/generation-worker/tick",
+    "/api/internal/hosting-reconciler/tick",
     "/api/internal/generation-worker/provider-check",
   ]);
   assert.equal(isPublicApiPath("/api/config"), true);
@@ -27,6 +28,10 @@ test("public exact API paths stay narrowly allowlisted", () => {
   // The Railway dispatcher cannot carry a session; the route verifies CRON_SECRET itself.
   assert.equal(isPublicApiPath("/api/internal/generation-worker/tick"), true);
   assert.equal(isPublicApiPath("/api/internal/generation-worker/provider-check"), true);
+  // The hosting reconciler authenticates itself with the same server-only secret.
+  assert.equal(isPublicApiPath("/api/internal/hosting-reconciler/tick"), true);
+  assert.equal(isPublicApiPath("/api/internal/hosting-reconciler/tick/"), false);
+  assert.equal(isPublicApiPath("/api/internal/hosting-reconciler/other"), false);
 });
 
 test("the exceptions are exact matches, not prefixes", () => {

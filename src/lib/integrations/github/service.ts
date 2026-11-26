@@ -529,23 +529,13 @@ export async function ensureDeploymentRepositorySource(
   }
 
   /**
-   * Mirror the repository: paths Mavly pushed in an earlier commit and no longer
-   * has are removed. Only safe project paths are eligible, and a path that still
-   * exists in the project is never deleted.
+   * The deployment repository is append-only from Mavly's side. An earlier
+   * implementation derived deletions from the whole branch tree, which could
+   * remove a file a user added by hand because it happened to have a safe path.
+   * Stale generated files are preferable to deleting state Mavly never proved it
+   * owned; the exact commit deployed still comes from GitHub's returned SHA.
    */
-  let deletePaths: string[] = [];
-  if (!empty) {
-    const head = await getBranchHead(token.data, owner, repo, "main");
-    if (isGithubFailure(head)) return { ok: false, code: head.code };
-    if (head.data) {
-      const tree = await readTree(token.data, owner, repo, head.data.treeSha);
-      if (isGithubFailure(tree)) return { ok: false, code: tree.code };
-      const current = new Set(policy.included.map((file) => file.path));
-      deletePaths = tree.data
-        .map((entry) => entry.path)
-        .filter((path) => isSafeProjectPath(path) && !current.has(path));
-    }
-  }
+  const deletePaths: string[] = [];
 
   const pushed = await pushSource({
     accessToken: token.data,

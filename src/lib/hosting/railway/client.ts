@@ -198,6 +198,33 @@ export async function listProjectEnvironments(
 }
 
 /**
+ * Existing services in one customer project.
+ *
+ * ⚠️ USED FOR IDEMPOTENCY, NOT DISCOVERY. `createProject`/`serviceCreate` are not
+ * naturally idempotent: a retry after a database write failure could otherwise
+ * create a second project or service. The service layer lists by its own
+ * deterministic name first and adopts the existing resource.
+ */
+export async function listProjectServices(
+  config: RailwayConfig,
+  projectId: string,
+): Promise<Array<{ id: string; name: string }>> {
+  const data = await post<{
+    project: { services: { edges: Array<{ node: { id: string; name: string } }> } } | null;
+  }>(
+    config,
+    `query project($id: String!) {
+      project(id: $id) {
+        services { edges { node { id name } } }
+      }
+    }`,
+    { id: projectId },
+  );
+  if (!data.project) throw new RailwayError("invalid_response", "The Railway project was not found.");
+  return data.project.services.edges.map((edge) => edge.node);
+}
+
+/**
  * Create a service bound to one private GitHub repository and branch.
  *
  * ⚠️ THE RAILWAY GITHUB APP MUST BE INSTALLED ON THE REPOSITORY OWNER. Railway

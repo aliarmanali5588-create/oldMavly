@@ -33,6 +33,7 @@ import type {
   ProjectVerification,
   ProjectVerificationStatus,
   RestoreResult,
+  VcaasDomain,
   VcaasProject,
   VcaasProjectSummary,
   VcaasSecret,
@@ -105,6 +106,11 @@ import {
   createSupabaseWorkerClient,
 } from "@/lib/supabase/worker";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import {
+  associateRunAttachments,
+  attachmentViews,
+  resolveAttachmentIds,
+} from "@/lib/mavly/attachments";
 import { stopRuntimeSandbox } from "@/lib/runtime-sandbox/service";
 import { validateProjectSlug } from "@/lib/project-slug";
 import { resolveStaticPreview } from "@/lib/static-site";
@@ -174,9 +180,17 @@ import {
 } from "@/lib/deployments/fullstack";
 import {
   isRailwayProjectRow,
+  prepareRailwayProjectDeletion,
   rollbackRailwayProject,
   unpublishRailwayProject,
 } from "@/lib/hosting/customer-hosting/service";
+import {
+  attachCustomerDomain,
+  listCustomerDomainViews,
+  primaryCustomerDomainWire,
+  removeCustomerDomain,
+} from "@/lib/hosting/customer-hosting/customer-domains";
+import { normalizeCustomerHostname } from "@/lib/hosting/customer-hosting/hostnames";
 import { toWorkflowView } from "@/lib/orchestration/history";
 import {
   getLatestWorkflow,
@@ -561,6 +575,20 @@ export async function handleMavlyVcaasRequest(input: MavlyRequest): Promise<Next
   }
   if (action === "deployments/unpublish" && method === "POST") {
     return unpublishResponse(userId, projectId);
+  }
+  /**
+   * ═══ CUSTOMER-OWNED DOMAIN (project-scoped) ═══════════════════════════════
+   *
+   * GET reads the authoritative domain list (ownership, Railway DNS/certificate
+   * state, the exact records the customer must add). PUT attaches one hostname to
+   * this project's own Railway service. DELETE detaches it. The hostname is always
+   * validated server-side; the browser never names a Railway domain or id.
+   */
+  if (action === "domain") {
+    if (method === "GET") return domainListResponse(userId, projectId);
+    if (method === "PUT") return domainAttachResponse(userId, projectId, body);
+    if (method === "DELETE") return domainRemoveResponse(userId, projectId, body, query);
+    return fail(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
   }
   if (action === "deployments/status" && method === "GET") {
     return deploymentStatusResponse(userId, projectId);
@@ -1017,6 +1045,12 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
       });
     }
   }
+  const attachments = await verifyRequestAttachments(created.data.project_id, body);
+  if (attachments.ok === false) {
+    if (!mayReuseExistingProject) await deleteProject(userId, created.data.project_id);
+    return fail(attachments.status, attachments.code, attachments.error);
+  }
+
   const dispatchMode = dispatchModeForProject(created.data.project_id, workerConfig);
   const creditPolicy = creditAdmissionForProject(created.data.project_id);
   if (creditPolicy.kind === "misconfigured") {
@@ -1097,6 +1131,39 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
   }
 
   const run = admission.run;
+
+  const launchClient = await createSupabaseServerClient();
+  const launchBinding = launchClient
+    ? await associateRunAttachments({
+        client: launchClient,
+        projectId: created.data.project_id,
+        runId: run.id,
+        ids: attachments.ids,
+      })
+    : { ok: false as const, error: "Supabase is not configured." };
+  if (launchBinding.ok === false) {
+    const finished = await finishOwnerRun({
+      userId,
+      projectId: created.data.project_id,
+      runId: run.id,
+      dispatchMode: run.dispatch_mode,
+      status: "error",
+      message: launchBinding.error,
+      stage: "failed",
+      errorCode: "RUN_ATTACHMENT_BIND_FAILED",
+      reason: "Run could not start",
+    });
+    if (!finished) {
+      return fail(
+        503,
+        "CREDIT_SETTLEMENT_DEFERRED",
+        "The attachments could not be bound and the run could not be safely finalized. It was kept for recovery.",
+      );
+    }
+    if (!mayReuseExistingProject) await deleteProject(userId, created.data.project_id);
+    return fail(500, "UNKNOWN", launchBinding.error);
+  }
+
   if (creditCost !== null) {
     emitGenerationEvent("credits.reserved", {
       runId: run.id,
@@ -1106,7 +1173,15 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
       status: "reserved",
     });
   }
-  const message = await insertMessage(created.data.project_id, "user", prompt);
+  const message = await insertMessage(
+    created.data.project_id,
+    "user",
+    prompt,
+    "regular",
+    null,
+    undefined,
+    attachments.ids,
+  );
   if (isStoreFailure(message)) {
     const finished = await finishOwnerRun({
       userId,
@@ -1368,6 +1443,12 @@ async function projectResponse(userId: string, projectId: string): Promise<NextR
       : await staticPreviewState(projectId);
   const deployment = await getDeploymentRow(projectId);
   const secrets = await secretsForProject(projectId, userId);
+  /**
+   * The custom-domain view is the authoritative per-hostname state. It is read
+   * with the caller's session, so an unavailable migration yields `null` rather
+   * than failing the whole project read.
+   */
+  const customDomain = await primaryCustomerDomainWire(projectId);
 
   return ok(
     projectFromRow(
@@ -1380,6 +1461,7 @@ async function projectResponse(userId: string, projectId: string): Promise<NextR
       preview.entryPath && preview.updatedAt
         ? { path: preview.entryPath, updatedAt: preview.updatedAt }
         : null,
+      customDomain,
     ),
   );
 }
@@ -1414,6 +1496,7 @@ async function updateProjectResponse(userId: string, projectId: string, body: un
       : await staticPreviewState(projectId);
   const deployment = await getDeploymentRow(projectId);
   const secrets = await secretsForProject(projectId, userId);
+  const customDomain = await primaryCustomerDomainWire(projectId);
   return ok(
     projectFromRow(
       updated.data,
@@ -1425,6 +1508,7 @@ async function updateProjectResponse(userId: string, projectId: string, body: un
       preview.entryPath && preview.updatedAt
         ? { path: preview.entryPath, updatedAt: preview.updatedAt }
         : null,
+      customDomain,
     ),
   );
 }
@@ -1454,6 +1538,27 @@ async function deleteProjectResponse(userId: string, projectId: string): Promise
       stopped.message ?? "The project's live runtime could not be confirmed terminated. The project was not deleted.",
     );
   }
+  /**
+   * ═══ RAILWAY HOSTING TEARDOWN BEFORE THE ROW DISAPPEARS ═══════════════════
+   *
+   * A Railway project owns a live service, a custom domain and Mavly-written DNS.
+   * Deleting the project row first would cascade the deployment mapping and erase
+   * the provider ids needed for cleanup, leaving a site serving under an
+   * untracked service. The host is taken offline now and the remaining provider
+   * resources are queued as a durable job.
+   *
+   * A cleanup that cannot be queued blocks deletion: the alternative is a stale
+   * public site Mavly can no longer identify.
+   */
+  const hosting = await prepareRailwayProjectDeletion(userId, projectId);
+  if (hosting && hosting.ok === false) {
+    return fail(
+      hosting.status,
+      hosting.code,
+      hosting.error,
+    );
+  }
+
   /**
    * A retired `aws` row owns no remote resource any more: the Mavly runtime no
    * longer serves that host, so deletion needs no provider call. Every other
@@ -1878,6 +1983,57 @@ async function unpublishResponse(userId: string, projectId: string): Promise<Nex
     return fail(result.status, result.code, result.error);
   }
   return ok(result.data);
+}
+
+/**
+ * ═══ CUSTOMER-OWNED DOMAIN HANDLERS ═════════════════════════════════════════
+ *
+ * The domain service re-checks ownership; these handlers only shape the wire
+ * response. A body/query hostname is validated before it reaches the service, so
+ * a malformed value never becomes a provider call.
+ */
+async function domainListResponse(userId: string, projectId: string): Promise<NextResponse> {
+  const domains = await listCustomerDomainViews(userId, projectId);
+  if (domains.ok === false) return fail(domains.status, domains.code, domains.error);
+  return ok({ domains: domains.data });
+}
+
+async function domainAttachResponse(
+  userId: string,
+  projectId: string,
+  body: unknown,
+): Promise<NextResponse> {
+  const raw = stringOf(recordOf(body).hostname) ?? "";
+  const normalized = normalizeCustomerHostname(raw);
+  if (normalized.ok === false) {
+    return fail(400, "VALIDATION", "Enter a valid hostname such as app.example.com.");
+  }
+
+  const attached = await attachCustomerDomain(userId, projectId, normalized.hostname);
+  if (attached.ok === false) return fail(attached.status, attached.code, attached.error);
+  return ok({ domain: attached.data });
+}
+
+async function domainRemoveResponse(
+  userId: string,
+  projectId: string,
+  body: unknown,
+  query: URLSearchParams,
+): Promise<NextResponse> {
+  const raw =
+    stringOf(recordOf(body).hostname) ??
+    query.get("hostname") ??
+    (await listCustomerDomainViews(userId, projectId).then((result) =>
+      result.ok ? (result.data[0]?.hostname ?? "") : "",
+    ));
+  const normalized = normalizeCustomerHostname(raw);
+  if (normalized.ok === false) {
+    return fail(400, "VALIDATION", "Select a domain to remove.");
+  }
+
+  const removed = await removeCustomerDomain(userId, projectId, normalized.hostname);
+  if (removed.ok === false) return fail(removed.status, removed.code, removed.error);
+  return ok(removed.data);
 }
 
 async function deploymentStatusResponse(userId: string, projectId: string): Promise<NextResponse> {
@@ -2311,6 +2467,45 @@ async function deleteProjectSecretResponse(
   return ok(result.data);
 }
 
+/**
+ * The browser may echo display metadata, but only server-issued ids are evidence.
+ * Both legacy field names are accepted; ids are re-read through the caller's RLS
+ * client, so a foreign or stale row is never used as prompt context.
+ */
+function attachmentValuesOf(record: Record<string, unknown>): unknown[] {
+  const values: unknown[] = [];
+  for (const key of ["inputFiles", "files"]) {
+    const candidate = record[key];
+    if (Array.isArray(candidate)) values.push(...candidate);
+  }
+  return values;
+}
+
+async function verifyRequestAttachments(
+  projectId: string,
+  body: unknown,
+): Promise<
+  | { ok: true; ids: string[] }
+  | { ok: false; status: number; code: string; error: string }
+> {
+  const values = attachmentValuesOf(recordOf(body));
+  if (values.length === 0) return { ok: true, ids: [] };
+  const client = await createSupabaseServerClient();
+  if (!client) {
+    return {
+      ok: false,
+      status: 503,
+      code: "BACKEND_NOT_CONFIGURED",
+      error: "Supabase is not configured.",
+    };
+  }
+  const resolved = await resolveAttachmentIds({ client, projectId, values });
+  if (resolved.ok === false) {
+    return { ok: false, status: 400, code: "VALIDATION", error: resolved.error };
+  }
+  return { ok: true, ids: resolved.ids };
+}
+
 async function startAgentResponse(userId: string, projectId: string, body: unknown): Promise<NextResponse> {
   const workerConfig = generationWorkerConfig();
   if (workerConfig.production && !workerConfig.ready) {
@@ -2337,6 +2532,11 @@ async function startAgentResponse(userId: string, projectId: string, body: unkno
   const record = recordOf(body);
   const prompt = (stringOf(record.prompt)?.trim() ?? "").slice(0, 32_000);
   if (!prompt) return fail(400, "VALIDATION", "A prompt is required.");
+
+  const attachments = await verifyRequestAttachments(projectId, body);
+  if (attachments.ok === false) {
+    return fail(attachments.status, attachments.code, attachments.error);
+  }
 
   const requestedModel = stringOf(record.model)?.trim() ?? null;
   const requestedTier = stringOf(record.modelTier)?.trim() ?? null;
@@ -2440,6 +2640,35 @@ async function startAgentResponse(userId: string, projectId: string, body: unkno
     });
   }
 
+  /**
+   * Bind the evidence BEFORE the run can execute. The worker reads this immutable
+   * set by run id, so editing the composer or replaying the request cannot change
+   * what the model is allowed to see for this run.
+   */
+  const runClient = await createSupabaseServerClient();
+  const bound = runClient
+    ? await associateRunAttachments({
+        client: runClient,
+        projectId,
+        runId: run.id,
+        ids: attachments.ids,
+      })
+    : { ok: false as const, error: "Supabase is not configured." };
+  if (bound.ok === false) {
+    await finishOwnerRun({
+      userId,
+      projectId,
+      runId: run.id,
+      dispatchMode: run.dispatch_mode,
+      status: "error",
+      message: bound.error,
+      stage: "failed",
+      errorCode: "RUN_ATTACHMENT_BIND_FAILED",
+      reason: "Run could not start",
+    });
+    return fail(500, "UNKNOWN", bound.error);
+  }
+
   if (creditCost !== null) {
     emitGenerationEvent("credits.reserved", {
       runId: run.id,
@@ -2450,7 +2679,7 @@ async function startAgentResponse(userId: string, projectId: string, body: unkno
     });
   }
 
-  const message = await insertMessage(projectId, "user", prompt);
+  const message = await insertMessage(projectId, "user", prompt, "regular", null, undefined, attachments.ids);
   if (isStoreFailure(message)) {
     await finishOwnerRun({
       userId,
@@ -2951,9 +3180,11 @@ async function agentStatusResponse(projectId: string): Promise<NextResponse> {
   const messages = await listMessages(projectId, { limit: 100 });
   const realtimeConversation = isStoreFailure(messages)
     ? []
-    : messages.data
-        .filter((message) => message.created_at >= run.started_at)
-        .map(toConversationMessage);
+    : await Promise.all(
+        messages.data
+          .filter((message) => message.created_at >= run.started_at)
+          .map(toConversationMessage),
+      );
 
   const status = isRunActive(run) ? "init" : "done";
   const stage = stageOf(run);
@@ -3348,7 +3579,7 @@ async function conversationResponse(projectId: string, query: URLSearchParams): 
   if (isStoreFailure(result)) return fail(500, "UNKNOWN", "Could not load the conversation.");
 
   const history: ConversationHistory = {
-    conversation: result.data.map(toConversationMessage),
+    conversation: await Promise.all(result.data.map(toConversationMessage)),
   };
   return ok(history);
 }
@@ -3832,6 +4063,7 @@ function projectFromRow(
   deployment: DeploymentRow | null,
   secrets: VcaasSecret[] = [],
   previewEntry: { path: string; updatedAt: string } | null = null,
+  customDomain: VcaasDomain | null = null,
 ): VcaasProject {
   const previewPath = `/api/preview/${encodeURIComponent(row.project_id)}/`;
   const previewUrl = preview ? previewPath : null;
@@ -3928,7 +4160,7 @@ function projectFromRow(
     versionRecovery: null,
     importInProgress: null,
     secrets,
-    customDomain: null,
+    customDomain,
     temporalDevelopmentProjectUrl: previewUrl,
     cachedDevelopmentUrl: null,
     developmentUrlFieldToUse: "temporalDevelopmentProjectUrl",
@@ -3948,13 +4180,18 @@ function projectFromRow(
   };
 }
 
-function toConversationMessage(row: MessageRow): ConversationMessage {
+async function toConversationMessage(row: MessageRow): Promise<ConversationMessage> {
+  const files = await attachmentViews({
+    projectId: row.project_id,
+    ids: row.attachment_ids ?? [],
+  });
   return {
     author: row.author,
     message: row.message,
     messageType: row.message_type as ConversationMessage["messageType"],
     createdAt: row.created_at,
     ...(row.restore_snapshot_id ? { restoreSnapshotId: row.restore_snapshot_id } : {}),
+    ...(files.length > 0 ? { files, inputFiles: files } : {}),
   };
 }
 

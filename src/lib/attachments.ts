@@ -15,6 +15,50 @@ export type AttachmentKind =
   | "design"
   | "file";
 
+/**
+ * The one allowlist for chat attachments. The browser uses it as a picker hint
+ * and the server uses it as an authority — a file outside this list is refused
+ * with a real message instead of being uploaded and quietly ignored.
+ *
+ * ⚠️ This is CLIENT-SAFE: never add a secret, provider detail or server import
+ * here. The extractor imports these constants so the two surfaces cannot drift.
+ */
+export const SUPPORTED_ATTACHMENT_EXTENSIONS = [
+  // Documents and structured text.
+  "txt", "md", "markdown", "text", "log", "rtf", "pdf",
+  "doc", "docx", "odt",
+  "xls", "xlsx", "ods", "csv", "tsv",
+  "ppt", "pptx", "odp",
+  // Source, markup and configuration.
+  "html", "htm", "css", "scss", "sass", "less",
+  "js", "jsx", "mjs", "cjs", "ts", "tsx",
+  "json", "jsonc", "xml", "yaml", "yml", "toml", "ini",
+  "sql", "graphql", "gql",
+  "py", "java", "c", "cpp", "h", "hpp", "cs", "go", "rs", "rb", "php",
+  "sh", "bash", "zsh", "kt", "kts", "swift", "scala", "r", "pl", "lua",
+  "vue", "svelte",
+  // Images. Raster images are also sent to the vision model; SVG is read as text.
+  "png", "jpg", "jpeg", "webp", "gif", "bmp", "tiff", "tif", "svg",
+  "avif", "ico", "heic", "heif",
+] as const;
+
+export const VIDEO_EXTENSIONS = [
+  "mp4", "webm", "mov", "avi", "mkv", "m4v", "wmv", "flv", "mpg", "mpeg", "3gp",
+] as const;
+
+export const RASTER_IMAGE_EXTENSIONS = [
+  "png", "jpg", "jpeg", "webp", "gif", "bmp", "tiff", "tif", "avif", "ico", "heic", "heif",
+] as const;
+
+/** Browser hint only. The server re-validates MIME *and* file signature. */
+export const ATTACHMENT_ACCEPT = [
+  ...SUPPORTED_ATTACHMENT_EXTENSIONS.map((ext) => `.${ext}`),
+  "image/*",
+].join(",");
+
+export const MAX_ATTACHMENT_COUNT = 20;
+export const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+
 export function formatBytes(bytes: number, decimals = 1): string {
   if (!bytes || bytes <= 0) return "0 B";
   const k = 1024;
@@ -99,7 +143,7 @@ export function attachmentKind(name: string, type?: string): AttachmentKind {
     return "data";
   }
   if (
-    ["js", "ts", "jsx", "tsx", "py", "java", "c", "cpp", "h", "cs", "go", "rs", "rb", "php", "html", "css", "scss", "sh"].includes(ext)
+    ["js", "jsx", "mjs", "cjs", "ts", "tsx", "py", "java", "c", "cpp", "h", "hpp", "cs", "go", "rs", "rb", "php", "html", "htm", "css", "scss", "sass", "less", "sh", "bash", "zsh", "kt", "kts", "swift", "scala", "r", "pl", "lua", "vue", "svelte"].includes(ext)
   ) {
     return "code";
   }

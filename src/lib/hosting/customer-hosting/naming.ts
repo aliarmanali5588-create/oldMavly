@@ -48,7 +48,7 @@ export function customerHostname(projectId: string): string {
     throw new Error("This project id cannot own a Mavly hostname.");
   }
   const hostname = mavlyHostname(slug);
-  if (!hostname.endsWith(`.${MAVLY_PUBLIC_DOMAIN}`)) {
+  if (!hostname || !hostname.endsWith(`.${MAVLY_PUBLIC_DOMAIN}`)) {
     throw new Error("The derived hostname is outside Mavly's public domain.");
   }
   return hostname;

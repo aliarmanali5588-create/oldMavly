@@ -15,13 +15,22 @@
  * `VALID`, the TLS certificate `ISSUED`, and an HTTPS response from the
  * project-derived public hostname.
  *
- * ⚠️ TWO EXTERNAL PREREQUISITES MAVLY CANNOT SATISFY ITSELF:
- *   1. the Railway GitHub App must be installed on the repository owner;
- *   2. the `mavly.xyz` zone must be managed by the configured Cloudflare token.
- * Both are reported as actionable failures, never as successful deployments.
+ * ⚠️ THE REQUEST MAY END BEFORE THE PUBLISH DOES. Every attempt is recorded in
+ * `hosting_deployment_attempts`; the Railway worker reconciles it even when the
+ * user closes the tab. This request only performs the fast, bounded provider
+ * steps and returns `deploying` — it never claims the build finished.
+ *
+ * ⚠️ IDEMPOTENT BY PROVIDER IDENTITY. Railway project/service creation is not
+ * naturally idempotent, so a deterministic name is looked up BEFORE creating and
+ * an existing resource is adopted. A retry after a database write failure cannot
+ * create a second project or service.
  */
 
-import type { DeploymentStatus as WireDeploymentStatus } from "@/lib/vcaas-types";
+import type {
+  DeploymentAttemptView,
+  DeploymentDomainView,
+  DeploymentStatus as WireDeploymentStatus,
+} from "@/lib/vcaas-types";
 import { githubIntegrationConfig } from "@/lib/integrations/github/config";
 import {
   ensureDeploymentRepositorySource,
@@ -29,14 +38,17 @@ import {
 } from "@/lib/integrations/github/service";
 import {
   checkCustomDomainAvailable,
+  connectServiceToRepository,
   createCustomDomain,
   createProject,
   createServiceFromRepository,
   deleteCustomDomain,
   deployServiceAtCommit,
+  findProjectByName,
   getCustomDomainStatus,
   getDeployment,
   listProjectEnvironments,
+  listProjectServices,
   listServiceDomains,
   rollbackDeployment,
   updateServiceInstance,
@@ -45,7 +57,6 @@ import { readRailwayConfig } from "@/lib/hosting/railway/config";
 import {
   deleteTenantWorkerRoute,
   deleteTenantRecords,
-  upsertTenantWorkerRoute,
   upsertTenantCname,
   upsertTenantVerificationTxt,
 } from "@/lib/cloudflare/dns";
@@ -53,10 +64,7 @@ import { readCloudflareConfig } from "@/lib/cloudflare/config";
 import { appDataGatewayConfig } from "@/lib/app-data/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { managedBackendStatus } from "@/lib/managed-backend/store";
-import {
-  railwayOriginFromTarget,
-  readCustomerRoutingConfig,
-} from "@/lib/customer-routing/config";
+import { readCustomerRoutingConfig } from "@/lib/customer-routing/config";
 import { syncCustomerHostRoute } from "@/lib/customer-routing/store";
 import {
   beginDeployment,
@@ -95,6 +103,27 @@ import {
 } from "@/lib/hosting/customer-infra/requirements";
 import { deployCustomerWorker } from "@/lib/hosting/customer-worker/service";
 import { checkCustomerInfraSchema } from "@/lib/customer-infra/schema";
+import {
+  beginHostingAttempt,
+  enqueueHostingCleanup,
+  failHostingAttempt,
+  isHostingStoreFailure,
+  listCustomerDomains,
+  listHostingAttempts,
+  recordHostingAttemptResources,
+  recordHostingDnsRecord,
+  recordHostingProviderOperation,
+  reopenHostingAttempt,
+  type CustomerDomainRecord,
+} from "./store";
+import {
+  evaluateHostingLifecycle,
+  isHostingLifecycle,
+  isTerminalLifecycle,
+  lifecycleProgress,
+  sanitizeHostingMessage,
+  type HostingLifecycle,
+} from "./lifecycle";
 
 export interface CustomerHostingFailure {
   status: number;
@@ -133,13 +162,6 @@ export async function isRailwayProjectRow(projectId: string): Promise<boolean> {
   return !isDeploymentStoreFailure(result) && result.data?.provider === "railway";
 }
 
-/** The exact error text for a provider refusal, bounded and secret-free. */
-function safeMessage(error: unknown, fallback: string): string {
-  const message = error instanceof Error ? error.message : String(error ?? "");
-  const cleaned = message.replace(/\s+/g, " ").trim();
-  return (cleaned || fallback).slice(0, 300);
-}
-
 function wire(
   row: DeploymentRow,
   overrides: Partial<WireDeploymentStatus> = {},
@@ -159,8 +181,15 @@ function wire(
     status,
     createdAt: row.last_published_at ?? row.created_at,
     ...(row.railway_deployment_id ? { deploymentId: row.railway_deployment_id } : {}),
-    step: status === "deploying" ? (row.dns_status ?? "building") : status,
+    step: status === "deploying" ? "deploying" : status,
     ...(status === "success" && row.url ? { liveUrl: row.url } : {}),
+    /**
+     * Only a replacement deployment can have a previous version still serving.
+     * An unpublished host has no live address at all, so it never reports one.
+     */
+    ...((status === "deploying" || status === "error") && row.url
+      ? { previousLiveUrl: row.url }
+      : {}),
     canUnpublish: status === "success" || status === "error",
     ...(status === "error" && row.error_message
       ? {
@@ -176,25 +205,88 @@ function wire(
   };
 }
 
+/** Bounded, secret-free provider text. */
+function safeMessage(error: unknown, fallback: string): string {
+  return sanitizeHostingMessage(error, 300) || fallback;
+}
+
 async function recordFailure(
   projectId: string,
+  attemptId: string | null,
   code: string,
   message: string,
   status: number,
+  previous: { url: string | null; deploymentId: string | null },
 ): Promise<CustomerHostingResult<never>> {
+  const summary = sanitizeHostingMessage(message);
+  /**
+   * ⚠️ TERMINALIZE THE ATTEMPT FIRST. A mapping that says `error` must never
+   * leave a claimable attempt behind for the reconciler to revive. If the attempt
+   * cannot be finalized, the provider error is still returned but the current
+   * mapping is deliberately left untouched for the worker to resolve.
+   */
+  if (attemptId) {
+    const failed = await failHostingAttempt({ id: attemptId, errorCode: code, errorSummary: summary });
+    if (isHostingStoreFailure(failed) || failed.data !== true) {
+      return failure(500, "HOSTING_ATTEMPT_FINALIZE_FAILED", "The failed deployment could not be finalized.");
+    }
+  }
+  /**
+   * ⚠️ A FAILED REPUBLISH KEEPS THE LAST GOOD DEPLOYMENT RECORDED. `url` is not
+   * cleared while a previous deployment id exists, so rollback and recovery can
+   * still find it. The wire status still reports `error` and exposes no live URL.
+   */
   await updateDeploymentRow(projectId, {
     status: "error",
-    url: null,
+    url: previous.deploymentId ? previous.url : null,
+    railway_previous_deployment_id: previous.deploymentId,
     error_code: code,
-    error_message: message.slice(0, 500),
+    error_message: summary,
   });
   return failure(status, code, message);
 }
 
+function lifecycleStepOf(attemptLifecycle: string | undefined, rowStatus: string): string {
+  if (rowStatus === "unpublished") return "unpublished";
+  if (rowStatus === "unpublishing") return "unpublishing";
+  if (attemptLifecycle) return attemptLifecycle;
+  if (rowStatus === "ready") return "ready";
+  if (rowStatus === "error") return "failed";
+  return "deploying";
+}
+
+async function attemptHistory(projectId: string): Promise<DeploymentAttemptView[]> {
+  const attempts = await listHostingAttempts(projectId, 8);
+  if (isHostingStoreFailure(attempts)) return [];
+  return attempts.data.map((attempt) => ({
+    id: attempt.id,
+    lifecycle: attempt.lifecycle,
+    attempt: attempt.attempt,
+    sourceCommitSha: attempt.sourceCommitSha,
+    startedAt: attempt.startedAt,
+    finishedAt: attempt.finishedAt,
+    errorCode: attempt.errorCode,
+    errorSummary: attempt.errorSummary,
+    dnsStatus: attempt.dnsStatus,
+    certificateStatus: attempt.certificateStatus,
+  }));
+}
+
+function domainViews(records: CustomerDomainRecord[]): DeploymentDomainView[] {
+  return records.map((record) => ({
+    hostname: record.hostname,
+    ownership: record.ownershipStatus === "verified" ? "verified" : "pending",
+    readiness: record.readiness,
+    dnsStatus: record.dnsStatus,
+    certificateStatus: record.certificateStatus,
+  }));
+}
+
 /**
  * One publish. Returns `deploying` while Railway builds or DNS/TLS is pending;
- * the status read advances the row to `success` only after provider, DNS/TLS,
- * and public HTTPS checks.
+ * only the background reconciler advances the durable row to `success` after
+ * provider, DNS/TLS, and public HTTPS checks. An owner status read is a
+ * projection of those facts and never writes them.
  */
 export async function publishRailwayProject(
   userId: string,
@@ -367,6 +459,19 @@ export async function publishRailwayProject(
     }
   }
 
+  /** Captured BEFORE the attempt replaces the row, so a failure can keep it. */
+  const previous = {
+    url: existing.data?.url ?? null,
+    deploymentId: existing.data?.railway_deployment_id ?? null,
+  };
+
+  /**
+   * ⚠️ KNOWN ORDERING RESIDUAL. The immutable commit is created before durable
+   * admission because migration 72 keys one attempt per exact SHA. A capacity or
+   * concurrency refusal can therefore leave an append-only repository commit
+   * that Mavly never deployed. It is never reported live and no attempt row is
+   * created; closing this gap would require a separate reservation RPC.
+   */
   const source = await ensureDeploymentRepositorySource(
     {
       userId,
@@ -394,10 +499,105 @@ export async function publishRailwayProject(
     );
   }
 
+  const hostname = customerHostname(projectId);
+  const state = await beginHostingAttempt({
+    projectId,
+    sourceCommitSha: source.data.commitSha,
+    hostname,
+    sourceRepository: source.data.fullName,
+    sourceBranch: source.data.branch,
+  });
+  if (isHostingStoreFailure(state)) {
+    if (state.code === "42P01" || state.code === "42883") {
+      return failure(
+        503,
+        "HOSTING_SCHEMA_REQUIRED",
+        "Apply migration 72 before publishing a customer deployment.",
+      );
+    }
+    if (state.code === "53400") {
+      return failure(
+        429,
+        "HOSTING_CONCURRENCY_LIMIT",
+        "A deployment is already in progress. Wait for it to finish, then publish again.",
+      );
+    }
+    return failure(500, "UNKNOWN", "The hosting attempt could not be started.");
+  }
+
+  /**
+   * ⚠️ ONE ATTEMPT PER COMMIT. Re-clicking Publish for the SAME source is
+   * idempotent: an in-flight attempt is refused, an already-ready one returns the
+   * current deployment, and only a terminal failure is re-opened.
+   */
+  if (state.data.reused) {
+    const attempts = await listHostingAttempts(projectId, 1);
+    const current = !isHostingStoreFailure(attempts) ? attempts.data[0] : null;
+    const lifecycle = current?.lifecycle ?? state.data.lifecycle;
+    if (!isTerminalLifecycle(lifecycle)) {
+      return failure(409, "CONFLICT", "This commit is already being published.");
+    }
+    if (lifecycle === "ready") {
+      const ready = await getDeploymentRow(projectId);
+      if (!isDeploymentStoreFailure(ready) && ready.data && ready.data.status === "ready") {
+        return {
+          ok: true,
+          data: wire(ready.data, {
+            phase: "ready",
+            progress: 100,
+            history: await attemptHistory(projectId),
+          }),
+        };
+      }
+      /**
+       * A ready attempt whose current mapping is not ready (for example after a
+       * rollback) cannot be replayed: the attempt is immutable per commit. Asking
+       * the user for a new commit is truthful; silently redeploying is not.
+       */
+      return failure(
+        409,
+        "COMMIT_ALREADY_DEPLOYED",
+        "This exact source has already been published. Make a change before publishing again.",
+      );
+    }
+    if (lifecycle === "failed" || lifecycle === "cancelled") {
+      const reopened = await reopenHostingAttempt(state.data.id);
+      if (isHostingStoreFailure(reopened) || reopened.data !== true) {
+        return failure(409, "CONFLICT", "This deployment attempt could not be retried.");
+      }
+    }
+  }
+
+  const attemptId = state.data.id;
+
+  const checkpoint = async (
+    lifecycle: Parameters<typeof recordHostingAttemptResources>[0]["lifecycle"],
+    fields: Parameters<typeof recordHostingAttemptResources>[0]["fields"],
+  ): Promise<void> => {
+    const result = await recordHostingAttemptResources({ id: attemptId, lifecycle, fields });
+    if (isHostingStoreFailure(result)) {
+      console.warn("[customer-hosting] attempt checkpoint was not recorded", {
+        code: result.code,
+      });
+    }
+  };
+
+  await checkpoint("committing_source", {
+    source_repository: source.data.fullName,
+    source_branch: source.data.branch,
+  });
+
   const claimed = await beginDeployment(projectId, null, "railway", {
     preserveLastPublishedAt: true,
+    preserveLiveUrl: true,
+    clearSourceCommitSha: true,
   });
   if (isDeploymentStoreFailure(claimed)) {
+    await failHostingAttempt({
+      id: attemptId,
+      errorCode: claimed.code ?? "HOSTING_CLAIM_FAILED",
+      errorSummary: "Mavly could not reserve this project's deployment slot.",
+    });
     return failure(
       claimed.code === "CONFLICT" ? 409 : 500,
       claimed.code ?? "UNKNOWN",
@@ -406,7 +606,6 @@ export async function publishRailwayProject(
   }
 
   const row = claimed.data;
-  const hostname = customerHostname(projectId);
 
   let railwayProjectId = row.railway_project_id;
   let railwayServiceId = row.railway_service_id;
@@ -416,11 +615,35 @@ export async function publishRailwayProject(
 
   try {
     if (!railwayProjectId) {
-      const created = await createProject(railway, {
-        name: `mavly-${hostname.split(".")[0]}`,
-        description: "Mavly customer application",
+      const projectName = `mavly-${hostname.split(".")[0]}`;
+      const operationKey = `railway_project:${projectId}`;
+      await recordHostingProviderOperation({
+        operationKey,
+        projectId,
+        kind: "railway_project",
+        status: "pending",
       });
+
+      /**
+       * ⚠️ RECONCILE BY NAME BEFORE CREATE. `projectCreate` is not idempotent; a
+       * retry after a database write failure must adopt the project Mavly already
+       * created rather than create a second one.
+       */
+      const adopted = await findProjectByName(railway, projectName);
+      const created = adopted ?? (await createProject(railway, {
+        name: projectName,
+        description: "Mavly customer application",
+      }));
       railwayProjectId = created.id;
+
+      await recordHostingProviderOperation({
+        operationKey,
+        projectId,
+        kind: "railway_project",
+        status: "completed",
+        providerId: created.id,
+      });
+      await checkpoint("provisioning", { railway_project_id: created.id });
     }
 
     if (!railwayEnvironmentId) {
@@ -432,17 +655,41 @@ export async function publishRailwayProject(
         throw new Error("Railway created no environment for this project.");
       }
       railwayEnvironmentId = environment.id;
+      await checkpoint("creating_service", { railway_environment_id: environment.id });
     }
 
     if (!railwayServiceId) {
-      const service = await createServiceFromRepository(railway, {
-        projectId: railwayProjectId,
-        name: railwayServiceName(projectId),
-        repo: source.data.fullName,
-        branch: source.data.branch,
+      const existingServices = await listProjectServices(railway, railwayProjectId);
+      const adoptedService = existingServices.find(
+        (service) => service.name === railwayServiceName(projectId),
+      );
+      if (adoptedService) {
+        /**
+         * An adopted service must still point at this project's repository and
+         * branch. A failed reconnect is a real error, not a silent mismatch.
+         */
+        const connected = await connectServiceToRepository(railway, {
+          serviceId: adoptedService.id,
+          repo: source.data.fullName,
+          branch: source.data.branch,
+        });
+        if (!connected) {
+          throw new Error("Railway did not reconnect the existing customer service.");
+        }
+        railwayServiceId = adoptedService.id;
+      } else {
+        const service = await createServiceFromRepository(railway, {
+          projectId: railwayProjectId,
+          name: railwayServiceName(projectId),
+          repo: source.data.fullName,
+          branch: source.data.branch,
+        });
+        railwayServiceId = service.id;
+      }
+      await checkpoint("creating_service", {
+        railway_service_id: railwayServiceId,
+        railway_environment_id: railwayEnvironmentId,
       });
-      railwayServiceId = service.id;
-
     }
 
     /**
@@ -482,10 +729,6 @@ export async function publishRailwayProject(
      * customer's own origin. Customer database credentials are never injected;
      * generated apps use the Mavly data gateway. Project secret values are
      * write-only by design, so they are not read here.
-     *
-     * ⚠️ FAIL CLOSED WHEN ENABLED. A service that cannot be verified as
-     * configured must not be presented as deployed; the catch below records the
-     * attempt as an error and keeps the previous deployment authoritative.
      */
     if (railwayRuntimeEnvEnabled()) {
       const plan = planRuntimeEnvironment({
@@ -526,8 +769,10 @@ export async function publishRailwayProject(
           : secretState.reason === "unsynced"
             ? "Re-save every production project secret after the Railway service is created."
             : "Project secret sync status could not be verified.";
-      return recordFailure(projectId, code, message, 503);
+      return recordFailure(projectId, attemptId, code, message, 503, previous);
     }
+
+    await checkpoint("deploying", { railway_environment_id: railwayEnvironmentId });
 
     const deployment = await deployServiceAtCommit(railway, {
       serviceId: railwayServiceId,
@@ -576,7 +821,6 @@ export async function publishRailwayProject(
         dnsTarget = domain.dnsRecords[0]?.requiredValue ?? null;
         verificationToken = domain.verificationToken;
       }
-
     }
     if (customDomainId && (!verificationToken || !dnsTarget)) {
       const domainStatus = await getCustomDomainStatus(railway, {
@@ -589,12 +833,34 @@ export async function publishRailwayProject(
     if (!verificationToken) throw new Error("Railway returned no domain verification token.");
     if (!dnsTarget) throw new Error("Railway returned no routing target for this hostname.");
 
-    await upsertTenantCname(cloudflare, {
+    const cname = await upsertTenantCname(cloudflare, {
       projectId,
       target: dnsTarget,
       ...(cloudflare.customerRoutingEnabled ? { proxied: true } : {}),
     });
-    await upsertTenantVerificationTxt(cloudflare, { projectId, verificationToken });
+    const txt = await upsertTenantVerificationTxt(cloudflare, { projectId, verificationToken });
+    await recordHostingDnsRecord({
+      projectId,
+      hostname,
+      recordName: hostname,
+      recordType: "CNAME",
+      recordValue: dnsTarget,
+      providerRecordId: cname.record.id,
+    });
+    await recordHostingDnsRecord({
+      projectId,
+      hostname,
+      recordName: `_railway-verify.${hostname}`,
+      recordType: "TXT",
+      recordValue: `railway-verify=${verificationToken}`,
+      providerRecordId: txt.record.id,
+    });
+
+    await checkpoint("configuring_domain", {
+      railway_deployment_id: deployment.deploymentId,
+      custom_domain_id: customDomainId,
+      previous_deployment_id: previous.deploymentId,
+    });
 
     const saved = await updateDeploymentRow(projectId, {
       status: "building",
@@ -602,7 +868,7 @@ export async function publishRailwayProject(
       railway_service_id: railwayServiceId,
       railway_environment_id: railwayEnvironmentId,
       railway_deployment_id: deployment.deploymentId,
-      railway_previous_deployment_id: row.railway_deployment_id ?? null,
+      railway_previous_deployment_id: previous.deploymentId,
       source_repository: source.data.fullName,
       source_branch: source.data.branch,
       source_commit_sha: source.data.commitSha,
@@ -610,7 +876,11 @@ export async function publishRailwayProject(
       dns_target: dnsTarget,
       mavly_hostname: hostname,
       mavly_domain_status: "pending",
-      url: null,
+      /**
+       * The previous live URL is NOT cleared here. The old deployment is still
+       * serving while this one builds, and erasing it would lose the last known
+       * good address if the worker never got to finish this attempt.
+       */
       error_code: null,
       error_message: null,
     });
@@ -631,35 +901,37 @@ export async function publishRailwayProject(
       if (!declaration) {
         return recordFailure(
           projectId,
+          attemptId,
           "RAILWAY_WORKER_DECLARATION_INVALID",
           "The saved worker declaration is not valid.",
           422,
+          previous,
         );
       }
       if (!workerEntryExists(requirement, sourceFiles)) {
         return recordFailure(
           projectId,
+          attemptId,
           "RAILWAY_WORKER_ENTRY_MISSING",
           "The declared worker entry file does not exist in the saved source.",
           422,
+          previous,
         );
       }
       const schema = await checkCustomerInfraSchema();
       if (schema.state !== "SCHEMA_READY") {
-        return recordFailure(projectId, schema.state, schema.detail, 503);
+        return recordFailure(projectId, attemptId, schema.state, schema.detail, 503, previous);
       }
-      /**
-       * The provider ids are narrowed here: a worker cannot be deployed against a
-       * project or environment that was not persisted.
-       */
       const workerProjectId = railwayProjectId;
       const workerEnvironmentId = railwayEnvironmentId;
       if (!workerProjectId || !workerEnvironmentId) {
         return recordFailure(
           projectId,
+          attemptId,
           "RAILWAY_WORKER_ENVIRONMENT_MISSING",
           "The Railway project and environment ids were not available for the worker.",
           502,
+          previous,
         );
       }
 
@@ -680,20 +952,31 @@ export async function publishRailwayProject(
       if (worker.ok === false) {
         return recordFailure(
           projectId,
+          attemptId,
           "RAILWAY_WORKER_FAILED",
           worker.message.slice(0, 300),
           502,
+          previous,
         );
       }
     }
 
-    return { ok: true, data: wire(saved.data) };
+    const domains = await listCustomerDomains(projectId);
+    return {
+      ok: true,
+      data: wire(saved.data, {
+        phase: "building",
+        progress: lifecycleProgress("building"),
+        history: await attemptHistory(projectId),
+        ...(isHostingStoreFailure(domains) ? {} : { domains: domainViews(domains.data) }),
+      }),
+    };
   } catch (error) {
     const message = safeMessage(error, "Railway did not accept the deployment.");
     const code = /github/i.test(message)
       ? "RAILWAY_GITHUB_APP_REQUIRED"
       : "RAILWAY_DEPLOY_FAILED";
-    return recordFailure(projectId, code, message, 502);
+    return recordFailure(projectId, attemptId, code, message, 502, previous);
   }
 }
 
@@ -710,24 +993,53 @@ export async function getRailwayDeploymentStatus(
   }
   const row = result.data;
   if (!isRailwayDeploymentRow(row) || !row) return null;
-  if (row.status === "unpublished" || row.status === "unpublishing") {
-    return { ok: true, data: wire(row) };
-  }
-  const cloudflare = readCloudflareConfig();
 
+  const history = await attemptHistory(projectId);
+  const latestAttempt = history[0] ?? null;
+  const domains = await listCustomerDomains(projectId);
+  const domainState = isHostingStoreFailure(domains) ? [] : domainViews(domains.data);
+
+  /**
+   * A terminal attempt describes the deployment it produced. Once a rollback
+   * replaces the current deployment, the newest attempt is history, so the phase
+   * comes from the row instead of claiming `ready`.
+   */
+  const phaseFor = (fallback: HostingLifecycle): HostingLifecycle =>
+    latestAttempt?.lifecycle === "ready" && row.status !== "ready"
+      ? "deploying"
+      : latestAttempt?.lifecycle && isHostingLifecycle(latestAttempt.lifecycle)
+        ? latestAttempt.lifecycle
+        : fallback;
+
+  if (row.status === "unpublished" || row.status === "unpublishing") {
+    return {
+      ok: true,
+      data: wire(row, {
+        phase: lifecycleStepOf(latestAttempt?.lifecycle, row.status),
+        history,
+        ...(domainState.length ? { domains: domainState } : {}),
+      }),
+    };
+  }
   const railway = readRailwayConfig();
   if (!railway.enabled || railway.problem !== null) {
-    return { ok: true, data: wire(row) };
+    return {
+      ok: true,
+      data: wire(row, {
+        phase: phaseFor(row.status === "ready" ? "ready" : "building"),
+        history,
+        ...(domainState.length ? { domains: domainState } : {}),
+      }),
+    };
   }
 
   try {
     const hostname = customerHostname(projectId);
     if (row.mavly_hostname && row.mavly_hostname !== hostname) {
-      return recordFailure(
-        projectId,
+      return failure(
+        409,
         "RAILWAY_HOSTNAME_MISMATCH",
         "The saved deployment hostname does not match the project-owned hostname.",
-        409,
       );
     }
 
@@ -743,109 +1055,58 @@ export async function getRailwayDeploymentStatus(
           })
         : null;
 
-    const dnsStatus = domain
-      ? domain.dnsValid
-        ? "valid"
-        : (domain.dns[0]?.status.toLowerCase() ?? "pending")
-      : null;
-    const certificateStatus = domain?.certificateStatus ?? null;
-
     if (deployment && TERMINAL_PROVIDER_FAILURES.has(deployment.status)) {
-      return recordFailure(
-        projectId,
+      return failure(
+        502,
         "RAILWAY_DEPLOY_FAILED",
         `Railway reported ${deployment.status} for this deployment.`,
-        502,
       );
     }
 
-    const ready =
+    const healthOk =
       deployment?.status === "SUCCESS" &&
       domain?.dnsValid === true &&
-      domain.certificateIssued === true;
+      domain.certificateIssued === true
+        ? (await probeCustomerSite(projectId)).ok === true
+        : null;
 
-    if (ready && cloudflare.customerRoutingEnabled) {
-      if (!cloudflare.enabled || cloudflare.problem !== null) {
-        return failure(
-          503,
-          "CUSTOMER_ROUTE_NOT_READY",
-          "Railway is ready, but Cloudflare customer routing is not configured.",
-        );
-      }
-      try {
-        await upsertTenantWorkerRoute(cloudflare, projectId);
-      } catch (error) {
-        console.error("[customer-hosting] Cloudflare Worker route could not be attached", {
-          projectId,
-          code:
-            error && typeof error === "object" && "code" in error
-              ? String(error.code)
-              : "UNKNOWN",
-        });
-        return failure(
-          503,
-          "CUSTOMER_ROUTE_NOT_READY",
-          "Railway is ready, but Cloudflare could not attach the customer route.",
-        );
-      }
-      const origin = railwayOriginFromTarget(domain?.dns[0]?.requiredValue);
-      const route = origin
-        ? await syncCustomerHostRoute({
-            projectId,
-            hostname,
-            railwayOrigin: origin,
-            active: true,
-          })
-        : { ok: false as const, code: "INVALID_RAILWAY_ORIGIN" };
-      if ("code" in route) {
-        console.error("[customer-hosting] ready Railway route could not be synchronized", {
-          projectId,
-          code: route.code,
-        });
-        return failure(
-          503,
-          "CUSTOMER_ROUTE_NOT_READY",
-          "Railway is ready, but customer hostname routing is not ready yet.",
-        );
-      }
-    }
-
-    if (ready) {
-      const health = await probeCustomerSite(projectId);
-      if (health.ok === false) {
-        return recordFailure(
-          projectId,
-          "RAILWAY_APP_HEALTH_FAILED",
-          health.message,
-          502,
-        );
-      }
-    }
-
-    const saved = await updateDeploymentRow(projectId, {
-      status: ready ? "ready" : "building",
-      url: ready ? `https://${hostname}` : null,
-      mavly_domain_status: ready ? "verified" : "pending",
-      mavly_domain_checked_at: new Date().toISOString(),
-      dns_status: dnsStatus,
-      certificate_status: certificateStatus,
-      ...(ready ? { error_code: null, error_message: null } : {}),
-      ...(ready && row.last_published_at === null
-        ? { last_published_at: new Date().toISOString() }
-        : {}),
+    /** One evaluator for the owner read and the worker's fenced reconcile step. */
+    const { lifecycle } = evaluateHostingLifecycle({
+      deploymentStatus: deployment?.status ?? null,
+      dnsValid: domain ? domain.dnsValid : null,
+      certificateIssued: domain ? domain.certificateIssued : null,
+      ownershipVerified: true,
+      healthOk,
     });
-    if (isDeploymentStoreFailure(saved)) {
-      return failure(500, "UNKNOWN", "Could not save the deployment status.");
-    }
 
-    return { ok: true, data: wire(saved.data) };
+    /**
+     * ⚠️ A STATUS READ IS A PROJECTION, NOT AN AUTHORITY. Provider facts above
+     * shape only this response. The route is activated by the worker's fenced
+     * reconcile step, and a slow or stale owner request must never mutate
+     * Railway, Cloudflare, the route registry or the deployment mapping.
+     */
+
+    const phase = phaseFor(lifecycle);
+    return {
+      ok: true,
+      data: wire(row, {
+        phase,
+        progress: lifecycleProgress(phase),
+        history,
+        ...(domainState.length ? { domains: domainState } : {}),
+      }),
+    };
   } catch (error) {
     /**
      * A provider read failure never turns a live row into a failure. It keeps
      * the last truthful state and reports the read problem, so a transient
      * Railway outage does not look like a broken deployment.
      */
-    return failure(502, "RAILWAY_STATUS_UNAVAILABLE", safeMessage(error, "Railway status is unavailable."));
+    return failure(
+      502,
+      "RAILWAY_STATUS_UNAVAILABLE",
+      safeMessage(error, "Railway status is unavailable."),
+    );
   }
 }
 
@@ -870,6 +1131,31 @@ export async function unpublishRailwayProject(
       return failure(409, "CONFLICT", "The deployment is already being changed.");
     }
     return failure(500, claimed.code ?? "UNKNOWN", claimed.error);
+  }
+
+  /**
+   * ⚠️ DURABLE CLEANUP IS ENQUEUED BEFORE ANY PROVIDER MUTATION. If the queue is
+   * unavailable, nothing is deleted and no partial Railway/Cloudflare state can
+   * be stranded without a retry job. The same job also repairs a fast path that
+   * answers successfully but fails to commit elsewhere.
+   */
+  if (row.mavly_hostname) {
+    const queued = await enqueueHostingCleanup({
+      projectId,
+      kind: "unpublish",
+      hostname: row.mavly_hostname,
+      railwayProjectId: row.railway_project_id,
+      railwayServiceId: row.railway_service_id,
+      railwayEnvironmentId: row.railway_environment_id,
+      railwayDomainIds: row.custom_domain_id ? [row.custom_domain_id] : [],
+    });
+    if (isHostingStoreFailure(queued)) {
+      return failure(
+        503,
+        "HOSTING_CLEANUP_UNAVAILABLE",
+        "The cleanup job could not be queued, so the hostname was not unpublished.",
+      );
+    }
   }
 
   try {
@@ -908,10 +1194,17 @@ export async function unpublishRailwayProject(
         );
       }
     }
-    return { ok: true, data: wire(finished.data) };
+    return {
+      ok: true,
+      data: wire(finished.data, { phase: "unpublished", history: await attemptHistory(projectId) }),
+    };
   } catch (error) {
+    /**
+     * A failed fast path keeps the durable job so the deletion is retried, but it
+     * does not claim the hostname was removed.
+     */
     await updateDeploymentRow(projectId, {
-      status: "error",
+      status: row.status === "unpublishing" ? "unpublishing" : "error",
       error_code: "RAILWAY_UNPUBLISH_FAILED",
       error_message: safeMessage(error, "The hostname could not be removed."),
     });
@@ -956,8 +1249,97 @@ export async function rollbackRailwayProject(
     if (isDeploymentStoreFailure(saved)) {
       return failure(500, "UNKNOWN", "The rollback started but its state could not be saved.");
     }
-    return { ok: true, data: wire(saved.data) };
+    return {
+      ok: true,
+      data: wire(saved.data, {
+        phase: "deploying",
+        history: await attemptHistory(projectId),
+      }),
+    };
   } catch (error) {
     return failure(502, "RAILWAY_ROLLBACK_FAILED", safeMessage(error, "Railway rejected the rollback."));
   }
+}
+
+/**
+ * ═══ PROJECT DELETION ═══════════════════════════════════════════════════════
+ *
+ * The Mavly hostname is taken offline NOW (Cloudflare records + Railway custom
+ * domain + edge route), and a durable job is queued for the remaining provider
+ * resources. The project row can then be deleted without leaving a site serving
+ * or losing the provider ids the worker needs.
+ *
+ * ⚠️ THIS IS NOT A SOURCE DELETION. The private GitHub repository and the
+ * customer's code are preserved.
+ */
+export async function prepareRailwayProjectDeletion(
+  userId: string,
+  projectId: string,
+): Promise<CustomerHostingResult<{ queued: boolean }> | null> {
+  const result = await getDeploymentRow(projectId);
+  if (isDeploymentStoreFailure(result)) {
+    return failure(500, result.code ?? "UNKNOWN", "Could not read the deployment status.");
+  }
+  const row = result.data;
+  if (!isRailwayDeploymentRow(row) || !row) return null;
+
+  const project = await getProject(userId, projectId);
+  if (isStoreFailure(project)) {
+    return failure(500, "UNKNOWN", "Could not load this project.");
+  }
+  if (!project.data || project.data.user_id !== userId) {
+    return failure(403, "FORBIDDEN", "Project not found.");
+  }
+
+  const hostname = row.mavly_hostname ?? customerHostname(projectId);
+
+  /**
+   * The durable job is enqueued FIRST. If the fast path below fails, the worker
+   * still has everything it needs and the project can be deleted.
+   */
+  const queued = await enqueueHostingCleanup({
+    projectId,
+    kind: "delete",
+    hostname,
+    railwayProjectId: row.railway_project_id,
+    railwayServiceId: row.railway_service_id,
+    railwayEnvironmentId: row.railway_environment_id,
+    railwayDomainIds: row.custom_domain_id ? [row.custom_domain_id] : [],
+  });
+  if (isHostingStoreFailure(queued)) {
+    return failure(
+      503,
+      "HOSTING_CLEANUP_UNAVAILABLE",
+      "The project's hosting cleanup could not be queued. The project was not deleted.",
+    );
+  }
+
+  /**
+   * Take the public host offline synchronously. A provider error is logged and the
+   * durable job retries it; it must not block deletion of the user's project.
+   */
+  try {
+    const cloudflare = readCloudflareConfig();
+    if (cloudflare.enabled && cloudflare.problem === null) {
+      await deleteTenantRecords(cloudflare, projectId);
+      if (cloudflare.customerRoutingEnabled) {
+        await deleteTenantWorkerRoute(cloudflare, projectId);
+      }
+    }
+    const railway = readRailwayConfig();
+    if (row.custom_domain_id && railway.enabled && railway.problem === null) {
+      await deleteCustomDomain(railway, row.custom_domain_id);
+    }
+    if (readCustomerRoutingConfig().enabled) {
+      await syncCustomerHostRoute({ projectId, hostname, active: false });
+    }
+  } catch (error) {
+    console.warn("[customer-hosting] immediate host teardown was incomplete; the cleanup job will retry", {
+      projectId,
+      code:
+        error && typeof error === "object" && "code" in error ? String(error.code) : "UNKNOWN",
+    });
+  }
+
+  return { ok: true, data: { queued: true } };
 }

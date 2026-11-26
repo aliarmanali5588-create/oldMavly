@@ -109,6 +109,8 @@ export interface MessageRow {
    * reload shows the same action for the same run.
    */
   restore_snapshot_id: string | null;
+  /** Server-issued attachment ids, echoed to the owner on conversation reads. */
+  attachment_ids: string[] | null;
   created_at: string;
 }
 
@@ -564,22 +566,48 @@ export async function insertMessage(
   messageType = "regular",
   restoreSnapshotId?: string | null,
   supabase?: SupabaseClient | null,
+  attachmentIds?: readonly string[] | null,
 ): Promise<StoreResult<MessageRow>> {
   const dbc = await db(supabase);
   if (!dbc) return { ok: false, error: "Supabase is not configured", code: "UNAVAILABLE" };
 
+  const row = {
+    project_id: projectId,
+    author,
+    message: message.slice(0, 32_000),
+    message_type: messageType,
+    restore_snapshot_id: restoreSnapshotId ?? null,
+    attachment_ids: [...(attachmentIds ?? [])].slice(0, 20),
+  };
+  const withAttachments =
+    "id,project_id,author,message,message_type,restore_snapshot_id,attachment_ids,created_at";
+  const withoutAttachments =
+    "id,project_id,author,message,message_type,restore_snapshot_id,created_at";
   const { data, error } = await dbc
     .from("project_messages")
-    .insert({
-      project_id: projectId,
-      author,
-      message: message.slice(0, 32_000),
-      message_type: messageType,
-      restore_snapshot_id: restoreSnapshotId ?? null,
-    })
-    .select("id,project_id,author,message,message_type,restore_snapshot_id,created_at")
+    .insert(row)
+    .select(withAttachments)
     .single();
 
+  if (error?.code === "42703") {
+    // Migration 73 is not applied yet. Chat stays usable; attachments are inert.
+    const legacy = {
+      project_id: row.project_id,
+      author: row.author,
+      message: row.message,
+      message_type: row.message_type,
+      restore_snapshot_id: row.restore_snapshot_id,
+    };
+    const fallback = await dbc
+      .from("project_messages")
+      .insert(legacy)
+      .select(withoutAttachments)
+      .single();
+    if (fallback.error || !fallback.data) {
+      return dbError("insert message", fallback.error?.message ?? "insert failed", fallback.error?.code);
+    }
+    return { ok: true, data: { ...fallback.data, attachment_ids: [] } as MessageRow };
+  }
   if (error || !data) return dbError("insert message", error?.message ?? "insert failed", error?.code);
   return { ok: true, data: data as MessageRow };
 }
@@ -594,13 +622,32 @@ export async function listMessages(
   const limit = Math.max(1, Math.min(options.limit ?? 1_000, 1_000));
   const offset = Math.max(0, options.offsetFromEnd ?? 0);
 
+  const withAttachments =
+    "id,project_id,author,message,message_type,restore_snapshot_id,attachment_ids,created_at";
+  const withoutAttachments =
+    "id,project_id,author,message,message_type,restore_snapshot_id,created_at";
   const { data, error } = await supabase
     .from("project_messages")
-    .select("id,project_id,author,message,message_type,restore_snapshot_id,created_at")
+    .select(withAttachments)
     .eq("project_id", projectId)
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
+  if (error?.code === "42703") {
+    const fallback = await supabase
+      .from("project_messages")
+      .select(withoutAttachments)
+      .eq("project_id", projectId)
+      .order("created_at", { ascending: false })
+      .range(offset, offset + limit - 1);
+    if (fallback.error) return dbError("list messages", fallback.error.message, fallback.error.code);
+    return {
+      ok: true,
+      data: ((fallback.data ?? []) as Omit<MessageRow, "attachment_ids">[])
+        .map((row) => ({ ...row, attachment_ids: [] }))
+        .reverse(),
+    };
+  }
   if (error) return dbError("list messages", error.message, error.code);
   return { ok: true, data: ((data ?? []) as MessageRow[]).reverse() };
 }

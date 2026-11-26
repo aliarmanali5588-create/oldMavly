@@ -37,6 +37,11 @@ export const PUBLIC_API_PATHS: readonly string[] = [
   "/api/config",
   "/api/public/announcement",
   "/api/internal/generation-worker/tick",
+  // The customer-hosting reconciler runs on the same Railway worker service and
+  // calls this over loopback without a session. It performs the same constant-time
+  // CRON_SECRET check, refuses every Vercel process, and claims at most two
+  // attempts, so it is not a public mutation surface.
+  "/api/internal/hosting-reconciler/tick",
   // Server-only credential diagnostic. Like the tick, it verifies the
   // server-only CRON_SECRET itself and returns no key material.
   "/api/internal/generation-worker/provider-check",

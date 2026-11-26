@@ -212,6 +212,41 @@ export interface DeploymentStatus {
   /** True when the backend can safely take this deployment down. */
   canUnpublish?: boolean;
   errorDetails?: VcaasDeployError;
+  /**
+   * The durable hosting lifecycle (`queued` … `verifying_site` / `ready` /
+   * `failed`). `step` remains the coarse value older UI reads; `phase` is the
+   * authoritative progress state from the backend. Never inferred client-side.
+   */
+  phase?: string;
+  /** 0–100 progress for the current phase. Never fabricated. */
+  progress?: number;
+  /** The last known good public URL while a republish is in flight or failed. */
+  previousLiveUrl?: string;
+  /** Durable attempt history, newest first (bounded). */
+  history?: DeploymentAttemptView[];
+  /** Customer-owned domains attached to this project, with real provider state. */
+  domains?: DeploymentDomainView[];
+}
+
+export interface DeploymentAttemptView {
+  id: string;
+  lifecycle: string;
+  attempt: number;
+  sourceCommitSha?: string | null;
+  startedAt: string;
+  finishedAt?: string | null;
+  errorCode?: string | null;
+  errorSummary?: string | null;
+  dnsStatus?: string | null;
+  certificateStatus?: string | null;
+}
+
+export interface DeploymentDomainView {
+  hostname: string;
+  ownership: "pending" | "verified";
+  readiness: string;
+  dnsStatus?: string | null;
+  certificateStatus?: string | null;
 }
 
 // Shape returned by the "List Projects" endpoint (GET /vcaas/projects).
@@ -415,8 +450,24 @@ export interface DnsRecord {
 
 export interface AgentInputFile {
   name: string;
+  /** Short-lived signed URL for a private attachment, or "" before upload. */
   url: string;
   imageDescription: string;
+  /**
+   * Server-issued attachment id. The browser sends only this identity; the
+   * server re-reads the row and its extracted content, so a client cannot
+   * supply prompt context by editing the request body.
+   */
+  id?: string;
+  /** Wire MIME after server normalization, never a trusted client value. */
+  mime?: string;
+  size?: number;
+  kind?: string;
+  /** Client-only identity for an in-flight upload chip; ignored by the server. */
+  localId?: string;
+  status?: "uploading" | "ready" | "error";
+  error?: string;
+  extractedChars?: number;
 }
 
 /** Idempotency metadata for an agent/start request; model selection is server-owned. */

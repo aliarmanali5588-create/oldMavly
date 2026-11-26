@@ -219,9 +219,12 @@ function decodeAttachments(files: AgentInputFile[] | undefined): AgentInputFile[
   const decoded = files
     .filter((file) => file && typeof file.name === "string" && typeof file.url === "string")
     .map((file) => ({
+      ...file,
+      id: file.id,
       name: decodeEntities(file.name),
       url: decodeEntities(file.url),
       imageDescription: decodeEntities(file.imageDescription ?? file.name),
+      ...(file.error ? { error: decodeEntities(file.error) } : {}),
     }));
   return decoded.length ? decoded : undefined;
 }
@@ -687,8 +690,8 @@ export default function WorkspacePage() {
         const [match] = pending.splice(idx, 1);
         return { ...m, inputFiles: match.files };
       }
-      const persisted = decodeAttachments(m.files);
-      return persisted ? { ...m, inputFiles: persisted } : m;
+      const persisted = decodeAttachments(m.inputFiles ?? m.files);
+      return persisted ? { ...m, files: persisted, inputFiles: persisted } : m;
     });
   }
   /**
@@ -998,9 +1001,23 @@ export default function WorkspacePage() {
   // Core send routine — accepts an explicit prompt text so it can be driven both
   // by the chat input and by the auto-submit flow (a project just created from the
   // dashboard whose first prompt is carried over via sessionStorage).
-  const sendPromptText = useCallback(async (text: string, files?: { name: string; url: string; imageDescription: string }[]) => {
-    if ((!text.trim() && (!files || files.length === 0)) || sendingRef.current) return;
-    const requestPayload = { prompt: text, inputFiles: files || [] };
+  const sendPromptText = useCallback(async (text: string, files?: AgentInputFile[]) => {
+    /**
+     * Only ready, server-issued attachments are evidence. A pending upload has no
+     * id and an unreadable file has no model-readable content; neither is sent.
+     */
+    const readyFiles = (files ?? []).filter((file) => file.id && file.status !== "error");
+    const requestFiles = readyFiles.map((file) => ({
+      id: file.id,
+      name: file.name,
+      url: file.url,
+      imageDescription: file.imageDescription,
+      mime: file.mime,
+      size: file.size,
+      kind: file.kind,
+    }));
+    if ((!text.trim() && requestFiles.length === 0) || sendingRef.current) return;
+    const requestPayload = { prompt: text, inputFiles: requestFiles };
     let fingerprint: string;
     try {
       fingerprint = await agentStartRequestFingerprint(requestPayload);
@@ -1043,9 +1060,9 @@ export default function WorkspacePage() {
 
     sendingRef.current = true;
     setSending(true);
-    const hasFiles = !!files && files.length > 0;
-    if (hasFiles) sentFilesRef.current.push({ message: text, files: files! });
-    setMessages((prev) => [...prev, { author: "user", message: text, messageType: "regular", createdAt: new Date().toISOString(), inputFiles: hasFiles ? files : undefined }]);
+    const hasFiles = readyFiles.length > 0;
+    if (hasFiles) sentFilesRef.current.push({ message: text, files: readyFiles });
+    setMessages((prev) => [...prev, { author: "user", message: text, messageType: "regular", createdAt: new Date().toISOString(), files: hasFiles ? readyFiles : undefined, inputFiles: hasFiles ? readyFiles : undefined }]);
     setPrompt("");
     /** The model is selected and authorized exclusively by the server. */
     const res = await vcaasApi.agent.start(projectId, {
@@ -1105,7 +1122,7 @@ export default function WorkspacePage() {
     sendingRef.current = false;
   }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleSendPrompt = async (files?: { name: string; url: string; imageDescription: string }[]) => {
+  const handleSendPrompt = async (files?: AgentInputFile[]) => {
     if (project?.agentProcessStatus === "init") return;
     await sendPromptText(prompt, files);
   };
@@ -1292,7 +1309,7 @@ export default function WorkspacePage() {
     autoSentRef.current = projectId;
     sessionStorage.removeItem(promptKey);
     const filesKey = `vibebuild:pendingFiles:${projectId}`;
-    let files: { name: string; url: string; imageDescription: string }[] | undefined;
+    let files: AgentInputFile[] | undefined;
     try {
       const raw = sessionStorage.getItem(filesKey);
       if (raw) files = JSON.parse(raw);
@@ -2395,6 +2412,8 @@ export default function WorkspacePage() {
         open={openModal === "domain"}
         onOpenChange={open => setOpenModal(open ? "domain" : null)}
         project={project}
+        /* A domain attach/remove changes the project document's `customDomain`. */
+        onChanged={() => { void fetchProject(); }}
       />
       <GithubModal
         open={openModal === "github"}

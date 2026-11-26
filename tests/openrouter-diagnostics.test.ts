@@ -10,7 +10,8 @@ import { chatCompletion, type ChatMessage } from "../src/lib/ai/openrouter";
 import { resolveModel } from "../src/lib/ai/models";
 
 const API_KEY = "or_test_secret";
-const USER: ChatMessage[] = [{ role: "user", content: "build a private dashboard" }];
+const USER_PROMPT = "build a private dashboard";
+const USER: ChatMessage[] = [{ role: "user", content: USER_PROMPT }];
 
 test("response-origin diagnostics retain only the allowlisted, safe headers", () => {
   const headers = new Headers({
@@ -117,7 +118,7 @@ test("HTTP failures emit only the sanitized response diagnostic and do not alter
       JSON.stringify({
         error: {
           code: "user_not_found",
-          message: `User not found. echoed prompt: ${USER[0].content}; token ${API_KEY}`,
+          message: `User not found. echoed prompt: ${USER_PROMPT}; token ${API_KEY}`,
         },
       }),
       {
@@ -169,7 +170,7 @@ test("HTTP failures emit only the sanitized response diagnostic and do not alter
       "x-request-id",
     ]);
     assert.equal(lines[0].includes(API_KEY), false);
-    assert.equal(lines[0].includes(USER[0].content), false);
+    assert.equal(lines[0].includes(USER_PROMPT), false);
     assert.equal(lines[0].includes("build-a-dashboard-2026"), false);
     assert.equal(lines[0].includes("echoed prompt"), false);
     assert.equal(lines[0].includes("x-api-key"), false);

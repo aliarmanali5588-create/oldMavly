@@ -12,7 +12,11 @@ import { DiffViewer } from "@/components/workspace/DiffViewer";
 import { GithubPromptButton } from "@/components/prompt/GithubPromptButton";
 import { RunOptionsMenu } from "@/components/workspace/RunOptionsMenu";
 import { AttachmentPreviews } from "@/components/workspace/AttachmentPreview";
-import { filesFromClipboard } from "@/lib/attachments";
+import {
+  ATTACHMENT_ACCEPT,
+  MAX_ATTACHMENT_COUNT,
+  filesFromClipboard,
+} from "@/lib/attachments";
 import { FigmaPromptButton } from "@/components/prompt/FigmaPromptButton";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -35,7 +39,7 @@ interface ChatPanelProps {
   prompt: string;
   setPrompt: (v: string) => void;
   /** Optional idempotency metadata; model choice is server-owned. */
-  onSend: (files?: { name: string; url: string; imageDescription: string }[]) => void;
+  onSend: (files?: AgentInputFile[]) => void;
   onRetryPrompt?: (text: string, files?: AgentInputFile[]) => void;
   onStop: () => void;
   sending: boolean;
@@ -615,8 +619,13 @@ export function ChatPanel({
   useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }, [messages, isBuilding]);
   useEffect(() => { if (textareaRef.current) { textareaRef.current.style.height = "auto"; textareaRef.current.style.height = Math.min(textareaRef.current.scrollHeight, 200) + "px"; } }, [prompt]);
 
+  const hasPendingUpload = attachedFiles.some((file) => file.status === "uploading");
   const handleKeyDown = (e: React.KeyboardEvent) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } };
-  const handleSend = () => { if (!prompt.trim() && attachedFiles.length === 0) return; onSend(attachedFiles.length > 0 ? attachedFiles : undefined); setAttachedFiles([]); };
+  const handleSend = () => {
+    if (uploading || hasPendingUpload || (!prompt.trim() && attachedFiles.length === 0)) return;
+    onSend(attachedFiles.length > 0 ? attachedFiles : undefined);
+    setAttachedFiles([]);
+  };
 
   const handleTellAiSecretsReady = useCallback((count: number) => {
     const msg = `I have already filled and saved ${count} secret key${count > 1 ? "s" : ""}. Please continue.`;
@@ -652,12 +661,22 @@ export function ChatPanel({
   const uploadAndAttach = useCallback(async (files: File[]) => {
     if (files.length === 0) return;
 
+    const room = Math.max(0, MAX_ATTACHMENT_COUNT - attachedFiles.length);
+    if (room === 0) {
+      toast.error(`You can attach up to ${MAX_ATTACHMENT_COUNT} files.`);
+      return;
+    }
+    const selected = files.slice(0, room);
+    if (files.length > room) {
+      toast.error(`Only ${MAX_ATTACHMENT_COUNT} files can be attached at once.`);
+    }
+
     /**
      * ⭐ TOO BIG IS ANSWERED BEFORE THE UPLOAD, NOT AFTER. The API refuses these anyway,
      * so sending them means seconds of pointless upload before the same answer — and on
      * a phone connection a 20 MB file is a long wait for a refusal.
      */
-    const { allowed, tooLarge } = splitBySize(files);
+    const { allowed, tooLarge } = splitBySize(selected);
     if (tooLarge.length === 1) {
       toast.error(t("prompt.attachments.tooLarge", { name: tooLarge[0].name, size: MAX_UPLOAD_MB }), { description: TOO_LARGE_ADVICE });
     } else if (tooLarge.length > 1) {
@@ -665,13 +684,47 @@ export function ChatPanel({
     }
     if (allowed.length === 0) return;
 
+    // Pending chips show progress per file; the send button stays disabled until
+    // every one has a server-issued id.
+    const pending = allowed.map((file) => ({
+      localId: crypto.randomUUID(),
+      name: file.name,
+      url: "",
+      imageDescription: file.name,
+      status: "uploading" as const,
+    }));
+    setAttachedFiles((prev) => [...prev, ...pending]);
     setUploading(true);
-    // Real multipart upload (with retry) so the agent receives publicly-fetchable URLs.
-    const { uploaded, failed } = await uploadFilesToProjectDetailed(projectId, allowed);
-    if (uploaded.length > 0) setAttachedFiles((prev) => [...prev, ...uploaded]);
-    for (const failure of failed) toast.error(`${failure.name}: ${failure.reason}`);
-    setUploading(false);
-  }, [projectId, setAttachedFiles, t]);
+
+    try {
+      await uploadFilesToProjectDetailed(projectId, allowed, {
+        onResult: (source, result, index) => {
+          /**
+           * Each upload replaces its OWN chip. The index comes from the same
+           * `allowed` array that built `pending`, so two files with the same name
+           * cannot both resolve to the first chip and leave a spinner forever.
+           */
+          const target = pending[index]?.localId;
+          if (!target) return;
+          setAttachedFiles((prev) => {
+            if ("file" in result) {
+              return prev.map((file) =>
+                file.localId === target ? { ...result.file, localId: target } : file,
+              );
+            }
+            return prev.filter((file) => file.localId !== target);
+          });
+          if ("file" in result && result.file.status === "error") {
+            toast.warning(`${source.name}: ${result.file.error ?? "No readable content was found."}`);
+          } else if ("error" in result) {
+            toast.error(`${source.name}: ${result.error}`);
+          }
+        },
+      });
+    } finally {
+      setUploading(false);
+    }
+  }, [attachedFiles.length, projectId, setAttachedFiles, t]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files ? Array.from(e.target.files) : [];
@@ -830,7 +883,14 @@ export function ChatPanel({
       <AttachmentPreviews
         className="px-3 pb-1"
         compact
-        items={attachedFiles.map((f) => ({ name: f.name, url: f.url }))}
+        items={attachedFiles.map((f) => ({
+          name: f.name,
+          url: f.url,
+          type: f.mime,
+          size: f.size,
+          status: f.status,
+          error: f.error,
+        }))}
         onRemove={(index) => setAttachedFiles((prev) => prev.filter((_, j) => j !== index))}
       />
 
@@ -850,7 +910,7 @@ export function ChatPanel({
               <Tooltip>
                 <TooltipTrigger asChild>
                   <label className="cursor-pointer size-10 sm:size-8 inline-flex items-center justify-center rounded-lg hover:bg-[var(--clay-sunken)] active:shadow-[var(--clay-well-1)] transition-[box-shadow,background-color] duration-200">
-                    <input type="file" multiple className="hidden" onChange={handleFileUpload} accept="image/*,.pdf,.svg" disabled={isBuilding} />
+                    <input type="file" multiple className="hidden" onChange={handleFileUpload} accept={ATTACHMENT_ACCEPT} disabled={isBuilding || uploading || hasPendingUpload} />
                     {uploading ? <Loader2 className="w-4 h-4 text-muted-foreground animate-spin" /> : <Paperclip className="w-4 h-4 text-muted-foreground" />}
                     <span className="sr-only">{t("prompt.attachments.attach")}</span>
                   </label>
@@ -902,7 +962,7 @@ export function ChatPanel({
             {isBuilding ? (
               <button onClick={() => setConfirmingStop(true)} aria-label={t("workspace.chat.stop")} className="size-10 sm:size-8 rounded-full bg-destructive hover:bg-destructive/90 flex items-center justify-center transition-colors"><Square className="w-3 h-3 text-white" /></button>
             ) : (
-              <button onClick={handleSend} disabled={(!prompt.trim() && attachedFiles.length === 0) || sending}
+              <button onClick={handleSend} disabled={uploading || hasPendingUpload || (!prompt.trim() && attachedFiles.length === 0) || sending}
                 className="size-10 sm:size-8 rounded-full bg-primary text-primary-foreground shadow-[var(--clay-elev-2)] active:shadow-[var(--clay-well-2)] disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center transition-[box-shadow] duration-200">
                 {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin text-current" /> : <Send className="w-3.5 h-3.5 text-current" />}
               </button>

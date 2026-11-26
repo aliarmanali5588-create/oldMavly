@@ -201,8 +201,56 @@ not claimed anywhere in the UI.
 - No live Railway, Cloudflare or GitHub request has been made from this repository.
 - No generated application has been built or deployed end-to-end.
 - Neither the Railway worker container nor a production tick has been invoked.
-- `npm test`, `tsc`, lint and build are human-run per `AGENTS.md`; they were not
-  executed while producing this change.
+
+## Durable lifecycle, reconciliation and domains (migration 72)
+
+```
+Publish ──► GitHub commit (immutable SHA)
+        ──► hosting_deployment_attempts (owner-checked begin, per commit)
+        ──► Railway project/environment/service (deterministic names;
+            existing resource adopted before create)
+        ──► Railway deploy of that SHA
+        ──► Cloudflare CNAME + Railway TXT (Mavly-owned records)
+        ──► Railway custom domain
+        ──► deferred: worker reconcile tick
+                Railway SUCCESS → DNS VALID → certificate ISSUED → HTTPS probe
+                → project_deployments.status = ready
+```
+
+- **One authoritative lifecycle vocabulary** lives in
+  `src/lib/hosting/customer-hosting/lifecycle.ts` and is shared by the publish
+  path, the status read, the reconciler and the workspace (`phase`).
+- **The browser is not the engine.** `runHostingReconcilerOnce` claims at most
+  two attempts under a lease and advances them from provider facts. Closing the
+tab cannot strand a deployment.
+- **Provider creation is idempotent by deterministic identity.** A Railway project
+  is looked up by `mavly-<slug>` before create; a service is looked up by
+  `app-<hash>` before create and reconnected to the exact repository/branch.
+  `hosting_provider_operations` records the server-derived operation key.
+- **Per-hostname state.** `project_custom_domains` stores the Railway domain id,
+  routing target, required records, DNS/certificate state and readiness.
+  `live` requires proven ownership + provider DNS + certificate + HTTPS probe.
+- **Cleanup is durable.** `hosting_cleanup_jobs` outlives the project row and
+  snapshots the provider ids. Unpublish preserves the service; deletion removes
+  the Railway service/project but never the customer's GitHub repository or DNS
+  zone.
+- **Isolation is unchanged.** Owner RPCs re-check `projects (project_id, user_id)`;
+  worker RPCs are `service_role` only and lease-fenced; no provider credential is
+  stored or returned.
+- **Known ordering residual:** the immutable GitHub commit is produced before
+  `begin_hosting_attempt`, because admission is keyed by that exact SHA. A
+  capacity or concurrency refusal can leave an append-only commit that was never
+  deployed; it is not reported live and no attempt row is created. Closing this
+  gap requires a separate durable reservation RPC and is not claimed here.
+
+### What is still unverified
+
+- Migration 72 has not been applied to any database by this change.
+- No Railway project/service/domain, Cloudflare record, certificate or customer
+  domain has been created or verified live.
+- The hosting worker loop has not been executed; only static inspection exists.
+- `npm test`, `npx tsc --noEmit`, `npm run lint` and `npm run build` are human-run
+  per `AGENTS.md`; they were not executed while producing this change.
 
 ## Manual acceptance checklist
 

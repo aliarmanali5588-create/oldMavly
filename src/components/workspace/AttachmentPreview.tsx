@@ -12,6 +12,9 @@ import {
     FileSpreadsheetIcon,
     FileTextIcon,
     FileVideoIcon,
+    AlertCircleIcon,
+    CheckCircle2Icon,
+    Loader2Icon,
     PaletteIcon,
     PresentationIcon,
     TypeIcon,
@@ -85,9 +88,13 @@ export interface AttachmentItem {
     file?: File;
     /** The uploaded location, in the chat composer and in history. */
     url?: string;
-    /** MIME when we have it; the extension decides otherwise. */
+    /** Server-normalized MIME when we have it; the extension decides otherwise. */
     type?: string;
     size?: number;
+    /** Composer-only progress state. History chips are always implicitly ready. */
+    status?: "uploading" | "ready" | "error";
+    error?: string;
+    extractedChars?: number;
 }
 
 /**
@@ -167,16 +174,31 @@ function AttachmentChip({
                 <span className="block truncate text-[11px] font-medium text-foreground ">
                     {truncateFileName(item.name, compact ? 20 : 26)}
                 </span>
-                {size ? (
-                    <span className="block text-[10px] text-muted-foreground">{formatBytes(size)}</span>
-                ) : null}
+                <span className="block text-[10px] text-muted-foreground">
+                    {item.status === "uploading"
+                        ? "Uploading…"
+                        : item.status === "error"
+                            ? item.error ?? "No readable text"
+                            : [
+                                  size ? formatBytes(size) : null,
+                                  item.extractedChars ? `${item.extractedChars.toLocaleString()} chars read` : null,
+                              ].filter(Boolean).join(" · ")}
+                </span>
             </span>
+            {item.status === "uploading" ? (
+                <Loader2Icon className="size-3 shrink-0 animate-spin text-muted-foreground" aria-hidden />
+            ) : item.status === "error" ? (
+                <AlertCircleIcon className="size-3 shrink-0 text-destructive" aria-hidden />
+            ) : item.status === "ready" ? (
+                <CheckCircle2Icon className="size-3 shrink-0 text-success" aria-hidden />
+            ) : null}
         </>
     );
 
     const shell =
         "flex items-center gap-2 rounded-lg border border-[var(--clay-line)] bg-card/70 p-1.5 pr-2 shadow-[var(--clay-elev-1)]";
     const width = compact ? "max-w-[190px]" : "max-w-[220px]";
+    const title = item.error ? `${item.name} — ${item.error}` : item.name;
 
     // In history there is nothing to remove, and the whole chip opens the file.
     if (!onRemove) {
@@ -185,7 +207,7 @@ function AttachmentChip({
                 href={item.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                title={item.name}
+                title={title}
                 className={cn(shell, width, "transition-[box-shadow]")}
             >
                 {body}
@@ -194,7 +216,7 @@ function AttachmentChip({
     }
 
     return (
-        <div className={cn(shell, width)} title={item.name}>
+        <div className={cn(shell, width)} title={title}>
             {body}
             <button
                 type="button"

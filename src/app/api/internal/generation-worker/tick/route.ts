@@ -59,7 +59,7 @@ function authorized(request: NextRequest): boolean {
   if (!isAuthorizedExecutionHost()) return false;
 
   const secret = (process.env[CRON_SECRET_ENV] ?? "").trim();
-  if (!secret) return false;
+  if (secret.length < 32) return false;
 
   const header = request.headers.get("authorization") ?? "";
   const expected = Buffer.from(`Bearer ${secret}`, "utf8");

@@ -1,15 +1,32 @@
+/**
+ * ═══ CUSTOMER-OWNED DOMAINS ═══════════════════════════════════════════════════
+ *
+ * Authenticated, ownership-checked, and honest about what Mavly can do:
+ *
+ *   · Mavly attaches the hostname to the project's own Railway service;
+ *   · Mavly proves the customer's ownership TXT before the domain can become live;
+ *   · Mavly shows the exact records the CUSTOMER must add at THEIR DNS provider;
+ *   · Mavly reports Railway DNS + certificate state and its own HTTPS probe.
+ *
+ * ⚠️ MAVLY DOES NOT WRITE THE CUSTOMER'S DNS ZONE. `mavly.xyz` is Mavly's zone;
+ * `example.com` is not. A response never claims a record was created externally.
+ */
+
 import { NextResponse } from "next/server";
 
-import { readCustomerRoutingConfig } from "@/lib/customer-routing/config";
+import { getCurrentUser } from "@/lib/supabase/server";
 import { isRoutableProjectSlug } from "@/lib/project-slug";
-import { createSupabaseServerClient, getCurrentUser } from "@/lib/supabase/server";
+import {
+  attachCustomerDomain,
+  listCustomerDomainViews,
+  refreshCustomerDomain,
+  removeCustomerDomain,
+  verifyCustomerDomain,
+} from "@/lib/hosting/customer-hosting/customer-domains";
+import { CUSTOMER_DOMAINS_PER_PROJECT } from "@/lib/hosting/customer-hosting/hostnames";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const DNS_JSON_ORIGIN = "https://cloudflare-dns.com/dns-query";
-const HOSTNAME =
-  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
 
 function response(
   status: number,
@@ -23,90 +40,28 @@ function response(
   );
 }
 
-function isHostname(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length <= 253 &&
-    HOSTNAME.test(value) &&
-    value !== "mavly.xyz" &&
-    !value.endsWith(".mavly.xyz") &&
-    !/^[0-9.]+$/.test(value)
-  );
-}
-
-async function verifyDnsTxt(hostname: string, token: string): Promise<boolean> {
-  const recordName = `_mavly-verification.${hostname}`;
-  const url = new URL(DNS_JSON_ORIGIN);
-  url.searchParams.set("name", recordName);
-  url.searchParams.set("type", "TXT");
-  const response = await fetch(url, {
-    headers: { accept: "application/dns-json" },
-    redirect: "error",
-    cache: "no-store",
-    signal: AbortSignal.timeout(5_000),
-  });
-  if (!response.ok) throw new Error("dns_lookup_failed");
-  const result = (await response.json()) as {
-    Answer?: Array<{ type?: number; data?: string }>;
-  };
-  return (result.Answer ?? []).some((answer) => {
-    const value = answer.data?.replace(/^"|"$/g, "");
-    return answer.type === 16 && value === `mavly-verification=${token}`;
-  });
-}
-
-async function ownedProject(
-  projectId: string,
-  userId: string,
-): Promise<{ ok: true; client: NonNullable<Awaited<ReturnType<typeof createSupabaseServerClient>>> } | {
-  ok: false;
-  status: number;
-  code: string;
-  message: string;
-}> {
-  if (!isRoutableProjectSlug(projectId)) {
-    return { ok: false, status: 400, code: "INVALID_PROJECT", message: "The project id is invalid." };
-  }
-  const client = await createSupabaseServerClient();
-  if (!client) {
-    return { ok: false, status: 503, code: "SUPABASE_NOT_CONFIGURED", message: "Supabase is unavailable." };
-  }
-  const { data, error } = await client
-    .from("projects")
-    .select("project_id")
-    .eq("project_id", projectId)
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (error) {
-    console.error("[customer-domains] owner lookup failed", { code: error.code ?? "UNKNOWN" });
-    return { ok: false, status: 500, code: "PROJECT_LOOKUP_FAILED", message: "Could not verify project ownership." };
-  }
-  if (!data) {
-    return { ok: false, status: 404, code: "PROJECT_NOT_FOUND", message: "Project not found." };
-  }
-  return { ok: true, client };
+function fromFailure(failure: { status: number; code: string; error: string }) {
+  return response(failure.status, failure.code, failure.error);
 }
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
   if (!user) return response(401, "UNAUTHENTICATED", "Sign in to manage customer domains.");
-  const url = new URL(request.url);
-  const projectId = url.searchParams.get("projectId") ?? "";
-  const access = await ownedProject(projectId, user.id);
-  if ("status" in access) {
-    return response(access.status, access.code, access.message);
+
+  const projectId = new URL(request.url).searchParams.get("projectId") ?? "";
+  if (!isRoutableProjectSlug(projectId)) {
+    return response(400, "INVALID_PROJECT", "The project id is invalid.");
   }
 
-  const { data, error } = await access.client
-    .from("project_custom_domains")
-    .select("hostname,status,created_at,verified_at")
-    .eq("project_id", projectId)
-    .order("created_at", { ascending: true });
-  if (error) {
-    console.error("[customer-domains] list failed", { code: error.code ?? "UNKNOWN" });
-    return response(500, "DOMAIN_LIST_FAILED", "Could not load customer domains.");
-  }
-  return response(200, "OK", "", data ?? []);
+  const domains = await listCustomerDomainViews(user.id, projectId);
+  if (domains.ok === false) return fromFailure(domains);
+
+  return response(200, "OK", "", {
+    domains: domains.data,
+    limit: CUSTOMER_DOMAINS_PER_PROJECT,
+    note:
+      "Mavly attaches the hostname to your Railway service. You must add the listed records at your own DNS provider.",
+  });
 }
 
 export async function POST(request: Request) {
@@ -136,100 +91,45 @@ export async function POST(request: Request) {
   const input = body as Record<string, unknown>;
   const action = input.action;
   const projectId = input.projectId;
-  const hostname = typeof input.hostname === "string" ? input.hostname.trim().toLowerCase() : "";
   if (
-    (action !== "register" && action !== "verify" && action !== "remove") ||
+    (action !== "register" && action !== "verify" && action !== "refresh" && action !== "remove") ||
     typeof projectId !== "string" ||
-    !isHostname(hostname)
+    !isRoutableProjectSlug(projectId) ||
+    typeof input.hostname !== "string"
   ) {
-    return response(400, "INVALID_REQUEST", "A valid action, project id and customer hostname are required.");
+    return response(
+      400,
+      "INVALID_REQUEST",
+      "A valid action, project id and customer hostname are required.",
+    );
   }
-  const access = await ownedProject(projectId, user.id);
-  if ("status" in access) {
-    return response(access.status, access.code, access.message);
-  }
+  const hostname = input.hostname;
 
   if (action === "register") {
-    const { data, error } = await access.client.rpc("request_customer_custom_domain", {
-      p_project_id: projectId,
-      p_hostname: hostname,
-    });
-    if (error) {
-      console.error("[customer-domains] registration failed", { code: error.code ?? "UNKNOWN" });
-      return response(409, "DOMAIN_REGISTRATION_REFUSED", "The domain could not be registered for this project.");
-    }
-    const record = Array.isArray(data) ? data[0] : null;
-    if (!record || typeof record.verification_token !== "string") {
-      return response(500, "DOMAIN_REGISTRATION_INVALID", "The domain registration result was invalid.");
-    }
+    const attached = await attachCustomerDomain(user.id, projectId, hostname);
+    if (attached.ok === false) return fromFailure(attached);
     return response(200, "OK", "", {
-      hostname,
-      status: record.status,
-      verification: {
-        recordName: `_mavly-verification.${hostname}`,
-        recordType: "TXT",
-        recordValue: `mavly-verification=${record.verification_token}`,
-      },
-      routing: "requires_cloudflare_custom_hostname_ingress",
+      domain: attached.data,
+      note: "Add the listed records at your DNS provider, then verify ownership.",
     });
   }
 
-  const { data: domain, error: domainError } = await access.client
-    .from("project_custom_domains")
-    .select("verification_token,status")
-    .eq("project_id", projectId)
-    .eq("hostname", hostname)
-    .maybeSingle();
-  if (domainError) {
-    console.error("[customer-domains] domain lookup failed", { code: domainError.code ?? "UNKNOWN" });
-    return response(500, "DOMAIN_LOOKUP_FAILED", "Could not load the customer domain.");
-  }
-  if (!domain) return response(404, "DOMAIN_NOT_FOUND", "The domain is not registered to this project.");
-
-  if (action === "remove") {
-    const { error } = await access.client.rpc("remove_customer_custom_domain", {
-      p_project_id: projectId,
-      p_hostname: hostname,
-    });
-    if (error) {
-      console.error("[customer-domains] removal failed", { code: error.code ?? "UNKNOWN" });
-      return response(500, "DOMAIN_REMOVE_FAILED", "Could not remove the customer domain mapping.");
-    }
-    return response(200, "OK", "", {
-      hostname,
-      removed: true,
-      note: "Remove the verification TXT record and update customer DNS separately.",
-    });
+  if (action === "verify") {
+    const verified = await verifyCustomerDomain(user.id, projectId, hostname);
+    if (verified.ok === false) return fromFailure(verified);
+    return response(200, "OK", "", { domain: verified.data });
   }
 
-  if (domain.status !== "verified") {
-    try {
-      if (!(await verifyDnsTxt(hostname, domain.verification_token))) {
-        return response(409, "DOMAIN_OWNERSHIP_NOT_VERIFIED", "The required DNS TXT record was not found.");
-      }
-    } catch {
-      return response(503, "DOMAIN_DNS_UNAVAILABLE", "Could not verify the domain's DNS record.");
-    }
-    const config = readCustomerRoutingConfig();
-    if (!config.secretHash) {
-      return response(503, "CUSTOMER_ROUTING_NOT_CONFIGURED", "Customer routing is not configured.");
-    }
-    const { error } = await access.client.rpc("mark_customer_custom_domain_verified", {
-      p_hostname: hostname,
-      p_secret_hash: config.secretHash,
-    });
-    if (error) {
-      console.error("[customer-domains] verification write failed", { code: error.code ?? "UNKNOWN" });
-      return response(500, "DOMAIN_VERIFICATION_FAILED", "Could not save domain ownership verification.");
-    }
+  if (action === "refresh") {
+    const refreshed = await refreshCustomerDomain(user.id, projectId, hostname);
+    if (refreshed.ok === false) return fromFailure(refreshed);
+    return response(200, "OK", "", { domain: refreshed.data });
   }
 
-  const routing = readCustomerRoutingConfig();
+  const removed = await removeCustomerDomain(user.id, projectId, hostname);
+  if (removed.ok === false) return fromFailure(removed);
   return response(200, "OK", "", {
-    hostname,
-    status: "verified",
-    routing: routing.enabled
-      ? "awaiting_cloudflare_custom_hostname_ingress"
-      : "disabled",
+    ...removed.data,
+    note: "The hostname was detached from Mavly's Railway service. Your DNS records are yours to keep or remove.",
   });
 }

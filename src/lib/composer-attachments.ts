@@ -94,7 +94,11 @@ export function loadAttachments(projectId: string): AgentInputFile[] {
         // hand-edited value could all put a shape here that the chips cannot render.
         return parsed.files
             .filter((file): file is AgentInputFile =>
-                !!file && typeof file.name === "string" && typeof file.url === "string"
+                !!file &&
+                typeof file.name === "string" &&
+                typeof file.url === "string" &&
+                typeof file.id === "string" &&
+                file.status !== "uploading"
             )
             .slice(0, MAX_FILES);
     } catch {
@@ -113,7 +117,12 @@ export function saveAttachments(projectId: string, files: AgentInputFile[]): voi
             store.removeItem(key);
             return;
         }
-        const payload: StoredAttachments = { files: files.slice(0, MAX_FILES), savedAt: Date.now() };
+        const payload: StoredAttachments = {
+            files: files
+                .filter((file) => !!file.id && file.status !== "uploading")
+                .slice(0, MAX_FILES),
+            savedAt: Date.now(),
+        };
         const serialised = JSON.stringify(payload);
         if (serialised.length > MAX_SERIALISED_LENGTH) return;
         store.setItem(key, serialised);

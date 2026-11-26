@@ -15,6 +15,10 @@ import {
   createSchemaCheckProxyHandler,
   SCHEMA_CHECK_TIMEOUT_MS,
 } from "./schema-check-proxy.mjs";
+import {
+  readHostingConfiguration,
+  startHostingScheduler,
+} from "./hosting-poller.mjs";
 
 /**
  * ═══ RAILWAY GENERATION WORKER SUPERVISOR ════════════════════════════════════
@@ -205,6 +209,16 @@ async function run() {
 
   /** The tick client only targets the Railway loopback app. */
   const configuration = readWorkerConfiguration(process.env);
+
+  /**
+   * The hosting reconcile loop shares the loopback origin but validates its own
+   * configuration up front, so a malformed origin fails at startup instead of
+   * producing a tick that silently never runs.
+   */
+  const hosting = readHostingConfiguration(process.env);
+  if (new URL(hosting.url).port !== String(supervisor.internalPort)) {
+    throw new Error("hosting_internal_origin_port_mismatch");
+  }
 
   /**
    * ⚠️ ONE PORT, ONE TRUTH. The child listens on `supervisor.internalPort`, but
@@ -457,10 +471,19 @@ async function run() {
     mode: supervisor.mode,
     pollIntervalMs: configuration.pollIntervalMs,
     maxInFlightTicks: configuration.maxInFlight,
+    hostingIntervalMs: hosting.intervalMs,
     nextServer: "loopback",
   });
 
-  await startScheduler(configuration, state, shutdownController);
+  /**
+   * Two independent loops on one loopback app. Hosting reconciliation is
+   * deliberately separate from the generation scheduler: a slow Railway/DNS read
+   * must never occupy a generation tick slot or delay a claimed run.
+   */
+  await Promise.all([
+    startScheduler(configuration, state, shutdownController),
+    startHostingScheduler({ hosting }, shutdownController),
+  ]);
   await closeServer();
   await stopChild(currentChild);
 }

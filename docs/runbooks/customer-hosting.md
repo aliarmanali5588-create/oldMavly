@@ -14,6 +14,24 @@ repository.
 It is additive: new nullable columns and the `railway` provider value. Historical
 rows are untouched.
 
+Then apply the lifecycle migration, in this order:
+
+```sql
+-- after 56, 59, 60, 62 and 71
+\i supabase/migrations/72_customer_hosting_lifecycle.sql
+```
+
+It adds `hosting_deployment_attempts`, the provider-operation ledger,
+per-domain Railway/DNS/certificate state, the Mavly-owned DNS registry and the
+cleanup outbox, plus the fenced RPCs the reconciler uses. It is additive and
+non-destructive. It preflights migration 71's
+`public.verify_generation_worker_claim(text,text)` and fails with
+`MIGRATION_71_REQUIRED` when that private proof is absent.
+`select public.hosting_schema_version();` must return `72`.
+
+Without it, publishing a Railway project fails closed with
+`HOSTING_SCHEMA_REQUIRED` and custom domains fail with `DOMAIN_SCHEMA_REQUIRED`.
+
 ## 2. Configure the server environment (Vercel only)
 
 | Variable | Notes |
@@ -154,3 +172,79 @@ dashboard and remove only the exact
 route row is inert without the Worker route; do not delete or overwrite another
 Worker's route. Existing host records and unrelated routes are not changed by
 this rollback.
+
+## Reconciler, custom domains and cleanup (migration 72)
+
+The Railway worker service runs two independent loops:
+
+| Loop | Route | Claim | Purpose |
+|---|---|---|---|
+| generation | `/api/internal/generation-worker/tick` | one run | unchanged generation pipeline |
+| hosting | `/api/internal/hosting-reconciler/tick` | two attempts + two cleanup jobs | advance deployments and finish teardown |
+
+Both are loopback-only and require `Authorization: Bearer $CRON_SECRET`, a
+non-Vercel process and the runtime marker. Hosting claims additionally reuse
+migration 71's `MAVLY_GENERATION_WORKER_CLAIM_SECRET` and refuse any worker label
+other than `railway-generation-worker`. The hosting interval is
+`MAVLY_HOSTING_RECONCILE_INTERVAL_MS` (15000–300000, default 60000). Expected
+logs: `hosting_worker.started`, `hosting_worker.tick_finished` with
+`reconcile`/`cleanup` summaries, and `hosting_worker.tick_failed` with a bounded
+`reason`. A provider read failure returns the attempt to `retry_wait` with
+bounded backoff; it never marks a deployment ready.
+
+`ready` requires ALL of: Railway deployment `SUCCESS`, every routing DNS record
+`VALID`, certificate `ISSUED`, and Mavly's own HTTPS probe succeeding. Anything
+less stays `deploying`/`verifying_*` and is visible in the workspace phase.
+
+Server-side hosting limits are operational safeguards, not pricing (no plan,
+price or credit policy is changed by migration 72):
+
+| Limit | Value | Enforced by |
+|---|---|---|
+| One attempt per `(project, commit)` | — | unique index + `begin_hosting_attempt` |
+| In-flight deployments per owner | 2 other projects | `begin_hosting_attempt` (`53400`) |
+| Custom domains per project | 5 | application + `request_customer_custom_domain` (10) |
+| Reconcile batch | 2 attempts + 2 cleanup jobs per tick | worker route |
+| Attempt deadline / retries | 60 min / 6 | reconciler |
+| Cleanup retries | 6, backoff to 30 min | cleanup worker |
+
+**Known ordering residual:** the GitHub commit is created before
+`begin_hosting_attempt` because the attempt is keyed by the exact commit SHA. A
+capacity or concurrency refusal can therefore leave an unreferenced, immutable
+commit in the private repository. Mavly never deploys or reports that commit as
+live, and no attempt row exists for it; a durable pre-commit reservation would be
+needed to eliminate the side effect entirely.
+
+### Customer-owned domains
+
+The workspace domain panel calls `/api/customer-domains`. Mavly attaches the
+hostname to the project's Railway service, then shows the records the customer
+must add at **their** DNS provider:
+
+- `CNAME <hostname> → <railway target>`
+- `TXT _railway-verify.<hostname> = railway-verify=<token>`
+- `TXT _mavly-verification.<hostname> = mavly-verification=<token>` (ownership)
+
+Ownership verification needs `MAVLY_CUSTOMER_ROUTING_RPC_SECRET` (≥32 chars) and
+migration 59. An apex hostname needs the provider's CNAME flattening/ALIAS
+support; DNS forbids a CNAME at the apex. Mavly never writes into the customer's
+zone and does not add Cloudflare-for-SaaS.
+
+### Unpublish and deletion
+
+- **Unpublish** removes the Railway custom domain, the Mavly-owned CNAME/TXT and
+the optional edge route, and enqueues an idempotent cleanup job. The private
+repository, the Railway service and the source are preserved.
+- **Project deletion** enqueues a `delete` cleanup job first (snapshotting the
+provider ids), takes the hostname offline synchronously, then deletes the project
+row. The worker removes the Railway service and project. The GitHub repository is
+never deleted.
+- A cleanup job that cannot be queued blocks deletion with
+`HOSTING_CLEANUP_UNAVAILABLE`, so no untracked live site is left behind.
+
+### Rollback
+
+- Application rollback: deploy the previous build. Attempts and cleanup jobs are
+  durable; reconciliation resumes from the database, not from an open tab.
+- Database rollback: migration 72 is additive. Leaving it applied with the
+  previous application version is safe; the old code never reads the new tables.
