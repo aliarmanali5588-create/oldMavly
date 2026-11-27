@@ -55,6 +55,13 @@ interface ChatPanelProps {
    * by the conversation workspace. Generation runs keep their ThinkingStream.
    */
   activitySlot?: React.ReactNode;
+  /**
+   * Live Agent Activity for the active generation turn. Rendered INSIDE the
+   * message scroll region, after the thinking stream, so a growing event list
+   * can never push the composer down. GenerationCanvas in the preview stays the
+   * authoritative visual; this is the inspectable event history only.
+   */
+  runActivitySlot?: React.ReactNode;
   /** New engine: the live run timeline, polled by the page (`useRunProgress`). */
   runProgress?: RunProgressView | null;
   /** "Clear agent context": the next prompt starts a fresh agent session. */
@@ -594,6 +601,7 @@ export function ChatPanel({
   visualEditAvailable = false, visualEditActive = false, visualEditBusy = false, onToggleVisualEdit,
   onRestored,
   activitySlot,
+  runActivitySlot,
 }: ChatPanelProps) {
   const t = useT();
   /**
@@ -873,6 +881,12 @@ export function ChatPanel({
           from history does not sprout a duration it never measured.
         */}
         {activitySlot}
+
+        {runActivitySlot && (
+          <div className="chat-run-activity px-1 pb-1">
+            {runActivitySlot}
+          </div>
+        )}
 
         {!isBuilding && finishedRun && (
           <GenerationReceipt

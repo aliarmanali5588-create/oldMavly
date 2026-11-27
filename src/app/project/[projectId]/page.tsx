@@ -2220,12 +2220,10 @@ export default function WorkspacePage() {
               visualEditActive={visualEditorOpen}
               visualEditBusy={visualLocked}
               onToggleVisualEdit={handleToggleVisualEdit}
-            />
-            {isV2 && runProgress?.runId && (
-              <div className="shrink-0 max-h-[32%] overflow-y-auto border-t border-[var(--clay-line)]">
+              runActivitySlot={isV2 && runProgress?.runId ? (
                 <AgentActivityTimeline runId={runProgress.runId} />
-              </div>
-            )}
+              ) : null}
+            />
           </div>
           {!chatCollapsed && (
             <div
