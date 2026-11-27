@@ -38,6 +38,18 @@ export interface OutputBudgetConfig {
   maxGroupBytes?: number;
   /** Maximum number of files in one group. Default 8. */
   maxGroupFiles?: number;
+  /**
+   * The ceiling ONE provider call will actually request.
+   *
+   * ⚠️ THIS IS NOT `modelMaxOutputTokens`. The batch call requests its own
+   * scaled ceiling, and the two were inconsistent: the preflight compared a
+   * 48 KB group against the model's 24k maximum while the request was capped at
+   * 12k tokens (~36 KB). A 36–57 KB stylesheet therefore passed the preflight
+   * and could never fit the call it was sent in, which is exactly the failure
+   * that produced `OUTPUT_LIMIT` twice on `app/globals.css`. Pass the real
+   * per-call ceiling here so the check and the request agree.
+   */
+  effectiveOutputTokens?: number;
 }
 
 export interface FileOutputEstimate {
@@ -66,9 +78,67 @@ export interface FileOutputPlan {
   };
 }
 
-const DEFAULT_OVERHEAD_TOKENS = 1_200;
-const DEFAULT_USABLE_FRACTION = 0.85;
-const DEFAULT_BYTES_PER_TOKEN = 3;
+export const DEFAULT_OVERHEAD_TOKENS = 1_200;
+export const DEFAULT_USABLE_FRACTION = 0.85;
+export const DEFAULT_BYTES_PER_TOKEN = 3;
+/** Smallest ceiling worth asking for; below this a request is not useful. */
+export const MIN_OUTPUT_TOKENS = 2_000;
+
+/**
+ * Tokens a single response may actually use for file bodies.
+ *
+ * The hard model maximum is not spendable output: it must keep a safety margin
+ * and leave room for the JSON envelope that carries the files. Everything that
+ * decides whether a file can be generated in one response derives the number
+ * from here, so the preflight and the requested `max_tokens` cannot drift.
+ */
+export function usableOutputTokens(
+  modelMaxOutputTokens: number,
+  config: Pick<OutputBudgetConfig, "responseOverheadTokens" | "usableFraction"> = {},
+): number {
+  const overhead = Math.max(0, Math.floor(config.responseOverheadTokens ?? DEFAULT_OVERHEAD_TOKENS));
+  const fraction = Math.max(0.1, Math.min(1, config.usableFraction ?? DEFAULT_USABLE_FRACTION));
+  const max = Number.isFinite(modelMaxOutputTokens) ? Math.max(0, modelMaxOutputTokens) : 0;
+  /**
+   * ⚠️ Never floor this at a "useful" minimum: a small model would then be asked
+   * for more than it can return. The minimum belongs to the request builder,
+   * which clamps to this ceiling — not to the ceiling itself.
+   */
+  return Math.max(1, Math.floor(max * fraction) - overhead);
+}
+
+/**
+ * Output tokens needed to emit `bytes` of file bodies completely, including the
+ * per-response envelope reserve. That reserve is paid once per response, so a
+ * caller that knows how many files it is asking for still only needs this.
+ */
+export function outputTokensForBytes(
+  bytes: number,
+  config: Pick<OutputBudgetConfig, "responseOverheadTokens" | "bytesPerToken"> = {},
+): number {
+  const bytesPerToken = Math.max(1, Math.floor(config.bytesPerToken ?? DEFAULT_BYTES_PER_TOKEN));
+  const overhead = Math.max(0, Math.floor(config.responseOverheadTokens ?? DEFAULT_OVERHEAD_TOKENS));
+  const body = Math.ceil(Math.max(0, bytes) / bytesPerToken);
+  return body + overhead;
+}
+
+/**
+ * The ceiling to request for one response carrying `bytes` of source.
+ *
+ * Scaled to the work, never above what the model can really spend, and never
+ * below the smallest useful request. A tiny file keeps a small ceiling; a large
+ * one gets everything the model has instead of being silently clamped to a
+ * fraction of it.
+ */
+export function outputCeilingForBytes(
+  bytes: number,
+  modelMaxOutputTokens: number,
+  config: Pick<OutputBudgetConfig, "responseOverheadTokens" | "usableFraction" | "bytesPerToken"> = {},
+): number {
+  const usable = usableOutputTokens(modelMaxOutputTokens, config);
+  const needed = outputTokensForBytes(bytes, config);
+  return Math.min(usable, Math.max(Math.min(MIN_OUTPUT_TOKENS, usable), needed));
+}
 
 /** Estimate the response tokens needed to emit one file completely. */
 export function estimateFileOutputTokens(
@@ -91,21 +161,27 @@ export function planFileOutput(
   files: readonly PlannedFile[],
   config: OutputBudgetConfig,
 ): FileOutputPlan {
-  const overhead = Math.max(0, Math.floor(config.responseOverheadTokens ?? DEFAULT_OVERHEAD_TOKENS));
-  const fraction = Math.max(0.1, Math.min(1, config.usableFraction ?? DEFAULT_USABLE_FRACTION));
-  const usableOutputTokens = Math.max(1, Math.floor(config.modelMaxOutputTokens * fraction) - overhead);
+  const usable = usableOutputTokens(config.modelMaxOutputTokens, config);
+  // The per-call ceiling is what the file must fit, not the model's maximum.
+  const perCallCeiling = Math.max(
+    1,
+    Math.min(
+      usable,
+      Math.floor(config.effectiveOutputTokens ?? usable),
+    ),
+  );
   const maxGroupBytes = Math.max(1, Math.floor(config.maxGroupBytes ?? 48_000));
   const maxGroupFiles = Math.max(1, Math.floor(config.maxGroupFiles ?? 8));
 
   const estimates = files.map((file) => {
     const estimatedOutputTokens = estimateFileOutputTokens(file, config);
-    const oversized = estimatedOutputTokens > usableOutputTokens;
+    const oversized = estimatedOutputTokens > perCallCeiling;
     return {
       path: file.path,
       estimatedBytes: file.estimatedBytes,
       estimatedOutputTokens,
       oversized,
-      suggestedParts: oversized ? Math.ceil(estimatedOutputTokens / Math.max(1, Math.floor(usableOutputTokens * 0.7))) : 1,
+      suggestedParts: oversized ? Math.ceil(estimatedOutputTokens / Math.max(1, Math.floor(perCallCeiling * 0.7))) : 1,
     };
   });
 
@@ -133,8 +209,8 @@ export function planFileOutput(
     groups,
     deferredPaths: [...deferredPaths],
     config: {
-      usableOutputTokens,
-      maxFileOutputTokens: usableOutputTokens,
+      usableOutputTokens: usable,
+      maxFileOutputTokens: perCallCeiling,
       maxGroupBytes,
       maxGroupFiles,
     },

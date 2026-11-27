@@ -17,8 +17,14 @@
  *   · `finish_reason: "length"` is never success. A truncated response is
  *     discarded, prior valid batches are already persisted, and the remaining
  *     work is retried with a SMALLER batch — never the same oversized request.
- *   · A single file that still cannot fit is retried once as a compact version;
- *     if that also truncates the run fails with `GENERATION_TRUNCATED`.
+ *   · A single STYLESHEET that cannot fit is split into ordered semantic
+ *     modules (the entry point stays server-authored and compact) instead of
+ *     being re-asked; any other single file that still cannot fit is retried
+ *     once as a compact version and then fails honestly with
+ *     `GENERATION_TRUNCATED`.
+ *   · The requested output ceiling is scaled to the group and bounded by the
+ *     model's usable maximum, so a group is never dispatched with a ceiling
+ *     that cannot physically hold it.
  *   · Malformed output gets at most ONE focused repair attempt per response.
  *   · The caller can resume with the paths a previous run checkpointed; those
  *     paths are not requested again.
@@ -27,7 +33,21 @@
  */
 
 import { createHash, randomUUID } from "node:crypto";
-import { planFileOutput } from "@/lib/generation/file-output-budget";
+import {
+  outputCeilingForBytes,
+  planFileOutput,
+  usableOutputTokens,
+} from "@/lib/generation/file-output-budget";
+import {
+  CSS_DECOMPOSE_THRESHOLD_BYTES,
+  cssModuleGuidanceFor,
+  cssModulePathsFor,
+  entryPointPreambleOf,
+  isStylesheetPath,
+  planCssDecomposition,
+  renderCssAggregator,
+  type CssDecompositionPlan,
+} from "@/lib/generation/css-modules";
 import {
   chatCompletion,
   isChatCompletionFailure,
@@ -38,6 +58,7 @@ import {
   type ChatMessageContentPart,
 } from "./provider";
 import {
+  ENGINEERING_MODEL,
   resolveModel,
   resolveRequestedModel,
   type AiModel,
@@ -93,7 +114,11 @@ import {
   type BatchContext,
   type ProjectSummary,
 } from "./project-context";
-import { starterProfileOf, type StarterProfile } from "@/lib/project-starter/starter";
+import {
+  starterFileFor,
+  starterProfileOf,
+  type StarterProfile,
+} from "@/lib/project-starter/starter";
 import { classifyProviderFailureClass } from "@/lib/ai/timeout-classification";
 import {
   protectStarterBatchFiles,
@@ -243,7 +268,7 @@ export type AgentProgressEvent =
        * is still not valid JSON after its one repair is split so the healthy
        * files are not discarded with the broken one.
        */
-      reason: "truncated" | "compact-retry" | "timeout" | "malformed";
+      reason: "truncated" | "compact-retry" | "timeout" | "malformed" | "decomposed";
     }
   /**
    * A measured stage duration. The engine owns the clock; the caller decides how
@@ -393,6 +418,13 @@ export interface AgentGenerationInput {
   onBatch?: (batch: AgentBatchCheckpoint) => Promise<void> | void;
   /** Persist the manifest so a later attempt can resume without re-planning. */
   onManifest?: (manifest: AgentManifest) => Promise<void> | void;
+  /**
+   * Persist a REVISED manifest mid-run without repeating the plan-time side
+   * effects (managed backend, image stage). Used when a stylesheet that the
+   * planner underestimated has to be split, so a resume finds the same plan the
+   * running attempt is generating and does not re-request the oversized file.
+   */
+  onManifestRevision?: (manifest: AgentManifest) => Promise<void> | void;
   /** Persist safe planner recovery state; never receives provider response text. */
   onPlanningCheckpoint?: (checkpoint: AgentPlanningCheckpoint) => Promise<void> | void;
   /** Persist bounded incomplete response state separately from completed files. */
@@ -548,12 +580,21 @@ export const MAX_PLAN_CONTEXT_CHARS = 8_000;
 // ── Per-batch limits ────────────────────────────────────────────────────────
 /**
  * A batch is deliberately much smaller than the project cap. The provider's
- * output limit applies to ONE response; eight files with a 48 KB estimate is a
- * conservative group for a 12k-token response budget.
+ * output limit applies to ONE response, so the two numbers below are one
+ * contract and must stay consistent:
+ *
+ *   48 KB of source ≈ 16,000 body tokens + the response envelope.
+ *
+ * `batchOutputTokensFor` therefore scales the requested ceiling to the group and
+ * is bounded only by the model's usable output — it is NOT clamped to
+ * `BATCH_OUTPUT_TOKENS`, which is a FLOOR for short groups. The old flat 12k cap
+ * (~36 KB) sat below the group ceiling, so a 36–48 KB group was dispatched with
+ * a ceiling that could never hold it and always truncated.
  */
 export const MAX_BATCH_FILES = 8;
 export const MAX_BATCH_ESTIMATED_BYTES = 48_000;
 export const DEFAULT_ESTIMATED_FILE_BYTES = 8_000;
+/** Floor ceiling for a short batch, not a cap on a large one. */
 export const BATCH_OUTPUT_TOKENS = 12_000;
 export const MAX_PARTIAL_RESPONSE_BYTES = 128 * 1024;
 /** Highest catalog output cap; the provider adapter clamps this per model. */
@@ -645,11 +686,28 @@ function callPolicy(input: {
  * is exactly what produced `finish_reason: length` twice in the failed run.
  * Scale the ceiling to the group's estimated bytes, never above the class cap.
  */
-export function batchOutputTokensFor(groupBytes: number, previewBatch = false): number {
-  const cap = previewBatch ? PREVIEW_OUTPUT_TOKENS : BATCH_OUTPUT_TOKENS;
-  const estimatedTokens = Math.ceil(groupBytes / 3);
-  const scaled = Math.ceil(estimatedTokens / 1_000) * 1_000;
-  return Math.min(cap, Math.max(2_000, scaled));
+export function batchOutputTokensFor(
+  groupBytes: number,
+  previewBatch = false,
+  /** The model's real maximum; the ceiling is never allowed above it. */
+  modelMaxTokens = ENGINEERING_MODEL.maxOutputTokens,
+): number {
+  /**
+   * ⚠️ THE CEILING MUST BE ABLE TO HOLD THE GROUP IT DESCRIBES. The old formula
+   * clamped every group to a flat 12k tokens — about 36 KB of source — while the
+   * batch planner happily filled a group to 48 KB. A 36–48 KB stylesheet was
+   * therefore dispatched with a ceiling that could never fit it, so the run paid
+   * for a guaranteed `finish_reason: "length"` and then a second one on the
+   * compact retry. The ceiling now scales to the group's own estimate and is
+   * bounded only by what the model can actually spend.
+   *
+   * A preview batch keeps its own floor because it is the largest single
+   * document the website profile produces.
+   */
+  const usable = usableOutputTokens(modelMaxTokens);
+  const floor = Math.min(previewBatch ? PREVIEW_OUTPUT_TOKENS : BATCH_OUTPUT_TOKENS, usable);
+  const needed = outputCeilingForBytes(Math.max(0, groupBytes), modelMaxTokens);
+  return Math.max(floor, needed);
 }
 
 export function providerCallPolicyFor(
@@ -680,9 +738,16 @@ export function providerCallPolicyFor(
   if (phase === "repair") {
     return callPolicy({
       timeoutMs: REPAIR_TIMEOUT_MS,
+      /**
+       * A repair re-asks for the SAME files, so it must ask for the same room.
+       * Giving a large file the flat batch ceiling here reproduced the very
+       * truncation the repair was meant to fix.
+       */
       maxTokens: Math.min(
         options.modelMaxTokens,
-        options.previewBatch ? PREVIEW_OUTPUT_TOKENS : BATCH_OUTPUT_TOKENS,
+        options.groupBytes === undefined
+          ? (options.previewBatch ? PREVIEW_OUTPUT_TOKENS : BATCH_OUTPUT_TOKENS)
+          : batchOutputTokensFor(options.groupBytes, options.previewBatch, options.modelMaxTokens),
       ),
       // A repair re-asks for the SAME files; a second identical retry after a
       // timeout would repeat the failure, so only transient errors retry.
@@ -695,9 +760,9 @@ export function providerCallPolicyFor(
     timeoutMs: options.previewBatch ? PREVIEW_TIMEOUT_MS : BATCH_TIMEOUT_MS,
     maxTokens: Math.min(
       options.modelMaxTokens,
-      options.groupBytes === undefined || options.previewBatch
+      options.groupBytes === undefined
         ? (options.previewBatch ? PREVIEW_OUTPUT_TOKENS : BATCH_OUTPUT_TOKENS)
-        : batchOutputTokensFor(options.groupBytes, options.previewBatch),
+        : batchOutputTokensFor(options.groupBytes, options.previewBatch, options.modelMaxTokens),
     ),
     maxAttempts: 2,
     retryTimeoutAsIs: false,
@@ -826,7 +891,8 @@ Rules:
 - Keep the plan focused and small. At most 80 files.
 - For an update, list files that must change together; preserve behavior outside the task. Include a migration or test file only when the request genuinely needs one.
 - Paths must be relative, use forward slashes, contain no "..", and must not be node_modules/.git/.next/lockfiles/build output/.env.
-- estimatedBytes is your honest estimate of the complete file size; it is used to split the work into safe batches.
+- estimatedBytes is your honest estimate of the complete file size; it is used to split the work into safe batches and to decide whether a stylesheet must be modularised.
+- Prefer a COMPACT app/globals.css plus app/styles modules (tokens.css, base.css, layout.css, components.css, responsive.css, motion.css) when the design system is large. One stylesheet must never be planned above about 20000 bytes; Mavly splits an oversized one deterministically and adds the module imports itself.
 - Set backendRequirement.requiresDatabase to true only when the user's requested product needs persistent server-side data across requests. Set it to false for static pages, prototypes, sample data and in-memory-only interactions. Never generate a login screen unless the app genuinely needs private user data.
 - Include \`dataModel\` ONLY when requiresDatabase is true. It describes the tables the server will create; you never write SQL and the server validates every name.
   * 1-12 tables, 1-24 columns each. Names are snake_case: lowercase letter first, then a-z, 0-9 or _. \`_mavly\`, \`pg_\` and the reserved names id, owner_id, created_at and updated_at cannot be used.
@@ -1313,6 +1379,49 @@ export async function generateApp(
     },
   });
 
+  /**
+   * ═══ SERVER-AUTHORED SOURCE IS CHECKPOINTED, NEVER REQUESTED ═════════════
+   *
+   * The decomposed stylesheet entry point contains only server-owned `@import`
+   * lines, so it must never cost a provider call. It is written through the SAME
+   * batch checkpoint the model's batches use, which means its content is durable,
+   * its hash is verifiable, and a resumed run finds it already complete instead
+   * of regenerating it.
+   */
+  const persistServerAuthored = async (
+    files: readonly AgentFile[],
+    currentManifest: AgentManifest,
+  ): Promise<AgentGenerationFailure | null> => {
+    const fresh = files.filter((file) => !state.completedPaths.has(file.path));
+    if (fresh.length === 0) return null;
+    const authoredPaths = new Set(fresh.map((file) => file.path));
+    try {
+      await input.onBatch?.({
+        batchIndex: state.nextBatchIndex,
+        files: [...fresh],
+        completedPaths: [...state.completedPaths, ...authoredPaths],
+        remainingPaths: currentManifest.files
+          .map((entry) => entry.path)
+          .filter((path) => !state.completedPaths.has(path) && !authoredPaths.has(path)),
+        usage: totalsFor(state),
+      });
+    } catch (error) {
+      console.error("[mavly] server-authored checkpoint failed:", errorMessage(error));
+      return fail(
+        "GENERATION_PERSIST_FAILED",
+        "The generated stylesheet entry point could not be saved. Nothing was changed.",
+      );
+    }
+    for (const file of fresh) {
+      state.completedPaths.add(file.path);
+      state.generated.set(file.path, file.content);
+      state.generatedBytes += Buffer.byteLength(file.content, "utf8");
+    }
+    state.batchesCompleted += 1;
+    state.nextBatchIndex += 1;
+    return null;
+  };
+
   if (modelSelection.ok === false) {
     return fail("GENERATION_MODEL_NOT_ALLOWED", modelSelection.error);
   }
@@ -1390,11 +1499,94 @@ export async function generateApp(
   }
 
   /**
+   * ═══ OVERSIZED STYLESHEETS ARE SPLIT BEFORE ANY PROVIDER CALL ════════════
+   *
+   * The reported failure was one planned `app/globals.css` that could not fit a
+   * single response. Re-sending it slower or smaller never changes that, so the
+   * PLAN changes instead: the stylesheet becomes a compact server-authored entry
+   * point plus ordered semantic modules, each small enough to fit one response.
+   *
+   * `app/globals.css` keeps its path, so the generated `app/layout.tsx` import is
+   * untouched, and the import order is fixed in server code so the cascade can
+   * never depend on which batch finished first. Only stylesheets above the
+   * policy threshold are touched; a small page is never decomposed.
+   */
+  const serverAuthoredFiles: AgentFile[] = [];
+  const decomposedStylesheets = new Set<string>();
+  /**
+   * Paths the SERVER added, not the model. The website change-scope guard counts
+   * what the model planned, so a server-authored module can never push an
+   * otherwise narrow edit over its path limit.
+   */
+  const decomposedModulePaths = new Set<string>();
+  if (profile === "website") {
+    /**
+     * A path this attempt already checkpointed is not "existing source" for the
+     * purpose of decomposition: it is this run's own progress, so re-deriving the
+     * split on resume must produce the same plan instead of being blocked by it.
+     */
+    const existingPaths = (input.existingFiles ?? [])
+      .map((file) => file.path)
+      .filter((path) => !state.completedPaths.has(path));
+    /**
+     * ⚠️ THE FRAMEWORK PREAMBLE SURVIVES THE SPLIT. Mavly's website starter loads
+     * Tailwind v4 through `@import "tailwindcss";` at the top of
+     * `app/globals.css`. The entry point is server-authored, so it must carry
+     * that directive (and any other framework directive) forward; otherwise the
+     * split would replace a truncated page with an unstyled one.
+     */
+    const existingStylesheetFor = (path: string): string =>
+      (input.existingFiles ?? []).find((file) => file.path === path)?.content ??
+      starterFileFor("website", path)?.content ??
+      "";
+    const splits: CssDecompositionPlan[] = [];
+    for (const entry of [...normalizedFiles]) {
+      if (!isStylesheetPath(entry.path) || state.completedPaths.has(entry.path)) continue;
+      /**
+       * ⚠️ A RESUMED PLAN THAT WAS ALREADY SPLIT IS STILL SERVER-AUTHORED. If the
+       * previous attempt persisted the revised manifest and then died before
+       * checkpointing the entry point, the aggregator is present but incomplete.
+       * Requesting it from the model would replace the `@import` lines with
+       * ordinary CSS and silently detach every module.
+       */
+      if (cssModulePathsFor(entry.path).some((modulePath) => plannedPaths.has(modulePath))) {
+        decomposedStylesheets.add(entry.path);
+        serverAuthoredFiles.push({
+          path: entry.path,
+          content: renderCssAggregator(entryPointPreambleOf(existingStylesheetFor(entry.path))),
+        });
+        continue;
+      }
+      const plan = planCssDecomposition({
+        path: entry.path,
+        estimatedBytes: entry.estimatedBytes,
+        existingPaths,
+        thresholdBytes: CSS_DECOMPOSE_THRESHOLD_BYTES,
+        existingStylesheet: existingStylesheetFor(entry.path),
+      });
+      if (!plan) continue;
+      if (normalizedFiles.length - 1 + plan.modules.length > MAX_FILES) continue;
+      splits.push(plan);
+    }
+    for (const plan of splits) {
+      const added = splitStylesheetEntries(normalizedFiles, plan);
+      if (!added) continue;
+      decomposedStylesheets.add(plan.aggregator.path);
+      for (const entry of added) decomposedModulePaths.add(entry.path);
+      serverAuthoredFiles.push({ path: plan.aggregator.path, content: plan.aggregator.content });
+      protectionNotes.add(
+        `Split ${plan.aggregator.path} into ${plan.modules.length} ordered style modules (${plan.reason}) so one oversized response cannot truncate the project's styles.`,
+      );
+    }
+  }
+
+  /**
    * FILE OUTPUT PREFLIGHT. A single planned file whose complete source cannot
    * fit in the model's usable output is not a retry problem — it is an
-   * impossible request. Fail before the provider call with a typed reason so
-   * the caller can decompose the file, instead of paying for `length` and
-   * discovering it afterwards. This is the login-page incident's root cause.
+   * impossible request. Stylesheets were decomposed above, so anything left here
+   * is a program or document file the server cannot split safely: fail before
+   * the provider call with a typed reason instead of paying for `length` and
+   * discovering it afterwards.
    */
   const outputPlan = planFileOutput(normalizedFiles, {
     modelMaxOutputTokens: model.maxOutputTokens,
@@ -1487,7 +1679,9 @@ export async function generateApp(
             input.projectRules?.changeClass ??
             (input.mode === "create" ? "major" : "medium"),
           changeScope: input.projectRules?.changeScope ?? null,
-          plannedPaths: normalizedFiles.map((entry) => entry.path),
+          plannedPaths: normalizedFiles
+            .map((entry) => entry.path)
+            .filter((path) => !decomposedModulePaths.has(path)),
           deletedPaths: normalizedDeleted,
           existingPaths: (input.existingFiles ?? []).map((file) => file.path),
           requiredPaths: REQUIRED_CREATE_PATHS,
@@ -1560,6 +1754,10 @@ export async function generateApp(
       message: manifest.message,
     });
   }
+
+  /** The decomposed stylesheet entry point is persisted before any batch runs. */
+  const authoringFailure = await persistServerAuthored(serverAuthoredFiles, manifest);
+  if (authoringFailure) return authoringFailure;
 
   const remaining = manifest.files
     .map((entry) => entry.path)
@@ -1782,6 +1980,73 @@ export async function generateApp(
           state.partialResponses.set(singlePath, partialCheckpoint);
         }
 
+        /**
+         * ═══ A TRUNCATED STYLESHEET IS SPLIT, NEVER RE-ASKED ═══════════════
+         *
+         * A compact retry asks for the SAME stylesheet with the SAME ceiling,
+         * which is exactly how the reported run failed twice on
+         * `app/globals.css`. When the planner underestimated a stylesheet, the
+         * plan is revised into ordered semantic modules and only those are
+         * requested. Bounded on purpose: once per path, stylesheets only (a
+         * module is never split again), and inside the same recovery budget.
+         */
+        if (
+          truncated &&
+          singlePath &&
+          profile === "website" &&
+          isStylesheetPath(singlePath) &&
+          !decomposedStylesheets.has(singlePath) &&
+          truncationRecoveries < truncationLimit
+        ) {
+          const observedBytes = Math.max(
+            group[0].estimatedBytes,
+            Buffer.byteLength(call.partialContent ?? "", "utf8"),
+          );
+          const splitPlan = planCssDecomposition({
+            path: singlePath,
+            estimatedBytes: observedBytes,
+            existingPaths: (input.existingFiles ?? [])
+              .map((file) => file.path)
+              .filter((path) => !state.completedPaths.has(path)),
+            thresholdBytes: 1,
+            existingStylesheet:
+              (input.existingFiles ?? []).find((file) => file.path === singlePath)?.content ??
+              starterFileFor("website", singlePath)?.content ??
+              "",
+          });
+          const splitEntries =
+            splitPlan && manifest.files.length - 1 + splitPlan.modules.length <= MAX_FILES
+              ? splitStylesheetEntries(manifest.files, splitPlan)
+              : null;
+          if (splitPlan && splitEntries && splitEntries.length > 0) {
+            decomposedStylesheets.add(singlePath);
+            truncationRecoveries += 1;
+            try {
+              await input.onManifestRevision?.(manifest);
+            } catch (error) {
+              console.error("[mavly] manifest revision failed:", errorMessage(error));
+              return fail(
+                "GENERATION_PERSIST_FAILED",
+                "The revised generation plan could not be saved. Completed batches were preserved.",
+              );
+            }
+            const splitFailure = await persistServerAuthored(
+              [{ path: splitPlan.aggregator.path, content: splitPlan.aggregator.content }],
+              manifest,
+            );
+            if (splitFailure) return splitFailure;
+            pending = [splitEntries, ...pending];
+            await emitProgress(input.onProgress, {
+              type: "shrinking",
+              phase: "batch",
+              paths: requestedPaths,
+              nextSize: splitEntries.length,
+              reason: "decomposed",
+            });
+            continue;
+          }
+        }
+
         if (singlePath && !compactRetried.has(singlePath)) {
           compactRetried.add(singlePath);
           truncationRecoveries += 1;
@@ -1799,7 +2064,7 @@ export async function generateApp(
         return fail(
           terminalCode,
           truncated
-            ? `The model hit its output limit on ${singlePath ?? "a file"} even after a compact retry. Completed batches were saved; the project is incomplete.`
+            ? `The model hit its output limit on ${singlePath ?? "a file"} even after a compact retry and a stylesheet split. Completed batches were saved; the project is incomplete.`
             : `The model ran out of time on ${singlePath ?? "a file"} even after a narrower retry. Completed batches were saved and the run can be resumed.`,
         );
       }
@@ -1834,6 +2099,12 @@ export async function generateApp(
        */
       const repairPolicy = providerCallPolicyFor("repair", {
         previewBatch,
+        /**
+         * The repair must be able to hold what the original request held, so it
+         * receives the same group size the batch used. Without it a large file
+         * was repaired at the flat class ceiling and truncated again.
+         */
+        groupBytes,
         modelMaxTokens: model.maxOutputTokens,
         // Same rule as the original request: a small document gets a small floor.
         minAttemptMs: batchAttemptFloorMs(REPAIR_TIMEOUT_MS, groupBytes),
@@ -2471,6 +2742,36 @@ function manifestEntry(value: unknown): AgentManifestEntry | null {
 }
 
 // ── Batches ─────────────────────────────────────────────────────────────────
+
+/**
+ * Replace an oversized stylesheet with its server-authored entry point plus the
+ * ordered semantic modules that must now be requested.
+ *
+ * The aggregator entry keeps the original path and carries a zero estimate
+ * because the server authors it: it is checkpointed, never requested. Returns
+ * the entries to request, or `null` when the path is no longer in the manifest.
+ */
+export function splitStylesheetEntries(
+  files: AgentManifestEntry[],
+  plan: {
+    aggregator: { path: string; estimatedBytes: number };
+    modules: readonly { path: string; estimatedBytes: number }[];
+  },
+): AgentManifestEntry[] | null {
+  const index = files.findIndex((entry) => entry.path === plan.aggregator.path);
+  if (index === -1) return null;
+  const present = new Set(files.map((entry) => entry.path));
+  const added = plan.modules
+    .filter((module) => !present.has(module.path))
+    .map((module) => ({ path: module.path, estimatedBytes: module.estimatedBytes }));
+  files.splice(
+    index,
+    1,
+    { path: plan.aggregator.path, estimatedBytes: Math.max(0, plan.aggregator.estimatedBytes) },
+    ...added,
+  );
+  return added;
+}
 
 function buildBatches(
   entries: readonly AgentManifestEntry[],
@@ -3347,6 +3648,12 @@ function buildBatchMessages(
       })
     : "";
   const focus = batchFocusBlock(input.incrementalFocus ?? null);
+  /**
+   * A decomposed stylesheet is only useful if each module owns one concern. The
+   * ownership rules are server-authored and keyed by path, so the split cannot
+   * drift into six overlapping copies of the same reset.
+   */
+  const styleModuleText = cssModuleGuidanceFor(group.map((entry) => entry.path));
   const user = [
     "Batch contract: the requested paths below are the complete allowlist for this response. Return no other files, even if a project-wide requirement mentions them.",
     "",
@@ -3371,6 +3678,7 @@ function buildBatchMessages(
       ? "\n3D Studio mode: implement the validated blueprint using the dependencies already present in package.json; do not add or alter dependencies."
       : "",
     focus,
+    styleModuleText ? `\n${styleModuleText}` : "",
     imagePlanText,
     imageAssetText,
     stableSummary ? `\n${stableSummary}` : "",

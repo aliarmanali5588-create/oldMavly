@@ -153,10 +153,41 @@ The response/token contract distinguishes output truncation (`finish_reason: "le
 from timeout; neither partial response is persisted. A missing `package.json` is
 consistent with an uncheckpointed failed request, not evidence that the run completed.
 
-The code requests up to 12,000 output tokens for an ordinary batch, 16,000 for the
-standalone preview, and up to 32,000 for planning; the OpenRouter adapter clamps each
-request to the selected catalog model's maximum (24,000 for the default model, 32,000 for
-Claude Sonnet 5). A normal batch can include up to eight files and a 48,000-byte estimate.
+The code requests a ceiling scaled to the batch's own estimated bytes: 12,000 tokens is
+the FLOOR for an ordinary batch, 16,000 the floor for the standalone preview, and up to
+32,000 for planning. The ceiling is bounded by the selected catalog model's usable output
+(`usableOutputTokens`, = 85 % of its maximum minus a 1,200-token response envelope) and
+the OpenRouter adapter clamps each request to the model's maximum (24,000 for the default
+model). A normal batch can include up to eight files and a 48,000-byte estimate, which
+needs about 17,200 output tokens; the earlier flat 12,000-token cap could not hold a group
+above roughly 36 KB even though the planner was allowed to build one, so a large group
+was dispatched with a ceiling that could only truncate.
+
+### Correction: the `app/globals.css` output limit
+
+The reported failure (`OUTPUT_LIMIT` on `app/globals.css` after a compact retry) is
+arithmetic, not provider behaviour: the batch planner filled groups up to 48,000 bytes
+while every batch request was clamped to 12,000 output tokens (about 36 KB at 3 bytes per
+token, less after JSON escaping). The preflight compared files against the model's 24,000
+maximum instead, so a 36–57 KB stylesheet passed the check and could never fit the request
+it was sent in; the compact retry reused the same ceiling and failed identically.
+
+Three changes address it, and none of them changes the provider, the model, the queue or
+the durable pipeline:
+
+1. `batchOutputTokensFor` scales to the group and is bounded only by the model's usable
+   output, so a group is never sent with a ceiling that cannot hold it.
+2. A planned stylesheet above `CSS_DECOMPOSE_THRESHOLD_BYTES` (20,000) is split at the
+   manifest level into ordered semantic modules (`app/styles/{tokens,base,layout,
+   components,responsive,motion}.css`). `app/globals.css` becomes a compact
+   server-authored entry point that imports them in a fixed order, keeps the project's
+   framework directives (`@import "tailwindcss";`) and its managed `::selection` block,
+   and is checkpointed through the normal batch path instead of being requested.
+3. A stylesheet that truncates anyway (an underestimated plan) is revised into the same
+   module set and only those modules are requested — never the identical file again.
+
+`docs/architecture/generation-reliability-audit.md` remains the original static audit;
+this section records the correction that followed it.
 OpenRouter's reported prompt/completion/reasoning token usage and request ID are captured
 per provider attempt when provided. However, the supplied incident has no run ID,
 provider request ID, or attempt record. Therefore the exact production cause—provider

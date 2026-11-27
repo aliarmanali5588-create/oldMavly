@@ -11,7 +11,16 @@ import {
   identicalRetryAllowed,
   requiresScopeReduction,
 } from "../src/lib/ai/timeout-classification";
-import { batchOutputTokensFor, providerCallPolicyFor } from "../src/lib/ai/agent";
+import {
+  BATCH_OUTPUT_TOKENS,
+  PREVIEW_OUTPUT_TOKENS,
+  batchOutputTokensFor,
+  providerCallPolicyFor,
+} from "../src/lib/ai/agent";
+import {
+  outputTokensForBytes,
+  usableOutputTokens,
+} from "../src/lib/generation/file-output-budget";
 import { verifyRunCompletion } from "../src/lib/mavly/completion-gate";
 import { build3DFeatureFiles } from "../src/lib/generation/strategies/3d/builder";
 import { createBlueprint } from "../src/lib/generation/strategies/3d/blueprint";
@@ -59,15 +68,29 @@ test("timeout classes are distinct and scope-reducing failures never retry ident
   assert.equal(identicalRetryAllowed("provider_connection"), true);
 });
 
-test("batch token ceiling scales with group size and stays under the class cap", () => {
-  assert.equal(batchOutputTokensFor(3_000), 2_000);
-  assert.equal(batchOutputTokensFor(48_000), 12_000);
-  assert.equal(batchOutputTokensFor(48_000, true), 16_000);
+test("the batch ceiling can actually hold the group it describes", () => {
+  /**
+   * ⚠️ THE CEILING MUST EXCEED THE GROUP'S OWN ESTIMATE. The old contract asked
+   * for a flat 12,000 tokens (~36 KB) while the batch planner filled a group to
+   * 48 KB, so a large stylesheet was sent with a ceiling that could never fit it
+   * and truncated on every attempt, including the compact retry.
+   */
+  const usable = usableOutputTokens(24_000);
+  assert.equal(batchOutputTokensFor(3_000), BATCH_OUTPUT_TOKENS);
+  assert.ok(batchOutputTokensFor(48_000) > BATCH_OUTPUT_TOKENS);
+  assert.equal(batchOutputTokensFor(48_000), outputTokensForBytes(48_000));
+  assert.ok(batchOutputTokensFor(48_000) <= usable);
+  assert.equal(batchOutputTokensFor(48_000, true), outputTokensForBytes(48_000));
+  // A preview batch never receives less room than its own class floor.
+  assert.ok(batchOutputTokensFor(1_000, true) >= PREVIEW_OUTPUT_TOKENS);
+  // The model's real maximum always wins, even for an oversized group.
+  assert.equal(batchOutputTokensFor(48_000, false, 8_000), usableOutputTokens(8_000));
+
   const policy = providerCallPolicyFor("batch", {
     modelMaxTokens: 24_000,
     groupBytes: 6_000,
   });
-  assert.equal(policy.maxTokens, 2_000);
+  assert.equal(policy.maxTokens, BATCH_OUTPUT_TOKENS);
   assert.equal(providerCallPolicyFor("batch", { modelMaxTokens: 24_000 }).maxTokens, 12_000);
   assert.equal(policy.retryTimeoutAsIs, false);
   assert.equal(providerCallPolicyFor("manifest", { modelMaxTokens: 24_000 }).retryTimeoutAsIs, true);

@@ -2208,6 +2208,39 @@ async function execute(
     await prepareImageStage(manifest);
   };
 
+  /**
+   * ═══ A MID-RUN PLAN REVISION IS DURABLE ══════════════════════════════════
+   *
+   * When the agent splits a stylesheet the planner underestimated, the revised
+   * manifest must be persisted: a resume rebuilds its batches from the stored
+   * plan, and the un-split plan would make it re-request the oversized file that
+   * just failed.
+   *
+   * It deliberately does NOT repeat the plan-time side effects (`onManifest`
+   * prepares the managed backend and the image stage). Those already ran once
+   * for this run; this callback only replaces the plan.
+   */
+  const onManifestRevision = async (manifest: AgentManifest): Promise<void> => {
+    const saved = await setRunManifest(
+      runId,
+      persistedGenerationCheckpoint({
+        generationMode,
+        manifest,
+        planningCheckpoint: null,
+        partialResponse: null,
+      }),
+      guard.claimedAt ?? undefined,
+      guard.leaseToken ?? undefined,
+      client,
+    );
+    if (isStoreFailure(saved)) {
+      if (saved.code === "CONFLICT") throw new RunLeaseLostError();
+      throw new RunStoreError(`Could not save the revised generation plan: ${saved.error}`);
+    }
+    resumeManifest = manifest;
+    resumePartialResponse = null;
+  };
+
   const onPlanningCheckpoint = async (
     checkpoint: AgentPlanningCheckpoint,
   ): Promise<void> => {
@@ -2714,6 +2747,7 @@ async function execute(
         }
       : {}),
     onManifest,
+    onManifestRevision,
     onPlanningCheckpoint,
     onPartialResponse,
     onBatch,
