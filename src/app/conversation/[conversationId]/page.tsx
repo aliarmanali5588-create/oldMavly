@@ -29,6 +29,7 @@ import { workspacePresentation } from "@/lib/workspace/presentation";
 import { suggestProjectSlug } from "@/lib/project-slug";
 import type { AgentActivity } from "@/lib/workspace/activity";
 import { ConversationActivity } from "@/components/conversations/ConversationActivity";
+import { ChatThinking, type ChatLifecycleState } from "@/components/conversations/ChatThinking";
 
 interface ConversationRow {
   id: string;
@@ -90,13 +91,34 @@ export default function ConversationWorkspacePage() {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [activity, setActivity] = useState<AgentActivity | null>(null);
   const [panelSlid, setPanelSlid] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  /**
+   * Ephemeral, local-only turn state. The database remains the source of truth
+   * for persisted messages; these fields only describe work still in flight.
+   * A pending user message is keyed by its clientMessageId so reconciliation
+   * replaces that exact bubble instead of appending a duplicate.
+   */
+  const [pendingUser, setPendingUser] = useState<{
+    clientMessageId: string;
+    message: string;
+    state: ChatLifecycleState;
+    error: string | null;
+  } | null>(null);
+  const [turnState, setTurnState] = useState<ChatLifecycleState | null>(null);
+  const [streamText, setStreamText] = useState("");
+  const loadGenerationRef = useRef(0);
+  const resultLanguageRef = useRef<string | null>(null);
+
   const load = useCallback(async () => {
+    const generation = ++loadGenerationRef.current;
     const result = await api<{
       conversation: ConversationRow;
       messages: ConversationMessageRow[];
     }>(`/api/conversations/${conversationId}`);
+    // A superseded fetch must never overwrite newer local optimistic state.
+    if (generation !== loadGenerationRef.current) return;
     if (!result.ok || !result.data) {
       setError(result.error ?? "Could not load this conversation.");
       return;
@@ -158,10 +180,17 @@ export default function ConversationWorkspacePage() {
       : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
     setSending(true);
     setError(null);
+    // The user bubble is inserted BEFORE any network work. It stays visible
+    // through persistence, intent, model response and assistant persistence.
+    setPendingUser({ clientMessageId, message: text, state: "queued", error: null });
+    setTurnState("queued");
+    setStreamText("");
     setActivity({ stage: "UNDERSTANDING_REQUEST", language: conversation?.preferredLanguage });
     setPrompt("");
     setAttachedFiles([]);
     try {
+      setPendingUser((current) => current ? { ...current, state: "persisting_user_message" } : current);
+      setTurnState("persisting_user_message");
       const result = await api<{
         message?: ConversationMessageRow;
         action?: string | null;
@@ -173,16 +202,21 @@ export default function ConversationWorkspacePage() {
         { method: "POST", body: JSON.stringify({ message: text, clientMessageId, preferredProjectType: preferredProjectTypeRef.current }) },
       );
       if (!result.ok || !result.data) {
-        setPrompt(text);
+        // Keep the bubble visible and mark it unsaved; the same id retries safely.
+        setPendingUser((current) => current ? { ...current, state: "failed", error: result.error ?? "Could not send the message." } : current);
+        setTurnState("failed");
         setError(result.error ?? "Could not send the message.");
         setActivity({ stage: "FAILED", language: conversation?.preferredLanguage });
         return;
       }
       if (result.data.generationRequired) {
+        setPendingUser((current) => current ? { ...current, state: "resolving_intent" } : current);
+        setTurnState("resolving_intent");
         setActivity(result.data.activity ?? { stage: "DEFINING_SCOPE", language: result.data.language?.conversationCode });
         const launched = await promoteToProject(text, clientMessageId, preferredProjectTypeRef.current);
         if (!("projectId" in launched)) {
-          setPrompt(text);
+          setPendingUser((current) => current ? { ...current, state: "failed", error: launched.error ?? "Could not start the build." } : current);
+          setTurnState("failed");
           setError(launched.error || "Could not start the build. Your message is still here.");
           setActivity({ stage: "RECOVERY_REQUIRED", language: result.data.language?.conversationCode });
           return;
@@ -192,11 +226,24 @@ export default function ConversationWorkspacePage() {
         router.push(`/project/${encodeURIComponent(launched.projectId)}`);
         return;
       }
+      // The single model call has completed; the reply is now durable. There is
+      // no browser token stream in this route, so we never fake one: the real
+      // reply is revealed only after the server confirms the saved row.
+      setTurnState("persisting_assistant_message");
+      resultLanguageRef.current = result.data.language?.conversationCode ?? null;
+      setStreamText(result.data.message?.message ?? "");
+      setPendingUser((current) => current ? { ...current, state: "completed" } : current);
       setActivity(result.data.activity ?? { stage: "COMPLETED", language: result.data.language?.conversationCode });
       await load();
+      setTurnState("completed");
     } finally {
       setSending(false);
-      window.setTimeout(() => setActivity(null), 900);
+      window.setTimeout(() => {
+        setTurnState(null);
+        setStreamText("");
+        setPendingUser((current) => current?.state === "completed" ? null : current);
+        setActivity(null);
+      }, 900);
     }
   }, [load, prompt, sending, conversationId, conversation?.preferredLanguage, promoteToProject, router]);
 
@@ -216,6 +263,33 @@ export default function ConversationWorkspacePage() {
     void send(first.message, id);
   }, [conversation, messages, send, sending]);
 
+  /**
+   * Render canonical messages plus the in-flight user turn. Reconciliation is
+   * by clientMessageId: once the canonical row arrives, the local bubble is
+   * dropped instead of producing a duplicate.
+   */
+  type RenderedMessage = ConversationMessage & { clientMessageId?: string | null };
+  const renderedMessages: RenderedMessage[] = (() => {
+    const canonical = (messages as RenderedMessage[]).filter((message) =>
+      !pendingUser || message.clientMessageId !== pendingUser.clientMessageId,
+    );
+    if (!pendingUser) return canonical;
+    const optimistic = {
+      id: `pending-${pendingUser.clientMessageId}`,
+      author: "user" as const,
+      message: pendingUser.message,
+      messageType: "regular" as const,
+      createdAt: new Date().toISOString(),
+      clientMessageId: pendingUser.clientMessageId,
+    } as RenderedMessage;
+    return [...canonical, optimistic];
+  })();
+
+  const retry = useCallback(() => {
+    if (!pendingUser || sending) return;
+    void send(pendingUser.message, pendingUser.clientMessageId);
+  }, [pendingUser, sending, send]);
+
   const state = workspacePresentation({
     projectId: null,
     isBuilding: false,
@@ -227,13 +301,32 @@ export default function ConversationWorkspacePage() {
 
   const chatPanel = (
     <ChatPanel
-      messages={messages}
+      messages={renderedMessages}
       isBuilding={false}
       prompt={prompt}
       setPrompt={setPrompt}
       onSend={() => void send()}
+      onRetryPrompt={(text) => { void send(text); }}
       onStop={() => {}}
       sending={sending}
+      activitySlot={turnState ? (
+        <div className="space-y-2">
+          <ChatThinking
+            state={turnState}
+            language={conversation?.preferredLanguage ?? resultLanguageRef.current}
+            text={streamText}
+          />
+          {pendingUser?.state === "failed" && (
+            <button
+              type="button"
+              onClick={retry}
+              className="rounded-lg border border-[var(--clay-line)] bg-[var(--clay-sunken)] px-3 py-1.5 text-xs font-medium text-foreground hover:bg-card"
+            >
+              Retry sending
+            </button>
+          )}
+        </div>
+      ) : null}
       projectId={conversationId}
       attachedFiles={attachedFiles}
       setAttachedFiles={setAttachedFiles}
@@ -263,13 +356,23 @@ export default function ConversationWorkspacePage() {
           <button disabled title="Refresh requires a preview" aria-label="Refresh preview" className={toolbarButtonClass}><RefreshCw className="size-3.5" /></button>
           <button disabled title="Open preview requires a project" aria-label="Open preview" className={toolbarButtonClass}><ExternalLink className="size-3.5" /></button>
           <button disabled title="Collapse chat requires a project" aria-label="Collapse chat" className={toolbarButtonClass}><PanelLeftClose className="size-3.5" /></button>
+          <button
+            type="button"
+            onClick={() => setPanelSlid((value) => !value)}
+            aria-label={panelSlid ? "Restore preview panel" : "Slide preview panel toward chat"}
+            aria-pressed={panelSlid}
+            title={panelSlid ? "Restore preview" : "Slide preview"}
+            className={toolbarButtonClass}
+          >
+            <PanelRightClose className="size-3.5" />
+          </button>
         </div>
         <button
           type="button"
-          onClick={() => setPanelSlid((value) => !value)}
-          aria-label={panelSlid ? "Restore preview panel" : "Slide preview panel toward chat"}
-          aria-pressed={panelSlid}
-          title={panelSlid ? "Restore preview" : "Slide preview"}
+          onClick={() => setExpanded((value) => !value)}
+          aria-label={expanded ? "Restore split workspace layout" : "Expand chat workspace"}
+          aria-pressed={expanded}
+          title={expanded ? "Restore split layout" : "Expand chat workspace"}
           className={toolbarButtonClass}
         >
           <PanelRightClose className="size-3.5" />
@@ -284,11 +387,11 @@ export default function ConversationWorkspacePage() {
 
       {/* Desktop: ChatPanel left, ambient right. Same workspace proportions. */}
       <div className="hidden min-h-0 flex-1 sm:flex">
-        <div className="flex w-[min(42vw,520px)] min-w-[280px] shrink-0 flex-col border-r border-[var(--clay-line)]">
+        <div className={`flex flex-col border-r border-[var(--clay-line)] transition-[width] duration-200 ${expanded ? "w-full" : panelSlid ? "w-[min(58vw,760px)]" : "w-[min(42vw,520px)] min-w-[280px] shrink-0"}`}>
           {chatPanel}
         </div>
         <div
-          className={`preview-slide-panel relative min-w-0 ${panelSlid ? "w-[min(18vw,220px)]" : "flex-1"}`}
+          className={`preview-slide-panel relative min-w-0 ${expanded ? "hidden" : panelSlid ? "w-[min(18vw,220px)]" : "flex-1"}`}
           data-workspace-state={state}
         >
           <ConversationAmbient />

@@ -45,9 +45,10 @@ export function ConversationAmbient() {
           <span className="conversation-ambient-core absolute left-1/2 top-1/2 size-16 -translate-x-1/2 -translate-y-1/2 rounded-full" />
         </div>
       </div>
-      <p className="conversation-ambient-caption absolute bottom-6 left-1/2 -translate-x-1/2 text-center text-xs tracking-wide">
-        Mavly is here. Tell me what you have in mind.
-      </p>
+      <div className="conversation-ambient-caption absolute inset-x-0 bottom-6 flex flex-col items-center gap-1 text-center">
+        <p className="text-sm font-medium text-foreground">Your preview will appear here.</p>
+        <p className="text-xs text-muted-foreground">Create a project to see it come to life.</p>
+      </div>
     </div>
   );
 }

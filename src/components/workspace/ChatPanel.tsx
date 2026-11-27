@@ -49,6 +49,12 @@ interface ChatPanelProps {
   runStartedAt?: number | null;
   /** Legacy layout flag retained for non-model workspace behavior. */
   v2?: boolean;
+  /**
+   * Optional in-chat activity row for conversation-only turns. It is rendered
+   * after the message list, never in the preview panel, and is supplied only
+   * by the conversation workspace. Generation runs keep their ThinkingStream.
+   */
+  activitySlot?: React.ReactNode;
   /** New engine: the live run timeline, polled by the page (`useRunProgress`). */
   runProgress?: RunProgressView | null;
   /** "Clear agent context": the next prompt starts a fresh agent session. */
@@ -587,6 +593,7 @@ export function ChatPanel({
   onOpenGithub, onGithubStatusChange, onGithubPull, githubPulling = false,
   visualEditAvailable = false, visualEditActive = false, visualEditBusy = false, onToggleVisualEdit,
   onRestored,
+  activitySlot,
 }: ChatPanelProps) {
   const t = useT();
   /**
@@ -865,6 +872,8 @@ export function ChatPanel({
           shown only for a run this session watched finish, so a conversation loaded
           from history does not sprout a duration it never measured.
         */}
+        {activitySlot}
+
         {!isBuilding && finishedRun && (
           <GenerationReceipt
             entries={buildFileStream(finishedRun.run.steps, finishedRun.run.files)}
