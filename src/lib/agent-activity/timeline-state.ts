@@ -28,10 +28,26 @@ export function hasTerminalFailure(events: AgentActivityEvent[]): boolean {
   return events.some((event) => event.status === "failed" || event.status === "blocked");
 }
 
-/** The last terminal outcome, or null while the run is still active. */
+/**
+ * Only these event types represent the outcome of the WHOLE run. A batch,
+ * plan, provider response or validation can legitimately be `completed` while
+ * generation continues; treating one as the terminal outcome made the UI say
+ * "Execution finished" after batch 6 of an eventually 9-batch run.
+ */
+export const RUN_TERMINAL_EVENT_TYPES = [
+  "execution_completed",
+  "execution_failed",
+  "execution_blocked",
+] as const;
+
+/** The last run-level terminal outcome, or null while the run is still active. */
 export function terminalActivity(events: AgentActivityEvent[]): AgentActivityEvent | null {
   const terminal = [...events]
-    .filter((event) => ["completed", "failed", "blocked"].includes(event.status))
+    .filter(
+      (event) =>
+        (RUN_TERMINAL_EVENT_TYPES as readonly string[]).includes(event.type) &&
+        ["completed", "failed", "blocked"].includes(event.status),
+    )
     .sort((a, b) => b.sequence - a.sequence);
   return terminal[0] ?? null;
 }

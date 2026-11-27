@@ -2386,12 +2386,17 @@ async function execute(
       type: "generation_batch_completed",
       stage: "files",
       status: "completed",
-      messageKey: "generation_batch_completed",
-      messageParams: {
-        batch: checkpoint.data.batch_index + 1,
-        total: checkpoint.data.batch_index + 1,
+      // There is no stable planned batch total: a CSS split, compact retry or
+      // missing-file request can add batches later. The old "batch N of N"
+      // wording made checkpoint 6 read as a finished 6-batch run. Use the
+      // existing localized checkpoint template instead; it states the durable
+      // fact (files saved so far) and implies no plan completion.
+      messageKey: "generation_checkpoint_saved",
+      messageParams: { count: writtenPaths.size },
+      safeDetails: {
+        checkpoint: checkpoint.data.batch_index + 1,
+        filesWritten: writtenPaths.size,
       },
-      safeDetails: { filesWritten: writtenPaths.size },
     });
   };
 
@@ -3915,6 +3920,15 @@ async function fail(
       status: exhausted ? "blocked" : "failed",
       messageKey: exhausted ? "execution_blocked" : "execution_failed",
       messageParams: { reason: classification.errorClass },
+      // The compact operator log drops messageParams. Carry the machine-readable
+      // reason in safeDetails too, so a `stage: completion / status: blocked`
+      // line can be correlated with the exact failure class.
+      safeDetails: {
+        errorClass: classification.errorClass,
+        retryable: classification.retryable,
+        attempt: guard.jobAttempt,
+        maxAttempts: guard.maxAttempts,
+      },
     },
   );
 

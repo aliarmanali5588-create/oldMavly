@@ -122,6 +122,13 @@ export async function emitActivity(
     stage: event.stage,
     status: event.status,
     attempt: event.evidence?.attempt ?? null,
+    // A terminal `stage: completion / status: blocked` line must carry its
+    // reason. Without this the only machine-readable class lived in a separate
+    // event, so operators could not tell which precondition blocked completion.
+    errorClass:
+      typeof event.safeDetails?.errorClass === "string"
+        ? event.safeDetails.errorClass
+        : null,
   });
   return { ok: true, event };
 }
