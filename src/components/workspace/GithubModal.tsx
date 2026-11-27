@@ -323,6 +323,22 @@ export function GithubModal({
         };
     }, [open, selectedRepository, repositories, branchReloadKey, t]);
 
+    /** Official self-service install flow. The return path is signed server-side. */
+    async function handleInstall() {
+        if (authorizing || configUnavailable) return;
+        setAuthorizing(true);
+        setError(null);
+        const response = await githubApi.installUrl(
+            typeof window !== "undefined" ? window.location.pathname : "/dashboard",
+        );
+        setAuthorizing(false);
+        if (!response.ok || !response.data) {
+            setError(response.error || t("workspace.github.installAppFailed"));
+            return;
+        }
+        window.location.assign(response.data.authorizationUrl);
+    }
+
     async function handleAuthorize() {
         if (authorizing || configUnavailable) return;
         setAuthorizing(true);
@@ -664,14 +680,22 @@ export function GithubModal({
                             <p className="text-muted-foreground text-xs">
                                 {t("workspace.github.connectAccountHint")}
                             </p>
-                            <Button size="sm" onClick={() => void handleAuthorize()} disabled={authorizing}>
-                                {authorizing ? (
-                                    <LoaderIcon className="size-4 animate-spin" aria-hidden />
-                                ) : (
-                                    <GithubIcon className="size-4" aria-hidden />
-                                )}
-                                {t("workspace.github.connectAccount")}
-                            </Button>
+                            <p className="text-muted-foreground text-xs">
+                                {t("workspace.github.installAppHint")}
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                                <Button size="sm" onClick={() => void handleInstall()} disabled={authorizing}>
+                                    {authorizing ? (
+                                        <LoaderIcon className="size-4 animate-spin" aria-hidden />
+                                    ) : (
+                                        <GithubIcon className="size-4" aria-hidden />
+                                    )}
+                                    {t("workspace.github.installApp")}
+                                </Button>
+                                <Button size="sm" variant="outline" onClick={() => void handleAuthorize()} disabled={authorizing}>
+                                    {t("workspace.github.connectAccount")}
+                                </Button>
+                            </div>
                         </div>
                     ) : null}
 

@@ -4943,6 +4943,14 @@ const base = {
          The token flow above is gone: the connection is an OAuth
          authorization now, so there is no credential for the user to mint
          and paste. The keys below describe that flow. */
+      installApp: "Install GitHub App",
+      installAppHint:
+        "Install Mavly GitHub to give Mavly access to the repositories you choose. You can manage or uninstall it anytime from GitHub.",
+      installAppFailed: "The GitHub App installation page could not be opened.",
+      manageInstallation: "Manage repository access",
+      uninstallApp: "Uninstall GitHub App",
+      uninstallAppConfirm:
+        "Uninstalling revokes Mavly's access to every repository covered by this installation. Your Mavly projects and files stay intact. Continue on GitHub to confirm.",
       connectAccount: "Connect GitHub",
       reconnectAccount: "Reconnect GitHub",
       connectAccountHint:

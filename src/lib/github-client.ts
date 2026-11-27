@@ -181,6 +181,10 @@ export const githubApi = {
       body: JSON.stringify(returnTo ? { returnTo } : {}),
     }),
 
+  /** GET …/install-url — the official GitHub App installation page. */
+  installUrl: (returnTo?: string): Promise<GithubApiResponse<{ authorizationUrl: string }>> =>
+    request(`${API}/install-url${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`),
+
   /** GET …/status — the account, and the project's repository connection. */
   status: (projectId?: string): Promise<GithubApiResponse<GithubStatus>> =>
     request(`${API}/status${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`),
