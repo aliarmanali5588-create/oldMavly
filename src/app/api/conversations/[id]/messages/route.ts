@@ -8,7 +8,7 @@ import {
 import { understandAndRoute } from "@/lib/intelligence/intent-service";
 import { respondConversationally } from "@/lib/intelligence/conversation-service";
 import { isConversationalAction } from "@/lib/intelligence/contracts";
-import { publicConversationMessage } from "@/lib/conversations/errors";
+import { conversationFailure, conversationHttpStatus, publicConversationMessage } from "@/lib/conversations/errors";
 import { emitGenerationEvent } from "@/lib/observability/events";
 
 export const runtime = "nodejs";
@@ -33,8 +33,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
   const conversation = await getConversation(id);
   if (!conversation.ok) {
-    const problem = conversation as { code: string; error: string };
-    return refusal(problem.code === "NOT_FOUND" ? 404 : 500, problem.code, publicConversationMessage(problem.code as keyof typeof publicConversationMessage));
+    const problem = conversationFailure(conversation);
+    return refusal(conversationHttpStatus(problem.code), problem.code, publicConversationMessage(problem.code));
   }
 
   let body: Record<string, unknown> = {};
@@ -53,8 +53,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const historyResult = await listConversationMessages(id);
   if (!historyResult.ok) {
-    const problem = historyResult as { code: string; error: string };
-    return refusal(500, problem.code, publicConversationMessage(problem.code as keyof typeof publicConversationMessage));
+    const problem = conversationFailure(historyResult);
+    return refusal(conversationHttpStatus(problem.code), problem.code, publicConversationMessage(problem.code));
   }
   const history = historyResult.data.map((item) => ({ author: item.author, message: item.message }));
 
@@ -125,8 +125,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         clientMessageId || null,
       );
   if (!savedUser.ok) {
-    const problem = savedUser as { code: string; error: string };
-    return refusal(500, problem.code, publicConversationMessage(problem.code as keyof typeof publicConversationMessage));
+    const problem = conversationFailure(savedUser);
+    return refusal(conversationHttpStatus(problem.code), problem.code, publicConversationMessage(problem.code));
   }
 
   const response = await respondConversationally({ message, route, history });
@@ -138,8 +138,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       null,
     );
     if (!savedError.ok) {
-      const storeProblem = savedError as { code: string; error: string };
-      return refusal(500, storeProblem.code, publicConversationMessage(storeProblem.code as keyof typeof publicConversationMessage));
+      const storeProblem = conversationFailure(savedError);
+      return refusal(conversationHttpStatus(storeProblem.code), storeProblem.code, publicConversationMessage(storeProblem.code));
     }
     return refusal(503, "PROVIDER_UNAVAILABLE", "Mavly could not reply right now. Please try again.");
   }
@@ -150,8 +150,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     null,
   );
   if (!savedAgent.ok) {
-    const problem = savedAgent as { code: string; error: string };
-    return refusal(500, problem.code, publicConversationMessage(problem.code as keyof typeof publicConversationMessage));
+    const problem = conversationFailure(savedAgent);
+    return refusal(conversationHttpStatus(problem.code), problem.code, publicConversationMessage(problem.code));
   }
 
   return envelope({

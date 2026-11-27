@@ -113,8 +113,8 @@ export async function createConversationWithFirstMessage(input: {
   clientRequestId: string;
   projectId?: string | null;
   preferredProjectType?: "website" | "android";
-}): Promise<ConversationStoreResult<InitialConversation>> {
-  const db = await client();
+}, supabase?: SupabaseClient | null): Promise<ConversationStoreResult<InitialConversation>> {
+  const db = await client(supabase);
   if (!db) return { ok: false, error: "Supabase is not configured", code: "UNAVAILABLE" };
   const started = Date.now();
   const { data, error } = await db.rpc("create_conversation_with_first_message", {
@@ -126,7 +126,9 @@ export async function createConversationWithFirstMessage(input: {
   });
   const durationMs = Date.now() - started;
   if (error || !Array.isArray(data) || data.length === 0) {
-    const failure = classifyConversationError(error, newTraceId());
+    // No error but no row means the RPC did not confirm the write; that is a
+    // connectivity/uncertain-outcome case, never a bare UNKNOWN.
+    const failure = classifyConversationError(error, newTraceId(), error ? "UNKNOWN" : "CONNECTIVITY");
     logConversationFailure("create_conversation_with_first_message", failure, error);
     emitGenerationEvent("conversation.created", {
       status: "failed",
@@ -329,7 +331,7 @@ export async function insertConversationMessage(
   });
   const durationMs = Date.now() - started;
   if (error || !Array.isArray(data) || data.length === 0) {
-    const failure = classifyConversationError(error, newTraceId());
+    const failure = classifyConversationError(error, newTraceId(), error ? "UNKNOWN" : "CONNECTIVITY");
     logConversationFailure("append_conversation_message", failure, error);
     emitGenerationEvent("conversation.message_saved", {
       conversationId,

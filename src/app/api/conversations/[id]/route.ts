@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authFailed, resolveVcaasContext } from "@/app/api/vcaas/_shared";
 import { associateConversationProject, getConversation, listConversationMessages } from "@/lib/conversations/store";
-import { conversationFailure, publicConversationMessage } from "@/lib/conversations/errors";
+import { conversationFailure, conversationHttpStatus, publicConversationMessage } from "@/lib/conversations/errors";
 import { emitGenerationEvent } from "@/lib/observability/events";
 
 export const runtime = "nodejs";
@@ -26,12 +26,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const conversation = await getConversation(id);
   if (!conversation.ok) {
     const problem = conversationFailure(conversation);
-    return refusal(problem.code === "NOT_FOUND" ? 404 : 500, problem.code, publicConversationMessage(problem.code));
+    return refusal(conversationHttpStatus(problem.code), problem.code, publicConversationMessage(problem.code));
   }
   const messages = await listConversationMessages(id);
   if (!messages.ok) {
     const problem = conversationFailure(messages);
-    return refusal(500, problem.code, publicConversationMessage(problem.code));
+    return refusal(conversationHttpStatus(problem.code), problem.code, publicConversationMessage(problem.code));
   }
   emitGenerationEvent("conversation.resumed", { conversationId: id, status: "loaded" });
   return envelope({ conversation: conversation.data, messages: messages.data });
@@ -57,7 +57,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const result = await associateConversationProject(id, projectId);
   if (!result.ok) {
     const problem = conversationFailure(result);
-    return refusal(problem.code === "FORBIDDEN" ? 403 : 500, problem.code, publicConversationMessage(problem.code));
+    return refusal(conversationHttpStatus(problem.code), problem.code, publicConversationMessage(problem.code));
   }
   return envelope({ associated: true, projectId });
 }

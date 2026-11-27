@@ -8,7 +8,7 @@ import {
 } from "@/lib/conversations/store";
 import { isSupportedLanguage } from "@/lib/intelligence/languages";
 import { emitGenerationEvent } from "@/lib/observability/events";
-import { conversationFailure, publicConversationMessage } from "@/lib/conversations/errors";
+import { conversationFailure, conversationHttpStatus, publicConversationMessage } from "@/lib/conversations/errors";
 
 export const runtime = "nodejs";
 
@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
   });
   if (!result.ok) {
     const problem = conversationFailure(result);
-    return refusal(500, problem.code, publicConversationMessage(problem.code));
+    return refusal(conversationHttpStatus(problem.code), problem.code, publicConversationMessage(problem.code));
   }
   return envelope(result.data);
 }
@@ -86,11 +86,7 @@ export async function POST(req: NextRequest) {
     });
     if (!result.ok) {
       const problem = conversationFailure(result);
-      return refusal(
-        problem.code === "MIGRATION_REQUIRED" || problem.code === "UNAVAILABLE" ? 503 : problem.code === "AUTHENTICATION" ? 401 : 500,
-        problem.code,
-        publicConversationMessage(problem.code),
-      );
+      return refusal(conversationHttpStatus(problem.code), problem.code, publicConversationMessage(problem.code));
     }
     return envelope({ ...result.data, preferredProjectType });
   }
@@ -98,7 +94,7 @@ export async function POST(req: NextRequest) {
   const result = await createConversation(rawTitle || "New conversation", preferred, auth.team.userId);
   if (!result.ok) {
     const problem = conversationFailure(result);
-    return refusal(problem.code === "UNAVAILABLE" ? 503 : problem.code === "AUTHENTICATION" ? 401 : 500, problem.code, publicConversationMessage(problem.code));
+    return refusal(conversationHttpStatus(problem.code), problem.code, publicConversationMessage(problem.code));
   }
   emitGenerationEvent("conversation.resumed", { conversationId: result.data.id, status: "created" });
   return envelope({ conversation: result.data, message: null, reused: false, clientRequestId: randomUUID(), preferredProjectType });

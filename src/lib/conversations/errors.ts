@@ -57,8 +57,8 @@ export function classifyConversationError(
   let category = "write_failed";
 
   if (code === "PGRST202" || code === "42883" || code === "42P01" || code === "42703" ||
-      code === "PGRST205" || code === "PGRST301" || code === "PGRST302" ||
-      /schema cache|could not find the function|relation .* does not exist|column .* does not exist/i.test(reason)) {
+      code === "PGRST204" || code === "PGRST205" || code === "PGRST301" || code === "PGRST302" ||
+      /schema cache|could not find the function|relation .* does not exist|column .* does not exist|failed to create function/i.test(reason)) {
     classified = "MIGRATION_REQUIRED";
     category = "migration_required";
   } else if (code === "42501" || /permission denied|row-level security|RLS/i.test(reason)) {
@@ -82,6 +82,28 @@ export function classifyConversationError(
 
 export function publicConversationMessage(code: ConversationErrorCode): string {
   return PUBLIC_MESSAGES[code];
+}
+
+/** One status map for every conversation route; never leaks the raw DB error. */
+export function conversationHttpStatus(code: ConversationErrorCode): number {
+  switch (code) {
+    case "UNAVAILABLE":
+    case "MIGRATION_REQUIRED":
+    case "CONNECTIVITY":
+      return 503;
+    case "AUTHENTICATION":
+      return 401;
+    case "FORBIDDEN":
+      return 403;
+    case "VALIDATION":
+      return 400;
+    case "CONFLICT":
+      return 409;
+    case "NOT_FOUND":
+      return 404;
+    default:
+      return 500;
+  }
 }
 
 
