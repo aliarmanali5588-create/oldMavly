@@ -60,6 +60,11 @@ export const GENERATION_EVENTS = [
   "orchestration.skipped",
   /** A conversation-only routing decision. Never a generation run. */
   "conversation.routed",
+  /** Durable conversation lifecycle facts. Never a generation run. */
+  "conversation.created",
+  "conversation.message_saved",
+  "conversation.listed",
+  "conversation.resumed",
   "image.plan",
   "image.asset",
   "managed_backend.stage",
@@ -208,6 +213,9 @@ const ALLOWED_FIELDS = new Set([
   "generationMode",
   "strategy",
   "conversationId",
+  "reused",
+  "resultCount",
+  "hasMore",
   "action",
   "language",
   "responseLanguage",
@@ -351,6 +359,10 @@ function sanitize(name: string, value: EmitValue): string | number | boolean | n
   if (typeof value !== "string") return undefined;
 
   if (name === "conversationId") return isUuid(value) ? value : undefined;
+  if (name === "reused" || name === "hasMore") return typeof value === "boolean" ? value : undefined;
+  if (name === "resultCount") {
+    return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined;
+  }
   if (name === "routingFallback") return typeof value === "boolean" ? value : undefined;
   if (name === "retrievedFiles" || name === "retrievedBytes" || name === "omittedFiles" || name === "contextChars") {
     return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined;
@@ -565,6 +577,12 @@ export interface GenerationEventFields {
   strategy?: Record<string, string | number | boolean | null> | null;
   /** Conversation-only session id. Never a project id. */
   conversationId?: string | null;
+  /** Whether an idempotent write returned an already-persisted row. */
+  reused?: boolean | null;
+  /** Result count for a bounded conversation listing. */
+  resultCount?: number | null;
+  /** Whether a listing continued to a next cursor. */
+  hasMore?: boolean | null;
   /** Routed action from the typed action contract. */
   action?: string | null;
   /** Detected or response language code. */

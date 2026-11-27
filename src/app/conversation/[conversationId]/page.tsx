@@ -87,7 +87,6 @@ export default function ConversationWorkspacePage() {
     setMessages(result.data.messages.map(toWorkspaceMessage));
   }, [conversationId, t]);
 
-  const initialSentRef = useRef(false);
   useEffect(() => {
     void load();
   }, [load]);
@@ -95,23 +94,18 @@ export default function ConversationWorkspacePage() {
   const send = useCallback(async (explicitText?: string) => {
     const text = (explicitText ?? prompt).trim();
     if (!text || sending) return;
+    const clientMessageId = typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     setSending(true);
     setError(null);
     setPrompt("");
     setAttachedFiles([]);
-    setMessages((prev) => [...prev, {
-      id: `local-${Date.now()}`,
-      author: "user",
-      message: text,
-      messageType: "regular",
-      createdAt: new Date().toISOString(),
-    } as ConversationMessage]);
     const result = await api<{ message: ConversationMessageRow }>(
       `/api/conversations/${conversationId}/messages`,
-      { method: "POST", body: JSON.stringify({ message: text }) },
+      { method: "POST", body: JSON.stringify({ message: text, clientMessageId }) },
     );
     if (!result.ok || !result.data) {
-      setMessages((prev) => prev.slice(0, -1));
       setPrompt(text);
       setError(result.error ?? "Could not send the message.");
     } else {
@@ -121,23 +115,20 @@ export default function ConversationWorkspacePage() {
   }, [load, prompt, sending, t, conversationId]);
 
   /**
-   * The dashboard stashed the first message before navigating here. Consume it
-   * once, after the conversation is loaded, so the user sees their own words in
-   * ChatPanel and receives a reply without ever pressing send twice.
+   * The first message is now saved by POST /api/conversations before navigation.
+   * A legacy sessionStorage handoff is consumed only when the saved history is
+   * empty; it never overwrites or duplicates a durable message.
    */
   useEffect(() => {
-    if (initialSentRef.current || !conversation || sending) return;
+    if (!conversation || sending || messages.length > 0) return;
     let pending: string | null = null;
     try {
       pending = sessionStorage.getItem(`mavly:pendingConversationMessage:${conversationId}`);
       sessionStorage.removeItem(`mavly:pendingConversationMessage:${conversationId}`);
     } catch { /* optional */ }
     if (!pending) return;
-    initialSentRef.current = true;
-    setPrompt(pending);
-    queueMicrotask(() => void send(pending));
-  }, [conversation, conversationId]);
-
+    void send(pending);
+  }, [conversation, conversationId, messages.length, send]);
 
   const state = workspacePresentation({
     projectId: null,

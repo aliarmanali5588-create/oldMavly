@@ -44,6 +44,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
   const message = typeof body.message === "string" ? body.message.trim().slice(0, 32_000) : "";
   if (!message) return refusal(400, "VALIDATION", "A message is required.");
+  const clientMessageId = typeof body.clientMessageId === "string" ? body.clientMessageId : "";
+  if (clientMessageId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clientMessageId)) {
+    return refusal(400, "VALIDATION", "Invalid message id.");
+  }
 
   const historyResult = await listConversationMessages(id);
   if (!historyResult.ok) {
@@ -52,9 +56,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
   const history = historyResult.data.map((item) => ({ author: item.author, message: item.message }));
 
+  if (clientMessageId) {
+    const duplicate = historyResult.data.find((item) => item.id === clientMessageId);
+    if (duplicate) {
+      return envelope({
+        message: duplicate,
+        action: null,
+        generationDispatched: false,
+        creditsReserved: false,
+        language: { detectedCode: duplicate.detectedLanguage, conversationCode: duplicate.detectedLanguage },
+      });
+    }
+  }
+
   const route = await understandAndRoute({
     message,
-    projectId: null,
+    projectId: conversation.data.projectId,
     localeHint: conversation.data.preferredLanguage,
     previousRequirements: [],
   });
@@ -69,6 +86,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const savedUser = await insertConversationMessage(
     id, "user", message, route.intent.needsClarification ? "clarify" : "regular",
     route.intent.language.detectedCode, route.intent.action,
+    clientMessageId || null,
   );
   if (!savedUser.ok) {
     const problem = savedUser as { code: string; error: string };
@@ -81,6 +99,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const savedError = await insertConversationMessage(
       id, "agent", "I could not reply right now. Please try again.", "error",
       route.intent.language.conversationCode, route.intent.action,
+      null,
     );
     if (!savedError.ok) {
       const storeProblem = savedError as { code: string; error: string };
@@ -92,6 +111,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const savedAgent = await insertConversationMessage(
     id, "agent", response.reply, route.intent.needsClarification ? "clarify" : "regular",
     route.intent.language.conversationCode, route.intent.action,
+    null,
   );
   if (!savedAgent.ok) {
     const problem = savedAgent as { code: string; error: string };

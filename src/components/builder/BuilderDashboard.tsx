@@ -33,6 +33,7 @@ import {
   Plus, Loader2, Trash2, Send, Paperclip, X, ArrowRight, Copy, Upload,
   Search, LayoutGrid, Table as TableIcon, ArrowUpDown, ChevronLeft, ChevronRight,
   AlertCircle, MoreVertical, AlertTriangle, Monitor, Globe, Smartphone,
+  MessageSquare, Clock3, RefreshCw,
 } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
@@ -44,6 +45,7 @@ import { routeInitialMessage } from "@/lib/workspace/initial-route";
 import { uploadFilesToProjectDetailed, splitBySize, MAX_UPLOAD_MB, TOO_LARGE_ADVICE } from "@/lib/upload";
 import type { AgentInputFile, ProjectType, VcaasProjectSummary } from "@/lib/vcaas-types";
 import type { ProfileSummary } from "@/lib/user-profile";
+import type { ConversationRow, ConversationList } from "@/lib/conversations/store";
 
 type ViewMode = "cards" | "table";
 type SortKey = "date-desc" | "date-asc" | "name-asc" | "name-desc";
@@ -99,6 +101,29 @@ function formatProjectDate(project: { createdAt: string; lastModifiedAt?: string
     day: "numeric",
     year: "numeric",
   });
+}
+
+function formatConversationDate(value: string | null): string {
+  if (!value) return "";
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed)) return "";
+  return new Date(parsed).toLocaleDateString(undefined, {
+    month: "short", day: "numeric", year: "numeric",
+  });
+}
+
+function formatConversationActivity(value: string | null): string {
+  if (!value) return "";
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed)) return "";
+  const minutes = Math.max(0, Math.floor((Date.now() - parsed) / 60_000));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return formatConversationDate(value);
 }
 
 function PreviewPlaceholder({ name, text, isRow }: { name: string; text: string; isRow: boolean }) {
@@ -439,6 +464,14 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
   const [viewMode, setViewMode] = useState<ViewMode | null>(null);
   const [page, setPage] = useState(1);
 
+  // Conversations are a separate collection. Their list never loads messages.
+  const [conversations, setConversations] = useState<ConversationRow[]>([]);
+  const [conversationCursor, setConversationCursor] = useState<string | null>(null);
+  const [conversationSearch, setConversationSearch] = useState("");
+  const [conversationLoading, setConversationLoading] = useState(true);
+  const [conversationError, setConversationError] = useState<string | null>(null);
+  const conversationRequestRef = useRef(0);
+
   /*
     ⚠️ THE PER-TILE `GET /projects/{id}` CACHE THAT LIVED HERE IS STILL GONE. The tile
     does not fetch project detail to decide what to draw. It asks the existing
@@ -539,6 +572,60 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
     () => fetchData(promptMode),
     [fetchData, promptMode],
   );
+
+  /** Refresh the conversation collection on mount and after returning from a workspace. */
+  const fetchConversations = useCallback(async (reset: boolean) => {
+    const requestId = ++conversationRequestRef.current;
+    setConversationLoading(true);
+    setConversationError(null);
+    try {
+      const params = new URLSearchParams({ limit: "20" });
+      if (!reset && conversationCursor) params.set("cursor", conversationCursor);
+      const q = conversationSearch.trim();
+      if (q) params.set("search", q);
+      const res = await fetch(`/api/conversations?${params.toString()}`, { cache: "no-store" });
+      const body = await res.json().catch(() => ({}));
+      if (requestId !== conversationRequestRef.current) return;
+      if (!res.ok || body?.ok !== true) {
+        setConversationError(body?.error || "Could not load conversations.");
+        return;
+      }
+      const pageData = body.data as ConversationList;
+      setConversations((current) => reset ? pageData.conversations : [...current, ...pageData.conversations]);
+      setConversationCursor(pageData.nextCursor);
+    } catch {
+      if (requestId === conversationRequestRef.current) {
+        setConversationError("Could not load conversations.");
+      }
+    } finally {
+      if (requestId === conversationRequestRef.current) setConversationLoading(false);
+    }
+  }, [conversationCursor, conversationSearch]);
+
+  useEffect(() => {
+    void fetchConversations(true);
+    return () => { conversationRequestRef.current += 1; };
+  }, []);
+
+  useEffect(() => {
+    const onFocus = () => void fetchConversations(true);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [fetchConversations]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void fetchConversations(true), 250);
+    return () => window.clearTimeout(timer);
+  }, [conversationSearch]);
+
+  const filteredConversations = useMemo(() => {
+    const q = conversationSearch.trim().toLowerCase();
+    if (!q) return conversations;
+    return conversations.filter((c) =>
+      c.title.toLowerCase().includes(q) ||
+      (c.lastMessagePreview ?? "").toLowerCase().includes(q)
+    );
+  }, [conversations, conversationSearch]);
 
   // Load persisted view mode once on mount.
   useEffect(() => {
@@ -675,23 +762,31 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
       buildCreatingRef.current = true;
       setBuildCreating(true);
       setBuildError(null);
+      const clientRequestId = typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
       try {
         const created = await fetch("/api/conversations", {
           method: "POST",
           headers: { "content-type": "application/json" },
           cache: "no-store",
-          body: JSON.stringify({ title: prompt.slice(0, 80), preferredLanguage: initialRoute.language }),
+          body: JSON.stringify({
+            title: prompt.replace(/\s+/gu, " ").trim().slice(0, 80),
+            message: prompt,
+            preferredLanguage: initialRoute.language,
+            clientRequestId,
+          }),
         });
         const body = await created.json().catch(() => ({}));
-        if (!created.ok || body?.ok !== true || !body?.data?.conversation?.id) {
-          setBuildError(body?.error || "Could not start the conversation. Please try again.");
+        if (!created.ok || body?.ok !== true || !body?.data?.conversation?.id || !body?.data?.message?.id) {
+          setBuildError(body?.error || "Could not save the conversation. Please try again.");
           return;
         }
         const conversationId = body.data.conversation.id as string;
-        try {
-          sessionStorage.setItem(`mavly:pendingConversationMessage:${conversationId}`, prompt);
-        } catch { /* sessionStorage is optional */ }
+        // The first message is already durable. The workspace loads it from the
+        // server; no sessionStorage handoff and no second send is required.
         clearDraftPrompt();
+        setConversations((current) => [body.data.conversation as ConversationRow, ...current]);
         router.push(`/conversation/${conversationId}`);
         navigating = true;
         return;
@@ -1478,6 +1573,108 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
                 </button>
               </div>
             )}
+        </section>
+
+        {/* Conversations — independent from websites, never counted as projects. */}
+        <section aria-labelledby="dashboard-conversations-heading" className="mt-12">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-5">
+            <div className="flex items-center gap-2">
+              <MessageSquare className="size-4 text-muted-foreground" aria-hidden="true" />
+              <h2 id="dashboard-conversations-heading" className="text-base font-semibold text-foreground">
+                Conversations
+              </h2>
+              <span className="text-xs text-muted-foreground bg-[var(--clay-sunken)] rounded-full px-2 py-0.5">
+                {conversationLoading && conversations.length === 0 ? "…" : conversations.length}
+              </span>
+            </div>
+            <div className="flex-1 flex flex-wrap items-center gap-2 sm:justify-end">
+              <div className="relative flex-1 sm:flex-none sm:w-64 min-w-[160px]">
+                <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  value={conversationSearch}
+                  onChange={(e) => setConversationSearch(e.target.value)}
+                  placeholder="Search conversations..."
+                  aria-label="Search conversations"
+                  className="w-full h-8 pl-8 pr-7 text-xs rounded-lg border border-[var(--clay-line)] bg-[var(--clay-sunken)] text-foreground shadow-[var(--clay-well-1)] outline-none focus-visible:shadow-[var(--clay-well-1),var(--clay-focus)]"
+                />
+                {conversationSearch && (
+                  <button onClick={() => setConversationSearch("")} aria-label="Clear conversation search" className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors">
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => void fetchConversations(true)}
+                aria-label="Refresh conversations"
+                className="h-8 w-8 flex items-center justify-center rounded-lg border border-[var(--clay-line)] bg-[var(--clay-sunken)] text-muted-foreground shadow-[var(--clay-well-1)] hover:text-foreground"
+              >
+                <RefreshCw className={`size-3.5 ${conversationLoading ? "animate-spin" : ""}`} />
+              </button>
+            </div>
+          </div>
+
+          {conversationError ? (
+            <div role="alert" className="rounded-2xl border border-destructive/25 bg-destructive-subtle px-5 py-8 text-center">
+              <p className="text-sm text-destructive-subtle-foreground">{conversationError}</p>
+              <button type="button" onClick={() => void fetchConversations(true)} className="mt-3 text-sm font-medium text-destructive-subtle-foreground underline underline-offset-2">Retry</button>
+            </div>
+          ) : filteredConversations.length === 0 ? (
+            <div className="rounded-2xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] px-5 py-10 text-center shadow-[var(--clay-well-2)]">
+              <MessageSquare className="mx-auto size-7 text-muted-foreground" aria-hidden="true" />
+              <p className="mt-2 font-medium text-foreground">
+                {conversationSearch ? "No conversations match your search" : "No conversations yet"}
+              </p>
+              <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
+                Say hello or ask a question in the composer above. Your conversation will stay here.
+              </p>
+              <button type="button" onClick={focusComposer} className="mavly-btn-secondary mt-4 h-9 px-3 text-sm font-semibold">
+                <Plus className="mr-1.5 inline h-4 w-4" /> Start a conversation
+              </button>
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {filteredConversations.map((conversation) => (
+                <Link
+                  key={conversation.id}
+                  href={`/conversation/${conversation.id}`}
+                  className="block rounded-xl border border-[var(--clay-line)] bg-card p-4 shadow-[var(--clay-elev-1)] transition-[box-shadow,border-color] duration-200 hover:border-[var(--clay-line-strong)] hover:shadow-[var(--clay-elev-2)]"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground" title={conversation.title}>
+                      {conversation.title}
+                    </span>
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--clay-line)] bg-[var(--clay-sunken)] px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                      {conversation.projectId ? <Globe className="size-3" aria-hidden="true" /> : <MessageSquare className="size-3" aria-hidden="true" />}
+                      {conversation.projectId ? "Project" : "Conversation"}
+                    </span>
+                  </div>
+                  <p className="mt-1 line-clamp-2 min-h-[2.5rem] text-xs leading-relaxed text-muted-foreground">
+                    {conversation.lastMessagePreview || "No messages yet"}
+                  </p>
+                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                    <span className="inline-flex items-center gap-1"><Clock3 className="size-3" aria-hidden="true" /> {formatConversationActivity(conversation.lastMessageAt ?? conversation.updatedAt)}</span>
+                    <span>Created {formatConversationDate(conversation.createdAt)}</span>
+                    {conversation.projectId && <span className="truncate">Project: {conversation.projectId}</span>}
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+
+          {conversationCursor && !conversationSearch && (
+            <div className="mt-5 flex justify-center">
+              <button
+                type="button"
+                onClick={() => void fetchConversations(false)}
+                disabled={conversationLoading}
+                className="mavly-btn-secondary h-8 px-3 text-xs font-semibold disabled:opacity-40"
+              >
+                {conversationLoading ? <Loader2 className="mr-1.5 inline size-3.5 animate-spin" /> : null}
+                Load older conversations
+              </button>
+            </div>
+          )}
         </section>
       </div>
 
