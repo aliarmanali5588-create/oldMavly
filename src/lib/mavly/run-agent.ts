@@ -94,6 +94,11 @@ import {
 import { loadRunAttachmentContext } from "@/lib/mavly/attachments";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
+  emitActivity,
+  type ActivityProducerContext,
+  type EmitActivityInput,
+} from "@/lib/agent-activity/emitter";
+import {
   dispatchModeForProject,
   generationWorkerConfig,
 } from "@/lib/generation/worker-config";
@@ -1168,6 +1173,21 @@ async function assertRunOwned(input: RunAgentInput, guard: RunGuard): Promise<vo
 
 // ── The run itself ──────────────────────────────────────────────────────────
 
+/**
+ * Publish one grounded activity event. This is a VIEW of work already done:
+ * a persistence failure is logged and never changes the run outcome.
+ */
+async function publishActivity(
+  context: ActivityProducerContext,
+  input: EmitActivityInput,
+): Promise<void> {
+  try {
+    await emitActivity(context, input);
+  } catch (error) {
+    console.warn("[agent-activity] producer failed", error);
+  }
+}
+
 async function execute(
   input: RunAgentInput,
   run: RunRow,
@@ -1175,6 +1195,19 @@ async function execute(
 ): Promise<RunAgentOutcome> {
   const runId = input.runId;
   const client = guard.client;
+
+  /**
+   * The activity context is derived from the real run. There is no separate
+   * conversation state machine here: a conversation-only message never reaches
+   * this function, so no generation activity can be shown for one.
+   */
+  const activityContext: ActivityProducerContext = {
+    runId,
+    conversationId: null,
+    projectId: input.projectId,
+    locale: "en",
+    target: "standard_web",
+  };
   const executeStartedAt = Date.now();
 
   await assertRunOwned(input, guard);
@@ -1529,6 +1562,12 @@ async function execute(
   const persistedCheckpoint = generationCheckpointParts(run.generation_manifest);
   const generationMode: GenerationMode =
     projectType === "website" && !expoWeb ? persistedCheckpoint.generationMode : "standard";
+  // Now that the real target is resolved, bind it to the activity context.
+  activityContext.target =
+    projectType === "android" ? "android_app"
+    : generationMode === "3d" ? "immersive_3d_web"
+    : "standard_web";
+
   let resumeManifest: AgentManifest | null = parseManifest(persistedCheckpoint.manifest);
   let resumePlanningCheckpoint = parsePlanningCheckpoint(
     persistedCheckpoint.planningCheckpoint,
@@ -2146,6 +2185,17 @@ async function execute(
     resumeManifest = manifest;
     resumePlanningCheckpoint = null;
     resumePartialResponse = null;
+
+    // The planner has actually returned and its manifest is durable.
+    await publishActivity(activityContext, {
+      type: "plan_created",
+      stage: "planning",
+      status: "completed",
+      messageKey: "plan_created",
+      messageParams: { count: manifest.files.length },
+      safeDetails: { files: manifest.files.length },
+    });
+
     await prepareManagedBackend(manifest);
     await prepareImageStage(manifest);
   };
@@ -2279,6 +2329,22 @@ async function execute(
       checkpoints: checkpoint.data.batch_index + 1,
       filesWritten: writtenPaths.size,
     });
+
+    /**
+     * Only reached after `persist_generation_batch` committed, so the files are
+     * durable. A batch that failed never emits a completed event.
+     */
+    await publishActivity(activityContext, {
+      type: "generation_batch_completed",
+      stage: "files",
+      status: "completed",
+      messageKey: "generation_batch_completed",
+      messageParams: {
+        batch: checkpoint.data.batch_index + 1,
+        total: checkpoint.data.batch_index + 1,
+      },
+      safeDetails: { filesWritten: writtenPaths.size },
+    });
   };
 
   const onProgress = async (event: AgentProgressEvent): Promise<void> => {
@@ -2301,6 +2367,16 @@ async function execute(
         : event.type === "validating"
           ? ("validating" as const)
           : ("generating" as const);
+
+    if (event.type === "retrying" || event.type === "shrinking") {
+      await publishActivity(activityContext, {
+        type: "retry_started",
+        stage: "recovery",
+        status: "retrying",
+        messageKey: "retry_started",
+        messageParams: { attempt: guard.jobAttempt ?? 1 },
+      });
+    }
 
     const patch: Parameters<typeof heartbeatRun>[1] = { stage };
     if (event.type === "retrying") {
@@ -2714,6 +2790,20 @@ async function execute(
 
         const attempt = event.attempt;
         observedProviderAttempts.push(attempt);
+
+        // A real provider response (or a real classified failure) arrived.
+        await publishActivity(activityContext, {
+          type: attempt.errorCode ? "issue_detected" : "provider_response_received",
+          stage: "provider",
+          status: attempt.errorCode ? "failed" : "completed",
+          messageKey: attempt.errorCode ? "issue_detected" : "provider_response_received",
+          messageParams: {
+            attempt: attempt.runAttempt,
+            ...(attempt.errorCode ? { reason: attempt.errorCode } : {}),
+          },
+          evidence: { attempt: attempt.runAttempt, operationId: attempt.providerRequestId ?? undefined },
+        });
+
         emitGenerationEvent("generation.provider_attempt", {
           traceId: guard.traceId,
           runId,
@@ -3243,6 +3333,25 @@ async function complete(
     );
   }
 
+  // The run is genuinely complete: all gates above passed.
+  await publishActivity(
+    {
+      runId: input.runId,
+      conversationId: null,
+      projectId: input.projectId,
+      locale: "en",
+      target: projectType === "android" ? "android_app"
+        : generationMode === "3d" ? "immersive_3d_web" : "standard_web",
+    },
+    {
+      type: "execution_completed",
+      stage: "completion",
+      status: "completed",
+      messageKey: "execution_completed",
+      safeDetails: { filesWritten },
+    },
+  );
+
   emitGenerationEvent("generation.completed", {
     traceId: guard.traceId,
     runId: input.runId,
@@ -3711,6 +3820,27 @@ async function fail(
     guard.client,
   );
   await touchProject(input.userId, input.projectId, guard.client);
+
+  const failureTarget: "standard_web" | "immersive_3d_web" | "android_app" =
+    generationCheckpointParts(current.generation_manifest).generationMode === "3d"
+      ? "immersive_3d_web"
+      : "standard_web";
+  await publishActivity(
+    {
+      runId: input.runId,
+      conversationId: null,
+      projectId: input.projectId,
+      locale: "en",
+      target: failureTarget,
+    },
+    {
+      type: exhausted ? "execution_blocked" : "execution_failed",
+      stage: "completion",
+      status: exhausted ? "blocked" : "failed",
+      messageKey: exhausted ? "execution_blocked" : "execution_failed",
+      messageParams: { reason: classification.errorClass },
+    },
+  );
 
   emitGenerationEvent("generation.failed", {
     traceId: guard.traceId,

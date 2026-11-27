@@ -32,6 +32,10 @@ export const GENERATION_EVENTS = [
    * Carries a duration and the cold/warm path — never a prompt or a file body.
    */
   "generation.stage_timing",
+  /** One truthful, user-visible agent activity event persisted by migration 80. */
+  "generation.agent_activity",
+  /** An activity event could not be persisted; generation itself continues. */
+  "generation.agent_activity_unavailable",
   /** The run's cumulative provider usage and reported cost, once at the end. */
   "generation.usage_summary",
   /**

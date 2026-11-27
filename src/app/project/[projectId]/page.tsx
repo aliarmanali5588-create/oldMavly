@@ -20,6 +20,7 @@ import { PreviewPanel } from "@/components/workspace/PreviewPanel";
 import { LiveRuntimePreview } from "@/components/workspace/LiveRuntimePreview";
 import { useRunProgress } from "@/components/workspace/generation/useRunProgress";
 import { isRunOver } from "@/lib/run-progress";
+import { AgentActivityTimeline } from "@/components/conversations/AgentActivityTimeline";
 import { workspacePresentation } from "@/lib/workspace/presentation";
 import { WorkspaceMore } from "@/components/workspace/v2/WorkspaceMore";
 import { V2Banner } from "@/components/workspace/v2/V2Banner";
@@ -2220,6 +2221,11 @@ export default function WorkspacePage() {
               visualEditBusy={visualLocked}
               onToggleVisualEdit={handleToggleVisualEdit}
             />
+            {isV2 && runProgress?.runId && (
+              <div className="shrink-0 max-h-[32%] overflow-y-auto border-t border-[var(--clay-line)]">
+                <AgentActivityTimeline runId={runProgress.runId} />
+              </div>
+            )}
           </div>
           {!chatCollapsed && (
             <div
