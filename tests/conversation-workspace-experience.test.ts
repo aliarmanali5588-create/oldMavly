@@ -101,10 +101,11 @@ test("expand control changes the actual workspace layout and exposes pressed sta
   assert.match(page, /transition-\[width\] duration-200/);
 });
 
-test("slide control remains separate and functional", () => {
-  assert.match(page, /onClick=\{\(\) => setPanelSlid\(\(value\) => !value\)\}/);
-  assert.match(page, /aria-pressed=\{panelSlid\}/);
-  assert.match(page, /panelSlid \? "w-\[min\(18vw,220px\)\]"/);
+test("only one panel-layout control remains; the slide control was removed", () => {
+  assert.doesNotMatch(page, /setPanelSlid|panelSlid/);
+  const layoutButtons = page.match(/aria-label=\{expanded \?|aria-label=\{panelSlid \?/g) ?? [];
+  assert.equal(layoutButtons.length, 1);
+  assert.match(page, /aria-label=\{expanded \? "Restore split workspace layout" : "Expand chat workspace"\}/);
 });
 
 test("thinking animation is restrained and respects reduced motion", () => {

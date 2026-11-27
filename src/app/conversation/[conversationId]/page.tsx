@@ -90,7 +90,6 @@ export default function ConversationWorkspacePage() {
   );
   const [projectId, setProjectId] = useState<string | null>(null);
   const [activity, setActivity] = useState<AgentActivity | null>(null);
-  const [panelSlid, setPanelSlid] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -356,16 +355,6 @@ export default function ConversationWorkspacePage() {
           <button disabled title="Refresh requires a preview" aria-label="Refresh preview" className={toolbarButtonClass}><RefreshCw className="size-3.5" /></button>
           <button disabled title="Open preview requires a project" aria-label="Open preview" className={toolbarButtonClass}><ExternalLink className="size-3.5" /></button>
           <button disabled title="Collapse chat requires a project" aria-label="Collapse chat" className={toolbarButtonClass}><PanelLeftClose className="size-3.5" /></button>
-          <button
-            type="button"
-            onClick={() => setPanelSlid((value) => !value)}
-            aria-label={panelSlid ? "Restore preview panel" : "Slide preview panel toward chat"}
-            aria-pressed={panelSlid}
-            title={panelSlid ? "Restore preview" : "Slide preview"}
-            className={toolbarButtonClass}
-          >
-            <PanelRightClose className="size-3.5" />
-          </button>
         </div>
         <button
           type="button"
@@ -387,11 +376,11 @@ export default function ConversationWorkspacePage() {
 
       {/* Desktop: ChatPanel left, ambient right. Same workspace proportions. */}
       <div className="hidden min-h-0 flex-1 sm:flex">
-        <div className={`flex flex-col border-r border-[var(--clay-line)] transition-[width] duration-200 ${expanded ? "w-full" : panelSlid ? "w-[min(58vw,760px)]" : "w-[min(42vw,520px)] min-w-[280px] shrink-0"}`}>
+        <div className={`flex flex-col border-r border-[var(--clay-line)] transition-[width] duration-200 ${expanded ? "w-full" : "w-[min(42vw,520px)] min-w-[280px] shrink-0"}`}>
           {chatPanel}
         </div>
         <div
-          className={`preview-slide-panel relative min-w-0 ${expanded ? "hidden" : panelSlid ? "w-[min(18vw,220px)]" : "flex-1"}`}
+          className={`preview-slide-panel relative min-w-0 ${expanded ? "hidden" : "flex-1"}`}
           data-workspace-state={state}
         >
           <ConversationAmbient />
