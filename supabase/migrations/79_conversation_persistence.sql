@@ -30,17 +30,28 @@ begin
   end if;
 end $$;
 
--- The project, when present, must be one the same owner already owns. The FK
--- is deferrable so the association RPC can insert the conversation first and
--- validate ownership in the same transaction.
+-- The project, when present, must be one the same owner already owns.
+--
+-- A composite FK requires a UNIQUE (or PK) constraint on the exact referenced
+-- column tuple. `projects.project_id` is the primary key, but that does NOT
+-- satisfy `references (project_id, user_id)` — PostgreSQL 42830. The unique
+-- index below supplies the required target key without changing the projects
+-- table's existing primary key, RLS, grants or data.
+create unique index if not exists projects_project_id_user_id_key
+  on public.projects (project_id, user_id);
+
+-- The FK is deferrable so the association RPC can insert the conversation
+-- first and validate ownership in the same transaction. The guard makes the
+-- migration safe to re-run after the earlier failed attempt.
 do $$
 begin
   if not exists (
-    select 1 from pg_catalog.pg_constraint where conname ='conversations_project_owned_fk'
+    select 1 from pg_catalog.pg_constraint where conname = 'conversations_project_owned_fk'
   ) then
     alter table public.conversations
       add constraint conversations_project_owned_fk
-      foreign key (project_id, user_id) references public.projects (project_id, user_id)
+      foreign key (project_id, user_id)
+      references public.projects (project_id, user_id)
       deferrable initially immediate;
   end if;
 end $$;

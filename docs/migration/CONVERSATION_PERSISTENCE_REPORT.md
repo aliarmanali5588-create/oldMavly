@@ -37,7 +37,9 @@ forward-only, applied after 78:
 
 - `conversations`: nullable `project_id` (ownership-matched FK), bounded
   `last_message_preview`, `last_message_at` and a keyset index on
-  `(user_id, updated_at desc, id desc)`.
+  `(user_id, updated_at desc, id desc)`. The composite FK target is supported
+  by a new unique index `projects_project_id_user_id_key`; `project_id` alone
+  being the primary key is not a valid target for a two-column FK.
 - `conversation_messages`: deterministic `ordinal`, nullable
   `client_message_id`, unique idempotency and ordinal indexes, and a backfill
   of ordinals/previews for historical rows. No row is deleted or rewritten

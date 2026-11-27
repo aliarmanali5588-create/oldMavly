@@ -25,6 +25,7 @@ test("migration 79 is additive and preserves historical conversation data", () =
   assert.match(migration, /create or replace function public\.create_conversation_with_first_message/);
   assert.match(migration, /create or replace function public\.append_conversation_message/);
   assert.match(migration, /create or replace function public\.associate_conversation_project/);
+  assert.match(migration, /create unique index if not exists projects_project_id_user_id_key\s+on public\.projects \(project_id, user_id\)/);
   assert.doesNotMatch(migration, /drop table/i);
   assert.doesNotMatch(migration, /truncate/i);
   assert.doesNotMatch(migration, /delete from public\.conversation/i);
