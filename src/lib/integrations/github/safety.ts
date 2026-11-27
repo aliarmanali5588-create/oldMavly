@@ -89,6 +89,30 @@ export const MAX_GITHUB_TOTAL_BYTES = 1_500_000;
 export const MAX_GITHUB_FILES = 2_000;
 /** The exclusion reason callers use to refuse a partial push or import. */
 export const TOO_MANY_FILES_REASON = "too many files to move at once";
+export const UNSAFE_PATH_REASON = "unsafe path";
+export const FILE_TOO_LARGE_REASON = "file is too large";
+export const PROJECT_TOO_LARGE_REASON = "the project is too large";
+export const SECRET_CONTENT_REASON = "this file looks like it contains a secret";
+
+/**
+ * Exclusions that are an act of policy (a key file, a log, a generated cache)
+ * are skipped. These ones mean the caller cannot honestly report success on a
+ * partial move: a path is unsafe, a file is oversized, the payload is too big,
+ * or a credential-shaped file was found.
+ */
+export const BLOCKING_EXCLUSION_REASONS = new Set([
+  TOO_MANY_FILES_REASON,
+  UNSAFE_PATH_REASON,
+  FILE_TOO_LARGE_REASON,
+  PROJECT_TOO_LARGE_REASON,
+  SECRET_CONTENT_REASON,
+]);
+
+export function hasBlockingExclusion(
+  excluded: readonly { reason: string }[],
+): boolean {
+  return excluded.some((entry) => BLOCKING_EXCLUSION_REASONS.has(entry.reason));
+}
 
 /**
  * Is this path one Mavly refuses to move at all?
@@ -219,7 +243,7 @@ export function applyFilePolicy<T extends { path: string; content: string }>(
 
   for (const file of files) {
     if (!isSafeProjectPath(file.path)) {
-      excluded.push({ path: file.path, reason: "unsafe path" });
+      excluded.push({ path: file.path, reason: UNSAFE_PATH_REASON });
       continue;
     }
     if (isExcludedPath(file.path)) {
@@ -228,15 +252,15 @@ export function applyFilePolicy<T extends { path: string; content: string }>(
     }
     const bytes = Buffer.byteLength(file.content, "utf8");
     if (bytes > MAX_GITHUB_FILE_BYTES) {
-      excluded.push({ path: file.path, reason: "file is too large" });
+      excluded.push({ path: file.path, reason: FILE_TOO_LARGE_REASON });
       continue;
     }
     if (totalBytes + bytes > MAX_GITHUB_TOTAL_BYTES) {
-      excluded.push({ path: file.path, reason: "the project is too large" });
+      excluded.push({ path: file.path, reason: PROJECT_TOO_LARGE_REASON });
       continue;
     }
     if (looksLikeSecret(file.content)) {
-      excluded.push({ path: file.path, reason: "this file looks like it contains a secret" });
+      excluded.push({ path: file.path, reason: SECRET_CONTENT_REASON });
       continue;
     }
 

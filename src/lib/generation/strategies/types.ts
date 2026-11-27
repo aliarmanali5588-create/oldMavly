@@ -16,6 +16,10 @@ export interface GenerationRequest {
   projectId: string;
   runId: string;
   mode: GenerationMode;
+  /** Optional target hint; defaults to website. Android runs set this. */
+  projectType?: "website" | "android";
+  /** Resolved conversation language, used for RTL/locale-aware design. */
+  languageCode?: string | null;
   /** Existing persisted source at the start of the run. */
   files: readonly { path: string; content: string }[];
   /** Persisted image references from the existing image stage. */

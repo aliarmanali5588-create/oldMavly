@@ -356,11 +356,16 @@ export async function GET(_request: NextRequest) {
     id: "deployment_source",
     label: "Deployment Source (GitHub App)",
     description: "Private per-project repositories used as the Railway deploy source.",
-    state: github.ok === false ? "not_configured" : "unknown",
+    state:
+      github.ok === false && github.diagnostics.issues.some((item) => item.status === "invalid")
+        ? "degraded"
+        : github.ok === false
+          ? "not_configured"
+          : "unknown",
     detail:
       github.ok === false
-        ? `The GitHub App is not configured (${github.reason}), so a deployment source cannot be created.`
-        : "The GitHub App is configured. Repository creation permission and the Railway GitHub App installation are verified only by a real publish.",
+        ? `The GitHub App configuration failed in ${github.diagnostics.runtime} (${github.diagnostics.issues.map((item) => item.code).join(", ") || github.reason}), so a deployment source cannot be created.`
+        : `The GitHub App is configured in ${github.diagnostics.runtime}. Repository creation permission and the Railway GitHub App installation are verified only by a real publish.`,
     latencyMs: null,
     measured: false,
   });

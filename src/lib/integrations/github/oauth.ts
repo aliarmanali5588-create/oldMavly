@@ -143,6 +143,28 @@ function nonEmptyString(value: unknown, max = 16_384): string | null {
   return value;
 }
 
+/**
+ * Read only the small, classification-relevant part of a token-endpoint error.
+ * A malformed or oversized body is treated as no body, never as a credential or
+ * a message that could reach the browser.
+ */
+async function readTokenError(response: Response): Promise<string> {
+  try {
+    const raw = await response.text();
+    if (!raw || raw.length > 4_096) return "";
+    const parsed = JSON.parse(raw) as {
+      error?: unknown;
+      error_description?: unknown;
+    };
+    return [parsed.error, parsed.error_description]
+      .map((value) => (typeof value === "string" ? value.slice(0, 512) : ""))
+      .filter(Boolean)
+      .join(" ");
+  } catch {
+    return "";
+  }
+}
+
 /* ───────────────────────────── OAuth ───────────────────────────── */
 
 /**
@@ -209,19 +231,25 @@ export async function exchangeAuthorizationCode(
 
   if (!response) return { ok: false, code: "github_unavailable" };
 
+  /**
+   * ⚠️ CHECK THE STATUS BEFORE PARSING. GitHub can answer 401/403/5xx with an
+   * empty or non-JSON body; that must still classify as an authorization or
+   * upstream failure, never as an "invalid response". The body is read only to
+   * refine the classification and is never returned or logged.
+   */
+  if (!response.ok) {
+    const error = await readTokenError(response);
+    if (error === "incorrect_code_verifier" || error === "bad_verification_code") {
+      return { ok: false, code: "github_unauthorized" };
+    }
+    return { ok: false, code: mapStatus(response.status, error) };
+  }
+
   let body: unknown;
   try {
     body = await response.json();
   } catch {
     return { ok: false, code: "github_invalid_response" };
-  }
-
-  if (!response.ok) {
-    const error = (body as { error?: unknown })?.error;
-    if (error === "incorrect_code_verifier" || error === "bad_verification_code") {
-      return { ok: false, code: "github_unauthorized" };
-    }
-    return { ok: false, code: mapStatus(response.status, typeof error === "string" ? error : "") };
   }
 
   const tokens = parseTokenSet(body);
@@ -248,7 +276,9 @@ export async function refreshAccessToken(
   });
 
   if (!response) return { ok: false, code: "github_unavailable" };
-  if (!response.ok) return { ok: false, code: mapStatus(response.status, "") };
+  if (!response.ok) {
+    return { ok: false, code: mapStatus(response.status, await readTokenError(response)) };
+  }
 
   let body: unknown;
   try {
@@ -399,6 +429,10 @@ export interface GithubRepository {
 }
 
 export interface GithubRepositoryState {
+  /** GitHub's immutable numeric repository id, when the response carries it. */
+  id: number | null;
+  /** The repository's current visibility, when the response carries it. */
+  private: boolean | null;
   /** GitHub's configured default branch, when it reports one. */
   defaultBranch: string | null;
   /**
@@ -735,6 +769,8 @@ export async function getRepositoryState(
   return {
     ok: true,
     data: {
+      id: Number.isSafeInteger(row.id) && (row.id as number) > 0 ? (row.id as number) : null,
+      private: typeof row.private === "boolean" ? row.private : null,
       defaultBranch,
       empty: size === 0 && (pushedAt === null || pushedAt === undefined),
     },

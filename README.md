@@ -349,8 +349,16 @@ with no query string, and keep Supabase's redirect allow-list tight.
 
 ### GitHub App connection
 
-Create a GitHub App with a callback URL of `/auth/github/callback` and these repository
-permissions:
+Register the exact absolute callback URL `https://<production-host>/auth/github/callback` on
+the GitHub App (no trailing slash, query or hash), and set `GITHUB_OAUTH_REDIRECT_URI` to that
+same value in the Vercel Production runtime. A bare `/auth/github/callback` is refused, and a
+wrong but syntactically valid HTTPS host fails at token exchange rather than at startup.
+After changing any GitHub variable, redeploy the Vercel function that reads it. The required
+variables are `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_OAUTH_REDIRECT_URI`
+and `MAVLY_INTEGRATION_ENCRYPTION_KEY` (32 random base64 bytes, in the platform runtime, not
+only in the Railway worker).
+
+Create the App with these repository permissions:
 
 - **Contents: Read and write** for push and import.
 - **Repository creation: Read and write** (or the broader **Administration: Read and

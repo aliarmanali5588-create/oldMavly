@@ -14,6 +14,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { GithubIntegrationConfig } from "./config";
 import { decryptSecret, encryptSecret } from "./crypto";
 import type { GithubTokenSet } from "./oauth";
+import { MAX_GITHUB_FILES } from "./safety";
 
 export interface GithubConnectionRow {
   access_token_ciphertext: string;
@@ -121,14 +122,22 @@ export async function saveConnection(
         tokens.accessToken,
         accessAad(userId),
       ),
-      refresh_token_ciphertext: tokens.refreshToken
-        ? encryptSecret(
-            config.clientId,
-            config.encryptionKey,
-            tokens.refreshToken,
-            refreshAad(userId),
-          )
-        : null,
+      /**
+       * ⚠️ On a reconnect GitHub may omit the refresh token. Omitting the
+       * column then preserves the existing ciphertext on conflict instead of
+       * replacing a working refresh token with NULL. A first connection still
+       * gets NULL from the column default.
+       */
+      ...(tokens.refreshToken
+        ? {
+            refresh_token_ciphertext: encryptSecret(
+              config.clientId,
+              config.encryptionKey,
+              tokens.refreshToken,
+              refreshAad(userId),
+            ),
+          }
+        : {}),
       access_token_expires_at: tokens.expiresAt,
       granted_scope: tokens.scope,
       github_user_id: account?.id ?? null,
@@ -410,7 +419,12 @@ export async function updateRepositorySync(
   }
   if (patch.lastPushedAt !== undefined) updates.last_pushed_at = patch.lastPushedAt;
   if (patch.lastPushedPaths !== undefined) {
-    updates.last_pushed_paths = [...patch.lastPushedPaths].slice(0, 1_000);
+    /**
+     * ⚠️ Remember every Mavly-managed path the push policy can admit. A shorter
+     * cap made files beyond position 1,000 invisible to the next push's delete
+     * set, leaving stale generated files in the repository forever.
+     */
+    updates.last_pushed_paths = [...patch.lastPushedPaths].slice(0, MAX_GITHUB_FILES);
   }
   if (patch.syncStatus !== undefined) updates.sync_status = patch.syncStatus;
   if (patch.syncMessage !== undefined) updates.sync_message = patch.syncMessage;

@@ -9,6 +9,7 @@
 import { NextResponse } from "next/server";
 
 import { getCurrentUser } from "@/lib/supabase/server";
+import type { GithubConfigDiagnosticView } from "./config-contract";
 import { githubIntegrationConfig, type GithubIntegrationConfig } from "./config";
 import type { GithubUpstreamError } from "./oauth";
 import type { GithubInstallationDiagnostics, GithubServiceError } from "./service";
@@ -19,9 +20,20 @@ export function apiData<T>(data: T, status = 200): NextResponse {
   return NextResponse.json({ ok: true, data }, { status, headers: NO_STORE });
 }
 
-export function apiError(code: string, message: string, status: number): NextResponse {
+export function apiError(
+  code: string,
+  message: string,
+  status: number,
+  extra?: { config?: GithubConfigDiagnosticView; details?: unknown },
+): NextResponse {
   return NextResponse.json(
-    { ok: false, error: message, code },
+    {
+      ok: false,
+      error: message,
+      code,
+      ...(extra?.config ? { config: extra.config } : {}),
+      ...(extra?.details !== undefined ? { details: extra.details } : {}),
+    },
     { status, headers: NO_STORE },
   );
 }
@@ -62,7 +74,9 @@ export function isConfigFailure(result: ConfigResult): result is ConfigFailure {
  * The GitHub configuration.
  *
  * ⚠️ A DEPLOYMENT WITHOUT IT ANSWERS A TRUTHFUL 503. It never pretends the
- * integration works, and it never breaks the rest of Mavly.
+ * integration works, and it never breaks the rest of Mavly. The response
+ * carries only presence/validity metadata and machine-readable reason codes,
+ * so the operator can see which prerequisite failed without a secret leaking.
  */
 export function requireGithubConfig(): ConfigResult {
   const result = githubIntegrationConfig();
@@ -73,6 +87,7 @@ export function requireGithubConfig(): ConfigResult {
         "GITHUB_INTEGRATION_NOT_CONFIGURED",
         "The GitHub integration is not configured on this deployment.",
         503,
+        { config: result.diagnostics },
       ),
     };
   }
@@ -101,6 +116,8 @@ const FAILURE_MESSAGES: Record<GithubServiceError, string> = {
   github_empty_repository: "That repository has no commits yet.",
   github_repository_exists:
     "A repository with that name already exists in your account.",
+  github_repository_not_private:
+    "The deployment source repository is public. Make it private on GitHub before publishing.",
   github_sso_required:
     "Your organization requires SAML SSO. Start an active SSO session on GitHub, then reconnect GitHub.",
   github_policy_blocked:
@@ -112,7 +129,7 @@ const FAILURE_MESSAGES: Record<GithubServiceError, string> = {
   github_tree_truncated:
     "GitHub returned an incomplete repository tree. Try again, or use a smaller repository.",
   github_import_too_large:
-    "This repository has more files than Mavly can import in one pass. Import a smaller repository.",
+    "This project or repository exceeds what Mavly can move in one pass. Use smaller files or a smaller source.",
   github_too_many_files:
     "This project has more files than Mavly can move in one pass.",
   github_not_connected: "Connect GitHub first.",
@@ -137,6 +154,7 @@ const FAILURE_STATUS: Record<GithubServiceError, number> = {
   github_installation_permissions_stale: 403,
   github_empty_repository: 409,
   github_repository_exists: 409,
+  github_repository_not_private: 409,
   github_sso_required: 403,
   github_policy_blocked: 403,
   github_abuse_blocked: 403,

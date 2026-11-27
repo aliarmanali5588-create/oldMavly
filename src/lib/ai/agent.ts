@@ -27,6 +27,7 @@
  */
 
 import { createHash, randomUUID } from "node:crypto";
+import { planFileOutput } from "@/lib/generation/file-output-budget";
 import {
   chatCompletion,
   isChatCompletionFailure,
@@ -1386,6 +1387,23 @@ export async function generateApp(
       path,
       estimatedBytes: Math.max(0, Math.min(MAX_FILE_BYTES, Math.floor(estimate))),
     });
+  }
+
+  /**
+   * FILE OUTPUT PREFLIGHT. A single planned file whose complete source cannot
+   * fit in the model's usable output is not a retry problem — it is an
+   * impossible request. Fail before the provider call with a typed reason so
+   * the caller can decompose the file, instead of paying for `length` and
+   * discovering it afterwards. This is the login-page incident's root cause.
+   */
+  const outputPlan = planFileOutput(normalizedFiles, {
+    modelMaxOutputTokens: model.maxOutputTokens,
+  });
+  if (outputPlan.decomposePaths.length > 0) {
+    return fail(
+      "GENERATION_TOO_LARGE",
+      `These planned files exceed the model's usable output and must be split before generation: ${outputPlan.decomposePaths.join(", ")}. Nothing was changed.`,
+    );
   }
 
   const normalizedDeleted: string[] = [];

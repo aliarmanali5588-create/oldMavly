@@ -2467,6 +2467,7 @@ async function execute(
     runId,
     prompt: input.prompt,
     mode: generationMode,
+    projectType,
     files: before,
     imageAssets: strategyImageAssets,
   });

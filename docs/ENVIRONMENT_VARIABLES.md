@@ -31,7 +31,7 @@ No value is recorded here. A secret is named, never printed.
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser client key (RLS-scoped) | yes | no (public) |
 | `OPENROUTER_API_KEY` | Standalone image API and non-production inline text generation; production website/Android source generation executes on Railway | only when those Vercel paths are used | **yes** |
 | `MAVLY_MAX_PROVIDER_ATTEMPTS_PER_RUN` | 4–40 provider attempts per run | no | no |
-| `MAVLY_INTEGRATION_ENCRYPTION_KEY` | AES-256-GCM for GitHub/Figma/Supabase tokens | if integrations used | **yes** |
+| `MAVLY_INTEGRATION_ENCRYPTION_KEY` | AES-256-GCM for GitHub/Figma/Supabase tokens; 32 random bytes, canonical base64 or base64url | if integrations used | **yes** |
 | `MAVLY_PROJECT_SECRETS_ENCRYPTION_KEY` | AES-256-GCM for project secrets | if secrets used | **yes** |
 | `CRON_SECRET` | Authenticates the Railway worker's loopback tick and diagnostics | yes, in production | **yes** |
 | `MAVLY_VERCEL_DEPLOYMENTS_ENABLED` | Retired customer Vercel publishing; setting it no longer enables a path | no | no |
@@ -43,7 +43,7 @@ No value is recorded here. A secret is named, never printed.
 | `VERCEL_PROJECT_ID` | Verification sandbox project | only for the sandbox | no |
 | `E2B_API_KEY` | E2B runtime, admin connection check, and operator-run template build | when any is used | **yes** |
 | `MAVLY_RUNTIME_SANDBOX_TEMPLATE` | Exact E2B template name or ID; required, no fallback | when E2B is used | no |
-| `GITHUB_APP_CLIENT_ID` / `_SECRET` / `GITHUB_OAUTH_REDIRECT_URI` | GitHub App connect/push/import | no; absent ⇒ truthful 503 | client id no; **secret yes** |
+| `GITHUB_APP_CLIENT_ID` / `_SECRET` / `GITHUB_OAUTH_REDIRECT_URI` | GitHub App connect/push/import and private deployment sources. The redirect must be an exact absolute `https://<host>/auth/github/callback` with no trailing slash/query/hash, matching the App registration; all four values (including the shared encryption key) belong in the Vercel runtime | no; absent or malformed ⇒ truthful 503 with safe reason codes | client id no; **secret yes** |
 | `SUPABASE_OAUTH_*` | Retired customer-Supabase surface | no | **yes** |
 
 `VERCEL_API_TOKEN` and `VERCEL_TOKEN` are different credentials and are not

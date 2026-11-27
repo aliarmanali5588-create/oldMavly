@@ -31,6 +31,7 @@ import type {
   DeploymentDomainView,
   DeploymentStatus as WireDeploymentStatus,
 } from "@/lib/vcaas-types";
+import type { GithubConfigDiagnosticView } from "@/lib/integrations/github/config-contract";
 import { githubIntegrationConfig } from "@/lib/integrations/github/config";
 import {
   ensureDeploymentRepositorySource,
@@ -135,6 +136,8 @@ export interface CustomerHostingFailure {
   code: string;
   error: string;
   retryAfterSeconds?: number;
+  /** Secret-free GitHub config metadata, only on a GitHub config refusal. */
+  config?: GithubConfigDiagnosticView;
 }
 
 export type CustomerHostingResult<T> =
@@ -145,8 +148,9 @@ function failure(
   status: number,
   code: string,
   error: string,
+  config?: GithubConfigDiagnosticView,
 ): CustomerHostingResult<never> {
-  return { ok: false, status, code, error };
+  return { ok: false, status, code, error, ...(config ? { config } : {}) };
 }
 
 const TERMINAL_PROVIDER_FAILURES = new Set([
@@ -476,6 +480,7 @@ export async function publishRailwayProject(
       503,
       "GITHUB_NOT_CONFIGURED",
       "The GitHub App integration must be configured to create a deployment source.",
+      github.diagnostics,
     );
   }
 

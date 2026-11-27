@@ -42,12 +42,14 @@ import {
   type GithubOrganization,
   type GithubRepository,
   type GithubRepositorySelection,
+  type GithubRepositoryState,
   type GithubUpstreamError,
   type GithubUserInstallation,
 } from "./oauth";
 import { deploymentRepositoryName } from "@/lib/hosting/customer-hosting/naming";
 import {
   applyFilePolicy,
+  hasBlockingExclusion,
   isExcludedPath,
   isSafeBranchName,
   isSafeOwner,
@@ -84,6 +86,7 @@ export type GithubServiceError =
   | "github_installation_permissions_stale"
   | "github_empty_repository"
   | "github_repository_exists"
+  | "github_repository_not_private"
   | "github_sso_required"
   | "github_policy_blocked"
   | "github_abuse_blocked"
@@ -488,18 +491,26 @@ export async function ensureDeploymentRepositorySource(
   const policy = applyFilePolicy(
     [...projectFiles, ...(input.additionalFiles ?? [])],
   );
-  if (
-    policy.excluded.some((file) => file.reason === TOO_MANY_FILES_REASON) ||
-    input.additionalFiles?.some(
-      (file) => !policy.included.some((included) => included.path === file.path),
-    )
-  ) {
+  /**
+   * ⚠️ A PARTIAL DEPLOYMENT SOURCE IS NEVER SUCCESS. The policy may intentionally
+   * skip a key file or a log, but an oversized file, an oversized payload, an
+   * unsafe path, a secret-shaped file or too many files means the source Mavly
+   * would deploy is not the source the user asked for.
+   */
+  if (hasBlockingExclusion(policy.excluded)) {
     return {
       ok: false,
       code: policy.excluded.some((file) => file.reason === TOO_MANY_FILES_REASON)
         ? "github_too_many_files"
-        : "github_policy_blocked",
+        : "github_import_too_large",
     };
+  }
+  if (
+    input.additionalFiles?.some(
+      (file) => !policy.included.some((included) => included.path === file.path),
+    )
+  ) {
+    return { ok: false, code: "github_policy_blocked" };
   }
   if (policy.included.length === 0) return { ok: false, code: "github_failed" };
 
@@ -521,10 +532,18 @@ export async function ensureDeploymentRepositorySource(
     }
     if (created.data.private !== true) {
       // Never deploy from a repository that turned out to be public.
-      return { ok: false, code: "github_failed" };
+      return { ok: false, code: "github_repository_not_private" };
     }
     empty = true;
   } else {
+    /**
+     * ⚠️ AN EXISTING SOURCE REPOSITORY IS RECHECKED TOO. A repository that was
+     * created private and later made public must not silently remain the source
+     * of a customer deployment.
+     */
+    if (state.data.private !== true) {
+      return { ok: false, code: "github_repository_not_private" };
+    }
     empty = state.data.empty;
   }
 
@@ -734,26 +753,32 @@ export async function pushProjectSource(
   const policy = applyFilePolicy(
     files.data.map((file) => ({ path: file.path, content: file.content })),
   );
-  if (policy.excluded.some((file) => file.reason === TOO_MANY_FILES_REASON)) {
-    return { ok: false, code: "github_too_many_files" };
+  /**
+   * ⚠️ NEVER COMMIT A PARTIAL PROJECT. Intentional policy exclusions (keys,
+   * logs, caches) are fine; a size/path/secret refusal is not something a
+   * later commit can silently repair.
+   */
+  if (hasBlockingExclusion(policy.excluded)) {
+    return {
+      ok: false,
+      code: policy.excluded.some((file) => file.reason === TOO_MANY_FILES_REASON)
+        ? "github_too_many_files"
+        : "github_import_too_large",
+    };
   }
 
   /**
    * ⭐ THE FIRST PUSH OF AN EMPTY REPOSITORY CREATES THE INTENDED BRANCH.
-   * The connection persisted the branch name, but Git has no ref for it yet.
-   * Re-read GitHub's state here so a branch deleted from a non-empty repository
-   * is never recreated implicitly.
+   * The same metadata read also re-checks the immutable repository id, so a
+   * deleted-and-recreated owner/repo is never reused after a conflict override.
    */
-  let createInitialBranch = false;
-  if (!connection.data.last_synced_commit_sha) {
-    const repositoryState = await getRepositoryState(
-      token.data,
-      connection.data.owner_login,
-      connection.data.repository_name,
-    );
-    if (isGithubFailure(repositoryState)) return repositoryState;
-    createInitialBranch = repositoryState.data.empty;
-  }
+  const repositoryState = await readConnectedRepositoryState(
+    token.data,
+    connection.data,
+  );
+  if (isGithubServiceFailure(repositoryState)) return repositoryState;
+  const createInitialBranch =
+    !connection.data.last_synced_commit_sha && repositoryState.data.empty;
   if (createInitialBranch && policy.included.length === 0) {
     return { ok: false, code: "github_failed" };
   }
@@ -854,6 +879,13 @@ export async function importProjectSource(
 
   const token = await resolveToken(input.userId, config);
   if (isGithubServiceFailure(token)) return { ok: false, code: token.code };
+
+  /**
+   * ⚠️ THE STORED REPOSITORY ID IS RECHECKED BEFORE READING ANY SOURCE. The
+   * branch name alone cannot prove this is still the repository the user chose.
+   */
+  const identity = await readConnectedRepositoryState(token.data, connection.data);
+  if (isGithubServiceFailure(identity)) return identity;
 
   const head = await getBranchHead(
     token.data,
@@ -1021,6 +1053,28 @@ export async function importProjectSource(
 }
 
 /* ─────────────────────────────── internals ─────────────────────────────── */
+
+/**
+ * Re-read the repository that a stored connection names and prove it is still
+ * the same GitHub object. A deleted-and-recreated `owner/repo` has a different
+ * numeric id; without this check an import (or a confirmed push) could move
+ * source into a repository the user never connected.
+ */
+async function readConnectedRepositoryState(
+  accessToken: string,
+  row: GithubRepositoryConnectionRow,
+): Promise<GithubServiceResult<GithubRepositoryState>> {
+  const state = await getRepositoryState(
+    accessToken,
+    row.owner_login,
+    row.repository_name,
+  );
+  if (isGithubFailure(state)) return state;
+  if (state.data.id === null || state.data.id !== row.repository_id) {
+    return { ok: false, code: "github_not_found" };
+  }
+  return state;
+}
 
 function lastPushedPaths(
   row: GithubRepositoryConnectionRow,

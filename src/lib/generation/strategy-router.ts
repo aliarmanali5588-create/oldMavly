@@ -1,6 +1,10 @@
 import { standardStrategy } from "./strategies/standard";
 import { threeDimensionalStrategy } from "./strategies/3d";
 import type { GenerationMode, GenerationRequest, StrategyGuidance } from "./strategies/types";
+import { classifyTaskComplexity, type TaskComplexity } from "./task-complexity";
+import { compileDesignContract } from "@/lib/design/compiler";
+import { renderDesignBrief } from "@/lib/design/brief";
+import { validateDesignContract } from "@/lib/design/validate";
 
 export { GENERATION_MODES } from "./strategies/types";
 export type { GenerationMode } from "./strategies/types";
@@ -11,14 +15,65 @@ export function parseGenerationMode(value: unknown): GenerationMode | null {
   return value === "standard" || value === "3d" ? value : null;
 }
 
+/**
+ * Complexity is advisory metadata only. It never changes the durable pipeline,
+ * credits, model or provider policy; it tells callers how much work a prompt
+ * plausibly needs so a small task is not treated like a full rebuild.
+ */
+export function classifyRequest(request: GenerationRequest): TaskComplexity {
+  return classifyTaskComplexity({
+    prompt: request.prompt,
+    hasProject: request.files.length > 0,
+    paths: request.files.map((file) => file.path),
+  });
+}
+
 export function routeGenerationStrategy(
   request: GenerationRequest,
 ): StrategyGuidance {
+  const complexity = classifyRequest(request);
+
+  /**
+   * ONE deterministic design contract, compiled inside the existing strategy
+   * router. It rides the existing planning call as a prompt block: no second
+   * model request, no separate design agent, no new pipeline. Invalid contracts
+   * are ignored rather than failing a run — design is an enhancement, never a
+   * gate on existing generation.
+   */
+  const contract = compileDesignContract({
+    prompt: request.prompt,
+    projectType: request.projectType ?? "website",
+    generationMode: request.mode,
+    languageCode: request.languageCode,
+  });
+  const validation = validateDesignContract(contract);
+  const designBrief = validation.ok ? renderDesignBrief(contract) : "";
+  const designMetadata = {
+    taskClass: complexity.class,
+    taskConfidence: complexity.confidence,
+    designTarget: contract.target,
+    designRecipe: contract.recipeId,
+    designStabilityKey: contract.stabilityKey,
+    designBriefIncluded: designBrief.length > 0,
+  };
+
   switch (request.mode) {
-    case "3d":
-      return threeDimensionalStrategy(request);
+    case "3d": {
+      const guidance = threeDimensionalStrategy(request);
+      return {
+        ...guidance,
+        promptBlock: [guidance.promptBlock, designBrief].filter(Boolean).join("\n\n"),
+        metadata: { ...guidance.metadata, ...designMetadata },
+      };
+    }
     case "standard":
-    default:
-      return standardStrategy(request);
+    default: {
+      const guidance = standardStrategy(request);
+      return {
+        ...guidance,
+        promptBlock: designBrief || null,
+        metadata: { ...guidance.metadata, ...designMetadata },
+      };
+    }
   }
 }

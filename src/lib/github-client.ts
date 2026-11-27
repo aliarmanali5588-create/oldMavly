@@ -12,8 +12,18 @@
  * personal access token, and there never should be one.
  *
  * ⚠️ KEEP THIS FILE FREE OF `process.env` READS AND SERVER-ONLY IMPORTS. It
- * is imported by client components.
+ * is imported by client components. The config diagnostic below is a pure,
+ * secret-free type shared with the server loader.
  */
+
+import type { GithubConfigDiagnosticView } from "@/lib/integrations/github/config-contract";
+
+/**
+ * Re-exported so client components import this secret-free type from the
+ * browser client they already use. It is a type-only export: no environment
+ * read and no credential crosses this boundary.
+ */
+export type { GithubConfigDiagnosticView };
 
 export interface GithubUpstreamDetails {
   status?: number;
@@ -39,6 +49,8 @@ export interface GithubApiResponse<T> {
   status?: number;
   conflict?: unknown;
   details?: GithubUpstreamDetails;
+  /** Presence/validity metadata only, returned when server config fails. */
+  config?: GithubConfigDiagnosticView;
 }
 
 export interface GithubRepositorySummary {
@@ -146,6 +158,7 @@ async function request<T>(
         status: response.status,
         conflict: payload.conflict,
         details: payload.details,
+        config: payload.config,
       };
     }
     return { ok: true, data: payload.data as T };

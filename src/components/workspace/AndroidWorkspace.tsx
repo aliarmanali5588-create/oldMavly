@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { vcaasApi } from "@/lib/vcaas";
+import { githubApi } from "@/lib/github-client";
 import { CreditsIndicator } from "@/components/workspace/CreditsIndicator";
 import { BackendCenter } from "@/components/workspace/v2/BackendCenter";
 import { GithubModal } from "@/components/workspace/GithubModal";
@@ -164,6 +165,21 @@ export function AndroidWorkspace({ project }: { project: VcaasProject }) {
   useEffect(() => {
     void loadFiles();
   }, [loadFiles]);
+
+  /**
+   * The Android workspace has no composer GitHub button, so without this read
+   * its GitHub pill stayed false until the dialog was opened. A failed read
+   * still means "not connected" here; the dialog reports a config failure.
+   */
+  useEffect(() => {
+    let cancelled = false;
+    void githubApi.status(project.projectId).then((response) => {
+      if (!cancelled) setGithubConnected(!!(response.ok && response.data?.connection));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [project.projectId]);
 
   const loadConversation = useCallback(async (older = false) => {
     setConversationLoading(true);

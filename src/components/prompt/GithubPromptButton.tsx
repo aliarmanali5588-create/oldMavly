@@ -30,25 +30,18 @@ import { cn } from "@/lib/utils";
  *
  * ── THE BUTTON'S OWN COLOUR IS THE POINT OF THE WHOLE THING ─────────────────
  *
- * ⚠️ THREE STATES, NOT TWO, and the third is the one that matters. A fine-grained
- * GitHub token expires — `tokenValid: false` / `tokenExpired: true` — and until
- * something says so, the symptom is "my pulls stopped working" with no explanation
- * anywhere. Connected-and-healthy is green, connected-but-broken is amber and opens
- * straight onto reconnecting, and not-connected is the plain ghost icon every other
- * control in the row wears.
+ * ⚠️ THREE STATES, NOT TWO. `GithubStatus.connection` means a REPOSITORY is
+ * connected; an authorized account alone is not enough. A failed status read is
+ * not "connected", and a `GITHUB_INTEGRATION_NOT_CONFIGURED` read is different
+ * again: the same icon retries status instead of offering OAuth that must fail.
  *
  * ── IT FETCHES ITS OWN STATUS, ONCE, AND TELLS THE SHELL ────────────────────
  *
- * `GET …/github/status` is deliberately UNGATED upstream (see `GATED_ROUTES` — the
- * read-only status endpoints are excluded so a free account can render an honest
- * "not connected" instead of an error). Before this, `githubConnected` in the
- * workspace was only ever set by opening the modal, so the Code panel's connected
- * dot was wrong until you did. `onStatusChange` lifts the real answer up.
- *
- * ⚠️ `pull` AND `env` ARE PAID. They are gated in `GATED_ROUTES`, so a free account
- * gets `PLAN_REQUIRED` from the proxy. We do not re-implement that check here — the
- * server is the control — but a refusal is surfaced as a message rather than a
- * silent no-op.
+ * `GET …/github/status` is session-gated like every GitHub route. Before this,
+ * `githubConnected` in the workspace was only ever set by opening the modal, so
+ * the Code panel's connected dot was wrong until you did. `onStatusChange` lifts
+ * the real repository-connected answer up. Any plan or proxy gating stays on the
+ * server; this button never treats a refused read as success.
  */
 
 
@@ -85,6 +78,8 @@ export function GithubPromptButton({
 
     const [open, setOpen] = React.useState(false);
     const [status, setStatus] = React.useState<GithubStatus | null>(null);
+    /** A config failure is distinct from "not connected": retry status, not OAuth. */
+    const [unavailable, setUnavailable] = React.useState(false);
 
     const mounted = React.useRef(true);
     React.useEffect(() => {
@@ -102,11 +97,16 @@ export function GithubPromptButton({
 
         if (response.ok && response.data) {
             setStatus(response.data);
-            onStatusChange?.(!!response.data.connected);
+            setUnavailable(false);
+            // The workspace's connected state means a REPOSITORY is connected.
+            onStatusChange?.(!!response.data.connection);
+        } else {
+            // A failed status read is not a connection. A config failure is
+            // tracked separately so the tooltip says "unavailable", not "connect".
+            setStatus(null);
+            setUnavailable(response.code === "GITHUB_INTEGRATION_NOT_CONFIGURED");
+            onStatusChange?.(false);
         }
-        // ⚠️ A FAILED STATUS READ LEAVES `null`, WHICH RENDERS AS "NOT CONNECTED"
-        // WITHOUT A BADGE. Claiming "connected" on a failed read would be worse:
-        // the popover would offer a pull against a repository we cannot confirm.
     }, [projectId, onStatusChange]);
 
     React.useEffect(() => {
@@ -155,8 +155,9 @@ export function GithubPromptButton({
     }
 
     /**
-     * NOT CONNECTED ⇒ THE BUTTON IS JUST A SHORTCUT TO THE MODAL. A popover whose
-     * only item is "connect" is a menu with one entry — one click is better than two.
+     * NOT CONNECTED ⇒ THE BUTTON IS A SHORTCUT TO THE MODAL. When the server says
+     * the deployment configuration is unavailable, the same icon retries the
+     * status read instead of offering an OAuth flow that must fail.
      */
     if (!connected) {
         return (
@@ -168,16 +169,18 @@ export function GithubPromptButton({
                         size="icon"
                         className="size-8 shrink-0"
                         disabled={disabled}
-                        onClick={onOpenModal}
+                        onClick={unavailable ? () => void loadStatus() : onOpenModal}
                         aria-label={t("workspace.github.title")}
                     >
                         <GithubIcon className="size-4" aria-hidden />
                     </Button>
                 </TooltipTrigger>
                 <TooltipContent>
-                    {projectId
-                        ? t("workspace.github.connect")
-                        : t("workspace.github.importFromGithub")}
+                    {unavailable
+                        ? t("workspace.github.notConfigured")
+                        : projectId
+                          ? t("workspace.github.connect")
+                          : t("workspace.github.importFromGithub")}
                 </TooltipContent>
             </Tooltip>
         );

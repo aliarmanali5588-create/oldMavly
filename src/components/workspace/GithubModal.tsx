@@ -24,6 +24,7 @@ import { toast } from "@/lib/toast";
 import {
     githubApi,
     type GithubBranchSummary,
+    type GithubConfigDiagnosticView,
     type GithubImportPlan,
     type GithubRepositorySummary,
     type GithubStatus,
@@ -103,6 +104,11 @@ export function GithubModal({
     const [importing, setImporting] = React.useState(false);
     const [disconnecting, setDisconnecting] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
+    /** The callback's redirect carries only a reason code, never a token. */
+    const [callbackIssue, setCallbackIssue] = React.useState<string | null>(null);
+    /** A failed config read is NOT "not connected": Connect cannot help. */
+    const [configUnavailable, setConfigUnavailable] = React.useState(false);
+    const [configDiagnostic, setConfigDiagnostic] = React.useState<GithubConfigDiagnosticView | null>(null);
     /** The repository this dialog just created, for the first-push status line. */
     const [createdRepository, setCreatedRepository] = React.useState<string | null>(null);
 
@@ -120,6 +126,28 @@ export function GithubModal({
     const accountConnected = !!status?.connected;
     const connection = status?.connection ?? null;
 
+    /**
+     * The OAuth callback used to redirect with a reason that nobody read. Show
+     * it once when this dialog opens, then remove the marker from the URL so a
+     * later status check cannot resurrect an old failure.
+     */
+    React.useEffect(() => {
+        if (!open || typeof window === "undefined") return;
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("github") !== "error") return;
+        const raw = params.get("reason") ?? "unknown";
+        const reason = /^[a-z0-9_]{1,64}$/.test(raw) ? raw : "unknown";
+        setCallbackIssue(t("workspace.github.callbackFailed", { reason }));
+        params.delete("github");
+        params.delete("reason");
+        const query = params.toString();
+        window.history.replaceState(
+            null,
+            "",
+            `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+        );
+    }, [open, t]);
+
     const loadStatus = React.useCallback(async () => {
         setLoading(true);
         const response = await githubApi.status(projectId);
@@ -128,19 +156,30 @@ export function GithubModal({
 
         if (response.ok && response.data) {
             setStatus(response.data);
+            setConfigUnavailable(false);
+            setConfigDiagnostic(null);
+            setError(null);
             onStatusChange(!!response.data.connection);
         } else {
             setStatus(null);
             onStatusChange(false);
             if (response.code === "GITHUB_INTEGRATION_NOT_CONFIGURED") {
+                setConfigUnavailable(true);
+                setConfigDiagnostic(response.config ?? null);
                 setError(t("workspace.github.notConfigured"));
-            } else if (response.code === "GITHUB_UNAUTHORIZED") {
-                /**
-                 * ⭐ THE AUTHORIZATION EXPIRED OR WAS REVOKED. The dialog falls
-                 * back to the "Connect GitHub" button, so the user can authorize
-                 * again without anything else having to change.
-                 */
-                setError(t("workspace.github.reauthorize"));
+            } else {
+                setConfigUnavailable(false);
+                setConfigDiagnostic(null);
+                if (response.code === "GITHUB_UNAUTHORIZED") {
+                    /**
+                     * ⭐ THE AUTHORIZATION EXPIRED OR WAS REVOKED. The dialog falls
+                     * back to the "Connect GitHub" button, so the user can authorize
+                     * again without anything else having to change.
+                     */
+                    setError(t("workspace.github.reauthorize"));
+                } else {
+                    setError(response.error ?? null);
+                }
             }
         }
     }, [projectId, onStatusChange, t]);
@@ -175,6 +214,9 @@ export function GithubModal({
         setCreating(false);
         setCreatedRepository(null);
         setError(null);
+        setCallbackIssue(null);
+        setConfigUnavailable(false);
+        setConfigDiagnostic(null);
     }, [open]);
 
     /**
@@ -282,7 +324,7 @@ export function GithubModal({
     }, [open, selectedRepository, repositories, branchReloadKey, t]);
 
     async function handleAuthorize() {
-        if (authorizing) return;
+        if (authorizing || configUnavailable) return;
         setAuthorizing(true);
         setError(null);
         setInstallationUrl(null);
@@ -293,6 +335,12 @@ export function GithubModal({
         setAuthorizing(false);
 
         if (!response.ok || !response.data) {
+            if (response.code === "GITHUB_INTEGRATION_NOT_CONFIGURED") {
+                setConfigUnavailable(true);
+                setConfigDiagnostic(response.config ?? null);
+                setError(t("workspace.github.notConfigured"));
+                return;
+            }
             setError(response.error || t("workspace.github.connectRepositoryFailed"));
             return;
         }
@@ -510,6 +558,12 @@ export function GithubModal({
         entry => String(entry.id) === selectedRepository,
     );
     const selectedBranchName = selectedBranch.trim();
+    const configProblems = configDiagnostic
+        ? [
+            configDiagnostic.runtime,
+            ...configDiagnostic.issues.map((item) => item.code),
+        ].join(" · ")
+        : null;
     const branchReady =
         !!selectedRepositoryEntry &&
         !branchLoading &&
@@ -547,13 +601,13 @@ export function GithubModal({
                         </div>
                     ) : null}
 
-                    {error ? (
+                    {error || callbackIssue ? (
                         <div className="space-y-1.5">
                             <p className="text-destructive flex items-start gap-1.5 text-xs">
                                 <TriangleAlertIcon className="mt-px size-3 shrink-0" aria-hidden />
-                                {error}
+                                {error ?? callbackIssue}
                             </p>
-                            {installationUrl ? (
+                            {installationUrl && !configUnavailable ? (
                                 <div className="flex flex-wrap items-center gap-3">
                                     <a
                                         href={installationUrl}
@@ -581,7 +635,30 @@ export function GithubModal({
                         </div>
                     ) : null}
 
-                    {!loading && !accountConnected ? (
+                    {configUnavailable ? (
+                        /* ── Configuration is an operator fix, not a user retry ── */
+                        <div className="space-y-3">
+                            <p className="text-muted-foreground text-xs">
+                                {t("workspace.github.configurationUnavailable")}
+                            </p>
+                            {configProblems ? (
+                                <p className="text-muted-foreground font-mono text-[11px] break-words">
+                                    {t("workspace.github.configurationProblems", { problems: configProblems })}
+                                </p>
+                            ) : null}
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => void loadStatus()}
+                                disabled={loading}
+                            >
+                                {loading ? (
+                                    <LoaderIcon className="size-4 animate-spin" aria-hidden />
+                                ) : null}
+                                {t("workspace.github.retryStatus")}
+                            </Button>
+                        </div>
+                    ) : !loading && !accountConnected ? (
                         /* ── Authorize the account ─────────────────────────── */
                         <div className="space-y-3">
                             <p className="text-muted-foreground text-xs">

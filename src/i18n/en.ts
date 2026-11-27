@@ -5030,6 +5030,12 @@ const base = {
       reauthorize:
         "Your GitHub authorization has expired or was revoked. Connect GitHub again to continue.",
       notConfigured: "The GitHub integration is not configured on this deployment.",
+      configurationUnavailable:
+        "GitHub is unavailable because this deployment's configuration is incomplete or invalid. Connecting is disabled until an administrator corrects it.",
+      configurationProblems: "Configuration check: {problems}",
+      retryStatus: "Check status again",
+      callbackFailed:
+        "GitHub could not finish authorization ({reason}). Review the reason and try again.",
     },
 
     /* ═══ RESTORE POINTS — the chat's "Restore Code" action ═══════════════ */

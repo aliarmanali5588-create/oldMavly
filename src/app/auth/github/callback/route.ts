@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 import { getCurrentUser } from "@/lib/supabase/server";
-import { githubIntegrationConfig } from "@/lib/integrations/github/config";
+import {
+  githubIntegrationConfig,
+  type GithubIntegrationConfig,
+} from "@/lib/integrations/github/config";
 import {
   decryptSecret,
   safeReturnTo,
@@ -44,6 +47,20 @@ function failure(request: NextRequest, path: string, reason: string): NextRespon
   return redirectWith(request, path, { github: "error", reason });
 }
 
+/** A corrupt ciphertext is treated as "no previous token", never as an error. */
+function decryptAccessToken(
+  config: GithubIntegrationConfig,
+  userId: string,
+  ciphertext: string,
+): string | null {
+  return decryptSecret(
+    config.clientId,
+    config.encryptionKey,
+    ciphertext,
+    `github-access-token:${userId}`,
+  );
+}
+
 /**
  * The GitHub OAuth callback.
  *
@@ -57,8 +74,9 @@ function failure(request: NextRequest, path: string, reason: string): NextRespon
  */
 export async function GET(request: NextRequest) {
   const config = githubIntegrationConfig();
-  if (!config.ok) {
-    return failure(request, DEFAULT_RETURN, "not_configured");
+  /** `in`-narrowing: `strict: false` means `!config.ok` does not narrow here. */
+  if ("reason" in config) {
+    return failure(request, DEFAULT_RETURN, config.reason.toLowerCase());
   }
 
   const user = await getCurrentUser();
@@ -106,31 +124,51 @@ export async function GET(request: NextRequest) {
 
   /**
    * The account the token acts as. A token that cannot read its own profile is
-   * not usable for anything here, so it is not stored.
+   * not usable for anything here, so it is NOT stored. In particular, a
+   * transient GitHub failure must not replace an existing working connection
+   * with one that has no identity metadata and then revoke the old token.
    */
   const viewer = await getViewer(exchanged.data.accessToken);
-  const account = viewer.ok ? { id: viewer.data.id, login: viewer.data.login } : null;
+  if (!viewer.ok) {
+    return failure(request, returnTo, "profile_unavailable");
+  }
+  const account = { id: viewer.data.id, login: viewer.data.login };
 
   const previous = await getConnection(user.id);
-  const previousToken =
-    !isGithubStoreFailure(previous) && previous.data
-      ? decryptSecret(
-          config.config.clientId,
-          config.config.encryptionKey,
-          previous.data.access_token_ciphertext,
-          `github-access-token:${user.id}`,
-        )
-      : null;
+  if (isGithubStoreFailure(previous)) {
+    return failure(request, returnTo, "storage_failed");
+  }
+  const previousToken = previous.data
+    ? decryptAccessToken(
+        config.config,
+        user.id,
+        previous.data.access_token_ciphertext,
+      )
+    : null;
 
   const saved = await saveConnection(user.id, exchanged.data, account, config.config);
   if (isGithubStoreFailure(saved)) {
     return failure(request, returnTo, "storage_failed");
   }
 
-  // Best effort: revoke the token this connection replaces. The new connection
-  // is already stored, so a failure here is never reported as a failure.
+  /**
+   * Best effort: revoke the token this connection replaces. Re-read first so
+   * two concurrent callbacks cannot revoke each other's newly stored token;
+   * only the callback whose token is still current may revoke the old one.
+   */
   if (previousToken && previousToken !== exchanged.data.accessToken) {
-    await revokeAccessToken(config.config, previousToken);
+    const current = await getConnection(user.id);
+    const currentToken =
+      !isGithubStoreFailure(current) && current.data
+        ? decryptAccessToken(
+            config.config,
+            user.id,
+            current.data.access_token_ciphertext,
+          )
+        : null;
+    if (currentToken === exchanged.data.accessToken) {
+      await revokeAccessToken(config.config, previousToken);
+    }
   }
 
   return redirectWith(request, returnTo, { github: "connected" });
