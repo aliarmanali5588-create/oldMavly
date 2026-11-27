@@ -53,6 +53,10 @@ function success(content: string, finishReason = "stop"): ChatCompletionSuccess 
       status: 200,
       requestedModel: model.id,
       model: model.id,
+      responseId: "gen-test",
+      generationId: "gen-test",
+      provider: "deepseek",
+      maxTokens: model.maxOutputTokens,
       finishReason,
       usage: {
         promptTokens: 11,
@@ -98,6 +102,10 @@ function failure(
       status: code === "RATE_LIMITED" ? 429 : 200,
       requestedModel: model.id,
       model: model.id,
+      responseId: "gen-test-failure",
+      generationId: "gen-test-failure",
+      provider: "deepseek",
+      maxTokens: model.maxOutputTokens,
       finishReason: options.finishReason ?? null,
       usage: {
         promptTokens,

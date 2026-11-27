@@ -176,6 +176,11 @@ export async function chatCompletion(
   const opts: ChatCompletionOptions =
     typeof options === "number" ? { timeoutMs: options } : options;
   const timeoutMs = Math.max(1_000, Math.floor(opts.timeoutMs ?? 240_000));
+  const requestedMax = opts.maxTokens ?? model.maxOutputTokens;
+  const maxTokens =
+    Number.isFinite(requestedMax) && requestedMax > 0
+      ? Math.min(Math.floor(requestedMax), model.maxOutputTokens)
+      : model.maxOutputTokens;
 
   const credential = readOpenRouterCredential();
   if (credential.state !== "configured" || !credential.key) {
@@ -188,7 +193,7 @@ export async function chatCompletion(
       code: "CONFIGURATION",
       retryable: false,
       error: openRouterCredentialError(credential),
-      metadata: baseMetadata(model, null),
+      metadata: baseMetadata(model, null, maxTokens),
     });
   }
   const apiKey = credential.key;
@@ -204,7 +209,7 @@ export async function chatCompletion(
       code: "INVALID_REQUEST",
       retryable: false,
       error: `The requested OpenRouter model "${model.id}" is not in Mavly's supported model catalog.`,
-      metadata: baseMetadata(model, null),
+      metadata: baseMetadata(model, null, maxTokens),
     });
   }
   const modelAccess = await cachedOpenRouterModelAccess();
@@ -213,7 +218,7 @@ export async function chatCompletion(
       code: "CONFIGURATION",
       retryable: modelAccess.status === "rate_limited" || modelAccess.status === "unreachable",
       error: modelAccess.detail,
-      metadata: baseMetadata(model, null),
+      metadata: baseMetadata(model, null, maxTokens),
     });
   }
 
@@ -225,12 +230,6 @@ export async function chatCompletion(
     "X-Title": "Mavly",
   };
   if (appUrl) headers["HTTP-Referer"] = appUrl;
-
-  const requestedMax = opts.maxTokens ?? model.maxOutputTokens;
-  const maxTokens =
-    Number.isFinite(requestedMax) && requestedMax > 0
-      ? Math.min(Math.floor(requestedMax), model.maxOutputTokens)
-      : model.maxOutputTokens;
 
   const idleTimeoutMs = Math.max(
     1_000,
@@ -288,6 +287,10 @@ export async function chatCompletion(
     status,
     requestedModel: model.id,
     model: snapshot?.model ?? null,
+    responseId: snapshot?.responseId ?? null,
+    generationId: snapshot?.responseId ?? null,
+    provider: snapshot?.provider ?? null,
+    maxTokens,
     finishReason: snapshot?.finishReason ?? null,
     usage: snapshot ? { ...snapshot.usage } : { ...EMPTY_USAGE },
     providerRequestId: capturedRequestId,
@@ -330,6 +333,8 @@ export async function chatCompletion(
         messages,
         temperature: opts.temperature ?? 0.2,
         max_tokens: maxTokens,
+        provider: { sort: "price" },
+        usage: { include: true },
         stream: true,
         stream_options: { include_usage: true },
       }),
@@ -364,6 +369,7 @@ export async function chatCompletion(
         capturedRetryAfterMs,
         response.headers,
         OPENROUTER_REQUEST_ID_HEADERS,
+        maxTokens,
       );
       const classified = classifyHttpFailure(response.status);
       /**
@@ -416,7 +422,7 @@ export async function chatCompletion(
       } catch {
         // Fall through to the failure below.
       }
-      return interpretJsonCompletion(model, payload, response, capturedRetryAfterMs, apiKey);
+      return interpretJsonCompletion(model, payload, response, capturedRetryAfterMs, apiKey, maxTokens);
     }
 
     const reader = response.body?.getReader();
@@ -473,9 +479,16 @@ export async function chatCompletion(
       status: response.status,
       requestedModel: model.id,
       model: snapshot.model ?? model.id,
+      // OpenRouter's documented response `gen-…` id is also its generation id.
+      // Copy that one observed value into both fields; never synthesize a
+      // second one, and never treat it as the transport request id.
+      responseId: snapshot.responseId,
+      generationId: snapshot.responseId,
+      provider: snapshot.provider,
+      maxTokens,
       finishReason: snapshot.finishReason,
       usage: { ...snapshot.usage },
-      providerRequestId: capturedRequestId ?? snapshot.responseId,
+      providerRequestId: capturedRequestId,
       retryAfterMs: capturedRetryAfterMs,
       errorCode: null,
       errorDetail: null,
@@ -599,6 +612,7 @@ function interpretJsonCompletion(
   response: Response,
   retryAfterMs: number | null,
   apiKey: string,
+  maxTokens: number | null,
 ): ChatCompletionResult {
   const metadata = metadataFromPayload(
     model,
@@ -607,6 +621,7 @@ function interpretJsonCompletion(
     retryAfterMs,
     response.headers,
     OPENROUTER_REQUEST_ID_HEADERS,
+    maxTokens,
   );
 
   // OpenRouter can answer 200 with an error envelope. Do not treat that as a

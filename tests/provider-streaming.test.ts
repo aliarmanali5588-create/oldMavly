@@ -137,7 +137,7 @@ function streamResponse(
     status: init.status ?? 200,
     headers: {
       "content-type": "text/event-stream",
-      "x-request-id": "gen-test-request",
+      "x-request-id": "req-test-request",
       ...(init.headers ?? {}),
     },
   });
@@ -170,7 +170,7 @@ test("a streamed completion is joined and the request asks for a stream", async 
     assert.equal(result.finishReason, "stop");
     assert.equal(result.metadata.usage.totalTokens, 6);
     assert.equal(result.metadata.usage.costUsd, 0.0002);
-    assert.equal(result.metadata.providerRequestId, "gen-test-request");
+    assert.equal(result.metadata.providerRequestId, "req-test-request");
 
     const body = JSON.parse(fetchStub.calls[0].body) as Record<string, unknown>;
     assert.equal(body.stream, true);
@@ -219,7 +219,7 @@ test("a mid-stream provider error fails with the request id preserved", async ()
     assert.equal(result.ok, false);
     if (result.ok) return;
     assert.equal(result.code, "PROVIDER_ERROR");
-    assert.equal(result.metadata.providerRequestId, "gen-test-request");
+    assert.equal(result.metadata.providerRequestId, "req-test-request");
     assert.equal(result.metadata.status, 200);
   } finally {
     restore();
@@ -305,7 +305,7 @@ test("an idle stream is aborted by the progress timeout, keeping the request id"
     if (result.ok) return;
     assert.equal(result.code, "TIMEOUT");
     assert.match(result.error, /stopped sending tokens/i);
-    assert.equal(result.metadata.providerRequestId, "gen-test-request");
+    assert.equal(result.metadata.providerRequestId, "req-test-request");
     assert.equal(result.timeoutClassification, "idle");
     assert.equal(result.partialContent, "starting");
     // Bounded by the idle window, not by the absolute cap.
@@ -325,7 +325,7 @@ test("a non-streaming JSON answer is still accepted", async () => {
         choices: [{ message: { content: "{\"files\":[]}" }, finish_reason: "stop" }],
         usage: { prompt_tokens: 3, completion_tokens: 2 },
       }),
-      { status: 200, headers: { "content-type": "application/json", "x-request-id": "gen-json" } },
+      { status: 200, headers: { "content-type": "application/json", "x-request-id": "req-json" } },
     ),
   );
 
@@ -334,7 +334,9 @@ test("a non-streaming JSON answer is still accepted", async () => {
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.content, "{\"files\":[]}");
-    assert.equal(result.metadata.providerRequestId, "gen-json");
+    assert.equal(result.metadata.providerRequestId, "req-json");
+    assert.equal(result.metadata.responseId, "gen-json");
+    assert.equal(result.metadata.generationId, "gen-json");
   } finally {
     restore();
   }

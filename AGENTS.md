@@ -311,6 +311,18 @@ write is monotonic in `attempt_count` and never downgrades a known total to
 unknown. Without it the application reports `migration_required` and keeps the
 run's attempt records rather than inventing a total. Additive and
 non-destructive: no column, table, policy or grant is removed or redefined.
+Apply `86_canonical_engineering_model_request_usage.sql` after 85 before relying
+on the canonical engineering model or request-level OpenRouter accounting. It
+replaces migration 69's dated verification constraint and RPC literals with
+`deepseek/deepseek-v4.1-flash` (69 remains historical and unchanged), clears stale
+non-canonical evidence, and advances the model-verification marker to 86. It also
+adds response/generation/request identity, upstream provider, stage/batch/retry
+context, timing, token and provider-reported cost fields to the existing
+`ai_usage_attempts` rows through one service-role-only, owner- and run-checked
+upsert keyed by Mavly's pre-request provider attempt id. Unknown cost stays NULL;
+no upstream attempt count is invented; repeated writes never downgrade known
+values. Without it the canonical model gate fails closed and per-request rows are
+logged as unavailable instead of being fabricated.
 
 Customer databases are encrypted with the server-only
 `MAVLY_CUSTOMER_INFRA_ENCRYPTION_KEY` (32 base64-encoded bytes) and key version;
@@ -357,13 +369,16 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
 
 - Website and native Android code generation use OpenRouter server-side through
   `src/lib/ai/provider.ts` and `src/lib/ai/openrouter.ts`, fixed to
-  `anthropic/claude-opus-5.5` and the server-only `OPENROUTER_API_KEY`. The Railway
+  `deepseek/deepseek-v4.1-flash` and the server-only `OPENROUTER_API_KEY`. The Railway
   worker checks OpenRouter's authenticated, non-generation user-model listing before
   claiming work, records a 90-second status bound to its runtime identity and credential
-  fingerprint (migration 68), and the adapter repeats the exact-model check before every
-  paid completion. Production launch/resume and worker claim fail closed unless fresh
-  Railway evidence exists; a Vercel diagnostic or Playground result is not Railway
-  evidence. The migration is not applied and no Railway runtime evidence has been observed,
+  fingerprint (migrations 68 and 86; 86 sets the canonical constraint), and the adapter
+  repeats the exact-model check before every paid completion. Requests send
+  `provider: { sort: "price" }` and `usage: { include: true }`, and every real attempt
+  is persisted through migration 86's per-request usage RPC. Production launch/resume
+  and worker claim fail closed unless fresh Railway evidence exists; a Vercel diagnostic
+  or Playground result is not Railway evidence. Migration 86 is not applied and no
+  Railway runtime evidence has been observed,
   so production generation remains blocked. There are no text-model tiers, specialist
   models or fallback. The same provider key supports the separate image API; the shared
   chat contract is `src/lib/ai/chat-contract.ts`. **Requests are streamed and
@@ -570,10 +585,11 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   Expired leases become retries or dead letters, never duplicates. Cancellation is persisted
   and fences the worker at safe checkpoints; a provider request already sent cannot be
   undone. **The service-role client is confined to `src/lib/supabase/worker.ts`, the worker
-  orchestrator and trusted entrypoints, plus owner-verified runtime cleanup RPCs and the
-  cost client used only for migration 77's owner- and claim-fenced provider-cost write;
-  the managed-backend provisioning service only receives that client from the worker. RLS is
-  unchanged, and the authenticated role's
+  orchestrator and trusted entrypoints, plus owner-verified runtime cleanup RPCs, the
+  cost client used only for migration 77's owner- and claim-fenced provider-cost write,
+  and the provider-usage client used only for migration 86's owner- and run-checked
+  per-request write. The managed-backend provisioning service only receives that client
+  from the worker. RLS is unchanged, and the authenticated role's
   UPDATE grant explicitly excludes all worker-owned columns.** Worker operation and pause
   are documented in `docs/runbooks/generation-worker.md`. Neither the Railway worker
   container nor a production tick has been exercised from this repository. Do not raise the 2/user or 8/global admission caps to claim
@@ -986,8 +1002,8 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
 - `OPENROUTER_API_KEY` is server-only. Railway is the production website/Android source
   generation runtime; Vercel may use its own independently scoped key for standalone image
   generation or non-production inline generation. Do not assume the Vercel and Railway
-  values match. The exact text model is `anthropic/claude-opus-5.5`; production remains
-  blocked until migration 68 is applied and the actual Railway worker records fresh
+  values match. The exact text model is `deepseek/deepseek-v4.1-flash`; production remains
+  blocked until migration 86 is applied and the actual Railway worker records fresh
   account-model-list evidence. No model override, tier, specialist selection or fallback
   exists. A successful account listing is not a paid completion or proof of production
   generation health.
@@ -1060,6 +1076,7 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `supabase/migrations/71_railway_worker_identity_and_aws_retirement.sql` | Private Railway claim-proof hash, fixed worker-ID/lease trigger, proof-gated claim RPC and original schema marker 71; invalidates all active worker leases while preserving runs/checkpoints, and retires known AWS publication/dispatch routines without deleting historical rows. |
 | `supabase/migrations/74_project_attachments_hardening.sql`, `supabase/migrations/75_worker_claim_constant_time.sql`, `supabase/migrations/76_customer_hosting_fencing_hardening.sql` | Forward-only hardening after 73/71/75 respectively: composite same-project attachment keys, exact Storage-path ownership RPCs, a fixed-length SHA-256 claim comparison that advances the worker marker to 75, and Railway hosting hostname/stale-evidence/atomic-write fencing that advances the hosting marker to 76 without rewriting migration history. |
 | `supabase/migrations/77_inline_provider_cost.sql`, `src/lib/mavly/provider-cost.ts` | Migration 77's service-role-only, owner- and claim-fenced provider-cost write plus its typed boundary and pure idempotency rule; the inline path uses the confined cost client, the worker keeps writing through its lease. |
+| `supabase/migrations/86_canonical_engineering_model_request_usage.sql`, `src/lib/mavly/provider-usage.ts` | Migration 86's canonical model gate and service-role-only, owner- and run-checked per-request usage upsert, plus its typed boundary and pure uncertainty/error-class rules. One row is one Mavly outbound call; response/generation/request identities, upstream routing, stage/batch/retry context, timing, tokens and provider-reported cost are recorded without inventing an upstream attempt count or substituting zero for unknown cost. |
 | `src/lib/ai/project-context.ts` | Per-batch dependency-aware context selection (anchors, two-hop import closure, bounded budget that never drops a requested file or anchor) and the compact static-preview shell contract. |
 | `src/lib/hosting/railway/` | Server-only Railway control plane (config, bounded GraphQL client, deploy/status/domain calls). Never injected into customer runtime. |
 | `src/lib/cloudflare/` | Server-only Cloudflare DNS writer for tenant CNAMEs, with an explicit zone allowlist. |
@@ -1073,7 +1090,7 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `src/lib/integrations/github/service.ts` | `ensureDeploymentRepositorySource`: creates the private per-project repository once, commits the project source, and returns GitHub's exact commit SHA. |
 | `supabase/migrations/56_customer_railway_hosting.sql` | Additive Railway/source/domain metadata on `project_deployments` and the `railway` provider value. |
 | `supabase/migrations/59_customer_host_routing.sql` | Custom-domain registry/verification, protected host-route mappings, proof-gated writes, public active-route lookup and route deactivation on unpublish/provider change. Additive; apply after 58. |
-| `src/lib/supabase/worker.ts` | The confined service-role client factory (scheduled worker, credit accounting, and owner-checked Android artifact download only). |
+| `src/lib/supabase/worker.ts` | The confined service-role client factory (scheduled worker, credit accounting, run-level cost accounting, migration 86's per-request usage write, and owner-checked Android artifact download only). |
 | `src/lib/observability/` | Correlation ids, structured generation events, redaction and reported-cost accounting. |
 | `src/lib/runtime/` | Generated-project runtime detection (App Router only), package-manifest validation, the bounded `next build` plan and the fixed loopback runtime start. |
 | `src/lib/sandbox/adapter.ts` | Provider-neutral verification adapter contract: create, upload, execute, poll, destroy, reconnect, with typed failures. |

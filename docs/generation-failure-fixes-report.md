@@ -7,7 +7,7 @@
 - `src/lib/ai/agent.ts` used one fixed 12,000-token ceiling for every ordinary batch. A reasoning model spends part of that budget on hidden reasoning, so a large group could truncate at exactly 12,000 completion tokens. The failed run recorded two such `finish_reason: length` responses.
 - All timeout variants collapsed into one retry decision. Idle stalls, absolute caps, worker deadlines and cancellations were not distinguished in the attempt record or in retry logic.
 - A batch timeout or truncation was answered by reducing scope, which is correct, but the compact retry kept the same ceiling and the resume state did not persist that a single path had already exhausted its narrow retry.
-- Model selection was verified as server-authoritative and unchanged. `src/lib/ai/models.ts` fixes the catalog to `deepseek/deepseek-v4.1-flash-1017`; `resolveGenerationModelSelection` rejects overrides and the adapter checks catalog membership before any network call. The recorded model was the configured model, not a routing defect. `MAVLY_CLEAN_BASELINE.md` was stale and named the previous Claude model; it has been corrected.
+- Model selection was verified as server-authoritative and unchanged. `src/lib/ai/models.ts` fixes the catalog to `deepseek/deepseek-v4.1-flash`; `resolveGenerationModelSelection` rejects overrides and the adapter checks catalog membership before any network call. The recorded model was the configured model, not a routing defect. `MAVLY_CLEAN_BASELINE.md` was stale and named the previous Claude model; it has been corrected.
 
 ### Cost accounting
 

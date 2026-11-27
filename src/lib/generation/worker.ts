@@ -414,6 +414,9 @@ export async function runGenerationWorkerOnce(
       prompt: job.prompt,
       requestedModel: job.requestedModel,
       resume: job.jobAttempt > 1,
+      // A durable retry resumes verified checkpoints with ONE fresh, still
+      // bounded provider-call allowance. The first attempt gets none.
+      resumeBudgetGranted: job.jobAttempt > 1,
       worker: {
         client,
         leaseToken: job.leaseToken,

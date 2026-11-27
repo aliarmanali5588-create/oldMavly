@@ -151,6 +151,7 @@ export function ThinkingStream({
   elapsedMs,
   statusOverride,
   className,
+  activitySlot,
 }: {
   progress: RunProgressView | null;
   isRunning: boolean;
@@ -162,6 +163,8 @@ export function ThinkingStream({
    */
   statusOverride?: string;
   className?: string;
+  /** The SAME event source, rendered inside this panel below the file list. */
+  activitySlot?: React.ReactNode;
 }) {
   const still = useReducedMotionSafe();
   const [open, setOpen] = React.useState(true);
@@ -252,6 +255,12 @@ export function ThinkingStream({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {activitySlot && (
+        <div className="chat-generation-activity border-t border-[var(--clay-line)] px-3 pb-2.5 pt-2 dark:border-white/10">
+          {activitySlot}
+        </div>
+      )}
     </section>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { AuthNav } from "@/components/auth/AuthNav";
 import { AnnouncementBanner } from "@/components/common/AnnouncementBanner";
+import { CreditUpgradeBanner } from "@/components/credits/CreditUpgradeBanner";
+import { vcaasApi } from "@/lib/vcaas";
 import type { ProfileSummary } from "@/lib/user-profile";
 import { formatINR } from "@/components/home/PricingSection";
 import {
@@ -32,10 +34,80 @@ interface CreditTopupClientProps {
   profile: ProfileSummary | null;
 }
 
+/**
+ * The account banner states only what the server confirmed. `loading` and
+ * `unavailable` are separate from "you have 0" on purpose: this page must never
+ * imply a balance the ledger did not return.
+ *
+ * `plan_locked` is the plan gate: the server removed the numbers because this
+ * account is not entitled to a balance view, so the package grid is not rendered
+ * behind it at all.
+ */
+type CreditBalanceState =
+  | { status: "anonymous" }
+  | { status: "loading" }
+  | { status: "known"; available: number; canRecharge: boolean }
+  | { status: "plan_locked" }
+  | { status: "unavailable" };
+
 export function CreditTopupClient({ profile }: CreditTopupClientProps) {
   const userEmail = profile?.email ?? null;
   const [selectedPackageId, setSelectedPackageId] = useState<string>("pack-4");
   const [showCheckoutModal, setShowCheckoutModal] = useState(false);
+  const [balanceState, setBalanceState] = useState<CreditBalanceState>(
+    userEmail ? { status: "loading" } : { status: "anonymous" },
+  );
+
+  /**
+   * The balance comes from `GET /vcaas/credits`, the same authoritative read the
+   * workspace indicator uses. It is read whether or not credit deductions are
+   * enabled for this deployment: enforcement is an operator setting, not a fact
+   * about what this account owns.
+   */
+  useEffect(() => {
+    if (!userEmail) {
+      setBalanceState({ status: "anonymous" });
+      return;
+    }
+
+    let active = true;
+    setBalanceState({ status: "loading" });
+
+    vcaasApi
+      .credits()
+      .then((result) => {
+        if (!active) return;
+
+        /**
+         * ⚠️ THE PLAN GATE COMES FROM THE SERVER, and it is applied before the
+         * number is looked at: a locked account has no balance in this payload, so
+         * reporting "could not be loaded" would be the wrong explanation.
+         */
+        const gate = result.ok ? result.data?.planGate : undefined;
+        if (gate?.requiresUpgrade) {
+          setBalanceState({ status: "plan_locked" });
+          return;
+        }
+
+        const available = result.ok ? result.data?.available : null;
+        setBalanceState(
+          typeof available === "number"
+            ? {
+                status: "known",
+                available,
+                canRecharge: gate?.canRechargeCredits ?? false,
+              }
+            : { status: "unavailable" },
+        );
+      })
+      .catch(() => {
+        if (active) setBalanceState({ status: "unavailable" });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [userEmail]);
 
   const selectedPackage =
     PROVISIONAL_CREDIT_PACKAGES.find((pkg) => pkg.id === selectedPackageId) ||
@@ -65,6 +137,13 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
     setSelectedPackageId(nextPackage.id);
     document.getElementById(`credit-pack-${nextPackage.id}`)?.focus();
   };
+
+  /**
+   * Entitlement is proven only by a `known` balance that also permits recharging.
+   * Anonymous, loading, plan-locked and failed reads all render the upgrade banner
+   * instead of a purchase control.
+   */
+  const packagesLocked = balanceState.status !== "known" || !balanceState.canRecharge;
 
   return (
     <div className="min-h-screen bg-[var(--clay-base)] text-foreground flex flex-col mavly-page-enter">
@@ -137,18 +216,28 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
                 </span>
               </div>
               <p className="text-xs text-muted-foreground">
-                {userEmail ? (
-                  <>
-                    Signed in as <span className="font-semibold text-foreground">{userEmail}</span>. Complimentary starter credits active on local engine.
-                  </>
+                {balanceState.status === "plan_locked" ? (
+                  <>Credit balance is available on Starter and Pro plans.</>
+                ) : balanceState.status === "anonymous" ? (
+                  <>Sign in to see your credit balance.</>
                 ) : (
                   <>
-                    Complimentary starter credits active for new builders. Sign in to link purchased credits.
+                    Signed in as <span className="font-semibold text-foreground">{userEmail}</span>.{" "}
+                    {balanceState.status === "known" ? (
+                      <>
+                        Available credits:{" "}
+                        <span className="font-semibold text-foreground">{balanceState.available}</span>.
+                      </>
+                    ) : balanceState.status === "loading" ? (
+                      <>Checking your credit balance…</>
+                    ) : (
+                      <>Your credit balance could not be loaded right now.</>
+                    )}
                   </>
                 )}
               </p>
               <p className="text-[11px] text-muted-foreground mt-1">
-                Live per-user ledger is in transition; no fabricated numerical balances are displayed.
+                Read from your Mavly credit ledger. A balance that cannot be loaded is never guessed, and credits cannot be purchased on this page yet.
               </p>
             </div>
 
@@ -170,7 +259,16 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
           </div>
         </div>
 
-        {/* 10 Package Cards Grid */}
+        {/*
+          ⚠️ FREE PLAN: BANNER BEFORE ANY PACKAGE, AND NO PACKAGES AT ALL.
+          `packagesLocked` is true whenever entitlement is not PROVEN (anonymous,
+          loading, locked, or the read failed), so a transient state can never
+          flash a purchase control at an account that is not entitled to one.
+        */}
+        {packagesLocked ? (
+          <CreditUpgradeBanner />
+        ) : (
+        <>
         <div className="mb-14">
           <div className="flex items-center justify-between mb-4 px-1">
             <h2 className="text-sm font-bold text-foreground uppercase tracking-wider">
@@ -338,6 +436,8 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
             </button>
           </div>
         </div>
+        </>
+        )}
 
         {/* Subscription Cross-link Banner */}
         <div className="mt-12 text-center">

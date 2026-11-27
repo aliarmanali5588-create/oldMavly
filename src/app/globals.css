@@ -960,18 +960,15 @@ body::-webkit-scrollbar {
   .preview-slide-panel { transition: none !important; }
 }
 
-/* ── In-turn execution activity: bounded inside the message scroll region ── */
-.chat-run-activity {
+/* ── Unified generation panel: activity bounded below the file list ──────── */
+.chat-generation-activity {
   min-width: 0;
-  border: 1px solid var(--clay-line);
-  border-radius: 0.75rem;
-  background: var(--clay-sunken, transparent);
-}
-.chat-run-activity .agent-activity-timeline {
   max-height: 14rem;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0.6rem 0.75rem 0.75rem;
+}
+.chat-generation-activity .agent-activity-timeline {
+  padding: 0.35rem 0 0;
 }
 
 /* ── Agent activity timeline (grounded execution events only) ────────────── */

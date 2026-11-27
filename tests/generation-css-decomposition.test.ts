@@ -55,6 +55,10 @@ function success(content: string, finishReason = "stop"): ChatCompletionSuccess 
       status: 200,
       requestedModel: model.id,
       model: model.id,
+      responseId: "gen-css-test",
+      generationId: "gen-css-test",
+      provider: "deepseek",
+      maxTokens: model.maxOutputTokens,
       finishReason,
       usage: {
         promptTokens: 11,
@@ -85,6 +89,10 @@ function outputLimit(partialContent?: string): ChatCompletionFailure {
       status: 200,
       requestedModel: model.id,
       model: model.id,
+      responseId: "gen-css-test",
+      generationId: "gen-css-test",
+      provider: "deepseek",
+      maxTokens: model.maxOutputTokens,
       finishReason: "length",
       usage: {
         promptTokens: 11,

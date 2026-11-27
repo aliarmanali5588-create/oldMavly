@@ -62,6 +62,8 @@ interface ChatPanelProps {
    * authoritative visual; this is the inspectable event history only.
    */
   runActivitySlot?: React.ReactNode;
+  /** Rendered INSIDE the file/generation panel, below its file list. */
+  filePanelActivitySlot?: React.ReactNode;
   /** New engine: the live run timeline, polled by the page (`useRunProgress`). */
   runProgress?: RunProgressView | null;
   /** "Clear agent context": the next prompt starts a fresh agent session. */
@@ -602,6 +604,7 @@ export function ChatPanel({
   onRestored,
   activitySlot,
   runActivitySlot,
+  filePanelActivitySlot,
 }: ChatPanelProps) {
   const t = useT();
   /**
@@ -870,7 +873,12 @@ export function ChatPanel({
               The old static box advanced on a timer and could claim work the engine had
               not done; this one cannot say anything the backend has not reported.
             */}
-            <ThinkingStream progress={runProgress} isRunning={isBuilding} elapsedMs={elapsedMs} />
+            <ThinkingStream
+              progress={runProgress}
+              isRunning={isBuilding}
+              elapsedMs={elapsedMs}
+              activitySlot={filePanelActivitySlot}
+            />
           </div>
         )}
 
@@ -881,12 +889,6 @@ export function ChatPanel({
           from history does not sprout a duration it never measured.
         */}
         {activitySlot}
-
-        {runActivitySlot && (
-          <div className="chat-run-activity px-1 pb-1">
-            {runActivitySlot}
-          </div>
-        )}
 
         {!isBuilding && finishedRun && (
           <GenerationReceipt

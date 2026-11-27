@@ -137,7 +137,7 @@ The Vercel and Railway `OPENROUTER_API_KEY` values are independent credentials;
 do not assume they match or copy one between services without owner approval.
 Railway's key is authoritative for production website/Android generation. The
 worker checks OpenRouter's authenticated, non-generation user-model listing for
-the exact `anthropic/claude-opus-5.5` ID before claiming work, and the text
+the exact `deepseek/deepseek-v4.1-flash` ID before claiming work, and the text
 adapter repeats that check immediately before a paid completion. The
 Vercel-hosted diagnostic does not establish Railway access. Use the
 CRON-authenticated `/api/internal/generation-worker/provider-check` on each

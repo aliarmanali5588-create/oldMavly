@@ -12,6 +12,13 @@ const migration = readFileSync(
   new URL("../supabase/migrations/69_deepseek_engineering_model.sql", import.meta.url),
   "utf8",
 );
+const canonicalMigration = readFileSync(
+  new URL(
+    "../supabase/migrations/86_canonical_engineering_model_request_usage.sql",
+    import.meta.url,
+  ),
+  "utf8",
+);
 const api = readFileSync(new URL("../src/lib/mavly/api.ts", import.meta.url), "utf8");
 
 function status(
@@ -19,7 +26,7 @@ function status(
   overrides: Partial<EngineeringModelVerificationStatus> = {},
 ): EngineeringModelVerificationStatus {
   return {
-    modelId: "deepseek/deepseek-v4.1-flash-1017",
+    modelId: "deepseek/deepseek-v4.1-flash",
     status: "available",
     verified: true,
     runtime: "railway",
@@ -109,6 +116,77 @@ test("the migration keeps lifecycle writes service-role-only and status time-bou
   );
   assert.match(migration, /v_checked_at \+ interval '90 seconds'/);
   assert.match(migration, /v\.expires_at > now\(\)/);
+});
+
+test("migration 86 replaces the historical gate with the canonical model without rewriting migration 69", () => {
+  // 69 remains immutable historical evidence, including its dated rollback id.
+  assert.match(migration, /model_id = 'deepseek\/deepseek-v4\.1-flash-1017'/);
+  assert.match(canonicalMigration, /drop constraint if exists engineering_model_verification_model_id_check/);
+  assert.match(
+    canonicalMigration,
+    /where model_id is distinct from 'deepseek\/deepseek-v4\.1-flash'/,
+  );
+  assert.match(
+    canonicalMigration,
+    /check \(model_id = 'deepseek\/deepseek-v4\.1-flash'\)/,
+  );
+  assert.match(
+    canonicalMigration,
+    /if p_model_id is distinct from 'deepseek\/deepseek-v4\.1-flash'/,
+  );
+  assert.match(
+    canonicalMigration,
+    /'deepseek\/deepseek-v4\.1-flash'::text,/,
+  );
+  assert.match(canonicalMigration, /select 86;/);
+});
+
+test("migration 86 persists one owner-checked OpenRouter request without downgrading evidence", () => {
+  assert.match(canonicalMigration, /add column if not exists response_id text/);
+  assert.match(canonicalMigration, /add column if not exists generation_id text/);
+  assert.match(canonicalMigration, /add column if not exists upstream_provider text/);
+  assert.match(canonicalMigration, /add column if not exists max_tokens integer/);
+  assert.match(canonicalMigration, /add column if not exists latency_ms integer/);
+  assert.match(
+    canonicalMigration,
+    /if auth\.role\(\) is distinct from 'service_role' then/,
+  );
+  assert.match(
+    canonicalMigration,
+    /where p\.project_id = p_project_id and p\.user_id = p_user_id/,
+  );
+  assert.match(
+    canonicalMigration,
+    /where r\.id = p_run_id and r\.project_id = p_project_id/,
+  );
+  assert.match(
+    canonicalMigration,
+    /actual_cost_usd = coalesce\(excluded\.actual_cost_usd, a\.actual_cost_usd\)/,
+  );
+  assert.match(
+    canonicalMigration,
+    /response_id = coalesce\(excluded\.response_id, a\.response_id\)/,
+  );
+  assert.match(
+    canonicalMigration,
+    /generation_id = coalesce\(excluded\.generation_id, a\.generation_id\)/,
+  );
+  assert.match(
+    canonicalMigration,
+    /started_at = coalesce\(excluded\.started_at, a\.started_at\)/,
+  );
+  assert.match(
+    canonicalMigration,
+    /grant execute on function public\.record_openrouter_request_usage[\s\S]*to service_role/,
+  );
+  assert.match(canonicalMigration, /'generationId', a\.generation_id/);
+  assert.match(canonicalMigration, /'responseId', a\.response_id/);
+  assert.match(canonicalMigration, /'upstreamProvider', a\.upstream_provider/);
+  assert.match(
+    canonicalMigration,
+    /'costKnown', coalesce\(v_existing\.actual_cost_usd, v_cost\) is not null/,
+  );
+  assert.match(canonicalMigration, /a\.metadata -> 'generationId'/);
 });
 
 test("launch, start and resume all consult fresh Railway evidence before admission", () => {

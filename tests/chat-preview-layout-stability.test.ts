@@ -41,22 +41,25 @@ test("execution activity is no longer a sibling below the ChatPanel", () => {
   assert.doesNotMatch(projectPage, /shrink-0 max-h-\[32%\] overflow-y-auto border-t/);
 });
 
-test("execution activity is passed into ChatPanel's in-turn slot", () => {
-  assert.match(projectPage, /runActivitySlot=\{isV2 && runProgress\?\.runId \?/);
-  assert.match(projectPage, /<AgentActivityTimeline runId=\{runProgress\.runId\} \/>/);
-  assert.match(chatPanel, /runActivitySlot\?: React\.ReactNode/);
-  assert.match(chatPanel, /\{runActivitySlot && \(/);
+test("execution activity is passed into the file panel slot", () => {
+  assert.match(projectPage, /filePanelActivitySlot:/);
+  assert.match(projectPage, /<AgentActivityTimeline runId=\{\(runProgress\?\.runId \?\? retainedRunId\)!\} \/>/);
+  assert.match(chatPanel, /filePanelActivitySlot\?: React\.ReactNode/);
+  assert.match(chatPanel, /activitySlot={filePanelActivitySlot}/);
 });
 
-test("activity slot renders inside the message scroll region", () => {
+test("activity slot renders inside the message scroll region, in the file panel", () => {
   const scrollStart = chatPanel.indexOf('ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto');
-  const slot = chatPanel.indexOf("{runActivitySlot && (");
+  const slot = chatPanel.indexOf("activitySlot={filePanelActivitySlot}");
   const scrollEnd = chatPanel.indexOf("className=\"shrink-0 px-3 pb-3 pt-2\"");
   assert.ok(scrollStart >= 0 && slot > scrollStart && scrollEnd > slot, "activity must be inside the scroll region, above the composer");
+  const stream = read("src/components/workspace/generation/ThinkingStream.tsx");
+  const fileListEnd = stream.indexOf("</AnimatePresence>");
+  assert.ok(fileListEnd >= 0 && stream.indexOf("{activitySlot && (") > fileListEnd, "activity must be below the file list inside the same panel");
 });
 
 test("activity list is bounded so events cannot grow the chat panel", () => {
-  assert.match(css, /\.chat-run-activity \.agent-activity-timeline \{[\s\S]*?max-height: 14rem[\s\S]*?overflow-y: auto/);
+  assert.match(css, /\.chat-generation-activity \{[\s\S]*?max-height: 14rem[\s\S]*?overflow-y: auto/);
   assert.match(css, /overscroll-behavior: contain/);
 });
 

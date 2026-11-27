@@ -1,9 +1,11 @@
 # Two-Model AI Architecture — Audit & Consolidation
 
 **Date:** 2026-11-13
-**Status:** Implemented and live-verified against the provider.
+**Status:** Historical audit. The current engineering model is the canonical
+`deepseek/deepseek-v4.1-flash`; the Claude evidence in section 5 records what was
+verified on the audit date and is not a current model claim.
 
-Mavly runs exactly two AI models. This document records the audit that
+At the time of this audit Mavly ran exactly two AI models. This document records the audit that
 established that, the root causes it found, what changed, and the evidence that
 both models are genuinely connected.
 
@@ -14,7 +16,7 @@ both models are genuinely connected.
 | Category | Model | Slug | Adapter |
 | --- | --- | --- | --- |
 | Image generation | FLUX.2 Klein 4B | `black-forest-labs/flux.2-klein-4b` | `src/lib/ai/openrouter-images.ts` |
-| Engineering & coding | Claude Opus 5.5 | `anthropic/claude-opus-5.5` | `src/lib/ai/openrouter.ts` |
+| Engineering & coding | DeepSeek V4.1 Flash (current) | `deepseek/deepseek-v4.1-flash` | `src/lib/ai/openrouter.ts` |
 
 Both are served through OpenRouter, the only integrated provider. There is no
 third model, no additional agent, and no fallback.
@@ -66,7 +68,7 @@ as one metric.
 `/features`, `/integrations` and `/changelog` named DeepSeek V4.1 Flash as the
 current generation model.
 
-**Fix:** `/features` and `/integrations` now name Claude Opus 5.5. The changelog
+**Fix at the time:** `/features` and `/integrations` named Claude Opus 5.5. The changelog
 keeps the historical DeepSeek release (it did ship) but marks it superseded and
 adds a `v2.6.0` entry describing this consolidation.
 
@@ -117,7 +119,7 @@ fallback: a failed check still fails the request.
   the catalog*, not a way to inject a slug; an unregistered value resolves to the
   locked default rather than being forwarded.
 - **All engineering work** resolves through `resolveModel()` →
-  `anthropic/claude-opus-5.5`. A stale persisted id, a client-supplied id or a
+  `deepseek/deepseek-v4.1-flash`. A stale persisted id, a client-supplied id or a
   retired tier is refused before any network call.
 - **No silent fallback.** A failed model returns a recorded error. There is no
   branch that substitutes another model.
@@ -128,7 +130,7 @@ fallback: a failed check still fails the request.
 
 | Model | Source | Tokens | Provider cost |
 | --- | --- | --- | --- |
-| Claude Opus 5.5 | `project_runs` | yes (prompt/completion/total) | when reported |
+| DeepSeek V4.1 Flash (current) | `project_runs` | yes (prompt/completion/total) | when reported |
 | FLUX.2 Klein 4B | `project_image_assets` via `admin_image_usage` | **not applicable** | when reported |
 
 Zero and unknown are never merged. A row whose `cost_known` is false is counted
@@ -140,7 +142,7 @@ would misstate the architecture.
 
 ---
 
-## 5. Live verification (2026-11-13)
+## 5. Historical live verification (2026-11-13)
 
 Both models were called directly against OpenRouter with the deployment's
 server-only key. No key material is reproduced here.
@@ -163,11 +165,13 @@ server-only key. No key material is reproduced here.
 | Migration | Purpose | Required for |
 | --- | --- | --- |
 | `67_admin_image_usage.sql` | Read-only image aggregate | Image telemetry on the dashboard and AI Usage page |
-| `68_engineering_model_verification.sql` | Fixed-model verification record + service-role writer + authenticated reader | Production model-status gating |
+| `68_engineering_model_verification.sql` | Fixed-model verification record + service-role writer + authenticated reader | Production model-status gating (historical constraint; superseded by 86) |
+| `86_canonical_engineering_model_request_usage.sql` | Canonical engineering-model gate and per-request OpenRouter response/generation/provider/usage reporting | Current production model gating and request-level diagnostics |
 
-Both are additive and non-destructive. Without 67 the image figures report
+These are additive and non-destructive. Without 67 the image figures report
 `available: false` and the UI says "not installed" rather than showing a zero.
-Without 68 the production admission gate fails closed with `MIGRATION_REQUIRED`.
+Without 86 (after 68/69) the canonical production admission gate fails closed
+with `MIGRATION_REQUIRED`.
 
 ---
 

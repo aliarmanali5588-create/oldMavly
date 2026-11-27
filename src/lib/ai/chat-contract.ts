@@ -84,6 +84,18 @@ export interface ChatCompletionMetadata {
   status: number | null;
   requestedModel: string;
   model: string | null;
+  /**
+   * OpenRouter's Chat Completions response `id` (`gen-…`). It is also the id
+   * accepted by the generation-metadata endpoint, so Mavly copies the same
+   * provider-supplied value into both fields instead of inventing a second id.
+   * A transport request id, when present, is captured separately.
+   */
+  responseId: string | null;
+  generationId: string | null;
+  /** The upstream provider OpenRouter actually routed the completion to. */
+  provider: string | null;
+  /** The locally requested output ceiling; a response never supplies this. */
+  maxTokens: number | null;
   finishReason: string | null;
   usage: ChatCompletionUsage;
   providerRequestId: string | null;
@@ -161,11 +173,19 @@ export const EMPTY_USAGE: ChatCompletionUsage = {
   costUsd: null,
 };
 
-export function baseMetadata(model: AiModel, status: number | null): ChatCompletionMetadata {
+export function baseMetadata(
+  model: AiModel,
+  status: number | null,
+  maxTokens: number | null = null,
+): ChatCompletionMetadata {
   return {
     status,
     requestedModel: model.id,
     model: null,
+    responseId: null,
+    generationId: null,
+    provider: null,
+    maxTokens,
     finishReason: null,
     usage: { ...EMPTY_USAGE },
     providerRequestId: null,
@@ -236,11 +256,17 @@ export function metadataFromPayload(
   retryAfterMs: number | null,
   headers: Headers,
   requestIdHeaders: readonly string[],
+  maxTokens: number | null = null,
 ): ChatCompletionMetadata {
+  const responseId = completionResponseId(payload);
   return {
     status,
     requestedModel: model.id,
     model: completionModel(payload) ?? model.id,
+    responseId,
+    generationId: responseId,
+    provider: completionProvider(payload),
+    maxTokens,
     finishReason: completionFinishReason(payload),
     usage: completionUsage(payload),
     providerRequestId: providerRequestId(payload, headers, requestIdHeaders),
@@ -306,6 +332,23 @@ export function completionModel(payload: unknown): string | null {
   return typeof model === "string" ? model : null;
 }
 
+/**
+ * OpenRouter's response `id`. The same documented `gen-…` value identifies the
+ * generation record; it is never reused as a transport request id.
+ */
+export function completionResponseId(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const id = (payload as { id?: unknown }).id;
+  return typeof id === "string" && id.trim() ? id.trim().slice(0, 200) : null;
+}
+
+/** The upstream provider OpenRouter reports, when it reports one at all. */
+export function completionProvider(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const provider = (payload as { provider?: unknown }).provider;
+  return typeof provider === "string" && provider.trim() ? provider.trim().slice(0, 200) : null;
+}
+
 export function completionContent(payload: unknown): string | null {
   const message = completionMessage(payload);
   if (message) {
@@ -329,7 +372,9 @@ export function providerRequestId(
   }
   if (!payload || typeof payload !== "object") return null;
   const record = payload as Record<string, unknown>;
-  for (const key of ["id", "request_id", "provider_request_id"]) {
+  // Never fall back to the response `id`: OpenRouter documents that as the
+  // generation id, not the request id. An absent request id stays unknown.
+  for (const key of ["request_id", "provider_request_id"]) {
     const value = record[key];
     if (typeof value === "string" && value.trim()) return value.trim().slice(0, 200);
   }

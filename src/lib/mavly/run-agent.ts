@@ -193,6 +193,7 @@ import { retryDelaySeconds, WORKER_LEASE_SECONDS } from "@/lib/generation/leases
 import { userFacingGenerationError } from "@/lib/generation/user-errors";
 import { combineReportedCost, type ReportedCost } from "@/lib/observability/cost";
 import { persistInlineProviderCost } from "./provider-cost";
+import { persistProviderRequestUsage } from "./provider-usage";
 import {
   creditsConfig,
   isProjectInCreditsCohort,
@@ -264,6 +265,12 @@ export interface RunAgentInput {
   requestedModel?: string | null;
   /** True when this is a resume/retry of an interrupted run. */
   resume?: boolean;
+  /**
+   * Set only by a durable retry that resumes verified unfinished work. It gives
+   * the next invocation one fresh, still-bounded provider-call allowance; a
+   * plain inline continuation never receives it.
+   */
+  resumeBudgetGranted?: boolean;
   /**
    * Total wall-clock budget for this invocation, including any bounded inline
    * continuation. Defaults to the agent's `GENERATION_BUDGET_MS`; the durable
@@ -2635,20 +2642,17 @@ async function execute(
    * and pass a bounded evidence block. The full file set still backs
    * persistence, snapshots and verification; nothing here replaces it.
    */
-  const retrievalPlan = planContext(
-    before.map((file) => ({ path: file.path, content: file.content })),
-    {
-      prompt: input.prompt,
-      requirements: strategyPromptBlock ? ["3D Studio premium website"] : [],
-      focusPaths: incrementalFocus?.paths ?? [],
-      maxFiles: 24,
-      maxChars: 48_000,
-    },
-  );
-  const retrievalContext = renderContextPlan(
-    before.map((file) => ({ path: file.path, content: file.content })),
-    retrievalPlan,
-  );
+  const retrievalSource = before
+    .filter((file) => !isAgentControlPath(file.path))
+    .map((file) => ({ path: file.path, content: file.content }));
+  const retrievalPlan = planContext(retrievalSource, {
+    prompt: input.prompt,
+    requirements: strategyPromptBlock ? ["3D Studio premium website"] : [],
+    focusPaths: incrementalFocus?.paths ?? [],
+    maxFiles: 24,
+    maxChars: 48_000,
+  });
+  const retrievalContext = renderContextPlan(retrievalSource, retrievalPlan);
   const retrievalMetricsForRun = retrievalMetrics(retrievalPlan, {
     intent: {
       version: 1,
@@ -2701,6 +2705,15 @@ async function execute(
      * the same per-run budget.
      */
     priorAttemptCount: guard.priorUsage.attempts,
+    /**
+     * A durable retry resumes from verified checkpoints and gets ONE fresh
+     * bounded allowance. An inline continuation keeps the cumulative counter,
+     * so it cannot turn a spend limit into an unbounded loop.
+     */
+    resumeBudgetGranted:
+      guard.leaseToken !== null &&
+      input.resumeBudgetGranted === true &&
+      (completedPaths.length > 0 || nextBatchIndex > 0 || Boolean(resumePartialResponse) || Boolean(resumeManifest)),
     managedBackendContext,
     ...(backendContract ? { backendContract } : {}),
     ...(backendContext ? { backendAgentContext: backendContext } : {}),
@@ -2873,6 +2886,25 @@ async function execute(
           reasoningTokens: attempt.reasoningTokens,
           costUsd: attempt.costUsd,
           costKnown: attempt.costUsd !== null,
+          instructionProfile: attempt.instructionProfile ?? null,
+          instructionHash: attempt.instructionHash ?? null,
+          instructionChars: attempt.instructionChars ?? null,
+          projectContextChars: attempt.projectContextChars ?? null,
+          contextFileCount: attempt.contextFileCount ?? null,
+        });
+
+        /**
+         * One durable row per real outbound call, independent of credits. This
+         * is what distinguishes a Mavly retry from an OpenRouter generation
+         * record and a reported upstream provider; it never changes the run's
+         * terminal outcome or invents an upstream attempt count.
+         */
+        await persistProviderRequestUsage({
+          runId,
+          projectId: input.projectId,
+          userId: input.userId,
+          traceId: guard.traceId,
+          attempt,
         });
 
         if (guard.client) {

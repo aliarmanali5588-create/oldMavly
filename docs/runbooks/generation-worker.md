@@ -115,7 +115,7 @@ The Railway credential is authoritative for production generation. The
 diagnostic uses that credential,
 reports only a short fingerprint, checks key authentication, and checks whether
 OpenRouter's authenticated user-model listing includes exactly
-`anthropic/claude-opus-5.5`. This is a non-generation check; it does not prove a
+`deepseek/deepseek-v4.1-flash`. This is a non-generation check; it does not prove a
 paid completion. The Railway worker performs it before every claim, and the text
 adapter repeats the check before each paid request. Vercel holds no generation
 worker credential and cannot execute or diagnose this route.
@@ -273,7 +273,7 @@ expected fingerprint for a different incident. Read:
 - `data.credential.fingerprint` equals the expected fingerprint and
   `data.fingerprintMatches` = `true` when it is supplied;
 - `data.check.status` = `valid` and `data.modelAccess.status` showing exact
-  `anthropic/claude-opus-5.5` availability.
+  `deepseek/deepseek-v4.1-flash` availability.
 
 A matching fingerprint proves only that the same value is deployed, not that the
 key is valid or that a paid completion will succeed. Before the loopback app has

@@ -18,7 +18,7 @@ checks against production.
       point 1,000 synthetic jobs at a paid model).
 - [ ] The new build deployed to a non-production host; the Railway worker running
       the same commit. Confirm its authenticated provider-check diagnostic reports
-      exact `anthropic/claude-opus-5.5` model-list availability.
+      exact `deepseek/deepseek-v4.1-flash` model-list availability.
 
 ## 1. Automated gates
 
@@ -137,7 +137,7 @@ Check:
 - `data.credential.fingerprint` = `sha256:564d9db6458f` and
   `data.fingerprintMatches` = `true`;
 - `data.check.status` = `valid`;
-- `data.modelAccess.status` shows the exact `anthropic/claude-opus-5.5` model
+- `data.modelAccess.status` shows the exact `deepseek/deepseek-v4.1-flash` model
   available on the Railway account.
 
 A matching fingerprint only proves the **same value** is deployed. It does not

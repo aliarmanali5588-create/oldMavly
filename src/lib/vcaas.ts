@@ -1391,8 +1391,10 @@ export const vcaasApi = {
   /**
    * GET /vcaas/credits — the caller's authoritative credit account. Free.
    *
-   * A disabled deployment answers `enabled: false` with NULL values, so the
-   * indicator can say "unavailable" instead of inventing a balance.
+   * `enabled` reports whether generation charges credits, NOT whether the account
+   * has them: a deployment with deductions disabled still answers the real
+   * balance. Only a failed read returns NULL values, so the indicator can say
+   * "unavailable" instead of inventing a number.
    */
   credits: (): Promise<VcaasResponse<CreditAccount>> =>
     proxy.get<CreditAccount>(`${API}/credits`),

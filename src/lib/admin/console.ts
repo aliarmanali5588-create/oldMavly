@@ -237,6 +237,19 @@ export interface AdminAiUsageAttemptRow {
   costSource: "provider_reported" | "rate_card" | "unavailable";
   reconciliationStatus: "reconciled" | "unreconciled" | "uncertain" | "unavailable";
   uncertain: boolean;
+  /** Migration 86 per-request identity, context and timing. Absent on old rows. */
+  providerRequestId?: string | null;
+  responseId?: string | null;
+  generationId?: string | null;
+  upstreamProvider?: string | null;
+  stage?: "manifest" | "batch" | "repair" | string | null;
+  batchIndex?: number | null;
+  phaseAttempt?: number | null;
+  maxTokens?: number | null;
+  startedAt?: string | null;
+  endedAt?: string | null;
+  latencyMs?: number | null;
+  errorClass?: string | null;
   createdAt: string;
 }
 

@@ -23,7 +23,7 @@ test("finish_reason length is a failure, not an empty success", async () => {
   process.env.OPENROUTER_API_KEY = "test-key";
   stubFetch(200, {
     id: "gen-123",
-    model: "anthropic/claude-opus-5.5",
+    model: "deepseek/deepseek-v4.1-flash",
     choices: [{ message: { content: "{\"files\":[" }, finish_reason: "length" }],
     usage: { prompt_tokens: 100, completion_tokens: 1000, total_tokens: 1100 },
   });
@@ -37,7 +37,11 @@ test("finish_reason length is a failure, not an empty success", async () => {
     assert.equal(result.code, "OUTPUT_LIMIT");
     assert.equal(result.retryable, false);
     assert.equal(result.metadata.finishReason, "length");
-    assert.equal(result.metadata.providerRequestId, "gen-123");
+    // The response id is a generation id, not a transport request id. With no
+    // request-id header or explicit request-id field, it stays unknown.
+    assert.equal(result.metadata.providerRequestId, null);
+    assert.equal(result.metadata.responseId, "gen-123");
+    assert.equal(result.metadata.generationId, "gen-123");
     assert.equal(result.metadata.usage.totalTokens, 1100);
   } finally {
     restoreFetch();

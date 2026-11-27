@@ -1362,10 +1362,31 @@ export interface ProjectLaunchResult {
 /**
  * The caller's authoritative credit account (`GET /vcaas/credits`).
  *
- * ⚠️ EVERY NUMERIC FIELD IS NULLABLE ON PURPOSE. A deployment without credits,
- * or one whose migration is missing, returns NULL rather than a fabricated
- * zero balance. `enabled` distinguishes "credits are off" from "you have none".
+ * ⚠️ EVERY NUMERIC FIELD IS NULLABLE ON PURPOSE, but only a *failed read* (or a
+ * missing credit migration) produces NULL — never a fabricated zero, and never
+ * because enforcement is switched off. `enabled` describes whether generation
+ * charges credits, not whether the account has any: a deployment with deductions
+ * disabled still answers the real balance.
  */
+/**
+ * The server's plan decision for this caller (`GET /vcaas/credits`).
+ *
+ * ⚠️ `canViewCreditBalance: false` means the balance fields were removed from the
+ * payload on the server, not merely hidden in the UI. A free account receives no
+ * numbers at all.
+ */
+export interface CreditPlanGate {
+  plan: string;
+  status: string;
+  /** Where the plan was read. `unavailable` means no subscription source exists. */
+  planSource: string;
+  canViewCreditBalance: boolean;
+  canRechargeCredits: boolean;
+  canSpendCredits: boolean;
+  requiresUpgrade: boolean;
+  reason: string | null;
+}
+
 export interface CreditAccount {
   enabled: boolean;
   ready: boolean;
@@ -1376,6 +1397,10 @@ export interface CreditAccount {
   /** Whole credits the server will reserve for one generation run, when set. */
   generationCost: number | null;
   problem: string | null;
+  /** The caller's plan as the server resolved it. */
+  plan?: string;
+  /** The credit-access decision that produced this payload. */
+  planGate?: CreditPlanGate;
 }
 
 // ── Retained migration-29 workflow history + deployment approval ────────────

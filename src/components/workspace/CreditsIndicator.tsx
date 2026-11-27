@@ -6,17 +6,37 @@ import { cn } from "@/lib/utils";
 import { vcaasApi } from "@/lib/vcaas";
 
 // The desktop and mobile workspace headers mount together; share their balance read.
-let inFlightCreditsRequest: Promise<number | null> | null = null;
+type CreditsRead = {
+  /** The plan gate closed: render nothing, not a dash. */
+  hidden: boolean;
+  /** `null` = the server did not return a number (error or missing migration). */
+  available: number | null;
+};
 
-function fetchAvailableCredits(): Promise<number | null> {
+let inFlightCreditsRequest: Promise<CreditsRead> | null = null;
+
+function fetchAvailableCredits(): Promise<CreditsRead> {
   if (!inFlightCreditsRequest) {
     inFlightCreditsRequest = vcaasApi
       .credits()
       .then((result) => {
-        const available = result.ok ? result.data?.available : null;
-        return result.ok && result.data?.enabled && typeof available === "number"
-          ? available
-          : null;
+        if (!result.ok) return { hidden: false, available: null };
+
+        /**
+         * ⚠️ THE PLAN GATE IS SERVER-SIDE AND AUTHORITATIVE. `canViewCreditBalance`
+         * false means the numbers were removed from the payload: a free account
+         * must not display a balance at all, so this component renders nothing
+         * rather than a placeholder that implies one exists.
+         */
+        if (result.data?.planGate?.canViewCreditBalance === false) {
+          return { hidden: true, available: null };
+        }
+
+        const available = result.data?.available;
+        return {
+          hidden: false,
+          available: typeof available === "number" ? available : null,
+        };
       })
       .finally(() => {
         inFlightCreditsRequest = null;
@@ -28,13 +48,18 @@ function fetchAvailableCredits(): Promise<number | null> {
 /**
  * Available-credit indicator for dashboard and workspace headers.
  *
- * ⚠️ THE OLD COMPONENT RENDERED A HARDCODED `10`. There is now a real credit
- * account, so this component reads it from `GET /vcaas/credits` — the same
- * authoritative number the ledger and the run pipeline use.
+ * ⚠️ TWO THINGS DECIDE WHAT THIS SHOWS, AND NEITHER IS COSMETIC:
+ *
+ * 1. The **plan gate** (`planGate.canViewCreditBalance`). A free account has no
+ *    entitled balance view, so the component renders nothing. It is hidden, not
+ *    blanked, so the header keeps its layout without implying "0".
+ * 2. The **enforcement flag** is NOT one of them. `enabled` says whether
+ *    generation charges credits; it says nothing about what the account owns, so a
+ *    deployment with deductions switched off still shows the real number.
  *
  * It shows AVAILABLE credits (balance − active holds), which is what a new
- * generation can actually spend. A disabled deployment or a failed read shows
- * "—", never a fabricated number.
+ * generation can actually spend. Only a failed/unauthorised read shows "—", never
+ * a fabricated number.
  *
  * The value is refreshed when `refreshKey` changes (the workspace passes the
  * run state, so a finished run updates the balance) and once on mount.
@@ -51,16 +76,19 @@ export function CreditsIndicator({ className, credits, refreshKey }: CreditsIndi
   const explicit = typeof credits === "number";
   /** `undefined` = still loading; `null` = known unavailable. */
   const [accountCredits, setAccountCredits] = React.useState<number | null | undefined>(undefined);
+  const [gateHidden, setGateHidden] = React.useState(false);
 
   React.useEffect(() => {
     if (explicit) return;
     let active = true;
     setAccountCredits(undefined);
+    setGateHidden(false);
 
     fetchAvailableCredits()
       .then((result) => {
         if (!active) return;
-        setAccountCredits(result);
+        setGateHidden(result.hidden);
+        setAccountCredits(result.available);
       })
       .catch(() => {
         if (active) setAccountCredits(null);
@@ -70,6 +98,9 @@ export function CreditsIndicator({ className, credits, refreshKey }: CreditsIndi
       active = false;
     };
   }, [explicit, refreshKey]);
+
+  // ⚠️ A free account has no entitled balance view: render nothing at all.
+  if (!explicit && gateHidden) return null;
 
   const value = explicit ? credits : accountCredits;
   const label = value === undefined ? "…" : value === null ? "—" : String(value);

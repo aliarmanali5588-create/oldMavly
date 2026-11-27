@@ -265,11 +265,16 @@ export function classifyGenerationFailure(signals: FailureSignals): FailureClass
       return { retryable: true, errorClass: "persistence_failed", summary };
     case "GENERATION_SPEND_LIMIT":
       /**
-       * Not retryable as a new attempt: the run already spent its ceiling this
-       * invocation. It stays resumable by the owner (and by a scheduled worker
-       * retry, which starts a fresh ceiling against fewer remaining paths).
+       * Terminal for THIS invocation: it already spent its ceiling. A durable
+       * retry is allowed only when verified checkpoints leave a real remainder;
+       * that retry receives one fresh bounded allowance and skips what is done.
+       * With no recoverable progress the run stays terminal for the owner.
        */
-      return { retryable: false, errorClass: "spend_limit", summary };
+      return {
+        retryable: signals.hasRecoverableProgress === true,
+        errorClass: "spend_limit",
+        summary,
+      };
     case "GENERATION_CONTENT_FILTER":
       return { retryable: false, errorClass: "content_filter", summary };
     case "GENERATION_TRUNCATED":

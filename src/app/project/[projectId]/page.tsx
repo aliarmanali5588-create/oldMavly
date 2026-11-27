@@ -1909,6 +1909,17 @@ export default function WorkspacePage() {
    * finished run re-reads the status; it never starts a sandbox.
    */
   const [runtimeStatusKey, setRuntimeStatusKey] = useState(0);
+  /**
+   * ⚠️ THE RUN ID OUTLIVES THE POLLER. `useRunProgress` returns null the moment a
+   * run stops being in flight, so keying the activity timeline off it unmounted
+   * the timeline at the exact moment it had a terminal result to show. This
+   * retains the last observed run id so the real outcome stays readable.
+   */
+  const [retainedRunId, setRetainedRunId] = useState<string | null>(null);
+  useEffect(() => {
+    const id = runProgress?.runId;
+    if (id) setRetainedRunId(id);
+  }, [runProgress?.runId]);
   const finishedRunKey = runProgress && isRunOver(runProgress.stage) ? runProgress.runId : null;
   useEffect(() => {
     if (!finishedRunKey) return;
@@ -2052,6 +2063,10 @@ export default function WorkspacePage() {
   const composerProps = {
     v2: isV2Project(project),
     runProgress,
+    filePanelActivitySlot:
+      isV2 && (runProgress?.runId ?? retainedRunId) ? (
+        <AgentActivityTimeline runId={(runProgress?.runId ?? retainedRunId)!} />
+      ) : null,
     onRestored: handleRestored,
     onClearContext: async () => {
       const res = await vcaasApi.agent.clearContext(projectId);
@@ -2220,9 +2235,6 @@ export default function WorkspacePage() {
               visualEditActive={visualEditorOpen}
               visualEditBusy={visualLocked}
               onToggleVisualEdit={handleToggleVisualEdit}
-              runActivitySlot={isV2 && runProgress?.runId ? (
-                <AgentActivityTimeline runId={runProgress.runId} />
-              ) : null}
             />
           </div>
           {!chatCollapsed && (

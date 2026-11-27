@@ -101,6 +101,11 @@ import {
   creditSnapshotForOwner,
   recordRunUsage,
 } from "@/lib/credits/service";
+import {
+  creditEntitlementFor,
+  currentPlanAuthority,
+  type CreditEntitlement,
+} from "@/lib/credits/entitlement";
 import { toAndroidBuildView, type AndroidBuildView } from "@/lib/android/build-state";
 import { createAndroidArtifactStore } from "@/lib/android/artifact-store";
 import {
@@ -461,14 +466,14 @@ async function engineeringModelVerificationBlock(): Promise<string | null> {
     return "The Railway model-verification status could not be read from Supabase. Retry after the worker check and inspect the database status.";
   }
   if (!verification.ok) {
-    return "MIGRATION_REQUIRED: apply supabase/migrations/68_engineering_model_verification.sql, then supabase/migrations/69_deepseek_engineering_model.sql, and wait for the worker to refresh its check.";
+    return "MIGRATION_REQUIRED: apply supabase/migrations/68_engineering_model_verification.sql, supabase/migrations/69_deepseek_engineering_model.sql, then supabase/migrations/86_canonical_engineering_model_request_usage.sql, and wait for the worker to refresh its check.";
   }
   if (verification.status.runtime !== "railway" || !modelVerificationIsFresh(verification.status)) {
     switch (verification.status.status) {
       case "unauthorized":
         return "OpenRouter rejected the Railway worker credential. Check the key in the Railway generation-worker environment.";
       case "unavailable":
-        return "The Railway worker's OpenRouter account does not list the approved model deepseek/deepseek-v4.1-flash-1017.";
+        return "The Railway worker's OpenRouter account does not list the approved model deepseek/deepseek-v4.1-flash.";
       case "rate_limited":
         return "OpenRouter rate-limited the Railway model-access check. Wait briefly for the next worker refresh, then retry.";
       case "provider_error":
@@ -885,7 +890,47 @@ async function creditsResponse(): Promise<NextResponse> {
     return fail(500, "UNKNOWN", snapshot.problem ?? "Could not load the credit account.");
   }
 
-  return ok(snapshot);
+  /**
+   * ⚠️ THE PLAN GATE IS APPLIED HERE, ON THE SERVER, FOR EVERY CALLER.
+   *
+   * A free account's numbers are removed from the payload entirely rather than
+   * hidden by CSS: the browser never receives a balance it is not entitled to
+   * display, so a client that ignores `planGate` still learns nothing. The plan
+   * comes from `currentPlanAuthority()`, never from the request.
+   *
+   * ⚠️ With no subscription store in this build the authority can only prove
+   * `free`, so every caller is currently gated. That is the truthful consequence
+   * of the rule, not a bug; it lifts automatically when a verified subscription
+   * source replaces that one function.
+   */
+  const authority = currentPlanAuthority();
+  const entitlement = creditEntitlementFor(authority.plan, authority.status);
+
+  return ok({
+    ...snapshot,
+    ...(entitlement.canViewCreditBalance
+      ? {}
+      : { balance: null, reserved: null, available: null }),
+    plan: entitlement.plan,
+    planGate: publicPlanGate(entitlement, authority.source),
+  });
+}
+
+/** The plan-gate block a browser may see. No secret, no rate, no account id. */
+function publicPlanGate(
+  entitlement: CreditEntitlement,
+  planSource: string,
+): Record<string, unknown> {
+  return {
+    plan: entitlement.plan,
+    status: entitlement.status,
+    planSource,
+    canViewCreditBalance: entitlement.canViewCreditBalance,
+    canRechargeCredits: entitlement.canRechargeCredits,
+    canSpendCredits: entitlement.canSpendCredits,
+    requiresUpgrade: entitlement.requiresUpgrade,
+    reason: entitlement.reason,
+  };
 }
 
 async function createProjectResponse(userId: string, body: unknown): Promise<NextResponse> {

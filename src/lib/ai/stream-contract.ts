@@ -39,6 +39,8 @@ export interface StreamSnapshot {
   content: string;
   finishReason: string | null;
   model: string | null;
+  /** Upstream provider OpenRouter reports in the stream, when present. */
+  provider: string | null;
   /** Payload `id`, kept so a failed body can still be reconciled upstream. */
   responseId: string | null;
   /** Usage reported by any chunk (normally the final one). Never estimated. */
@@ -73,6 +75,7 @@ function emptySnapshot(): StreamSnapshot {
     content: "",
     finishReason: null,
     model: null,
+    provider: null,
     responseId: null,
     usage: EMPTY_USAGE,
     chunkCount: 0,
@@ -186,6 +189,13 @@ export function createStreamAccumulator(): StreamAccumulator {
     }
     if (typeof record.model === "string" && record.model.trim()) {
       state.model = record.model.trim();
+    }
+    if (
+      !state.provider &&
+      typeof record.provider === "string" &&
+      record.provider.trim()
+    ) {
+      state.provider = record.provider.trim().slice(0, 200);
     }
     state.usage = mergeUsage(state.usage, record);
 

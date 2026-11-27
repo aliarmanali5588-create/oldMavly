@@ -131,7 +131,7 @@ export async function readEngineeringModelVerification(
   if (!record) return { ok: false, reason: "VERIFICATION_STORE_ERROR" };
   /**
    * A live store can still report the wrong model: that is a code/database
-   * contract skew (migration 68 without 69), not an unavailable database.
+   * contract skew (migration 68/69 without 86), not an unavailable database.
    */
   if (record.model_id !== ENGINEERING_MODEL_ID) {
     return { ok: false, reason: "MIGRATION_REQUIRED" };

@@ -179,6 +179,12 @@ export async function maintainCreditsForWorker(
 }
 
 export interface OwnerCreditSnapshot {
+  /**
+   * ⚠️ ENFORCEMENT ONLY. `enabled` says whether generation admission may reserve
+   * and settle credits (a valid cohort + cost). It says nothing about whether the
+   * caller has credits: reading a real balance is independent of this flag, so a
+   * disabled deployment can still show "10" and never has to hide it.
+   */
   enabled: boolean;
   ready: boolean;
   currency: "credits";
@@ -186,6 +192,7 @@ export interface OwnerCreditSnapshot {
   reserved: number | null;
   available: number | null;
   generationCost: number | null;
+  /** Why enforcement is not active, or why the balance could not be read. */
   problem: string | null;
   /** A machine-readable reason for `problem`, used to fail closed in the route. */
   errorCode: string | null;
@@ -194,41 +201,32 @@ export interface OwnerCreditSnapshot {
 /**
  * The workspace's authoritative credit view.
  *
+ * ⚠️ THE BALANCE IS READ EVEN WHEN ENFORCEMENT IS OFF. Enforcement is an
+ * operator-wide decision (`MAVLY_CREDITS_ENABLED` + cohort + cost) about whether
+ * generation charges credits; it is not a statement about what this user owns. The
+ * ledger is the authority in both configurations, so a user allocated their
+ * signup credits sees them before — and regardless of whether — deductions are
+ * switched on. A failed read still yields NULL, never a fabricated 0.
+ *
  * ⚠️ RECONCILIATION RUNS FIRST. A process that died between "run completed" and
- * "credits settled" is repaired here. Failed/cancelled runs are released only
- * by the durable worker, because owner-written run state is not authoritative.
+ * "credits settled" is repaired here, including a hold left over from an earlier,
+ * ready configuration. Failed/cancelled runs are released only by the durable
+ * worker, because owner-written run state is not authoritative.
  */
 export async function creditSnapshotForOwner(
   client?: SupabaseClient | null,
   config: CreditsConfig = creditsConfig(),
 ): Promise<OwnerCreditSnapshot> {
-  if (!config.requested) {
-    return {
-      enabled: false,
-      ready: false,
-      currency: "credits",
-      balance: null,
-      reserved: null,
-      available: null,
-      generationCost: null,
-      problem: creditsProblemMessage("disabled"),
-      errorCode: null,
-    };
-  }
-
-  if (!config.ready) {
-    return {
-      enabled: false,
-      ready: false,
-      currency: "credits",
-      balance: null,
-      reserved: null,
-      available: null,
-      generationCost: config.generationCost,
-      problem: creditsProblemMessage(config.problems[0] ?? "disabled"),
-      errorCode: null,
-    };
-  }
+  /**
+   * The enforcement problem is reported separately from the read. A deployment
+   * with credits disabled is a normal, supported configuration — it is not an
+   * error and must not turn a known balance into an unknown one.
+   */
+  const enforcementProblem = config.requested
+    ? config.ready
+      ? null
+      : creditsProblemMessage(config.problems[0] ?? "disabled")
+    : creditsProblemMessage("disabled");
 
   // Best effort: a failed repair must not hide the balance that does exist.
   await reconcileOwnerCredits(client);
@@ -237,7 +235,7 @@ export async function creditSnapshotForOwner(
   if (isCreditsFailure(account)) {
     return {
       enabled: false,
-      ready: true,
+      ready: config.ready,
       currency: "credits",
       balance: null,
       reserved: null,
@@ -248,22 +246,26 @@ export async function creditSnapshotForOwner(
     };
   }
 
-  return snapshotFromAccount(account.data, config);
+  return snapshotFromAccount(account.data, config, enforcementProblem);
 }
 
 export function snapshotFromAccount(
   account: CreditAccountSnapshot,
   config: CreditsConfig,
+  enforcementProblem: string | null = config.ready
+    ? null
+    : creditsProblemMessage(config.problems[0] ?? "disabled"),
 ): OwnerCreditSnapshot {
   return {
-    enabled: true,
-    ready: true,
+    // `enabled` keeps its wire meaning: may generation charge credits?
+    enabled: config.ready,
+    ready: config.ready,
     currency: "credits",
     balance: account.balance,
     reserved: account.reserved,
     available: account.available,
     generationCost: config.generationCost,
-    problem: null,
+    problem: enforcementProblem,
     errorCode: null,
   };
 }

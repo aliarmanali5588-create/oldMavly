@@ -28,7 +28,7 @@ test("the registry contains exactly the two approved models", () => {
   assert.deepEqual(activeModelIds(), [DEFAULT_IMAGE_MODEL_ID, ENGINEERING_MODEL_ID]);
   assert.deepEqual(activeModelIds(), [
     "black-forest-labs/flux.2-klein-4b",
-    "deepseek/deepseek-v4.1-flash-1017",
+    "deepseek/deepseek-v4.1-flash",
   ]);
 });
 
@@ -45,7 +45,7 @@ test("each model carries its category, provider and adapter", () => {
 
   const engineering = engineeringModel();
   assert.equal(engineering.id, ENGINEERING_MODEL_ID);
-  assert.equal(engineering.label, "DeepSeek V4.1 Flash 1017");
+  assert.equal(engineering.label, "DeepSeek V4.1 Flash");
   assert.equal(engineering.category, "engineering");
   assert.equal(engineering.provider, "openrouter");
   assert.equal(engineering.adapter, "src/lib/ai/openrouter.ts");
@@ -67,7 +67,7 @@ test("only the two approved ids are active; everything else is legacy", () => {
   for (const retired of [
     "openai/gpt-oss-120b",
     "anthropic/claude-opus-5.5",
-    "deepseek/deepseek-v4.1-flash",
+    "deepseek/deepseek-v4.1-flash-1017",
     "deepseek/deepseek-v4.1-flash:free",
     "anthropic/claude-opus-4.7",
     "anthropic/claude-sonnet-5.5",
@@ -85,7 +85,7 @@ test("only the two approved ids are active; everything else is legacy", () => {
 test("a legacy id resolves to no category rather than throwing", () => {
   // The admin surfaces keep a historical usage row and label it; they never
   // discard it and never present it as current.
-  assert.equal(modelCategoryOf("deepseek/deepseek-v4.1-flash"), null);
+  assert.equal(modelCategoryOf("deepseek/deepseek-v4.1-flash-1017"), null);
   assert.equal(modelCategoryOf(ENGINEERING_MODEL_ID), "engineering");
   assert.equal(modelCategoryOf(DEFAULT_IMAGE_MODEL_ID), "image-generation");
 });

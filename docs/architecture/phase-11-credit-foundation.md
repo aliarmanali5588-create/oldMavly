@@ -146,7 +146,7 @@ credits here; credits and USD are separate ledgers.
 
 ## 6. Unified engineering model and usage accounting
 
-Text generation now uses only `anthropic/claude-opus-5.5` for manifest planning, coding
+Text generation now uses only `deepseek/deepseek-v4.1-flash` for manifest planning, coding
 batches and in-run repair. Account access is explicitly unverified, so generation remains
 fail-closed until an operator verifies availability without a paid generation request and
 approves a separate enabling change. Specialist model selection and fallback are removed.

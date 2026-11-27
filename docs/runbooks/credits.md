@@ -152,6 +152,62 @@ where actual_cost_usd is null and cost_source <> 'unavailable';
 A mismatch is an incident: do not edit the ledger (it is append-only). Record a
 compensating entry with `grant_credits` / `refund_generation_reservation`, or escalate.
 
+## Signup credits (migration 85)
+
+Every eligible account receives **exactly 10 credits, once**, allocated inside the signup
+transaction. This is independent of `MAVLY_CREDITS_ENABLED`: it is an account balance, not
+an enforcement setting, and `GET /api/vcaas/credits` (plus the workspace indicator and the
+credit top-up page) reads it either way.
+
+1. Apply `supabase/migrations/85_signup_credit_grant.sql` **after 31 and 32**. It refuses to
+   install when the credit foundation is missing, so it cannot turn signups into database
+   errors on a deployment that never applied 31.
+2. Verify the marker and the population split:
+
+   ```sql
+   select public.signup_credit_schema_version();  -- 85
+   select public.signup_credit_status();
+   -- schemaVersion 85, signupCredits 10, totalUsers, granted, missing, mismatched
+   ```
+
+3. Backfill existing users. `backfill_signup_credits` is service-role only, batched,
+   dry-runnable and repeatable. Eligibility is the absence of the deterministic
+   `signup:<user_id>` ledger key — never a zero balance and never a missing account row — so
+   purchased credits and administrative adjustments are preserved.
+
+   ```sql
+   -- size the work first (no writes)
+   select public.backfill_signup_credits(1000, true);
+
+   -- then grant in batches until remaining = 0
+   select public.backfill_signup_credits(500, false);
+   ```
+
+   Each batch returns `scanned`, `granted`, `alreadyGranted`, `failed`, `failures` (at most
+   20 `{userId, reason}` entries) and `remaining`. Re-running a completed backfill grants
+   nothing. `mismatched > 0` means a user's signup key exists with a different operation or
+   amount; the grant refuses rather than double-paying. Do not edit the ledger — escalate.
+4. Verify with one real signup. Email/password, Google and GitHub all insert one
+   `auth.users` row and therefore run the same trigger:
+
+   ```sql
+   select l.idempotency_key, l.operation, l.amount_credits, l.balance_after_credits
+   from public.credit_ledger l
+   where l.user_id = '<user uuid>';
+   ```
+
+   Expect exactly one `signup:<uuid>` grant of `10`. Signing in again, linking another
+   provider, changing the email or reconnecting OAuth must not create a second one.
+5. **Failure behaviour.** The allocation is not wrapped in an exception handler, so a
+   failure aborts the whole signup: GoTrue reports "Database error saving new user", no
+   `auth.users` row, profile, notification or credit row survives, and the operator sees it
+   in the Postgres log (a `mavly.signup_credit integrity_mismatch` warning for a conflicting
+   key). A silently credit-less account is never committed.
+6. **Rollback:** do not delete ledger rows. To stop future allocations, `create or replace`
+   `handle_new_user()` without the `grant_signup_credits(new.id)` call and re-apply
+   migration 85's definition when you want it back. Existing grants are balances, not
+   permissions, and are kept.
+
 ## Refunds
 
 `refund_generation_reservation(run_id, amount, reason, idempotency_key)` is
@@ -191,7 +247,7 @@ no automatic customer refund policy in this build; a refund is an explicit opera
 `ai_cost_rates` is empty. Estimates remain unavailable until an operator verifies the
 current provider rates for the actual model and installs them through an approved,
 service-role database procedure. The current text model is
-`anthropic/claude-opus-5.5`, and its account access is not yet verified. Do not copy an old
+`deepseek/deepseek-v4.1-flash`, and its account access is not yet verified. Do not copy an old
 model's rate row or use zero as a placeholder: unknown cost must remain unknown.
 
 The placeholder numbers above are **not** verified prices. An incorrect rate card produces

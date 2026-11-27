@@ -30,7 +30,7 @@ export interface AdminHealthCheckRow {
 export type AdminAiModelCategory = "image-generation" | "engineering";
 
 export interface AdminAiModelRow {
-  /** Raw catalog id recorded on the run, e.g. `anthropic/claude-opus-5.5`. */
+  /** Raw catalog id recorded on the run, e.g. `deepseek/deepseek-v4.1-flash`. */
   model: string;
   label: string;
   provider: string;

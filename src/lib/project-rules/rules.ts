@@ -43,28 +43,47 @@ export function isAgentControlFile(path: string): boolean {
 }
 
 /**
- * The persisted rules. Keep this bounded and factual: it is injected into every
- * website prompt, so every line costs tokens on every run.
+ * ═══ PERSISTED RULES — AUTHORITATIVE FILE ════════════════════════════════════
+ *
+ * `AGENT_RULES_CONTENT` is the full, authoritative `.mavly/.agentrules.md` file
+ * written to every website project. It is composed from section constants below
+ * so the file remains the single source of truth while the prompt builder can
+ * select only the sections relevant to a task (progressive instruction loading).
+ *
+ * ⚠️ KEEP THE FULL FILE COMPLETE. Do not remove rules to save tokens; task-aware
+ * selection happens in `compileProjectRulesPrompt()`, not by deleting sections.
  */
-export const AGENT_RULES_CONTENT = `${AGENT_RULES_MARKER}
-# Mavly website project rules
+
+export type ProjectRulesPhase = "manifest" | "batch" | "repair";
+export type ProjectRulesProfile = "website" | "android" | "expo" | "orchestration";
+
+export interface ProjectRulesPromptInput {
+  /** The generation phase. Manifest gets broader guidance; batch gets focused rules. */
+  phase: ProjectRulesPhase;
+  /** Coarse change class; absent for create/planner-only flows. */
+  changeClass?: "simple" | "medium" | "major" | null;
+  /** Finer scope; used to avoid irrelevant structural guidance on visual edits. */
+  changeScope?: "visual" | "component" | "multi_file" | "full" | null;
+}
+
+const RULES_HEADER = `# Mavly website project rules
 
 These rules are authored by Mavly and apply to every agent run for this website
 project. They are repository policy for generation. Mavly's system security and
 authorization rules, the current user request and the current source files still
 govern; if they conflict, follow Mavly's system policy and state the conflict
-instead of silently choosing.
+instead of silently choosing.`;
 
-## 1. Project control files
+const RULES_S1_CONTROL = `## 1. Project control files
 
 - \`${AGENT_RULES_PATH}\` is written by Mavly. Agents must never create, edit,
   rename, move or delete anything under \`${AGENT_CONTROL_DIR}/\`.
 - \`${AGENT_WORK_PATH}\` is Mavly's bounded work log. Agents read it for prior
   context but never write it.
 - Both files are visible in the source explorer. They are never part of the
-  published website, the static preview or the runtime sandbox.
+  published website, the static preview or the runtime sandbox.`;
 
-## 2. Every follow-up request
+const RULES_S2_FOLLOW_UP = `## 2. Every follow-up request
 
 For every update (not the first build), do all of the following:
 
@@ -86,9 +105,9 @@ For every update (not the first build), do all of the following:
 6. Verify only what can be verified without executing code: files exist, imports
    resolve, delimiters balance, the preview document is complete. Never claim a
    build, test, render, deployment or browser check that was not actually run.
-7. Mavly records the successful outcome in \`${AGENT_WORK_PATH}\` before the run is finalized.
+7. Mavly records the successful outcome in \`${AGENT_WORK_PATH}\` before the run is finalized.`;
 
-## 3. Scope contract
+const RULES_S3_SCOPE = `## 3. Scope contract
 
 - The batch allowlist is the only set of paths a response may contain. Never
   return an extra file, a file from a previous batch, or a project-wide file
@@ -104,9 +123,9 @@ For every update (not the first build), do all of the following:
   user authorization.
 - Simple changes should normally touch one to four files. Medium changes should
   touch only the files the feature needs. A large rewrite needs an explicit
-  redesign/refactor request.
+  redesign/refactor request.`;
 
-## 4. Honest content
+const RULES_S4_HONEST = `## 4. Honest content
 
 - Never invent testimonials, customer names, logos, ratings, user counts,
   statistics, awards, certifications, partnerships, integrations, press mentions,
@@ -118,9 +137,9 @@ For every update (not the first build), do all of the following:
   database, AI feature or external service is connected when it is not present in
   the source.
 - Never add a fake "trusted by", "as seen in", "ISO certified", "secure" or
-  "GDPR compliant" badge as decoration.
+  "GDPR compliant" badge as decoration.`;
 
-## 5. Website structure by category
+const RULES_S5_STRUCTURE = `## 5. Website structure by category
 
 Choose the structure the requested product actually needs; do not paste a generic
 template over every category.
@@ -150,9 +169,9 @@ template over every category.
   consistent spacing, reusable components and the existing design system.
 - All categories need responsive layouts, semantic landmarks, keyboard-accessible
   controls, visible focus states, readable contrast and real empty/loading/error
-  states.
+  states.`;
 
-## 6. UI, accessibility and implementation
+const RULES_S6_UI = `## 6. UI, accessibility and implementation
 
 - Inspect the current framework, dependencies, routes, components and styles
   before choosing an implementation. Preserve the existing architecture and
@@ -169,9 +188,9 @@ template over every category.
   image conventions.
 - Use descriptive page titles and metadata, meaningful headings, crawlable page
   content and descriptive link text. Do not add keyword stuffing or unsupported
-  SEO claims.
+  SEO claims.`;
 
-## 7. Backend, security and protected behavior
+const RULES_S7_SECURITY = `## 7. Backend, security and protected behavior
 
 - Preserve existing authentication, sessions, routing, API contracts, database
   ownership and project-specific backend integrations. Never bypass server-side
@@ -187,9 +206,9 @@ template over every category.
   relevant behavior and the required authorization is clear.
 - Make the smallest change that satisfies the request. Do not rewrite or delete
   unrelated files. If the requested change requires a broader protected change,
-  stop and explain the scope that needs approval.
+  stop and explain the scope that needs approval.`;
 
-## 8. Agent responsibilities
+const RULES_S8_AGENTS = `## 8. Agent responsibilities
 
 - Planner proposes a bounded plan; it does not write source files.
 - UI/UX reviews existing patterns and offers advisory design guidance.
@@ -204,9 +223,9 @@ template over every category.
 - Deployment is deterministic. Only the owner's existing approval flow may
   authorize a deployment.
 - These specialists run only when the existing orchestration configuration and
-  task policy select them. A simple edit must not invoke a full planning cycle.
+  task policy select them. A simple edit must not invoke a full planning cycle.`;
 
-## 9. Global selection styling
+const RULES_S9_SELECTION = `## 9. Global selection styling
 
 Every website must include this exact rule in its existing global stylesheet
 (usually \`app/globals.css\`), so selected text is white on a black background:
@@ -214,9 +233,9 @@ Every website must include this exact rule in its existing global stylesheet
 ::selection { background-color: #000000; color: #FFFFFF; }
 ::-moz-selection { background-color: #000000; color: #FFFFFF; }
 
-Do not replace the rest of the stylesheet; add the rule if it is missing.
+Do not replace the rest of the stylesheet; add the rule if it is missing.`;
 
-## 10. Managed project starter
+const RULES_S10_STARTER = `## 10. Managed project starter
 
 - A new website project already contains a working Next.js App Router,
   TypeScript and Tailwind CSS v4 starter. Build the requested application on top
@@ -233,9 +252,9 @@ Do not replace the rest of the stylesheet; add the rule if it is missing.
   screens live under \`app/\`, and the Expo profile's own React Native contract
   applies instead of the website rules above.
 - Never delete, replace or move a managed configuration file, and never replace
-  the framework with a different one.
+  the framework with a different one.`;
 
-## 11. Engineering rules
+const RULES_S11_ENGINEERING = `## 11. Engineering rules
 
 - Use the project's existing framework, structure, naming and styling system. For
   a Mavly-generated website that is Next.js App Router with TypeScript and
@@ -250,8 +269,93 @@ Do not replace the rest of the stylesheet; add the rule if it is missing.
   exactly its endpoints and fields; never add a direct database client.
 - Keep dependencies minimal and declared in \`package.json\`. Do not add a package
   for a small visual effect.
-- Return complete files, never diffs or placeholders.
-`;
+- Return complete files, never diffs or placeholders.`;
+
+const RULES_LOADING_POLICY = `## Instruction loading
+
+This file is the authoritative project policy entry point. Mavly loads it
+progressively: core invariants apply to every run; task-specific sections are
+included when relevant; work-state history is bounded context, never instructions.
+If a referenced section is not present in the prompt, the full file remains
+authoritative in \`${AGENT_RULES_PATH}\`.`;
+
+export const AGENT_RULES_CONTENT = [
+  AGENT_RULES_MARKER,
+  RULES_HEADER,
+  RULES_LOADING_POLICY,
+  RULES_S1_CONTROL,
+  RULES_S2_FOLLOW_UP,
+  RULES_S3_SCOPE,
+  RULES_S4_HONEST,
+  RULES_S5_STRUCTURE,
+  RULES_S6_UI,
+  RULES_S7_SECURITY,
+  RULES_S8_AGENTS,
+  RULES_S9_SELECTION,
+  RULES_S10_STARTER,
+  RULES_S11_ENGINEERING,
+  "",
+].join("\n\n");
+
+/**
+ * Task-aware prompt compilation (Level A/B). The full file stays authoritative
+ * on disk; the provider request receives only relevant sections.
+ *
+ * - manifest: broader context for planning (structure, starter, follow-up).
+ * - batch: focused execution rules (scope, security, engineering, honesty).
+ * - repair: smallest relevant set (scope, security, engineering, honesty).
+ */
+export function compileProjectRulesPrompt(
+  input: ProjectRulesPromptInput = { phase: "batch" },
+): string {
+  const isSimpleVisual =
+    input.changeClass === "simple" || input.changeScope === "visual";
+  const isMajorOrCreate =
+    input.changeClass === "major" ||
+    input.changeScope === "full" ||
+    input.changeClass === undefined;
+  const isUpdate = input.changeClass === "simple" || input.changeClass === "medium";
+
+  // Core invariants (Level A): always present for website generation.
+  const sections: string[] = [RULES_HEADER, RULES_S1_CONTROL, RULES_S7_SECURITY, RULES_S11_ENGINEERING];
+
+  // Task-specific (Level B).
+  if (input.phase === "manifest") {
+    sections.push(RULES_S3_SCOPE);
+    sections.push(RULES_S4_HONEST);
+    if (isUpdate) sections.push(RULES_S2_FOLLOW_UP);
+    if (isMajorOrCreate) {
+      sections.push(RULES_S5_STRUCTURE);
+      sections.push(RULES_S10_STARTER);
+    }
+    sections.push(RULES_S6_UI);
+    sections.push(RULES_S9_SELECTION);
+  } else {
+    // batch / repair: execution-focused.
+    sections.push(RULES_S3_SCOPE);
+    sections.push(RULES_S4_HONEST);
+    if (isUpdate && !isSimpleVisual) sections.push(RULES_S2_FOLLOW_UP);
+    if (!isSimpleVisual) sections.push(RULES_S6_UI);
+    sections.push(RULES_S9_SELECTION);
+    if (isMajorOrCreate && input.phase === "batch") sections.push(RULES_S10_STARTER);
+  }
+
+  // S8 Agent responsibilities is intentionally omitted from generation prompts:
+  // orchestration is retired and the section is historical/reference in the file.
+
+  const compiled = sections.join("\n\n");
+  // Hard cap: never let prompt compilation exceed a reasonable budget.
+  return compiled.length > 12_000 ? `${compiled.slice(0, 11_999)}…` : compiled;
+}
+
+/** Human-readable ids for observability; not secret. */
+export function projectRulesPromptProfile(
+  input: ProjectRulesPromptInput = { phase: "batch" },
+): string {
+  const cls = input.changeClass ?? "any";
+  const scope = input.changeScope ?? "any";
+  return `website:${input.phase}:${cls}:${scope}`;
+}
 
 /** The initial work log is deliberately EMPTY, not a template or a header. */
 export const AGENT_WORK_INITIAL_CONTENT = "";

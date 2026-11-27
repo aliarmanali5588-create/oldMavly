@@ -18,7 +18,7 @@ import {
 } from "../src/lib/ai/models";
 
 test("the approved engineering model is the only configured text model", () => {
-  assert.equal(ENGINEERING_MODEL_ID, "deepseek/deepseek-v4.1-flash-1017");
+  assert.equal(ENGINEERING_MODEL_ID, "deepseek/deepseek-v4.1-flash");
   assert.deepEqual(AI_PROVIDER_IDS, ["openrouter"]);
   assert.deepEqual(AI_MODEL_CATALOG, [ENGINEERING_MODEL]);
   assert.deepEqual(OPENROUTER_MODEL_CATALOG.map((model) => model.id), [
@@ -37,7 +37,7 @@ test("only the approved model resolves internally; stale persisted model IDs are
 
   for (const oldId of [
     "anthropic/claude-opus-5.5",
-    "deepseek/deepseek-v4.1-flash",
+    "deepseek/deepseek-v4.1-flash-1017",
     "cohere/north-mini-code:free",
     "deepseek/deepseek-v4-pro-0813",
     "anthropic/claude-sonnet-5.5",

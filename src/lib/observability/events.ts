@@ -44,6 +44,8 @@ export const GENERATION_EVENTS = [
    * or unavailable. Never carries a prompt, a file body or a credential.
    */
   "generation.provider_cost",
+  /** One durable per-request OpenRouter usage row (migration 86). */
+  "generation.provider_usage",
   "generation.failed",
   "generation.cancelled",
   "generation.dead_letter",
@@ -192,6 +194,11 @@ const ALLOWED_FIELDS = new Set([
   "phase",
   "providerRequestId",
   "providerAttemptId",
+  "generationId",
+  "responseId",
+  "upstreamProvider",
+  "batchIndex",
+  "maxTokens",
   "startedAt",
   "endedAt",
   "latencyMs",
@@ -228,6 +235,9 @@ const ALLOWED_FIELDS = new Set([
   "retrievedBytes",
   "omittedFiles",
   "contextChars",
+  "instructionChars",
+  "projectContextChars",
+  "contextFileCount",
   "runtimeSandboxId",
   "commandMs",
   "fileCount",
@@ -266,11 +276,18 @@ const ALLOWED_FIELDS = new Set([
   "findingCount",
   "criticalFindingCount",
   "highFindingCount",
+  "instructionProfile",
+  "instructionHash",
+  "instructionChars",
+  "projectContextChars",
+  "contextFileCount",
 ]);
 
 const NUMERIC_FIELDS = new Set([
   "attempt",
   "phaseAttempt",
+  "batchIndex",
+  "maxTokens",
   "maxAttempts",
   "durationMs",
   "providerRequests",
@@ -538,6 +555,11 @@ export interface GenerationEventFields {
   phase?: string | null;
   providerRequestId?: string | null;
   providerAttemptId?: string | null;
+  generationId?: string | null;
+  responseId?: string | null;
+  upstreamProvider?: string | null;
+  batchIndex?: number | null;
+  maxTokens?: number | null;
   providerStatus?: string | null;
   startedAt?: string | null;
   endedAt?: string | null;
@@ -597,6 +619,11 @@ export interface GenerationEventFields {
   retrievedBytes?: number | null;
   omittedFiles?: number | null;
   contextChars?: number | null;
+  instructionProfile?: string | null;
+  instructionHash?: string | null;
+  instructionChars?: number | null;
+  projectContextChars?: number | null;
+  contextFileCount?: number | null;
   /** Enrollment rollout cohort. Never a salt, never a secret. */
   cohort?: string | null;
   /** The enrollment policy version that produced the decision. */

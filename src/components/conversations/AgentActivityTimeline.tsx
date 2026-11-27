@@ -14,7 +14,7 @@ import {
   type ActivityMessageKey,
 } from "@/lib/agent-activity/messages";
 import type { AgentActivityEvent, AgentActivityStatus } from "@/lib/agent-activity/contract";
-import { terminalActivity } from "@/lib/agent-activity/timeline-state";
+import { hasTerminalFailure, terminalActivity } from "@/lib/agent-activity/timeline-state";
 import { useAgentActivity } from "@/lib/agent-activity/useAgentActivity";
 import { useReducedMotionSafe } from "@/components/workspace/generation/useReducedMotionSafe";
 
@@ -140,12 +140,12 @@ export function AgentActivityTimeline({
           />
         ))}
       </ol>
-      {terminal && !active && (
-        <p className="agent-activity-summary" data-status={terminal.status}>
-          {terminal.status === "completed"
-            ? "Execution finished."
-            : terminal.status === "failed"
-              ? "Execution failed. The incomplete work was preserved."
+      {terminal && (!active || hasTerminalFailure(ordered)) && (
+        <p className="agent-activity-summary" data-status={hasTerminalFailure(ordered) ? "failed" : terminal.status}>
+          {hasTerminalFailure(ordered)
+            ? "Execution failed. The incomplete work was preserved."
+            : terminal.status === "completed"
+              ? "Execution finished."
               : "Execution is blocked."}
         </p>
       )}

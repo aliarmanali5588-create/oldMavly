@@ -12,7 +12,7 @@ import { ENGINEERING_MODEL_ID } from "./models";
  * ═══ EXACT-MODEL ACCESS, ASKED OF THE PROVIDER ══════════════════════════════
  *
  * `src/lib/ai/provider-key-check.ts` answers "is this key alive". It does not
- * answer "may this account use `deepseek/deepseek-v4.1-flash-1017`", and those are
+ * answer "may this account use `deepseek/deepseek-v4.1-flash`", and those are
  * different questions: a valid key can belong to an account that has no access
  * to the approved model. Routing on the first answer alone is how a deployment
  * ends up sending a request it cannot serve.

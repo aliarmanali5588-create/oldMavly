@@ -83,13 +83,13 @@ test("the catalog contains only the exact approved engineering model", () => {
   );
   assert.equal(model.id, MODEL_ID);
   assert.equal(resolveOpenRouterModel().id, MODEL_ID);
-  assert.equal(model.label, "DeepSeek V4.1 Flash 1017 (OpenRouter)");
+  assert.equal(model.label, "DeepSeek V4.1 Flash (OpenRouter)");
   assert.equal(model.maxOutputTokens, 24_000);
 });
 
 test("MAVLY_DEFAULT_MODEL cannot override the approved engineering model", () => {
   try {
-    process.env.MAVLY_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash";
+    process.env.MAVLY_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1017";
     assert.equal(resolveModel(null, "app-generation").id, MODEL_ID);
   } finally {
     restoreEnvironment();
@@ -113,7 +113,7 @@ test("an account that does not list the exact model is refused before generation
     if (result.ok) return;
     assert.equal(result.code, "CONFIGURATION");
     assert.equal(result.retryable, false);
-    assert.match(result.error, /does not list deepseek\/deepseek-v4\.1-flash-1017/);
+    assert.match(result.error, /does not list deepseek\/deepseek-v4\.1-flash/);
     assert.deepEqual(requested, ["https://openrouter.ai/api/v1/models/user"]);
   } finally {
     restoreEnvironment();
@@ -180,10 +180,11 @@ test("a generation uses OpenRouter auth, the catalog model and supported paramet
     {
       id: "gen-or-1",
       model: MODEL_ID,
+      provider: "anthropic",
       choices: [{ message: { content: '{"files":[]}' }, finish_reason: "stop" }],
       usage: { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18, cost: 0.0012 },
     },
-    { "x-request-id": "gen-or-1" },
+    { "x-request-id": "req-or-1" },
     (init) => {
       body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     },
@@ -202,6 +203,10 @@ test("a generation uses OpenRouter auth, the catalog model and supported paramet
       messages: USER,
       temperature: 0.1,
       max_tokens: 12_000,
+      // A routing preference, not a model override: the catalog gate still
+      // requires the exact canonical model.
+      provider: { sort: "price" },
+      usage: { include: true },
       stream: true,
       stream_options: { include_usage: true },
     });
@@ -209,7 +214,15 @@ test("a generation uses OpenRouter auth, the catalog model and supported paramet
     assert.equal(result.content, '{"files":[]}');
     assert.equal(result.model, MODEL_ID);
     assert.equal(result.finishReason, "stop");
-    assert.equal(result.metadata.providerRequestId, "gen-or-1");
+    // A transport request id and OpenRouter's generation id are different
+    // identities. The documented response `gen-…` id serves as both the
+    // response and generation record id; Mavly never copies it into the request
+    // id or invents an upstream attempt.
+    assert.equal(result.metadata.providerRequestId, "req-or-1");
+    assert.equal(result.metadata.responseId, "gen-or-1");
+    assert.equal(result.metadata.generationId, "gen-or-1");
+    assert.equal(result.metadata.provider, "anthropic");
+    assert.equal(result.metadata.maxTokens, 12_000);
     assert.equal(result.metadata.usage.totalTokens, 18);
     assert.equal(result.metadata.usage.costUsd, 0.0012);
   } finally {
@@ -234,6 +247,8 @@ test("the adapter sends max_tokens and asks for a usage-bearing stream", async (
     assert.equal(result.ok, true);
     assert.equal(body !== null && "max_tokens" in body, true);
     assert.equal(body !== null && "stream" in body, true, "the transport streams");
+    assert.deepEqual(body?.provider, { sort: "price" });
+    assert.deepEqual(body?.usage, { include: true });
     assert.deepEqual(body?.stream_options, { include_usage: true });
   } finally {
     restoreEnvironment();

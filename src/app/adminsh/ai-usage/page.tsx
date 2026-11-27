@@ -611,6 +611,8 @@ export default function AiUsageAdminPage() {
                     <th className="pb-3">Model</th>
                     <th className="pb-3">Role</th>
                     <th className="pb-3 text-right">Attempt</th>
+                    <th className="pb-3">Request</th>
+                    <th className="pb-3 text-right">Latency</th>
                     <th className="pb-3 text-right">Tokens in</th>
                     <th className="pb-3 text-right">Tokens out</th>
                     <th className="pb-3 text-right">Cost</th>
@@ -667,7 +669,28 @@ function AttemptRow({ row }: { row: AdminAiUsageAttemptRow }) {
       </td>
       <td className="py-3 font-mono font-semibold text-foreground">{row.model}</td>
       <td className="py-3 text-muted-foreground">{row.role ?? "—"}</td>
-      <td className="py-3 text-right font-mono">{row.attemptIndex}</td>
+      <td className="py-3 text-right font-mono">
+        {row.attemptIndex}
+        {row.phaseAttempt != null && row.phaseAttempt !== row.attemptIndex ? (
+          <span className="block text-[10px] text-muted-foreground">
+            phase {row.phaseAttempt}
+          </span>
+        ) : null}
+      </td>
+      <td className="py-3 font-mono text-[11px] text-muted-foreground">
+        <span className="block max-w-[13rem] truncate">
+          {row.generationId ?? row.responseId ?? row.providerRequestId ?? "—"}
+        </span>
+        <span className="block text-[10px]">
+          {row.upstreamProvider ?? "upstream unknown"}
+          {row.stage ? ` · ${row.stage}` : ""}
+          {row.batchIndex != null ? ` · batch ${row.batchIndex}` : ""}
+          {row.maxTokens != null ? ` · ${row.maxTokens.toLocaleString()} max` : ""}
+        </span>
+      </td>
+      <td className="py-3 text-right font-mono text-muted-foreground">
+        {row.latencyMs == null ? "—" : `${(row.latencyMs / 1000).toFixed(2)}s`}
+      </td>
       <td className="py-3 text-right font-mono text-muted-foreground">
         {row.promptTokens === null ? "—" : row.promptTokens.toLocaleString()}
       </td>

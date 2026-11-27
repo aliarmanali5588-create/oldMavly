@@ -6,6 +6,8 @@
  * owner check, and the owner-checked Android artifact download.
  * The credit client is used only for narrow credit RPCs in `credits/store.ts`.
  * The cost client is used only for migration 77's fenced provider-cost RPC.
+ * The provider-usage client is used only for migration 86's owner-checked,
+ * service-role-only per-request usage RPC.
  * Neither client relaxes any RLS policy:
  *
  *   · user-facing reads and writes keep using the caller's session client;
@@ -72,6 +74,7 @@ function createServiceRoleClient(
     | "generation-worker"
     | "credit-accounting"
     | "provider-cost-accounting"
+    | "provider-usage-accounting"
     | "account-administration"
     | "runtime-cleanup"
     | "customer-hosting-worker"
@@ -127,6 +130,20 @@ export function createSupabaseCreditClient(): SupabaseClient | null {
  */
 export function createSupabaseCostClient(): SupabaseClient | null {
   return createServiceRoleClient("provider-cost-accounting");
+}
+
+/**
+ * ═══ PROVIDER REQUEST USAGE (migration 86) ══════════════════════════════════
+ *
+ * Used only by `src/lib/mavly/provider-usage.ts` to write one durable row per
+ * Mavly outbound OpenRouter call. `record_openrouter_request_usage` is
+ * service-role-only and re-checks the run's owner inside SQL, so this client
+ * grants no capability an owner could otherwise forge through the browser.
+ *
+ * ⚠️ NEVER import this from a client component, a page or the browser catalog.
+ */
+export function createSupabaseProviderUsageClient(): SupabaseClient | null {
+  return createServiceRoleClient("provider-usage-accounting");
 }
 
 /**

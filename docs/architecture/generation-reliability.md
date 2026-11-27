@@ -490,7 +490,7 @@ unverified.
 ## 13. Unified engineering model
 
 This section supersedes the earlier model-picker and specialist-role audit below. Text
-generation is fixed to `anthropic/claude-opus-5.5`; `ENGINEERING_MODEL.verified` remains
+generation is fixed to `deepseek/deepseek-v4.1-flash`; `ENGINEERING_MODEL.verified` remains
 false until the intended OpenRouter account is checked without a paid generation request.
 Until a separate approval enables it, launch/resume authorization and the OpenRouter
 adapter fail closed before provider dispatch. There is no client model selector, model
