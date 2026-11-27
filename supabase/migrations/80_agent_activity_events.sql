@@ -128,3 +128,40 @@ begin
     alter publication supabase_realtime add table public.agent_activity_events;
   end if;
 end $$;
+
+-- ── Immutable run locale ────────────────────────────────────────────────────
+-- The activity locale is captured once when the run starts, from the trusted
+-- server-side conversation record (never from a client header). It survives
+-- retries, worker restarts, refresh and reconnect: the same run always renders
+-- in the same language.
+create table if not exists public.agent_activity_run_locales (
+  run_id uuid primary key references public.project_runs (id) on delete cascade,
+  locale text not null check (char_length(locale) between 1 and 16),
+  conversation_id uuid references public.conversations (id) on delete set null,
+  source text not null check (source in ('conversation', 'detected', 'default')),
+  created_at timestamptz not null default now()
+);
+
+comment on table public.agent_activity_run_locales is
+  'Immutable locale captured at run start from trusted conversation metadata. Read by the worker for activity events.';
+
+alter table public.agent_activity_run_locales enable row level security;
+
+drop policy if exists "agent_activity_run_locales_select_own" on public.agent_activity_run_locales;
+create policy "agent_activity_run_locales_select_own"
+  on public.agent_activity_run_locales
+  for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.project_runs r
+      join public.projects p on p.project_id = r.project_id
+      where r.id = agent_activity_run_locales.run_id
+        and p.user_id = (select auth.uid())
+    )
+  );
+
+revoke all on public.agent_activity_run_locales from public, anon, authenticated;
+grant select (run_id, locale, conversation_id, source, created_at)
+  on public.agent_activity_run_locales to authenticated;
+grant all on public.agent_activity_run_locales to service_role;

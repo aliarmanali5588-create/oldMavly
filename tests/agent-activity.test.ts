@@ -98,10 +98,16 @@ test("localization: Hindi and Spanish resolve real templates, paths stay verbati
 });
 
 test("localization: unsupported template language is honestly reported", () => {
+  // Swahili is one of Mavly's 114 supported languages and now has templates.
   const sw = activityMessage("execution_completed", "sw");
-  assert.equal(sw.localized, false);
-  assert.equal(sw.usedLanguage, "en");
-  assert.equal(hasActivityTemplates("sw"), false);
+  assert.equal(sw.localized, true);
+  assert.equal(sw.usedLanguage, "sw");
+  assert.equal(hasActivityTemplates("sw"), true);
+  // A genuinely unsupported locale still falls back honestly.
+  const xx = activityMessage("execution_completed", "xx");
+  assert.equal(xx.localized, false);
+  assert.equal(xx.usedLanguage, "en");
+  assert.equal(hasActivityTemplates("xx"), false);
 });
 
 test("localization: RTL comes from the existing 114-language catalogue", () => {
@@ -153,7 +159,7 @@ test("delivery: history uses cursor, realtime dedups and reconnects", () => {
   assert.match(realtime, /scheduleReconnect/);
   const hook = readFileSync("src/lib/agent-activity/useAgentActivity.ts", "utf8");
   assert.match(hook, /nextCursor/);
-  assert.match(hook, /mergeEvents/);
+  assert.match(hook, /mergeActivityEvents/);
 });
 
 test("conversation-only messages cannot emit generation activity", () => {

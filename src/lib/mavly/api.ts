@@ -150,7 +150,12 @@ import {
   type RunRow,
   type RunStage,
 } from "./store";
+import { getConversation } from "@/lib/conversations/store";
 import { runAgent } from "./run-agent";
+import {
+  captureRunLocale,
+  findConversationByClientMessageId,
+} from "@/lib/agent-activity/locale";
 import { ensureProjectRuleFiles } from "@/lib/project-rules/service";
 import { ensureProjectStarterFiles } from "@/lib/project-starter/service";
 import { isAgentControlPath } from "@/lib/project-rules/rules";
@@ -1145,6 +1150,24 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
   }
 
   const run = admission.run;
+
+  /**
+   * Capture the immutable activity locale BEFORE any executor starts. The
+   * conversation id is resolved server-side from the persisted first-message
+   * idempotency key; no client-supplied locale is trusted here.
+   */
+  const localeConversationId = await findConversationByClientMessageId(creationRequestId || idempotencyKeyOf(record));
+  if (localeConversationId) {
+    const localeDb = await createSupabaseServerClient();
+    const stored = localeDb ? await getConversation(localeConversationId, localeDb) : null;
+    if (stored && stored.ok) {
+      await captureRunLocale({
+        runId: run.id,
+        conversationId: localeConversationId,
+        locale: stored.data.preferredLanguage,
+      });
+    }
+  }
 
   const launchClient = await createSupabaseServerClient();
   const launchBinding = launchClient

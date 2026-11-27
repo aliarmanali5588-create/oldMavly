@@ -14,13 +14,9 @@ import {
   type ActivityMessageKey,
 } from "@/lib/agent-activity/messages";
 import type { AgentActivityEvent, AgentActivityStatus } from "@/lib/agent-activity/contract";
+import { terminalActivity } from "@/lib/agent-activity/timeline-state";
 import { useAgentActivity } from "@/lib/agent-activity/useAgentActivity";
 import { useReducedMotionSafe } from "@/components/workspace/generation/useReducedMotionSafe";
-
-const STATUS_ORDER: Record<AgentActivityStatus, number> = {
-  planned: 0, started: 1, progress: 2, retrying: 3,
-  completed: 4, skipped: 5, blocked: 6, failed: 7,
-};
 
 function statusClass(status: AgentActivityStatus): string {
   if (status === "failed" || status === "blocked") return "agent-activity-row--failed";
@@ -120,13 +116,9 @@ export function AgentActivityTimeline({
     return null;
   }
 
-  const ordered = [...events].sort(
-    (a, b) => STATUS_ORDER[b.status] - STATUS_ORDER[a.status] || a.sequence - b.sequence,
-  );
+  const ordered = [...events].sort((a, b) => a.sequence - b.sequence);
   const active = events.find((event) => event.status === "started" || event.status === "progress");
-  const terminal = events.find(
-    (event) => event.status === "completed" || event.status === "failed" || event.status === "blocked",
-  );
+  const terminal = terminalActivity(events);
 
   return (
     <div className="agent-activity-timeline" data-realtime={status} aria-live="polite">

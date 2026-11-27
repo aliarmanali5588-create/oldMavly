@@ -13,8 +13,7 @@ import {
   type ActivityRealtimeStatus,
 } from "./realtime";
 import type { AgentActivityEvent } from "./contract";
-
-const MAX_TIMELINE_EVENTS = 300;
+import { mergeActivityEvents } from "./timeline-state";
 
 export interface UseAgentActivityResult {
   events: AgentActivityEvent[];
@@ -52,14 +51,6 @@ function rowToEvent(row: Record<string, unknown>): AgentActivityEvent | null {
   };
 }
 
-function mergeEvents(current: AgentActivityEvent[], incoming: AgentActivityEvent[]): AgentActivityEvent[] {
-  const byId = new Map(current.map((event) => [event.id, event]));
-  for (const event of incoming) byId.set(event.id, event);
-  return [...byId.values()]
-    .sort((a, b) => a.sequence - b.sequence)
-    .slice(-MAX_TIMELINE_EVENTS);
-}
-
 export function useAgentActivity(runId: string | null, language?: string | null): UseAgentActivityResult {
   const [events, setEvents] = useState<AgentActivityEvent[]>([]);
   const [status, setStatus] = useState<ActivityRealtimeStatus | "OFFLINE">("OFFLINE");
@@ -94,7 +85,7 @@ export function useAgentActivity(runId: string | null, language?: string | null)
       setAvailable(true);
       setError(null);
       if (parsed.length === 0) return;
-      setEvents((current) => mergeEvents(current, parsed));
+      setEvents((current) => mergeActivityEvents(current, parsed));
       const next = body.data?.nextCursor;
       if (typeof next === "number" && next > cursorRef.current) cursorRef.current = next;
     } catch {
@@ -117,7 +108,7 @@ export function useAgentActivity(runId: string | null, language?: string | null)
       onEvent: ({ row }) => {
         const event = rowToEvent(row);
         if (!event || event.runId !== runId) return;
-        setEvents((current) => mergeEvents(current, [event]));
+        setEvents((current) => mergeActivityEvents(current, [event]));
         if (event.sequence > cursorRef.current) cursorRef.current = event.sequence;
       },
       onStatus: (nextStatus) => {

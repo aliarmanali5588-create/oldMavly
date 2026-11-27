@@ -98,6 +98,7 @@ import {
   type ActivityProducerContext,
   type EmitActivityInput,
 } from "@/lib/agent-activity/emitter";
+import { readRunLocale } from "@/lib/agent-activity/locale";
 import {
   dispatchModeForProject,
   generationWorkerConfig,
@@ -1201,11 +1202,18 @@ async function execute(
    * conversation state machine here: a conversation-only message never reaches
    * this function, so no generation activity can be shown for one.
    */
+  /**
+   * The locale is immutable for this run: captured once at launch from the
+   * trusted conversation record and read here by both inline and worker paths.
+   * A retry or reconnect therefore never changes the event language.
+   */
+  const capturedLocale = await readRunLocale(runId);
+  const runLocale = capturedLocale.ok ? capturedLocale.data.locale : "en";
   const activityContext: ActivityProducerContext = {
     runId,
-    conversationId: null,
+    conversationId: capturedLocale.ok ? capturedLocale.data.conversationId : null,
     projectId: input.projectId,
-    locale: "en",
+    locale: runLocale,
     target: "standard_web",
   };
   const executeStartedAt = Date.now();
@@ -3334,12 +3342,13 @@ async function complete(
   }
 
   // The run is genuinely complete: all gates above passed.
+  const completionLocale = await readRunLocale(input.runId);
   await publishActivity(
     {
       runId: input.runId,
-      conversationId: null,
+      conversationId: completionLocale.ok ? completionLocale.data.conversationId : null,
       projectId: input.projectId,
-      locale: "en",
+      locale: completionLocale.ok ? completionLocale.data.locale : "en",
       target: projectType === "android" ? "android_app"
         : generationMode === "3d" ? "immersive_3d_web" : "standard_web",
     },
@@ -3825,12 +3834,13 @@ async function fail(
     generationCheckpointParts(current.generation_manifest).generationMode === "3d"
       ? "immersive_3d_web"
       : "standard_web";
+  const failureLocale = await readRunLocale(input.runId);
   await publishActivity(
     {
       runId: input.runId,
-      conversationId: null,
+      conversationId: failureLocale.ok ? failureLocale.data.conversationId : null,
       projectId: input.projectId,
-      locale: "en",
+      locale: failureLocale.ok ? failureLocale.data.locale : "en",
       target: failureTarget,
     },
     {
