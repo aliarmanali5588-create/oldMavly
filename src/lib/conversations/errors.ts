@@ -61,6 +61,9 @@ export function classifyConversationError(
       /schema cache|could not find the function|relation .* does not exist|column .* does not exist|failed to create function/i.test(reason)) {
     classified = "MIGRATION_REQUIRED";
     category = "migration_required";
+  } else if (code === "42702" || /column reference .* is ambiguous/i.test(reason)) {
+    classified = "UNKNOWN";
+    category = "ambiguous_column";
   } else if (code === "42501" || /permission denied|row-level security|RLS/i.test(reason)) {
     classified = "FORBIDDEN";
     category = "authorization_failed";
