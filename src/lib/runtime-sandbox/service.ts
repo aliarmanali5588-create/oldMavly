@@ -18,6 +18,7 @@
  * client; tests pass an in-memory store, a mocked provider and a fake probe.
  */
 
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { emitRuntimeSandboxEvent } from "@/lib/observability/events";
@@ -265,6 +266,34 @@ function toView(record: RuntimeSandboxRecord): RuntimeSandboxView {
     lastActivityAt: record.lastActivityAt,
     expiresAt: record.expiresAt,
   };
+}
+
+/**
+ * Stable fingerprint of the provider runtime configuration. A sandbox created
+ * with an older template or start configuration must not be reused merely
+ * because the project's source hash is unchanged. It lives in the existing
+ * diagnostics object, so no migration is needed. Rows without a fingerprint
+ * predate this check and are treated as compatible.
+ */
+export function runtimeFingerprint(config: RuntimeSandboxConfig): string {
+  return createHash("sha256")
+    .update([
+      "e2b",
+      config.template,
+      config.port,
+      config.maxLifetimeSeconds,
+      config.idleSeconds,
+    ].join("\u0000"))
+    .digest("hex")
+    .slice(0, 32);
+}
+
+function runtimeFingerprintCompatible(
+  record: RuntimeSandboxRecord | null,
+  fingerprint: string,
+): boolean {
+  const stored = record?.diagnostics?.runtimeFingerprint;
+  return typeof stored !== "string" || stored === fingerprint;
 }
 
 export function runtimeSessionView(record: RuntimeSandboxRecord | null): RuntimeSandboxView | null {
@@ -1455,6 +1484,7 @@ export async function startRuntimeSandbox(input: {
       healthHttpStatus: lastStatus,
       redirects,
       readyAt: new Date(ctx.now()).toISOString(),
+      runtimeFingerprint: runtimeFingerprint(ctx.config),
       scriptWarnings: support.scriptWarnings,
     },
   });
@@ -2394,7 +2424,8 @@ export async function ensureRuntimeSandbox(input: {
       record &&
       record.id === session.id &&
       record.state === "ready" &&
-      record.sourceHash === sourceHash
+      record.sourceHash === sourceHash &&
+      runtimeFingerprintCompatible(record, runtimeFingerprint(ctx.config))
     ) {
       /**
        * Reuse also renews the PROVIDER lifetime, not only the database expiry,

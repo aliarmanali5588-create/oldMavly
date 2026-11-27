@@ -82,10 +82,28 @@ function classify(error: unknown): RuntimeProviderError {
   const status =
     typeof record.statusCode === "number" ? record.statusCode : undefined;
 
-  if (name === "SandboxNotFoundError" || name === "NotFoundError" || status === 404) {
+  /**
+   * ⭐ E2B's proxy answers a missing/killed sandbox with HTTP 502 and a body
+   * containing "was not found"; the SDK maps that to `SandboxNotRunningError`,
+   * a subclass of `TimeoutError`. Checking `TimeoutError` first would misclassify
+   * the screenshot's exact failure as a transient timeout. This name check is
+   * the SDK's own structured result, not a substring match on untrusted HTML.
+   */
+  if (
+    name === "SandboxNotFoundError" ||
+    name === "SandboxNotRunningError" ||
+    name === "NotFoundError" ||
+    status === 404
+  ) {
     return runtimeProviderError("not_found", "The runtime sandbox no longer exists.");
   }
-  if (name === "TimeoutError" || name === "SandboxUnreachableError" || status === 408) {
+  if (
+    name === "TimeoutError" ||
+    name === "SandboxUnreachableError" ||
+    name === "ServiceBusyError" ||
+    status === 408 ||
+    status === 503
+  ) {
     return runtimeProviderError("timeout", "The runtime provider timed out.");
   }
   if (name === "RateLimitError" || status === 429) {

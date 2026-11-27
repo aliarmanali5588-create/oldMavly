@@ -74,6 +74,13 @@ const MAX_POLLS = 120;
 const POLL_BUDGET_MS = 5 * 60_000;
 /** Client-side safety net; the server's recovery budget is authoritative. */
 const MAX_ENSURE_REQUESTS = 6;
+/**
+ * Continuous, low-cost reconciliation while the preview is visible and focused.
+ * This is an authenticated DB-backed status read, NOT a provider control-plane
+ * call. It runs only while the document is visible; the server decides whether
+ * the read needs an actual E2B probe.
+ */
+const VISIBLE_RECHECK_MS = 15_000;
 
 /**
  * Fast while a sandbox is being created, then deliberately slow: a real
@@ -82,6 +89,16 @@ const MAX_ENSURE_REQUESTS = 6;
  */
 function pollDelayMs(polls: number): number {
   return Math.min(POLL_MAX_INTERVAL_MS, POLL_INTERVAL_MS + Math.max(0, polls - 4) * 750);
+}
+
+/** Stable, bounded key fragment so a recovered preview URL remounts the frame. */
+function previewUrlKey(url: string | null): number {
+  if (!url) return 0;
+  let hash = 0;
+  for (let i = 0; i < url.length; i += 1) {
+    hash = ((hash << 5) - hash + url.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash) % 100_000;
 }
 
 function isInFlight(session: RuntimeSandboxView | null): boolean {
@@ -595,6 +612,50 @@ export function LiveRuntimePreview({
   }, [blocksProvisioning, generationInProgress, maybeEnsure, status, surfaceActive]);
 
   /**
+   * ⭐ CONTINUOUS ACTIVE-PREVIEW RECONCILIATION. The reported failure happens
+   * while the tab stays visible and focused, so focus/visibility events alone
+   * cannot catch it. A bounded, infrequent authenticated status read notices a
+   * lifecycle change without calling the E2B control plane every few seconds.
+   * It stops when hidden or unmounted and never creates a sandbox by itself.
+   */
+  useEffect(() => {
+    if (!surfaceActive || typeof document === "undefined") return;
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      if (!mountedRef.current || projectRef.current !== projectId) return;
+      void load({ logs: logsOpen });
+    }, VISIBLE_RECHECK_MS);
+    return () => clearInterval(timer);
+  }, [load, logsOpen, projectId, surfaceActive]);
+
+  /**
+   * ⭐ RETURNING TO A STALE WORKSPACE. A sandbox can expire while the tab is
+   * hidden or the laptop is asleep. On focus/visibility we only READ the
+   * server's authoritative status; the server decides whether to reuse or
+   * recover, and its existing recovery effect schedules the next attempt. No
+   * timer runs while hidden, and no client value can invent a sandbox id.
+   */
+  useEffect(() => {
+    if (!surfaceActive || typeof document === "undefined") return;
+    let lastCheck = 0;
+    const recheck = () => {
+      if (document.visibilityState !== "visible") return;
+      if (!mountedRef.current || projectRef.current !== projectId) return;
+      /** Coalesce focus + visibilitychange bursts into one bounded read. */
+      const now = Date.now();
+      if (now - lastCheck < 2_000) return;
+      lastCheck = now;
+      void load({ logs: logsOpen });
+    };
+    document.addEventListener("visibilitychange", recheck);
+    window.addEventListener("focus", recheck);
+    return () => {
+      document.removeEventListener("visibilitychange", recheck);
+      window.removeEventListener("focus", recheck);
+    };
+  }, [load, logsOpen, projectId, surfaceActive]);
+
+  /**
    * Poll while the backend reports an operation in flight. It stops on a
    * terminal state and after a bounded number of attempts, so a runtime that
    * never settles cannot leave an infinite loop behind.
@@ -790,7 +851,7 @@ export function LiveRuntimePreview({
                     session?.failureReason ? ` ${session.failureReason}` : ""
                   }`
                 : providerUnreachable
-                  ? "The preview host is not responding right now. This is the last preview Mavly verified; it is checked again when you reopen this project."
+                  ? "Preview connection interrupted. This is the last preview Mavly verified; it is reconnecting automatically."
                   : notice)}
           </span>
           {exhausted && (
@@ -824,7 +885,7 @@ export function LiveRuntimePreview({
           <RuntimeDeviceFrame
             previewUrl={livePreviewUrl as string}
             viewport={viewport}
-            reloadKey={reloadKey}
+            reloadKey={reloadKey + previewUrlKey(livePreviewUrl)}
             onRuntimeMessage={(message) => setNotice(message)}
           />
         )}

@@ -257,6 +257,7 @@ export async function runGenerationWorkerOnce(
    * generation claim, a credit settlement or this tick's status.
    */
   await sweepRuntimeSandboxesSafely(client);
+  await recoverPreviewSandboxesSafely(client);
 
   const verificationEnv = { ...process.env };
   const modelAccess = await checkOpenRouterModelAccess(verificationEnv);
@@ -483,6 +484,34 @@ async function sweepRuntimeSandboxesSafely(client: SupabaseClient): Promise<void
   } catch (error) {
     console.warn(
       "[runtime-sandbox] expiry sweep failed:",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
+/**
+ * Bounded server-side preview recovery. A terminal runtime row can be restored
+ * without a browser tab. It reuses the same ensure path as the workspace and
+ * never touches generation, credits or project files.
+ */
+async function recoverPreviewSandboxesSafely(client: SupabaseClient): Promise<void> {
+  try {
+    const { reconcilePreviewSandboxes } = await import("@/lib/runtime-sandbox/reconciler");
+    const summary = await reconcilePreviewSandboxes({ client, limit: 2 });
+    if (summary.error) {
+      console.warn(`[runtime-sandbox] recovery reconcile: ${summary.error}`);
+    }
+    if (summary.started > 0 || summary.reused > 0) {
+      console.info("[runtime-sandbox] recovery reconcile", {
+        started: summary.started,
+        reused: summary.reused,
+        waiting: summary.waiting,
+        exhausted: summary.exhausted,
+      });
+    }
+  } catch (error) {
+    console.warn(
+      "[runtime-sandbox] recovery reconcile failed:",
       error instanceof Error ? error.message : String(error),
     );
   }
