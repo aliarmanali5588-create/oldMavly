@@ -1,15 +1,11 @@
 /**
  * ═══ INITIAL MESSAGE ROUTING (CLIENT-SAFE) ══════════════════════════════════
  *
- * The dashboard composer is the single entry point. This pure classifier
- * decides whether the first message opens a conversation-only workspace or a
- * real project. It mirrors the deterministic safety floor in
- * `src/lib/intelligence/action-router.ts` without importing server code or
- * making a billable model call before the workspace exists.
- *
- * The authoritative semantic routing still happens server-side on every
- * message. This first-pass only decides which workspace state to open; a
- * greeting must never create a project or reserve credits.
+ * The dashboard composer is the single entry point. Every prompt opens the same
+ * `/conversation/{id}` workspace; only the server-side intent router decides
+ * whether that conversation is later promoted to a project. This classifier
+ * reports a language hint and the shape of the first message, never permission
+ * to generate.
  */
 
 import { isSupportedLanguage } from "@/lib/intelligence/languages";
@@ -19,9 +15,10 @@ const SOCIAL = /^\s*(?:good\s+(?:morning|afternoon|evening)|how are you|what'?s 
 const ABOUT_MAVLY = /^\s*(?:what is mavly|who are you|what can you do|tell me about yourself)(?![\p{L}\p{N}])/iu;
 
 export interface InitialRouteDecision {
-  kind: "conversation" | "project";
+  /** Every dashboard prompt opens the same conversation workspace. */
+  kind: "conversation";
   language: string | null;
-  reason: "greeting" | "social" | "about_mavly" | "build_request";
+  reason: "greeting" | "social" | "about_mavly" | "prompt";
 }
 
 export function routeInitialMessage(message: string, localeHint?: string | null): InitialRouteDecision {
@@ -31,5 +28,5 @@ export function routeInitialMessage(message: string, localeHint?: string | null)
   if (GREETING.test(text)) return { kind: "conversation", language, reason: "greeting" };
   if (SOCIAL.test(text)) return { kind: "conversation", language, reason: "social" };
   if (ABOUT_MAVLY.test(text)) return { kind: "conversation", language, reason: "about_mavly" };
-  return { kind: "project", language, reason: "build_request" };
+  return { kind: "conversation", language, reason: "prompt" };
 }

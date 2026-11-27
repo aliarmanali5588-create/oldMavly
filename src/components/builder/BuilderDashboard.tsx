@@ -22,9 +22,10 @@ import {
   shouldAnimatePlaceholder,
   shouldSubmitPrompt,
 } from "@/lib/animated-placeholder";
-import { PROJECT_SLUG_MAX_LENGTH, suggestProjectSlug, validateProjectSlug } from "@/lib/project-slug";
+import { PROJECT_SLUG_MAX_LENGTH } from "@/lib/project-slug";
 import { AttachmentPreviews } from "@/components/workspace/AttachmentPreview";
 import { ATTACHMENT_ACCEPT, filesFromClipboard } from "@/lib/attachments";
+import { splitBySize, MAX_UPLOAD_MB, TOO_LARGE_ADVICE } from "@/lib/upload";
 import { t } from "@/i18n";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -42,7 +43,6 @@ import Link from "next/link";
 import Image from "next/image";
 import { toast } from "sonner";
 import { routeInitialMessage } from "@/lib/workspace/initial-route";
-import { uploadFilesToProjectDetailed, splitBySize, MAX_UPLOAD_MB, TOO_LARGE_ADVICE } from "@/lib/upload";
 import type { AgentInputFile, ProjectType, VcaasProjectSummary } from "@/lib/vcaas-types";
 import type { ProfileSummary } from "@/lib/user-profile";
 import type { ConversationRow, ConversationList } from "@/lib/conversations/store";
@@ -751,339 +751,62 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
     }
 
     /**
-     * ═══ THE DASHBOARD COMPOSER IS THE SINGLE ENTRY POINT ═══════════════════
-     * A greeting or ordinary question opens the unified Builder Workspace in
-     * conversation-only mode. No project, no generation job, no credit hold.
-     * The initial message is stashed for the workspace to send exactly once.
+     * ═══ ONE ENTRY POINT FOR EVERY PROMPT ═══════════════════════════════════
+     * Websites mode and Android mode both open the same unified Builder
+     * Workspace. The first message is persisted atomically before navigation;
+     * the server-side intent router decides CHAT/CLARIFY/CREATE_PROJECT and
+     * chooses the project type. The selected mode is a preference carried as
+     * metadata, never permission to generate automatically.
      */
     const initialRoute = routeInitialMessage(prompt, typeof navigator !== "undefined" ? navigator.language : "en");
     let navigating = false;
-    if (initialRoute.kind === "conversation") {
-      buildCreatingRef.current = true;
-      setBuildCreating(true);
-      setBuildError(null);
-      const clientRequestId = typeof crypto !== "undefined" && "randomUUID" in crypto
-        ? crypto.randomUUID()
-        : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-      try {
-        const created = await fetch("/api/conversations", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          cache: "no-store",
-          body: JSON.stringify({
-            title: prompt.replace(/\s+/gu, " ").trim().slice(0, 80),
-            message: prompt,
-            preferredLanguage: initialRoute.language,
-            clientRequestId,
-          }),
-        });
-        const body = await created.json().catch(() => ({}));
-        if (!created.ok || body?.ok !== true || !body?.data?.conversation?.id || !body?.data?.message?.id) {
-          setBuildError(body?.error || "Could not save the conversation. Please try again.");
-          return;
-        }
-        const conversationId = body.data.conversation.id as string;
-        // The first message is already durable. The workspace loads it from the
-        // server; no sessionStorage handoff and no second send is required.
-        clearDraftPrompt();
-        setConversations((current) => [body.data.conversation as ConversationRow, ...current]);
-        router.push(`/conversation/${conversationId}`);
-        navigating = true;
-        return;
-      } catch (error) {
-        setBuildError(error instanceof Error ? error.message : "Could not start the conversation.");
-        return;
-      } finally {
-        if (!navigating) {
-          buildCreatingRef.current = false;
-          setBuildCreating(false);
-        }
-      }
-    }
-
-    const proposedId = suggestProjectSlug(prompt, "my-app");
-    const id = validateProjectSlug(proposedId) === null ? proposedId : "my-app";
     buildCreatingRef.current = true;
     setBuildCreating(true);
     setBuildError(null);
-
+    const clientRequestId = typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     try {
-      if (promptMode === "android") {
-        const description = prompt.slice(0, 2_000);
-        const fingerprint = `${id}\n${description}`;
-        let requestId =
-          androidCreateRequestRef.current?.fingerprint === fingerprint
-            ? androidCreateRequestRef.current.requestId
-            : null;
-
-        if (!requestId) {
-          try {
-            const stored = window.sessionStorage.getItem("mavly:android-project-create");
-            if (stored) {
-              const parsed: unknown = JSON.parse(stored);
-              if (
-                typeof parsed === "object" &&
-                parsed !== null &&
-                "fingerprint" in parsed &&
-                "requestId" in parsed &&
-                parsed.fingerprint === fingerprint &&
-                typeof parsed.requestId === "string" &&
-                /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(parsed.requestId)
-              ) {
-                requestId = parsed.requestId;
-              }
-            }
-          } catch {
-            // Session storage is optional; the in-memory lock still prevents double clicks.
-          }
-        }
-
-        requestId ??= crypto.randomUUID();
-        androidCreateRequestRef.current = { fingerprint, requestId };
-        try {
-          window.sessionStorage.setItem(
-            "mavly:android-project-create",
-            JSON.stringify({ fingerprint, requestId }),
-          );
-        } catch {
-          // The server-side request id remains valid even when session storage is unavailable.
-        }
-
-        let created: Awaited<ReturnType<typeof vcaasApi.projects.create>>;
-        try {
-          created = await vcaasApi.projects.create({
-            projectId: id,
-            description,
-            projectType: "android",
-            clientRequestId: requestId,
-            engineVersion: "v2",
-          });
-        } catch (error) {
-          setBuildError(error instanceof Error ? error.message : "Could not create the Android project.");
-          return;
-        }
-
-        if (!created.ok || !created.data) {
-          setBuildError(created.error || `Could not create "${id}".`);
-          return;
-        }
-
-        const projectId = created.data.projectId;
-        let generationError: string | null = null;
-        try {
-          const started = await vcaasApi.agent.start(projectId, {
-            prompt,
-            inputFiles: [],
-          });
-          if (!started.ok) generationError = started.error || "Could not start Android source generation.";
-        } catch (error) {
-          generationError = error instanceof Error ? error.message : "Could not start Android source generation.";
-        }
-
-        if (generationError) {
-          try {
-            window.sessionStorage.setItem(
-              `mavly:android-generation:${projectId}`,
-              JSON.stringify({ prompt, error: generationError }),
-            );
-          } catch {
-            toast.error(generationError, { description: "The project was saved. You can retry generation in its Android workspace." });
-          }
-        } else {
-          try {
-            window.sessionStorage.removeItem("mavly:android-project-create");
-          } catch {
-            // The next request fingerprint prevents this key from being reused for another project.
-          }
-          androidCreateRequestRef.current = null;
-        }
-
-        if (attachedFiles.length > 0) {
-          toast.warning("Local attachments were not transferred to the Android project.");
-        }
-        clearDraftPrompt();
-        router.push(`/project/${encodeURIComponent(projectId)}`);
-        navigating = true;
-        return;
-      }
-
-    /**
-     * ═══⭐⭐⭐ ONE CALL: CREATE THE PROJECT AND START BUILDING ═════════════════
-     *
-     * `POST /projects/launch` does what this flow used to do in three steps — create,
-     * navigate, auto-submit the prompt from `sessionStorage` — and closes the window in
-     * which a project existed with nothing happening inside it.
-     *
-     * ⚠️ A TAKEN NAME IS NO LONGER AN ERROR. Upstream resolves it (`my-app` → `my-app-x7`)
-     * and tells us which id it actually used, so the old "this name is probably already
-     * taken, choose another" dead end is gone. We navigate to `data.projectId`, never to
-     * the slug we asked for.
-     *
-     * ⚠️ ATTACHMENTS STILL TAKE THE LONG ROAD, and they have to: `launch` accepts files by
-     * URL, and a `blob:` URL from this browser means nothing to the agent. Uploading needs
-     * a project to exist, so with attachments we create first, upload, and let the
-     * workspace send the prompt — the path this flow always used.
-     */
-    if (attachedFiles.length === 0) {
-      /**
-       * ⭐ FIGMA RIDES ALONG. `launch` connects the account BEFORE the first prompt runs,
-       * which is the whole point of holding the token until now. A failed connect does
-       * not fail the launch — it comes back as a `figma` warning, surfaced below.
-       */
-      /** The same logical submission keeps one id until it is accepted. */
-      const launchFingerprint = `${id}\n${prompt}\n${promptMode}\n${threeDMode ? "3d" : "standard"}`;
-      let launchRequestId =
-        launchRequestRef.current?.fingerprint === launchFingerprint
-          ? launchRequestRef.current.requestId
-          : null;
-      if (!launchRequestId) {
-        try {
-          const stored = window.sessionStorage.getItem("mavly:website-launch");
-          const parsed = stored ? (JSON.parse(stored) as { fingerprint?: string; requestId?: string }) : null;
-          if (parsed?.fingerprint === launchFingerprint && parsed.requestId) {
-            launchRequestId = parsed.requestId;
-          }
-        } catch {
-          // Session storage is optional; the ref still dedupes this tab.
-        }
-      }
-      launchRequestId ??= crypto.randomUUID();
-      launchRequestRef.current = { fingerprint: launchFingerprint, requestId: launchRequestId };
-      try {
-        window.sessionStorage.setItem(
-          "mavly:website-launch",
-          JSON.stringify({ fingerprint: launchFingerprint, requestId: launchRequestId }),
-        );
-      } catch {
-        // The server-side request id remains valid when session storage is unavailable.
-      }
-
-      const launched = await vcaasApi.projects.launch({
-        engineVersion: "v2", // always the v2 workspace engine
-        projectId: id,
-        prompt,
-        description: prompt.slice(0, 200),
-        projectType: promptMode,
-        ...(threeDMode && promptMode === "website" ? { generationMode: "3d" as const } : {}),
-        clientRequestId: launchRequestId,
-        ...(figmaToken ? { figma: { token: figmaToken } } : {}),
+      const created = await fetch("/api/conversations", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          title: prompt.replace(/\s+/gu, " ").trim().slice(0, 80),
+          message: prompt,
+          preferredLanguage: initialRoute.language,
+          clientRequestId,
+          preferredProjectType: promptMode,
+        }),
       });
-      // Used once, then gone — see the note on the state.
-      setFigmaToken(null);
-
-      if (!launched.ok || !launched.data) {
-        setBuildError(launched.error || `Could not create "${id}". Please try a different name.`);
+      const body = await created.json().catch(() => ({}));
+      if (!created.ok || body?.ok !== true || !body?.data?.conversation?.id || !body?.data?.message?.id) {
+        setBuildError(body?.error || "Could not save the conversation. Please try again.");
         return;
       }
-
-      const created = launched.data.projectId;
-      // Accepted: the id must not be reused for a later, genuinely new prompt.
-      launchRequestRef.current = null;
-      try {
-        window.sessionStorage.removeItem("mavly:website-launch");
-      } catch {
-        // ignore
-      }
-      if (launched.data.requestedProjectId && launched.data.requestedProjectId !== created) {
-        toast.info(`"${launched.data.requestedProjectId}" was taken — your project is "${created}".`);
-      }
-      /**
-       * ⚠️ THE PROJECT CAN EXIST WITHOUT THE RUN HAVING STARTED — that is what
-       * `agent.started === false` and the `warnings` array are for. Stashing the prompt
-       * then lets the workspace send it on arrival, so the user still ends up where they
-       * expected instead of in an empty project with no explanation.
-       */
-      if (!launched.data.agent?.started) {
-        launched.data.warnings?.forEach(w => {
-          const message = w?.errorMessage || w?.message;
-          if (w?.step !== "figma" && message) toast.warning(message);
-        });
-        try {
-          sessionStorage.setItem(`vibebuild:pendingPrompt:${created}`, prompt);
-          if (threeDMode && promptMode === "website") {
-            sessionStorage.setItem(`vibebuild:pendingMode:${created}`, "3d");
-          }
-        } catch { /* ignore */ }
-      }
-      if (launched.data.warnings?.some(w => w?.step === "figma")) {
-        toast.warning(t("workspace.figma.pendingConnectFailed"));
-      }
+      const conversationId = body.data.conversation.id as string;
+      // The first message is already durable. The workspace loads it from the
+      // server; no sessionStorage handoff and no second send is required.
       clearDraftPrompt();
-      router.push(`/project/${created}`);
+      setConversations((current) => [body.data.conversation as ConversationRow, ...current]);
+      router.push(`/conversation/${conversationId}${promptMode === "android" ? "?mode=android" : ""}`);
       navigating = true;
       return;
-    }
-
-    const res = await vcaasApi.projects.create({
-      projectId: id,
-      description: prompt.slice(0, 200),
-      projectType: promptMode,
-      engineVersion: "v2",
-    });
-    if (!res.ok || !res.data) {
-      setBuildError(res.error || `Could not create "${id}".`);
+    } catch {
+      setBuildError("Mavly could not reach the server. Your message is still here; please retry.");
       return;
-    }
-    /**
-     * ⚠️ THE CREATED ID, NOT THE REQUESTED ONE. A taken name is no longer an error:
-     * the API creates `my-app-k7` and says so, and every call from here on — Figma,
-     * the uploads, the stash, the navigation — must go to the project that exists.
-     */
-    const requested = id;
-    const id2 = res.data?.projectId || requested;
-    if (id2 !== requested) toast.info(`"${requested}" was taken — your project is "${id2}".`);
-    /**
-     * ⭐ CONNECT FIGMA NOW THAT THERE IS A PROJECT — before the prompt is stashed, since
-     * the workspace runs it on arrival. A failure here does not fail the creation: the
-     * project exists and has been paid for, so say Figma did not connect and move on.
-     */
-    if (figmaToken) {
-      const figma = await vcaasApi.figma.connect(id2, { token: figmaToken });
-      setFigmaToken(null);
-      if (!figma.ok) toast.warning(t("workspace.figma.pendingConnectFailed"), { description: figma.error || undefined });
-    }
-    // Upload the attachments so the agent gets real, publicly-fetchable URLs (blob URLs
-    // from the browser can't be read by the agent and don't survive navigation). The
-    // upload endpoint needs the project to exist first, which is why this runs after
-    // creation.
-    let uploadedFiles: AgentInputFile[] = [];
-    setUploading(true);
-    // Retries built in — a just-created project's storage can need a moment.
-    const upload = await uploadFilesToProjectDetailed(id2, attachedFiles.map((f) => f.file));
-    uploadedFiles = upload.uploaded;
-    setUploading(false);
-    // ⚠️ NAME THE FILE AND THE REASON. "Some attachments could not be uploaded" left the
-    // user guessing which of four photos the agent will never see, and why.
-    for (const failure of upload.failed) {
-      toast.error(`${failure.name}: ${failure.reason}`, { description: "The agent will not see this file." });
-    }
-    // Stash the first prompt (and uploaded files, with real URLs) so the workspace auto-submits it.
-    try {
-      sessionStorage.setItem(`vibebuild:pendingPrompt:${id2}`, prompt);
-      if (threeDMode && promptMode === "website") sessionStorage.setItem(`vibebuild:pendingMode:${id2}`, "3d");
-      if (uploadedFiles.length > 0) sessionStorage.setItem(`vibebuild:pendingFiles:${id2}`, JSON.stringify(uploadedFiles));
-    } catch { /* ignore */ }
-    clearDraftPrompt();
-    router.push(`/project/${id2}`);
-    navigating = true;
-    } catch (error) {
-      setBuildError(error instanceof Error ? error.message : "Could not create the project. Please try again.");
     } finally {
       if (!navigating) {
         buildCreatingRef.current = false;
         setBuildCreating(false);
       }
     }
+
   };
 
-  // Keep the raw File objects around — we can't upload here because the project
-  // doesn't exist yet, and blob URLs die on navigation. The real upload happens in
-  // submitBuild once the project is created (see uploadFilesToProject).
   /**
-   * ⭐ THE SIZE IS CHECKED AT ATTACH TIME, NOT AT BUILD TIME. Nothing is uploaded from
-   * this screen — the project does not exist yet — so an oversized file would otherwise
-   * sit in the tray looking fine and be dropped minutes later, after the project was
-   * created and the user had walked away.
+   * Attachments stay local until the conversation is durable: the dashboard
+   * never uploads to a project that does not exist yet.
    */
   const attachLocalFiles = useCallback((files: File[]) => {
     if (files.length === 0) return;
@@ -1102,6 +825,7 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
     attachLocalFiles(files);
     e.target.value = "";
   };
+
 
   /**
    * ⭐ ⌘/Ctrl+V ATTACHES WHAT IS ON THE CLIPBOARD — a screenshot, or a file copied in

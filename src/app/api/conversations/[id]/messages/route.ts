@@ -7,6 +7,8 @@ import {
 } from "@/lib/conversations/store";
 import { understandAndRoute } from "@/lib/intelligence/intent-service";
 import { respondConversationally } from "@/lib/intelligence/conversation-service";
+import { isConversationalAction } from "@/lib/intelligence/contracts";
+import { publicConversationMessage } from "@/lib/conversations/errors";
 import { emitGenerationEvent } from "@/lib/observability/events";
 
 export const runtime = "nodejs";
@@ -32,7 +34,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const conversation = await getConversation(id);
   if (!conversation.ok) {
     const problem = conversation as { code: string; error: string };
-    return refusal(problem.code === "NOT_FOUND" ? 404 : 500, problem.code, problem.error);
+    return refusal(problem.code === "NOT_FOUND" ? 404 : 500, problem.code, publicConversationMessage(problem.code as keyof typeof publicConversationMessage));
   }
 
   let body: Record<string, unknown> = {};
@@ -52,20 +54,32 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const historyResult = await listConversationMessages(id);
   if (!historyResult.ok) {
     const problem = historyResult as { code: string; error: string };
-    return refusal(500, problem.code, problem.error);
+    return refusal(500, problem.code, publicConversationMessage(problem.code as keyof typeof publicConversationMessage));
   }
   const history = historyResult.data.map((item) => ({ author: item.author, message: item.message }));
 
+  /**
+   * Idempotency: a retry with the same client id must not append a second user
+   * row. The atomic create path already persisted the first message, so when a
+   * reply is still missing we resume THAT row through the same router instead
+   * of dropping the request or inventing a duplicate.
+   */
+  let existingUserMessage: (typeof historyResult.data)[number] | null = null;
   if (clientMessageId) {
-    const duplicate = historyResult.data.find((item) => item.id === clientMessageId);
+    const duplicate = historyResult.data.find((item) => item.clientMessageId === clientMessageId);
     if (duplicate) {
-      return envelope({
-        message: duplicate,
-        action: null,
-        generationDispatched: false,
-        creditsReserved: false,
-        language: { detectedCode: duplicate.detectedLanguage, conversationCode: duplicate.detectedLanguage },
-      });
+      const afterDuplicate = historyResult.data.slice(historyResult.data.indexOf(duplicate) + 1);
+      if (afterDuplicate.some((item) => item.author === "agent")) {
+        return envelope({
+          message: afterDuplicate.find((item) => item.author === "agent"),
+          action: duplicate.action,
+          generationDispatched: false,
+          creditsReserved: false,
+          language: { detectedCode: duplicate.detectedLanguage, conversationCode: duplicate.detectedLanguage },
+          activity: { stage: "COMPLETED", language: duplicate.detectedLanguage },
+        });
+      }
+      existingUserMessage = duplicate;
     }
   }
 
@@ -83,14 +97,36 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     routingFallback: route.fallback,
   });
 
-  const savedUser = await insertConversationMessage(
-    id, "user", message, route.intent.needsClarification ? "clarify" : "regular",
-    route.intent.language.detectedCode, route.intent.action,
-    clientMessageId || null,
-  );
+  /**
+   * CHAT/CLARIFY/EXPLAIN/PROJECT_QUESTION are understood and answered here.
+   * A generation action is promoted to the existing project/launch pipeline by
+   * the client; this route never starts a run or reserves a credit itself.
+   */
+  const conversational = isConversationalAction(route.intent.action) ||
+    route.intent.action === "EXPLAIN" || route.intent.action === "PROJECT_QUESTION";
+  if (!conversational && !conversation.data.projectId) {
+    return envelope({
+      generationRequired: true,
+      action: route.intent.action,
+      language: route.intent.language,
+      activity: {
+        stage: "DEFINING_SCOPE",
+        action: route.intent.action,
+        language: route.intent.language.conversationCode,
+      },
+    });
+  }
+
+  const savedUser = existingUserMessage
+    ? { ok: true as const, data: existingUserMessage }
+    : await insertConversationMessage(
+        id, "user", message, route.intent.needsClarification ? "clarify" : "regular",
+        route.intent.language.detectedCode, route.intent.action,
+        clientMessageId || null,
+      );
   if (!savedUser.ok) {
     const problem = savedUser as { code: string; error: string };
-    return refusal(500, problem.code, problem.error);
+    return refusal(500, problem.code, publicConversationMessage(problem.code as keyof typeof publicConversationMessage));
   }
 
   const response = await respondConversationally({ message, route, history });
@@ -103,9 +139,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     );
     if (!savedError.ok) {
       const storeProblem = savedError as { code: string; error: string };
-      return refusal(500, storeProblem.code, storeProblem.error);
+      return refusal(500, storeProblem.code, publicConversationMessage(storeProblem.code as keyof typeof publicConversationMessage));
     }
-    return refusal(503, "PROVIDER_UNAVAILABLE", problem.reason);
+    return refusal(503, "PROVIDER_UNAVAILABLE", "Mavly could not reply right now. Please try again.");
   }
 
   const savedAgent = await insertConversationMessage(
@@ -115,7 +151,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   );
   if (!savedAgent.ok) {
     const problem = savedAgent as { code: string; error: string };
-    return refusal(500, problem.code, problem.error);
+    return refusal(500, problem.code, publicConversationMessage(problem.code as keyof typeof publicConversationMessage));
   }
 
   return envelope({
@@ -124,5 +160,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     generationDispatched: false,
     creditsReserved: false,
     language: route.intent.language,
+    activity: {
+      stage: "COMPLETED",
+      action: route.intent.action,
+      language: route.intent.language.conversationCode,
+      correlationId: (savedUser.data.clientMessageId ?? clientMessageId) || null,
+    },
   });
 }

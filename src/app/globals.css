@@ -914,3 +914,22 @@ body::-webkit-scrollbar {
 @media (max-width: 640px) {
   .conversation-ambient-caption { bottom: 4rem; padding: 0 1.5rem; }
 }
+.conversation-activity-pill { animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .conversation-activity-pill[data-motion="active"] .conversation-activity-pulse {
+    animation: conversation-activity-pulse 1.8s ease-in-out infinite;
+  }
+  @keyframes conversation-activity-pulse {
+    0%, 100% { opacity: 0.35; transform: scale(0.8); }
+    50% { opacity: 1; transform: scale(1); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .conversation-activity-pulse { animation: none !important; }
+}
+
+/* ── Preview slide control: width-only transition, no overlay ────────────── */
+.preview-slide-panel { transition: width 260ms cubic-bezier(0.22, 0.61, 0.36, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .preview-slide-panel { transition: none !important; }
+}

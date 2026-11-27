@@ -11,6 +11,7 @@
 
 export const WORKSPACE_PRESENTATION_STATES = [
   "CONVERSATION_ONLY",
+  "AGENT_ANALYZING",
   "GENERATION_IN_PROGRESS",
   "PROJECT_PREVIEW",
   "PROJECT_EDIT_IN_PROGRESS",
@@ -30,6 +31,8 @@ export interface WorkspacePresentationInput {
   hasPreview: boolean;
   /** The run ended in a recoverable error state. */
   hasError: boolean;
+  /** True only while a real backend request is being processed. */
+  isAnalyzing?: boolean;
 }
 
 /**
@@ -38,7 +41,7 @@ export interface WorkspacePresentationInput {
  * that website during ordinary conversation.
  */
 export function workspacePresentation(input: WorkspacePresentationInput): WorkspacePresentationState {
-  if (!input.projectId) return "CONVERSATION_ONLY";
+  if (!input.projectId) return input.isAnalyzing === true ? "AGENT_ANALYZING" : "CONVERSATION_ONLY";
   if (input.hasError && !input.isBuilding) return "ERROR_RECOVERY";
   if (input.isBuilding) return input.isInitialBuild ? "GENERATION_IN_PROGRESS" : "PROJECT_EDIT_IN_PROGRESS";
   return "PROJECT_PREVIEW";
@@ -46,7 +49,7 @@ export function workspacePresentation(input: WorkspacePresentationInput): Worksp
 
 /** Whether the right panel should show the isolated conversation ambient. */
 export function showsConversationAmbient(state: WorkspacePresentationState): boolean {
-  return state === "CONVERSATION_ONLY";
+  return state === "CONVERSATION_ONLY" || state === "AGENT_ANALYZING";
 }
 
 /** Whether the right panel should show the existing generation animation. */

@@ -15,20 +15,26 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { ArrowLeft, Eye, MessageSquare } from "lucide-react";
+import { useParams, useRouter } from "next/navigation";
+import {
+  ArrowLeft, Eye, MessageSquare, PanelRightClose, PanelLeftClose, Code2,
+  Clock, Monitor, Smartphone, RefreshCw, ExternalLink, Rocket, MoreVertical,
+} from "lucide-react";
 import Image from "next/image";
 import { ChatPanel } from "@/components/workspace/ChatPanel";
 import { ConversationAmbient } from "@/components/conversations/ConversationAmbient";
-import { useT } from "@/i18n";
 import type { AgentInputFile } from "@/lib/vcaas-types";
 import type { ConversationMessage } from "@/lib/vcaas-types";
 import { workspacePresentation } from "@/lib/workspace/presentation";
+import { suggestProjectSlug } from "@/lib/project-slug";
+import type { AgentActivity } from "@/lib/workspace/activity";
+import { ConversationActivity } from "@/components/conversations/ConversationActivity";
 
 interface ConversationRow {
   id: string;
   title: string;
   preferredLanguage: string | null;
+  projectId?: string | null;
 }
 
 interface ConversationMessageRow {
@@ -39,6 +45,7 @@ interface ConversationMessageRow {
   detectedLanguage: string | null;
   action: string | null;
   createdAt: string;
+  clientMessageId?: string | null;
 }
 
 async function api<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; data: T | null; error?: string }> {
@@ -58,13 +65,16 @@ function toWorkspaceMessage(row: ConversationMessageRow): ConversationMessage {
     message: row.message,
     messageType: row.messageType === "clarify" ? "regular" : row.messageType,
     createdAt: row.createdAt,
+    clientMessageId: row.clientMessageId ?? undefined,
   } as ConversationMessage;
 }
 
+const toolbarButtonClass = "h-7 w-7 grid place-items-center rounded-lg border border-[var(--clay-line)] bg-card text-muted-foreground shadow-[var(--clay-elev-1)] hover:text-foreground active:shadow-[var(--clay-well-1)] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--clay-line)]";
+
 export default function ConversationWorkspacePage() {
   const params = useParams();
+  const router = useRouter();
   const conversationId = params.conversationId as string;
-  const t = useT();
   const [conversation, setConversation] = useState<ConversationRow | null>(null);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [prompt, setPrompt] = useState("");
@@ -72,6 +82,14 @@ export default function ConversationWorkspacePage() {
   const [error, setError] = useState<string | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<AgentInputFile[]>([]);
   const [mobileTab, setMobileTab] = useState<"chat" | "panel">("chat");
+  const preferredProjectTypeRef = useRef<"website" | "android">(
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("mode") === "android"
+      ? "android"
+      : "website",
+  );
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [activity, setActivity] = useState<AgentActivity | null>(null);
+  const [panelSlid, setPanelSlid] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -85,50 +103,118 @@ export default function ConversationWorkspacePage() {
     }
     setConversation(result.data.conversation);
     setMessages(result.data.messages.map(toWorkspaceMessage));
-  }, [conversationId, t]);
+    if (result.data.conversation.projectId) setProjectId(result.data.conversation.projectId);
+  }, [conversationId]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const send = useCallback(async (explicitText?: string) => {
+  /**
+   * Promote a conversation to a real project using the EXISTING launch endpoint.
+   * The conversation id is the idempotency key: a retry cannot create a second
+   * project or charge a second run. No generation code is duplicated here.
+   */
+  const promoteToProject = useCallback(async (
+    text: string,
+    clientMessageId: string,
+    target: "website" | "android",
+  ): Promise<{ ok: true; projectId: string } | { ok: false; error: string }> => {
+    const requested = suggestProjectSlug(text, "mavly-app");
+    const res = await fetch("/api/vcaas/projects/launch", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({
+        projectId: requested,
+        prompt: text,
+        description: text.slice(0, 200),
+        label: requested,
+        projectType: target,
+        clientRequestId: clientMessageId,
+        engineVersion: "v2",
+      }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || body?.ok !== true || !body?.data?.projectId) {
+      return { ok: false, error: body?.error ?? "Could not start the build. Please try again." };
+    }
+    try {
+      await fetch(`/api/conversations/${conversationId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ projectId: body.data.projectId }),
+      });
+    } catch { /* association is best-effort; the project itself is durable */ }
+    return { ok: true, projectId: body.data.projectId as string };
+  }, [conversationId]);
+
+  const send = useCallback(async (explicitText?: string, explicitClientMessageId?: string) => {
     const text = (explicitText ?? prompt).trim();
     if (!text || sending) return;
-    const clientMessageId = typeof crypto !== "undefined" && "randomUUID" in crypto
+    const clientMessageId = explicitClientMessageId ?? (typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
     setSending(true);
     setError(null);
+    setActivity({ stage: "UNDERSTANDING_REQUEST", language: conversation?.preferredLanguage });
     setPrompt("");
     setAttachedFiles([]);
-    const result = await api<{ message: ConversationMessageRow }>(
-      `/api/conversations/${conversationId}/messages`,
-      { method: "POST", body: JSON.stringify({ message: text, clientMessageId }) },
-    );
-    if (!result.ok || !result.data) {
-      setPrompt(text);
-      setError(result.error ?? "Could not send the message.");
-    } else {
+    try {
+      const result = await api<{
+        message?: ConversationMessageRow;
+        action?: string | null;
+        language?: { detectedCode?: string; conversationCode?: string } | null;
+        generationRequired?: boolean;
+        activity?: AgentActivity | null;
+      }>(
+        `/api/conversations/${conversationId}/messages`,
+        { method: "POST", body: JSON.stringify({ message: text, clientMessageId, preferredProjectType: preferredProjectTypeRef.current }) },
+      );
+      if (!result.ok || !result.data) {
+        setPrompt(text);
+        setError(result.error ?? "Could not send the message.");
+        setActivity({ stage: "FAILED", language: conversation?.preferredLanguage });
+        return;
+      }
+      if (result.data.generationRequired) {
+        setActivity(result.data.activity ?? { stage: "DEFINING_SCOPE", language: result.data.language?.conversationCode });
+        const launched = await promoteToProject(text, clientMessageId, preferredProjectTypeRef.current);
+        if (!("projectId" in launched)) {
+          setPrompt(text);
+          setError(launched.error || "Could not start the build. Your message is still here.");
+          setActivity({ stage: "RECOVERY_REQUIRED", language: result.data.language?.conversationCode });
+          return;
+        }
+        // A real project now exists: hand off to the existing project workspace,
+        // which owns the live run progress, preview and full toolbar.
+        router.push(`/project/${encodeURIComponent(launched.projectId)}`);
+        return;
+      }
+      setActivity(result.data.activity ?? { stage: "COMPLETED", language: result.data.language?.conversationCode });
       await load();
+    } finally {
+      setSending(false);
+      window.setTimeout(() => setActivity(null), 900);
     }
-    setSending(false);
-  }, [load, prompt, sending, t, conversationId]);
+  }, [load, prompt, sending, conversationId, conversation?.preferredLanguage, promoteToProject, router]);
 
   /**
-   * The first message is now saved by POST /api/conversations before navigation.
-   * A legacy sessionStorage handoff is consumed only when the saved history is
-   * empty; it never overwrites or duplicates a durable message.
+   * The first message is durable before navigation. The workspace resumes it
+   * through the SAME messages route using its stable client id, so intent and
+   * reply are produced once. No browser storage is authoritative here.
    */
+  const resumedFirstMessage = useRef(false);
   useEffect(() => {
-    if (!conversation || sending || messages.length > 0) return;
-    let pending: string | null = null;
-    try {
-      pending = sessionStorage.getItem(`mavly:pendingConversationMessage:${conversationId}`);
-      sessionStorage.removeItem(`mavly:pendingConversationMessage:${conversationId}`);
-    } catch { /* optional */ }
-    if (!pending) return;
-    void send(pending);
-  }, [conversation, conversationId, messages.length, send]);
+    if (!conversation || sending || resumedFirstMessage.current) return;
+    resumedFirstMessage.current = true;
+    const first = messages[0] as (ConversationMessage & { clientMessageId?: string | null }) | undefined;
+    if (!first || first.author !== "user") return;
+    const id = first.clientMessageId;
+    if (!id || messages.length > 1) return;
+    void send(first.message, id);
+  }, [conversation, messages, send, sending]);
 
   const state = workspacePresentation({
     projectId: null,
@@ -136,6 +222,7 @@ export default function ConversationWorkspacePage() {
     isInitialBuild: false,
     hasPreview: false,
     hasError: Boolean(error),
+    isAnalyzing: Boolean(activity),
   });
 
   const chatPanel = (
@@ -162,7 +249,31 @@ export default function ConversationWorkspacePage() {
         </Link>
         <Image src="/applogo/applogo.png" alt="Mavly" width={20} height={20} className="size-5 rounded object-contain" priority referrerPolicy="no-referrer" />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{conversation?.title ?? "New conversation"}</span>
-        <span className="hidden text-xs text-muted-foreground sm:inline">{"No project or generation is started here"}</span>
+        <span className="hidden text-xs text-muted-foreground lg:inline">{projectId ? `Project ${projectId}` : "Conversation"}</span>
+        {/* The full workspace toolbar stays visible; project-only controls are disabled with a reason. */}
+        <div className="hidden items-center gap-1.5 lg:flex">
+          <button disabled title="History opens for a project" aria-label="History" className={toolbarButtonClass}><Clock className="size-3.5" /></button>
+          <button disabled title="Code opens for a project" aria-label="Code" className={toolbarButtonClass}><Code2 className="size-3.5" /></button>
+          <button disabled title="More opens for a project" aria-label="More" className={toolbarButtonClass}><MoreVertical className="size-3.5" /></button>
+          <button disabled title="Publish requires a project" aria-label="Publish" className={toolbarButtonClass}><Rocket className="size-3.5" /></button>
+          <span className="mx-1 h-5 w-px bg-[var(--clay-line)]" />
+          <button disabled title="Preview requires a project" aria-label="Preview" className={toolbarButtonClass}><Eye className="size-3.5" /></button>
+          <button disabled title="Device selection requires a project" aria-label="Device selection" className={toolbarButtonClass}><Monitor className="size-3.5" /></button>
+          <button disabled title="Preview path requires a project" aria-label="Preview path" className={toolbarButtonClass}><Smartphone className="size-3.5" /></button>
+          <button disabled title="Refresh requires a preview" aria-label="Refresh preview" className={toolbarButtonClass}><RefreshCw className="size-3.5" /></button>
+          <button disabled title="Open preview requires a project" aria-label="Open preview" className={toolbarButtonClass}><ExternalLink className="size-3.5" /></button>
+          <button disabled title="Collapse chat requires a project" aria-label="Collapse chat" className={toolbarButtonClass}><PanelLeftClose className="size-3.5" /></button>
+        </div>
+        <button
+          type="button"
+          onClick={() => setPanelSlid((value) => !value)}
+          aria-label={panelSlid ? "Restore preview panel" : "Slide preview panel toward chat"}
+          aria-pressed={panelSlid}
+          title={panelSlid ? "Restore preview" : "Slide preview"}
+          className={toolbarButtonClass}
+        >
+          <PanelRightClose className="size-3.5" />
+        </button>
       </header>
 
       {error && (
@@ -176,8 +287,12 @@ export default function ConversationWorkspacePage() {
         <div className="flex w-[min(42vw,520px)] min-w-[280px] shrink-0 flex-col border-r border-[var(--clay-line)]">
           {chatPanel}
         </div>
-        <div className="relative min-w-0 flex-1" data-workspace-state={state}>
+        <div
+          className={`preview-slide-panel relative min-w-0 ${panelSlid ? "w-[min(18vw,220px)]" : "flex-1"}`}
+          data-workspace-state={state}
+        >
           <ConversationAmbient />
+          {activity && <ConversationActivity stage={activity.stage} language={activity.language} />}
         </div>
       </div>
 
@@ -187,6 +302,7 @@ export default function ConversationWorkspacePage() {
           {mobileTab === "chat" ? chatPanel : (
             <div className="relative h-full" data-workspace-state={state}>
               <ConversationAmbient />
+              {activity && <ConversationActivity stage={activity.stage} language={activity.language} />}
             </div>
           )}
         </div>

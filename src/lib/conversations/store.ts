@@ -7,6 +7,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { emitGenerationEvent } from "@/lib/observability/events";
+import { newTraceId } from "@/lib/observability/correlation";
+import { classifyConversationError, publicConversationMessage, type ConversationErrorCode } from "./errors";
 
 export interface ConversationRow {
   id: string;
@@ -17,6 +19,7 @@ export interface ConversationRow {
   projectId: string | null;
   lastMessagePreview: string | null;
   lastMessageAt: string | null;
+  preferredProjectType?: "website" | "android";
 }
 
 export interface ConversationMessageRow {
@@ -28,14 +31,15 @@ export interface ConversationMessageRow {
   action: string | null;
   createdAt: string;
   ordinal: number | null;
+  clientMessageId: string | null;
 }
 
 export type ConversationStoreResult<T> =
   | { ok: true; data: T }
-  | { ok: false; error: string; code: "UNAVAILABLE" | "NOT_FOUND" | "MIGRATION_REQUIRED" | "UNKNOWN" };
+  | { ok: false; error: string; code: ConversationErrorCode };
 
 const CONVERSATION_COLUMNS = "id,title,preferred_language,created_at,updated_at,project_id,last_message_preview,last_message_at";
-const MESSAGE_COLUMNS = "id,author,message,message_type,detected_language,action,created_at,ordinal";
+const MESSAGE_COLUMNS = "id,author,message,message_type,detected_language,action,created_at,ordinal,client_message_id";
 
 async function client(supabase?: SupabaseClient | null): Promise<SupabaseClient | null> {
   if (supabase) return supabase;
@@ -65,17 +69,35 @@ function mapMessage(row: Record<string, unknown>): ConversationMessageRow {
     action: (row.action as string | null) ?? null,
     createdAt: String(row.created_at),
     ordinal: typeof row.ordinal === "number" ? row.ordinal : null,
+    clientMessageId: (row.client_message_id as string | null) ?? null,
   };
 }
 
-/** A raw PostgREST error code, never sent to the browser. */
-function rpcCode(error: { message?: string | null } | null): string {
-  return error?.message ?? "";
+/** Server-side diagnostic log with a correlation id; raw DB text never reaches the browser. */
+function logConversationFailure(
+  operation: string,
+  failure: { reason: string; correlationId: string; code: ConversationErrorCode },
+  error: { code?: string | null; message?: string | null } | null | undefined,
+): void {
+  console.error(`[conversations] ${operation} failed`, JSON.stringify({
+    correlationId: failure.correlationId,
+    code: failure.code,
+    reason: failure.reason,
+    dbCode: error?.code ?? null,
+    dbMessage: (error?.message ?? "").slice(0, 300),
+  }));
 }
 
 export interface InitialConversation {
   conversation: ConversationRow;
   message: ConversationMessageRow;
+  reused: boolean;
+  clientRequestId: string;
+  preferredProjectType: "website" | "android";
+}
+
+export interface AppendedConversationMessage extends ConversationMessageRow {
+  clientMessageId: string | null;
   reused: boolean;
 }
 
@@ -90,6 +112,7 @@ export async function createConversationWithFirstMessage(input: {
   preferredLanguage: string | null;
   clientRequestId: string;
   projectId?: string | null;
+  preferredProjectType?: "website" | "android";
 }): Promise<ConversationStoreResult<InitialConversation>> {
   const db = await client();
   if (!db) return { ok: false, error: "Supabase is not configured", code: "UNAVAILABLE" };
@@ -103,17 +126,14 @@ export async function createConversationWithFirstMessage(input: {
   });
   const durationMs = Date.now() - started;
   if (error || !Array.isArray(data) || data.length === 0) {
-    const message = rpcCode(error);
+    const failure = classifyConversationError(error, newTraceId());
+    logConversationFailure("create_conversation_with_first_message", failure, error);
     emitGenerationEvent("conversation.created", {
       status: "failed",
-      reason: /MIGRATION_REQUIRED|does not exist|schema cache/i.test(message) ? "migration_required" : "write_failed",
+      reason: failure.reason,
       durationMs,
     });
-    return {
-      ok: false,
-      error: "Could not save the conversation. Please try again.",
-      code: /does not exist|schema cache/i.test(message) ? "MIGRATION_REQUIRED" : "UNKNOWN",
-    };
+    return { ok: false, error: failure.error, code: failure.code };
   }
   const row = data[0] as Record<string, unknown>;
   emitGenerationEvent("conversation.created", {
@@ -142,8 +162,11 @@ export async function createConversationWithFirstMessage(input: {
       action: null,
       createdAt: String(row.message_created_at),
       ordinal: 1,
+      clientMessageId: input.clientRequestId,
     },
     reused: row.reused === true,
+    clientRequestId: input.clientRequestId,
+    preferredProjectType: input.preferredProjectType ?? "website",
   } };
 }
 
@@ -168,7 +191,11 @@ export async function createConversation(
     })
     .select(CONVERSATION_COLUMNS)
     .single();
-  if (error || !data) return { ok: false, error: error?.message ?? "Could not create conversation", code: "UNKNOWN" };
+  if (error || !data) {
+    const failure = classifyConversationError(error, newTraceId());
+    logConversationFailure("create_conversation", failure, error);
+    return { ok: false, error: failure.error, code: failure.code };
+  }
   return { ok: true, data: mapConversation(data as Record<string, unknown>) };
 }
 
@@ -182,8 +209,12 @@ export async function getConversation(
     .select(CONVERSATION_COLUMNS)
     .eq("id", id)
     .maybeSingle();
-  if (error) return { ok: false, error: error.message, code: "UNKNOWN" };
-  if (!data) return { ok: false, error: "Conversation not found", code: "NOT_FOUND" };
+  if (error) {
+    const failure = classifyConversationError(error, newTraceId());
+    logConversationFailure("get_conversation", failure, error);
+    return { ok: false, error: failure.error, code: failure.code };
+  }
+  if (!data) return { ok: false, error: "This conversation could not be found.", code: "NOT_FOUND" };
   return { ok: true, data: mapConversation(data as Record<string, unknown>) };
 }
 
@@ -227,8 +258,10 @@ export async function listConversations(
   const { data, error } = await request;
   const durationMs = Date.now() - started;
   if (error) {
-    emitGenerationEvent("conversation.listed", { status: "failed", reason: "read_failed", durationMs });
-    return { ok: false, error: error.message, code: "UNKNOWN" };
+    const failure = classifyConversationError(error, newTraceId());
+    logConversationFailure("list_conversations", failure, error);
+    emitGenerationEvent("conversation.listed", { status: "failed", reason: failure.reason, durationMs });
+    return { ok: false, error: failure.error, code: failure.code };
   }
   const rows = (data ?? []) as Record<string, unknown>[];
   const page = rows.slice(0, limit);
@@ -259,7 +292,11 @@ export async function listConversationMessages(
     .order("created_at", { ascending: true })
     .order("id", { ascending: true })
     .limit(500);
-  if (error) return { ok: false, error: error.message, code: "UNKNOWN" };
+  if (error) {
+    const failure = classifyConversationError(error, newTraceId());
+    logConversationFailure("list_conversation_messages", failure, error);
+    return { ok: false, error: failure.error, code: failure.code };
+  }
   return { ok: true, data: (data ?? []).map((row) => mapMessage(row as Record<string, unknown>)) };
 }
 
@@ -277,7 +314,7 @@ export async function insertConversationMessage(
   action: string | null,
   clientMessageId?: string | null,
   supabase?: SupabaseClient | null,
-): Promise<ConversationStoreResult<ConversationMessageRow>> {
+): Promise<ConversationStoreResult<AppendedConversationMessage>> {
   const db = await client(supabase);
   if (!db) return { ok: false, error: "Supabase is not configured", code: "UNAVAILABLE" };
   const started = Date.now();
@@ -292,18 +329,15 @@ export async function insertConversationMessage(
   });
   const durationMs = Date.now() - started;
   if (error || !Array.isArray(data) || data.length === 0) {
-    const raw = rpcCode(error);
+    const failure = classifyConversationError(error, newTraceId());
+    logConversationFailure("append_conversation_message", failure, error);
     emitGenerationEvent("conversation.message_saved", {
       conversationId,
       status: "failed",
-      reason: /does not exist|schema cache/i.test(raw) ? "migration_required" : "write_failed",
+      reason: failure.reason,
       durationMs,
     });
-    return {
-      ok: false,
-      error: "Could not save the message. Please try again.",
-      code: /does not exist|schema cache/i.test(raw) ? "MIGRATION_REQUIRED" : "UNKNOWN",
-    };
+    return { ok: false, error: failure.error, code: failure.code };
   }
   const row = data[0] as Record<string, unknown>;
   emitGenerationEvent("conversation.message_saved", {
@@ -312,7 +346,11 @@ export async function insertConversationMessage(
     reused: row.reused === true,
     durationMs,
   });
-  return { ok: true, data: mapMessage(row) };
+  return { ok: true, data: {
+    ...mapMessage(row),
+    clientMessageId: (row.client_message_id as string | null) ?? clientMessageId ?? null,
+    reused: row.reused === true,
+  } };
 }
 
 /** Associate an existing conversation with a project the caller already owns. */
@@ -327,7 +365,9 @@ export async function associateConversationProject(
     p_project_id: projectId,
   });
   if (error) {
-    return { ok: false, error: "Could not associate this project.", code: "UNKNOWN" };
+    const failure = classifyConversationError(error, newTraceId());
+    logConversationFailure("associate_conversation_project", failure, error);
+    return { ok: false, error: failure.error, code: failure.code };
   }
   return { ok: true, data: true };
 }
