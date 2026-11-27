@@ -44,7 +44,11 @@ const PUBLIC_MESSAGES: Record<ConversationErrorCode, string> = {
   UNKNOWN: "Could not save the conversation. Please try again.",
 };
 
-/** The raw error code, never the message, drives classification. */
+/**
+ * Classification uses the SQLSTATE plus bounded internal message patterns.
+ * Raw database text is never returned to the browser; it only selects a safe
+ * internal reason that stays in server logs.
+ */
 export function classifyConversationError(
   error: PostgrestLikeError | null | undefined,
   correlationId: string,
@@ -56,7 +60,19 @@ export function classifyConversationError(
   let classified: ConversationErrorCode = fallbackCode;
   let category = "write_failed";
 
-  if (code === "PGRST202" || code === "42883" || code === "42P01" || code === "42703" ||
+  // SQLSTATE 42703 (undefined_column) also covers invalid SQL such as an
+  // alias-qualified UPDATE SET target: `column "c" of relation "conversations"
+  // does not exist`. That is a query defect, not a missing migration. Match
+  // that distinctive shape first; a plain `column "x" does not exist` remains
+  // genuine schema drift and is still classified as MIGRATION_REQUIRED below.
+  const invalidAliasAssignment =
+    code === "42703" &&
+    /column\s+"?\w+"?\s+of relation\s+"?[\w.]+"?\s+does not exist/i.test(reason);
+
+  if (invalidAliasAssignment) {
+    classified = "UNKNOWN";
+    category = "database_query_error";
+  } else if (code === "PGRST202" || code === "42883" || code === "42P01" || code === "42703" ||
       code === "PGRST204" || code === "PGRST205" || code === "PGRST301" || code === "PGRST302" ||
       /schema cache|could not find the function|relation .* does not exist|column .* does not exist|failed to create function/i.test(reason)) {
     classified = "MIGRATION_REQUIRED";
