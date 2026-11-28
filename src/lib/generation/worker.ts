@@ -311,10 +311,13 @@ export async function runGenerationWorkerOnce(
     };
   }
 
+  /** The claim RPC's own latency, distinct from queue wait and generation. */
+  const claimStartedAt = Date.now();
   const claim = await claimWorkerJob(client, {
     workerId: config.workerId,
     leaseSeconds: WORKER_LEASE_SECONDS,
   });
+  const claimDurationMs = Date.now() - claimStartedAt;
   if (isStoreFailure(claim)) {
     emitGenerationEvent("generation.worker_error", {
       workerId: config.workerId,
@@ -401,6 +404,8 @@ export async function runGenerationWorkerOnce(
     maxAttempts: job.maxAttempts,
     model: job.model,
     queueLagMs: queueLagMs(job),
+    /** Database claim latency, not time spent generating. */
+    durationMs: claimDurationMs,
   });
 
   const renewal = startLeaseRenewal(client, job, config);

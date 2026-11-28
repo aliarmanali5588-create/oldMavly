@@ -65,13 +65,17 @@ export async function settleRunCredits(context: CreditRunContext): Promise<Credi
     return "noop";
   }
 
+  /** Database settlement latency, measured separately from generation. */
+  const settlementStartedAt = Date.now();
   const result = await settleGenerationReservation(context.runId, context.client);
+  const settlementMs = Date.now() - settlementStartedAt;
 
   if (isCreditsFailure(result)) {
     emitGenerationEvent("credits.settlement_deferred", {
       runId: context.runId,
       projectId: context.projectId,
       reason: result.code,
+      durationMs: settlementMs,
     });
     return "failed";
   }
@@ -82,6 +86,7 @@ export async function settleRunCredits(context: CreditRunContext): Promise<Credi
       projectId: context.projectId,
       credits: result.data.amount,
       status: "settled",
+      durationMs: settlementMs,
     });
     return "settled";
   }
@@ -104,16 +109,19 @@ export async function releaseRunCredits(
     return "noop";
   }
 
+  const releaseStartedAt = Date.now();
   const result = await releaseGenerationReservation(
     context.runId,
     context.reason,
   );
+  const releaseMs = Date.now() - releaseStartedAt;
 
   if (isCreditsFailure(result)) {
     emitGenerationEvent("credits.settlement_deferred", {
       runId: context.runId,
       projectId: context.projectId,
       reason: result.code,
+      durationMs: releaseMs,
     });
     return "failed";
   }
@@ -124,6 +132,7 @@ export async function releaseRunCredits(
       projectId: context.projectId,
       credits: result.data.amount,
       status: "released",
+      durationMs: releaseMs,
     });
     return "released";
   }

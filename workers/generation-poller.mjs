@@ -284,7 +284,7 @@ export async function invokeTick(configuration, state, shutdownSignal) {
         durationMs: Date.now() - startedAt,
         consecutiveFailures: state.consecutiveFailures,
       });
-      return false;
+      return { healthy: false, workCompleted: false };
     }
 
     let payload;
@@ -298,7 +298,7 @@ export async function invokeTick(configuration, state, shutdownSignal) {
         reason: "invalid_response",
         durationMs: Date.now() - startedAt,
       });
-      return false;
+      return { healthy: false, workCompleted: false };
     }
 
     const data = payload?.ok === true ? payload.data : null;
@@ -311,7 +311,7 @@ export async function invokeTick(configuration, state, shutdownSignal) {
         reason: "invalid_response",
         durationMs: Date.now() - startedAt,
       });
-      return false;
+      return { healthy: false, workCompleted: false };
     }
 
     state.lastTickStatus = status;
@@ -321,8 +321,15 @@ export async function invokeTick(configuration, state, shutdownSignal) {
      * A job was claimed and executed. This is the work-conserving signal: the
      * slot that this tick occupied is free again, and a queued job should use it
      * now rather than waiting for the next poll.
+     *
+     * The per-tick boolean is what the scheduler reads. The cumulative counter
+     * stays for health telemetry only: comparing it against a snapshot taken at
+     * dispatch time lets an `empty` tick refill because a DIFFERENT concurrent
+     * tick found work, which produces a pointless extra tick.
      */
-    if (status !== "empty" && status !== "unavailable" && status !== "error") {
+    const workCompleted =
+      status !== "empty" && status !== "unavailable" && status !== "error";
+    if (workCompleted) {
       state.workTicks += 1;
     }
     if (status === "unavailable" || status === "error") {
@@ -345,7 +352,7 @@ export async function invokeTick(configuration, state, shutdownSignal) {
         ? { androidBuildStatus: data.androidBuild.status }
         : {}),
     });
-    return status !== "unavailable" && status !== "error";
+    return { healthy: status !== "unavailable" && status !== "error", workCompleted };
   } catch (error) {
     if (!shutdownSignal.aborted) {
       state.lastTickStatus =
@@ -358,7 +365,7 @@ export async function invokeTick(configuration, state, shutdownSignal) {
         consecutiveFailures: state.consecutiveFailures,
       });
     }
-    return false;
+    return { healthy: false, workCompleted: false };
   } finally {
     clearTimeout(timeout);
     shutdownSignal.removeEventListener("abort", abortOnShutdown);
@@ -416,20 +423,20 @@ export async function startScheduler(configuration, state, shutdownController) {
       return;
     }
 
-    const workBefore = state.workTicks;
-    const tick = invokeTick(configuration, state, shutdownController.signal).then(() => {
+    const tick = invokeTick(configuration, state, shutdownController.signal).then((result) => {
       activeTicks.delete(tick);
       /**
-       * A finished tick freed a slot. If it actually processed a job, look for
-       * the next ready job now. `setImmediate` keeps the recursion off the call
-       * stack and lets the event loop deliver shutdown signals between ticks.
+       * A finished tick freed a slot. Only THAT tick's own result decides whether
+       * to look for the next ready job now. `setImmediate` keeps the recursion off
+       * the call stack and lets the event loop deliver shutdown signals between
+       * ticks.
        */
       if (
         shouldDispatchImmediately({
           stopping: shutdownController.signal.aborted,
           inFlight: state.inFlight,
           maxInFlight: configuration.maxInFlight,
-          workCompleted: state.workTicks > workBefore,
+          workCompleted: result?.workCompleted === true,
         })
       ) {
         setImmediate(dispatch);

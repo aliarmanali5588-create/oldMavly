@@ -106,7 +106,8 @@ import {
 import { handoffDecision } from "@/lib/generation/dispatch";
 import { planContext, renderContextPlan } from "@/lib/intelligence/context-engine";
 import { retrievalMetrics } from "@/lib/intelligence/observability";
-import { routeGenerationStrategy } from "@/lib/generation/strategy-router";
+import { classifyRequest, routeGenerationStrategy } from "@/lib/generation/strategy-router";
+import { effectiveChangeClass } from "@/lib/generation/complexity-guidance";
 import {
   checkPerformanceBudget,
   DEFAULT_PERFORMANCE_BUDGET,
@@ -159,8 +160,10 @@ import {
 } from "@/lib/project-rules/scope";
 import { selectIncrementalCandidates } from "@/lib/ai/project-context";
 import {
+  elapsedMs,
   executionTemperature,
   queueWaitMs,
+  runElapsedMs,
   stageTiming,
   type ExecutionTemperature,
   type GenerationStage,
@@ -486,6 +489,43 @@ function emitStageSample(
 }
 
 /**
+ * ═══ ONE INVOCATION BOUNDARY, NOT A RUN TOTAL ════════════════════════════════
+ *
+ * `generation.completed.durationMs` measures only the tick that happened to
+ * finish the run. A 15–20 minute run spans several ticks, and no existing event
+ * carries the sum. Emitting one boundary per invocation lets an operator:
+ *
+ *   · sum `invocationMs`                   → actual execution time;
+ *   · compare with `runElapsedMs`          → time spent waiting between ticks;
+ *   · group by `traceId` + `runId`         → the full run timeline.
+ *
+ * `runElapsedMs` is derived from durable admission/terminal timestamps and is
+ * `null` while the run is live; it is emitted only at terminal boundaries where
+ * `finished_at` has been written. No clock is reset here and no generation
+ * behaviour changes.
+ */
+function emitInvocationBoundary(
+  input: RunAgentInput,
+  guard: RunGuard,
+  outcome: RunAgentOutcome,
+  run: { enqueued_at?: string | null; finished_at?: string | null } | null,
+): void {
+  const invocationMs = elapsedMs(guard.startedAtMs, Date.now());
+  const totalMs = run ? runElapsedMs(run.enqueued_at, run.finished_at) : null;
+  emitGenerationEvent("generation.invocation", {
+    traceId: guard.traceId,
+    runId: input.runId,
+    projectId: input.projectId,
+    workerId: guard.workerId,
+    attempt: guard.jobAttempt,
+    status: outcome.status,
+    invocationMs,
+    ...(totalMs === null ? {} : { runElapsedMs: totalMs }),
+    ...(outcome.status === "skipped" && outcome.reason ? { reason: outcome.reason } : {}),
+  });
+}
+
+/**
  * The run's cumulative provider usage and reported cost, once per terminal write.
  *
  * ⚠️ TOKENS, CALLS, RETRIES AND COST ARE CUMULATIVE FOR THE RUN and do not depend
@@ -781,6 +821,16 @@ async function runInlineAgent(input: RunAgentInput): Promise<RunAgentOutcome> {
   }
 
   await recordMemoryForOutcome(input, guard, outcome);
+  emitInvocationBoundary(input, guard, outcome, {
+    enqueued_at: run.enqueued_at,
+    finished_at:
+      outcome.status === "completed" ||
+      outcome.status === "failed" ||
+      outcome.status === "dead_letter" ||
+      outcome.status === "cancelled"
+        ? new Date(Date.now()).toISOString()
+        : null,
+  });
   return outcome;
 }
 
@@ -918,6 +968,22 @@ async function runWorkerAgent(
     await reconcileWorkflowOutcome(input, guard);
   }
   await recordMemoryForOutcome(input, guard, outcome);
+  /**
+   * The claimed row carries `enqueued_at`. For a terminal outcome the terminal
+   * timestamp is this invocation's end, which is when `finished_at` was written;
+   * a retry/skip has no terminal timestamp, so `runElapsedMs` is omitted rather
+   * than fabricated. This is one extra log line, not an extra database read.
+   */
+  emitInvocationBoundary(input, guard, outcome, {
+    enqueued_at: run.enqueued_at,
+    finished_at:
+      outcome.status === "completed" ||
+      outcome.status === "failed" ||
+      outcome.status === "dead_letter" ||
+      outcome.status === "cancelled"
+        ? new Date(Date.now()).toISOString()
+        : null,
+  });
   return outcome;
 }
 
@@ -1494,7 +1560,35 @@ async function execute(
         })
       : null;
   const changeScope: ChangeScope | null = changeClassification?.scope ?? null;
-  const changeClass = changeClassification?.changeClass ?? null;
+  /**
+   * The resolved generation mode comes from the durable checkpoint. It is derived
+   * here, before complexity classification, so the classifier receives the real
+   * mode instead of a guessed default. `run`, `projectType` and `expoWeb` are all
+   * resolved by this point, so hoisting this from below is behaviour-preserving.
+   */
+  const persistedCheckpoint = generationCheckpointParts(run.generation_manifest);
+  const generationMode: GenerationMode =
+    projectType === "website" && !expoWeb ? persistedCheckpoint.generationMode : "standard";
+  /**
+   * ⚠️ ONE-WAY RATCHET. The deterministic complexity signal may WIDEN the change
+   * class but never narrow it. "Change the button colour on the new checkout
+   * flow" mentions a colour, but the checkout flow is still a feature; the scope
+   * classifier must not be talked into a four-file edit by the colour word.
+   * The reverse is also enforced: a narrow edit that asks for a database becomes
+   * a major change with full planning.
+   */
+  const taskComplexity = classifyRequest({
+    projectId: input.projectId,
+    runId,
+    prompt: input.prompt,
+    mode: generationMode,
+    projectType,
+    files: before,
+  });
+  const changeClass = effectiveChangeClass(
+    changeClassification?.changeClass ?? null,
+    taskComplexity.class,
+  );
   const projectRules =
     projectType === "website" && !expoWeb && changeClass
       ? {
@@ -1574,9 +1668,6 @@ async function execute(
     }
   }
 
-  const persistedCheckpoint = generationCheckpointParts(run.generation_manifest);
-  const generationMode: GenerationMode =
-    projectType === "website" && !expoWeb ? persistedCheckpoint.generationMode : "standard";
   // Now that the real target is resolved, bind it to the activity context.
   activityContext.target =
     projectType === "android" ? "android_app"
@@ -2181,6 +2272,12 @@ async function execute(
   };
 
   const onManifest = async (manifest: AgentManifest): Promise<void> => {
+    /**
+     * The agent's `planning` sample stops when the model returns. This sample
+     * starts there and covers manifest persistence plus the backend/image
+     * preparation that runs inside this callback, so the two are never confused.
+     */
+    const manifestStartedAt = Date.now();
     const saved = await setRunManifest(
       runId,
       persistedGenerationCheckpoint({
@@ -2213,6 +2310,13 @@ async function execute(
 
     await prepareManagedBackend(manifest);
     await prepareImageStage(manifest);
+    emitStageSample(
+      input,
+      guard,
+      "manifest_persistence",
+      manifestStartedAt,
+      generationTemperature,
+    );
   };
 
   /**
@@ -2329,6 +2433,7 @@ async function execute(
      * files that a resume could not trust. The RPC checks the lease before it
      * writes either, so a stale worker writes nothing at all.
      */
+    const checkpointStartedAt = Date.now();
     const checkpoint = await recordRunBatch({
       runId,
       projectId: input.projectId,
@@ -2376,6 +2481,9 @@ async function execute(
       attempt: guard.jobAttempt,
       checkpoints: checkpoint.data.batch_index + 1,
       filesWritten: writtenPaths.size,
+      batchIndex: batch.batchIndex,
+      /** Database persistence time, distinct from the provider time in `batch`. */
+      durationMs: elapsedMs(checkpointStartedAt, Date.now()),
     });
 
     /**
@@ -2411,6 +2519,13 @@ async function execute(
         stage: event.stage,
         durationMs: event.durationMs,
         coldStart: generationTemperature === "cold",
+        /**
+         * The agent already measures these on every batch/checkpoint sample.
+         * Forwarding them makes the samples orderable and attributable: without
+         * `batchIndex`, a dozen batch durations cannot be tied to the provider
+         * attempt or the checkpoint that produced them.
+         */
+        ...(event.batchIndex === undefined ? {} : { batchIndex: event.batchIndex }),
       });
     }
 

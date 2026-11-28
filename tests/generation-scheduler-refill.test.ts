@@ -71,8 +71,15 @@ test("only an executed job counts as work, never a broken or empty tick", () => 
 });
 
 test("the tick that processed work refills through setImmediate without recursion", () => {
-  assert.match(poller, /state\.workTicks > workBefore/);
+  assert.match(poller, /workCompleted: result\?\.workCompleted === true/);
   assert.match(poller, /setImmediate\(dispatch\)/);
+  assert.doesNotMatch(poller, /state\.workTicks > workBefore/);
+});
+
+test("invokeTick returns a per-tick work signal distinct from the health result", () => {
+  assert.match(poller, /return \{ healthy: status !== "unavailable" && status !== "error", workCompleted \};/);
+  assert.match(poller, /const workCompleted =\s*status !== "empty" && status !== "unavailable" && status !== "error";/);
+  assert.match(poller, /return \{ healthy: false, workCompleted: false \};/);
 });
 
 test("the schedule still enforces its in-flight ceiling", () => {

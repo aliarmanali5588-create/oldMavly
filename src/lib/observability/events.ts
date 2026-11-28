@@ -32,6 +32,21 @@ export const GENERATION_EVENTS = [
    * Carries a duration and the cold/warm path — never a prompt or a file body.
    */
   "generation.stage_timing",
+  /**
+   * ═══ ONE WORKER INVOCATION BOUNDARY ═══════════════════════════════════════
+   *
+   * A durable run is executed by one or more worker ticks. Every other duration
+   * event measures a slice INSIDE one invocation, so a 15–20 minute run that
+   * spans several ticks could not previously be reconstructed: the terminal
+   * `durationMs` only described the last tick.
+   *
+   * This event closes that gap without a schema change. It is emitted once per
+   * invocation with that invocation's own duration (`invocationMs`) and the
+   * run's wall clock since the durable admission (`runElapsedMs`). Summing
+   * `invocationMs` across a run gives total AI/local execution time; comparing
+   * it with `runElapsedMs` gives the time spent waiting between invocations.
+   */
+  "generation.invocation",
   /** One truthful, user-visible agent activity event persisted by migration 80. */
   "generation.agent_activity",
   /** An activity event could not be persisted; generation itself continues. */
@@ -176,6 +191,18 @@ const ALLOWED_FIELDS = new Set([
   "errorClass",
   "reason",
   "durationMs",
+  /**
+   * One worker invocation's own wall clock. Unlike `durationMs` on the terminal
+   * event (which describes only the invocation that finished the run), this is
+   * emitted per invocation so the slices sum to the run's real execution time.
+   */
+  "invocationMs",
+  /**
+   * The run's wall clock since its durable admission, measured at the end of an
+   * invocation. `runElapsedMs - Σ invocationMs` is the time the run spent
+   * waiting for a worker rather than executing.
+   */
+  "runElapsedMs",
   "queueLagMs",
   "coldStart",
   "providerRequests",
@@ -290,6 +317,8 @@ const NUMERIC_FIELDS = new Set([
   "maxTokens",
   "maxAttempts",
   "durationMs",
+  "invocationMs",
+  "runElapsedMs",
   "providerRequests",
   "retryRequests",
   "repairRequests",
@@ -538,6 +567,10 @@ export interface GenerationEventFields {
   errorClass?: string | null;
   reason?: string | null;
   durationMs?: number | null;
+  /** This worker invocation's own wall clock, summed across invocations. */
+  invocationMs?: number | null;
+  /** Wall clock since durable admission, measured at the invocation boundary. */
+  runElapsedMs?: number | null;
   /** True when this sample is the first execution for a source state. */
   coldStart?: boolean | null;
   /** Cumulative provider requests for the run. */

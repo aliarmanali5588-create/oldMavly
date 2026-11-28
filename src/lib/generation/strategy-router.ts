@@ -2,6 +2,11 @@ import { standardStrategy } from "./strategies/standard";
 import { threeDimensionalStrategy } from "./strategies/3d";
 import type { GenerationMode, GenerationRequest, StrategyGuidance } from "./strategies/types";
 import { classifyTaskComplexity, type TaskComplexity } from "./task-complexity";
+import {
+  COMPLEXITY_MAX_FOCUS_FILES,
+  complexityAllowsParallelBatches,
+  renderComplexityGuidance,
+} from "./complexity-guidance";
 import { compileDesignContract } from "@/lib/design/compiler";
 import { renderDesignBrief } from "@/lib/design/brief";
 import { validateDesignContract } from "@/lib/design/validate";
@@ -17,8 +22,8 @@ export function parseGenerationMode(value: unknown): GenerationMode | null {
 
 /**
  * Complexity is advisory metadata only. It never changes the durable pipeline,
- * credits, model or provider policy; it tells callers how much work a prompt
- * plausibly needs so a small task is not treated like a full rebuild.
+ * credits, model or provider policy; it tells the EXISTING planner how much work
+ * a prompt plausibly needs so a small task is not treated like a full rebuild.
  */
 export function classifyRequest(request: GenerationRequest): TaskComplexity {
   return classifyTaskComplexity({
@@ -48,9 +53,20 @@ export function routeGenerationStrategy(
   });
   const validation = validateDesignContract(contract);
   const designBrief = validation.ok ? renderDesignBrief(contract) : "";
+  /**
+   * The complexity instruction rides the SAME planner call as the design brief.
+   * No second model request, no new agent, no pipeline branch. It is placed before
+   * the design brief so the model sees scope first and styling second.
+   */
+  const complexityBrief = renderComplexityGuidance(complexity);
+  const promptBlock = [complexityBrief, designBrief].filter(Boolean).join("\n\n");
   const designMetadata = {
     taskClass: complexity.class,
     taskConfidence: complexity.confidence,
+    taskPlanningPass: complexity.guidance.planningPass,
+    taskMaxFocusFiles: COMPLEXITY_MAX_FOCUS_FILES[complexity.class],
+    taskPrefersTargetedDiff: complexity.guidance.preferTargetedDiff,
+    taskParallelBatchesPermitted: complexityAllowsParallelBatches(complexity),
     designTarget: contract.target,
     designRecipe: contract.recipeId,
     designStabilityKey: contract.stabilityKey,
@@ -62,7 +78,7 @@ export function routeGenerationStrategy(
       const guidance = threeDimensionalStrategy(request);
       return {
         ...guidance,
-        promptBlock: [guidance.promptBlock, designBrief].filter(Boolean).join("\n\n"),
+        promptBlock: [guidance.promptBlock, promptBlock].filter(Boolean).join("\n\n"),
         metadata: { ...guidance.metadata, ...designMetadata },
       };
     }
@@ -71,7 +87,7 @@ export function routeGenerationStrategy(
       const guidance = standardStrategy(request);
       return {
         ...guidance,
-        promptBlock: designBrief || null,
+        promptBlock: promptBlock || null,
         metadata: { ...guidance.metadata, ...designMetadata },
       };
     }
