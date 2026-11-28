@@ -1,7 +1,11 @@
 import { standardStrategy } from "./strategies/standard";
 import { threeDimensionalStrategy } from "./strategies/3d";
 import type { GenerationMode, GenerationRequest, StrategyGuidance } from "./strategies/types";
-import { classifyTaskComplexity, type TaskComplexity } from "./task-complexity";
+import {
+  classifyTaskComplexity,
+  deriveGenerationIntent,
+  type TaskComplexity,
+} from "./task-complexity";
 import {
   COMPLEXITY_MAX_FOCUS_FILES,
   complexityAllowsParallelBatches,
@@ -37,6 +41,21 @@ export function routeGenerationStrategy(
   request: GenerationRequest,
 ): StrategyGuidance {
   const complexity = classifyRequest(request);
+  /**
+   * Structured intent is a PROJECTION of the classification that just ran, not
+   * a second classifier and not another model call. It is recorded in the
+   * generation event so multilingual scope decisions can be audited.
+   */
+  const intent = deriveGenerationIntent(
+    {
+      prompt: request.prompt,
+      hasProject: request.files.length > 0,
+      paths: request.files.map((file) => file.path),
+      projectType: request.projectType ?? "website",
+      mode: request.mode,
+    },
+    complexity,
+  );
 
   /**
    * ONE deterministic design contract, compiled inside the existing strategy
@@ -67,6 +86,14 @@ export function routeGenerationStrategy(
     taskMaxFocusFiles: COMPLEXITY_MAX_FOCUS_FILES[complexity.class],
     taskPrefersTargetedDiff: complexity.guidance.preferTargetedDiff,
     taskParallelBatchesPermitted: complexityAllowsParallelBatches(complexity),
+    intentProjectType: intent.projectType,
+    intentMode: intent.mode,
+    intentComplexity: intent.complexity,
+    intentCapabilities: intent.capabilities.join(","),
+    intentRequiresDatabase: intent.requiresDatabase,
+    intentRequiresAuth: intent.requiresAuth,
+    intentRequiresPayments: intent.requiresPayments,
+    intentRequiresExternalIntegrations: intent.requiresExternalIntegrations,
     designTarget: contract.target,
     designRecipe: contract.recipeId,
     designStabilityKey: contract.stabilityKey,

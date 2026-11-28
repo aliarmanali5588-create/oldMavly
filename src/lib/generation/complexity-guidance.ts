@@ -66,6 +66,22 @@ export function effectiveChangeClass(
  * full-stack request is not planned as a single file.
  */
 export function renderComplexityGuidance(complexity: TaskComplexity): string {
+  const block = renderClassGuidance(complexity);
+  /**
+   * ⚠️ LOW CONFIDENCE MEANS THE DETERMINISTIC VOCABULARY DID NOT MATCH — often
+   * because the request is in a language this module does not lexically cover.
+   * The planner/model understands the request, so tell it to preserve the user's
+   * language and to prefer the wider scope until the request is understood.
+   * This is guidance text only; it never changes the pipeline or the budget.
+   */
+  if (complexity.confidence >= 0.5) return block;
+  return (
+    block +
+    " This request may be in a language the deterministic classifier does not recognise: preserve the user's original language and intent, and prefer the wider scope when the request is ambiguous."
+  );
+}
+
+function renderClassGuidance(complexity: TaskComplexity): string {
   const { class: taskClass, guidance, reasons } = complexity;
   const reason = reasons[0] ? ` Signal: ${reasons[0]}.` : "";
   switch (taskClass) {

@@ -32,6 +32,15 @@ test("strategy metadata records the consumed guidance, not only the class", () =
   assert.match(router, /taskParallelBatchesPermitted:/);
 });
 
+test("the strategy records the structured intent projection, not only A-F", () => {
+  assert.match(router, /deriveGenerationIntent\(/);
+  assert.match(router, /intentProjectType:/);
+  assert.match(router, /intentMode:/);
+  assert.match(router, /intentRequiresDatabase:/);
+  assert.match(router, /intentRequiresAuth:/);
+  assert.match(router, /intentRequiresPayments:/);
+});
+
 test("the run applies the one-way ratchet before building project rules", () => {
   const classifyAt = runAgent.indexOf("const taskComplexity = classifyRequest(");
   const changeClassAt = runAgent.indexOf("const changeClass = effectiveChangeClass(");
