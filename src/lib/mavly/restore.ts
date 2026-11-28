@@ -31,6 +31,7 @@ import {
   type SnapshotResult,
 } from "./snapshots";
 import { getProject, isStoreFailure, listFiles, writeFiles } from "./store";
+import { legacyAgentRulesDeletions } from "@/lib/project-rules/legacy-cleanup";
 import { isAgentControlPath } from "@/lib/project-rules/rules";
 
 export interface RestoreInput {
@@ -109,17 +110,18 @@ export async function restoreSnapshot(
   }
 
   /**
-   * ⚠️ THE CONTROL FILES ARE NOT PART OF A RESTORE. `.mavly/` is server-owned:
-   * restoring an older source state must not delete the rules or roll the
-   * bounded work history backwards. Older snapshots taken before the control
-   * files existed therefore restore the source without removing them.
+   * ⚠️ CONTROL FILES ARE NOT PART OF A RESTORE. `.mavly/` is server-owned for
+   * every project type: an older snapshot must never create or replace the work
+   * log, the starter marker or the legacy rules path. For a website project the
+   * current control files are preserved, so bounded work history never rolls
+   * backwards. Older snapshots taken before those files existed therefore
+   * restore the source without removing them.
    */
-  const isControl = (file: SnapshotFile) =>
-    preserveControlFiles && isAgentControlPath(file.path);
+  const isControl = (file: SnapshotFile) => isAgentControlPath(file.path);
   const currentSource = currentFiles.filter((file) => !isControl(file));
   const targetSource = target.data.files.filter((file) => !isControl(file));
-  const currentControl = currentFiles.filter(isControl);
-  // Snapshot contents can never create or replace a website control file.
+  const currentControl = preserveControlFiles ? currentFiles.filter(isControl) : [];
+  // Snapshot contents can never create or replace a control file on any project.
   const controlFiles = new Map(currentControl.map((file) => [file.path, file] as const));
 
   const diff = diffSource(currentSource, targetSource);
@@ -132,7 +134,10 @@ export async function restoreSnapshot(
     description:
       input.description?.slice(0, 400) ||
       `Before restoring the recovery point from ${target.data.createdAt}`,
-    files: currentFiles,
+    // A stale legacy rules row is not part of a recovery point either.
+    files: currentFiles.filter(
+      (file) => legacyAgentRulesDeletions([file]).length === 0,
+    ),
     changedPaths: diffPaths(diff),
     restoreOfSnapshotId: target.data.id,
   });

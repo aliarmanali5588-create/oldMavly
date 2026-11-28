@@ -28,6 +28,8 @@
 
 /** Directories that are never pushed and never imported. */
 const EXCLUDED_DIRECTORIES = new Set([
+  /** Mavly's server-owned control namespace is not customer project source. */
+  ".mavly",
   ".git",
   ".next",
   ".nuxt",

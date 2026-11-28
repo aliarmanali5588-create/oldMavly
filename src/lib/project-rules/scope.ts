@@ -17,9 +17,29 @@
  *
  * ⚠️ Android generation does not use this module. Its source contract and path
  * policy are separate and must stay unchanged.
+ *
+ * ═══ MULTILINGUAL, WITHOUT WEAKENING AUTHORIZATION ═════════════════════════
+ *
+ * Vocabulary is token/phrase based and shared with the generation intent
+ * classifier's normalization policy (`src/lib/text/multilingual.ts`): Unicode
+ * NFKC, Latin-diacritic folding only, and Indic marks kept inside a token.
+ * English, Hindi, Hinglish, Spanish, French and German scope vocabulary is
+ * recognized; an unsupported language still falls back to a conservative
+ * component/low-confidence decision, never to `visual` and never to an
+ * authorization.
+ *
+ * ⚠️ UNDERSTANDING A REQUEST IS NOT AUTHORIZING IT. A translated "redesign"
+ * classifies a broad *intent*, but broad FILE permission still comes only from
+ * an explicit authorization phrase (in any supported language). A feature noun
+ * is still a size only when the request introduces it.
  */
 
 import { isAgentControlPath } from "./rules";
+import {
+  containsTerm,
+  normalizeMultilingualText,
+  tokenizeMultilingualText,
+} from "@/lib/text/multilingual";
 
 export type ChangeClass = "simple" | "medium" | "major";
 
@@ -40,6 +60,10 @@ export type ChangeClass = "simple" | "medium" | "major";
  * ⚠️ IT IS DERIVED FROM THE REQUEST, NOT FROM THE PROJECT'S SIZE. A mature
  * 40-file project must still be able to change one button; file count alone used
  * to force every edit of a large project into a full-project change.
+ *
+ * ⚠️ GENERATION COMPLEXITY IS NOT FILE SCOPE. A full-stack capability request
+ * can still be a narrow UI edit; `classifyChangeScope` therefore keeps evaluating
+ * the requested modification and is never derived from the A–F task class.
  */
 export type ChangeScope = "visual" | "component" | "multi_file" | "full";
 
@@ -77,6 +101,9 @@ export interface ChangeScopeClassification {
  * button, eighty files of scope. Feature nouns are now their own list and only
  * mean "large" when the request INTRODUCES them ("add login"), which is when the
  * work really is broad (routes, session handling, a data model).
+ *
+ * Terms are whole-word or consecutive-word matches, so "auth" never matches
+ * "author" and a translated term never matches a substring of an unrelated word.
  */
 
 /** Replacing the project's structure, when it targets the project rather than one element. */
@@ -94,6 +121,69 @@ const RESTRUCTURE_TERMS = [
   "from scratch",
   "start over",
   "rebuild",
+  // Hinglish / Romanized Hindi
+  "naya design",
+  "naya structure",
+  "naya architecture",
+  "phir se banao",
+  "dobara banao",
+  "poora badal",
+  "puri tarah badal",
+  "redesign karo",
+  // Hindi (Devanagari)
+  "नया डिज़ाइन",
+  "नया स्ट्रक्चर",
+  "नया ढांचा",
+  "नया आर्किटेक्चर",
+  "फिर से बनाओ",
+  "दोबारा बनाओ",
+  "पूरा बदल",
+  "पूरी तरह बदल",
+  "रेडिज़ाइन",
+  "माइग्रेट",
+  // Spanish
+  "rediseñar",
+  "rediseño",
+  "rediseña",
+  "reconstruir",
+  "reconstruye",
+  "rehacer",
+  "rehaz",
+  "desde cero",
+  "nueva arquitectura",
+  "migrar",
+  "migracion",
+  "reestructurar",
+  "renovar por completo",
+  // French (infinitives and the common imperative forms)
+  "refonte",
+  "refaire",
+  "refais",
+  "refaites",
+  "reconstruire",
+  "reconstruis",
+  "reconstruisez",
+  "repenser",
+  "repense",
+  "repensez",
+  "depuis zero",
+  "nouvelle architecture",
+  "migrer",
+  "migration",
+  "restructurer",
+  // German
+  "neugestalten",
+  "neu gestalten",
+  "neu bauen",
+  "umbauen",
+  "umbau",
+  "von grund auf",
+  "neue architektur",
+  "migrieren",
+  "umstrukturieren",
+  "uberarbeiten",
+  "website neu",
+  "anwendung um",
 ] as const;
 
 /** Feature nouns: broad only when introduced, never as a passing mention. */
@@ -118,19 +208,286 @@ const FEATURE_TERMS = [
   "permissions",
   "multi-tenant",
   "multi tenant",
+  // Hindi (Devanagari)
+  "ऑथेंटिकेशन",
+  "लॉगिन",
+  "साइन अप",
+  "डेटाबेस",
+  "भुगतान",
+  "पेमेंट",
+  "एडमिन डैशबोर्ड",
+  "रोल्स",
+  "अनुमतियाँ",
+  // Spanish
+  "autenticacion",
+  "inicio de sesion",
+  "base de datos",
+  "registro",
+  "pago",
+  "pagos",
+  "panel de administracion",
+  "roles",
+  "permisos",
+  // French
+  "authentification",
+  "connexion",
+  "base de donnees",
+  "inscription",
+  "paiement",
+  "paiements",
+  "panneau d administration",
+  "roles",
+  "permissions",
+  // German
+  "authentifizierung",
+  "anmeldung",
+  "datenbank",
+  "registrierung",
+  "zahlung",
+  "zahlungen",
+  "rollen",
+  "berechtigungen",
 ] as const;
 
 /** Verbs that turn a feature noun into a feature-sized change. */
-const INTRODUCTION_PATTERN =
-  /\b(?:add|adds|adding|create|creates|creating|introduce|introducing|implement|implementing|integrate|integrating|set\s+up|setup|enable|enabling|connect|connecting|wire|wiring|hook\s+up|support|build|building|jodo|jod|banao|bana\s+do|lagao)\b/i;
+const INTRODUCTION_TERMS = [
+  "add",
+  "adds",
+  "adding",
+  "create",
+  "creates",
+  "creating",
+  "introduce",
+  "introducing",
+  "implement",
+  "implementing",
+  "integrate",
+  "integrating",
+  "set up",
+  "setup",
+  "enable",
+  "enabling",
+  "connect",
+  "connecting",
+  "wire",
+  "wiring",
+  "hook up",
+  "support",
+  "build",
+  "building",
+  "jodo",
+  "jod",
+  "banao",
+  "bana do",
+  "lagao",
+  // Hindi (Devanagari)
+  "बनाओ",
+  "बनाएं",
+  "जोड़ो",
+  "जोड़ें",
+  "लगाओ",
+  "सेट करो",
+  "इंप्लीमेंट",
+  "इंटीग्रेट",
+  "चालू करो",
+  // Spanish
+  "agrega",
+  "agregar",
+  "anade",
+  "anadir",
+  "crea",
+  "crear",
+  "configura",
+  "configurar",
+  "implementa",
+  "implementar",
+  "integra",
+  "integrar",
+  "conecta",
+  "conectar",
+  "habilita",
+  "habilitar",
+  // French
+  "ajoute",
+  "ajouter",
+  "cree",
+  "creer",
+  "configure",
+  "configurer",
+  "mets en place",
+  "implemente",
+  "implementer",
+  "integre",
+  "integrer",
+  "connecte",
+  "connecter",
+  "activez",
+  "activer",
+  // German ("füge … hinzu" is split by the object, so the verb token matters)
+  "fuge",
+  "fugen",
+  "hinzufugen",
+  "erstelle",
+  "erstellen",
+  "konfiguriere",
+  "konfigurieren",
+  "implementiere",
+  "implementieren",
+  "integriere",
+  "integrieren",
+  "verbinde",
+  "verbinden",
+  "aktiviere",
+  "aktivieren",
+] as const;
 
 /** A restructure of the whole product rather than of one element. */
-const BROAD_TARGET_PATTERN =
-  /\b(?:site|website|app|application|project|everything|codebase|product|entire|whole|poora|poori|sabhi)\b/i;
+const BROAD_TARGET_TERMS = [
+  "site",
+  "website",
+  "app",
+  "application",
+  "project",
+  "everything",
+  "codebase",
+  "product",
+  "entire",
+  "whole",
+  "poora",
+  "poori",
+  "sabhi",
+  // Hindi (Devanagari)
+  "साइट",
+  "वेबसाइट",
+  "ऐप",
+  "एप्लिकेशन",
+  "प्रोजेक्ट",
+  "सब कुछ",
+  "पूरा",
+  "पूरी",
+  "सभी",
+  // Spanish
+  "sitio",
+  "sitio web",
+  "aplicacion",
+  "proyecto",
+  "entero",
+  "entera",
+  /**
+   * ⚠️ "todo"/"todos" are ordinary English words in this product (a to-do app),
+   * so they are deliberately NOT broad-target terms. Spanish "todo el sitio" is
+   * still broad through "sitio".
+   */
+  // French
+  "site",
+  "site web",
+  "application",
+  "projet",
+  "tout",
+  "toute",
+  "tous",
+  "toutes",
+  "entier",
+  "entiere",
+  // German
+  "webseite",
+  "anwendung",
+  "projekt",
+  "alles",
+  "ganze",
+  "ganzen",
+  "gesamte",
+  "gesamten",
+] as const;
 
 /** A restructure aimed at a named element is not a project restructure. */
-const NARROW_TARGET_PATTERN =
-  /\b(?:hero|header|footer|button|card|nav|navbar|navigation|sidebar|menu|section|page|form|modal|banner|table|list|pricing)\b/i;
+const NARROW_TARGET_TERMS = [
+  "hero",
+  "header",
+  "footer",
+  "button",
+  "card",
+  "nav",
+  "navbar",
+  "navigation",
+  "sidebar",
+  "menu",
+  "section",
+  "page",
+  "form",
+  "modal",
+  "banner",
+  "table",
+  "list",
+  "pricing",
+  // Hinglish uses the English element nouns above.
+  // Hindi (Devanagari)
+  "हीरो",
+  "हेडर",
+  "फुटर",
+  "बटन",
+  "कार्ड",
+  "नेवबार",
+  "नेविगेशन",
+  "साइडबार",
+  "मेनू",
+  "सेक्शन",
+  "पेज",
+  "पृष्ठ",
+  "फ़ॉर्म",
+  "फॉर्म",
+  "बैनर",
+  "टेबल",
+  "सूची",
+  // Spanish
+  "seccion",
+  "encabezado",
+  "pie de pagina",
+  "boton",
+  "tarjeta",
+  "navegacion",
+  "barra lateral",
+  "menu",
+  "pagina",
+  "formulario",
+  "modal",
+  "banner",
+  "tabla",
+  "lista",
+  "precios",
+  // French
+  "section",
+  "en-tete",
+  "pied de page",
+  "bouton",
+  "carte",
+  "navigation",
+  "barre laterale",
+  "menu",
+  "page",
+  "formulaire",
+  "banniere",
+  "tableau",
+  "liste",
+  "tarifs",
+  // German
+  "sektion",
+  "bereich",
+  "kopfbereich",
+  "fussbereich",
+  "schaltflache",
+  "karte",
+  "navigation",
+  "navigationsleiste",
+  "seitenleiste",
+  "menu",
+  "seite",
+  "formular",
+  "banner",
+  "tabelle",
+  "liste",
+  "preise",
+] as const;
 
 const VISUAL_TERMS = [
   "color",
@@ -167,25 +524,183 @@ const VISUAL_TERMS = [
   "bigger",
   "rang",
   "rangeen",
+  "chhota",
+  "chhoti",
+  "bada",
+  "badi",
+  // Hindi (Devanagari)
+  "रंग",
+  "रंगों",
+  "बटन",
+  "शीर्षक",
+  "फ़ॉन्ट",
+  "फॉन्ट",
+  "टेक्स्ट",
+  "स्पेसिंग",
+  "मार्जिन",
+  "पैडिंग",
+  "बॉर्डर",
+  "शैडो",
+  "बैकग्राउंड",
+  "आइकन",
+  "आकार",
+  "छोटा",
+  "छोटी",
+  "बड़ा",
+  "बड़ी",
+  "संरेखण",
+  "लेबल",
+  "कॉपी",
+  // Spanish
+  "color",
+  "colores",
+  "fuente",
+  "tipografia",
+  "espacio",
+  "espaciado",
+  "margen",
+  "relleno",
+  "borde",
+  "sombra",
+  "fondo",
+  "encabezado",
+  "titulo",
+  "texto",
+  "etiqueta",
+  "icono",
+  "tamano",
+  "mas grande",
+  "mas pequeno",
+  "alineacion",
+  "estilo",
+  // French
+  "couleur",
+  "couleurs",
+  "typographie",
+  "espacement",
+  "marge",
+  "remplissage",
+  "bordure",
+  "ombre",
+  "fond",
+  "en-tete",
+  "titre",
+  "texte",
+  "etiquette",
+  "icone",
+  "taille",
+  "plus grand",
+  "plus petit",
+  "alignement",
+  // German
+  "farbe",
+  "farben",
+  "schrift",
+  "schriftart",
+  "typografie",
+  "abstand",
+  "rand",
+  "fullung",
+  "rahmen",
+  "schatten",
+  "hintergrund",
+  "uberschrift",
+  "titel",
+  "beschriftung",
+  "grosse",
+  "grosser",
+  "groesser",
+  "kleiner",
+  "ausrichtung",
+  "stil",
 ] as const;
 
 /**
  * Whole-surface language: a real change, but not a restructure. "make everything
  * dark mode" is several files, never one component and never a rebuild.
  */
-const GLOBAL_SCOPE_PATTERN =
-  /\b(?:everywhere|every\s+page|all\s+pages|all\s+of\s+the\s+pages|whole\s+(?:site|app|application|project)|entire\s+(?:site|app|application|project)|site[\s-]?wide|across\s+the\s+(?:site|app)|globally|global\s+(?:theme|style|styles|design|colou?rs?)|dark\s+mode|light\s+mode|theme|poora|poore|poori|sab\s+kuch|sabhi|har\s+page|sab\s+pages)\b/i;
-
-/** Hindi/Hinglish equivalents of the same signals, matched as whole tokens. */
-const HINGLISH_STRUCTURAL_TERMS = [
-  "naya page",
-  "nayi page",
-  "naya section",
-  "nayi section",
-  "naya hissa",
-  "naya panna",
+const GLOBAL_SCOPE_TERMS = [
+  "everywhere",
+  "every page",
+  "all pages",
+  "all of the pages",
+  "whole site",
+  "whole app",
+  "whole application",
+  "whole project",
+  "entire site",
+  "entire app",
+  "entire application",
+  "entire project",
+  "site wide",
+  "sitewide",
+  "across the site",
+  "across the app",
+  "globally",
+  "global theme",
+  "global style",
+  "global styles",
+  "global design",
+  "global color",
+  "global colours",
+  "dark mode",
+  "light mode",
+  "theme",
+  "poora",
+  "poore",
+  "poori",
+  "sab kuch",
+  "sabhi",
+  "har page",
+  "sab pages",
+  // Hindi (Devanagari)
+  "हर पेज",
+  "सभी पेज",
+  "पूरी साइट",
+  "पूरा ऐप",
+  "पूरा प्रोजेक्ट",
+  "पूरी वेबसाइट",
+  "साइटभर",
+  "ग्लोबल",
+  "डार्क मोड",
+  "लाइट मोड",
+  "थीम",
+  "सब कुछ",
+  "सभी",
+  // Spanish
+  "en todas partes",
+  "todas las paginas",
+  "todo el sitio",
+  "toda la aplicacion",
+  "todo el proyecto",
+  "tema global",
+  "modo oscuro",
+  "modo claro",
+  "tema",
+  // French
+  "partout",
+  "toutes les pages",
+  "tout le site",
+  "toute l application",
+  "tout le projet",
+  "theme global",
+  "mode sombre",
+  "mode clair",
+  "theme",
+  // German
+  "uberall",
+  "alle seiten",
+  "jede seite",
+  "gesamte website",
+  "gesamte anwendung",
+  "gesamtes projekt",
+  "globales theme",
+  "dunkelmodus",
+  "hellmodus",
+  "theme",
 ] as const;
 
+/** Hindi/Hinglish equivalents of the same structural signals, matched as whole phrases. */
 const STRUCTURAL_TERMS = [
   "section",
   "sections",
@@ -213,40 +728,378 @@ const STRUCTURAL_TERMS = [
   "internationalization",
   "animation",
   "responsive",
+  // Hinglish / Romanized Hindi. The generic "section"/"component"/"endpoint"
+  // terms above already match these sentences; only phrases without a generic
+  // equivalent are listed again, so one occurrence cannot count twice.
+  "naya page",
+  "nayi page",
+  "naya hissa",
+  "naya panna",
+  // Hindi (Devanagari)
+  "सेक्शन",
+  "नेविगेशन",
+  "नेवबार",
+  "नया पेज",
+  "नई पेज",
+  "नया हिस्सा",
+  "नया पन्ना",
+  "कंपोनेंट",
+  "डैशबोर्ड",
+  "एंडपॉइंट",
+  "बैकएंड",
+  "एपीआई",
+  "रिस्पॉन्सिव",
+  "एनिमेशन",
+  "अपलोड",
+  "सर्च",
+  "फ़िल्टर",
+  "कार्ट",
+  "इंटीग्रेशन",
+  // Spanish
+  "seccion",
+  "componente",
+  "navegacion",
+  "barra de navegacion",
+  "punto de acceso",
+  "responsivo",
+  "animacion",
+  "subir",
+  "buscar",
+  "filtro",
+  "carrito",
+  "integracion",
+  "nueva pagina",
+  "ruta nueva",
+  // French
+  "section",
+  "composant",
+  "navigation",
+  "barre de navigation",
+  "tableau de bord",
+  "point de terminaison",
+  "responsive",
+  "animation",
+  "televerser",
+  "rechercher",
+  "filtre",
+  "panier",
+  "integration",
+  "nouvelle page",
+  "nouvelle route",
+  // German. "menu" is intentionally not duplicated here: it is already a narrow
+  // English term, and adding a localized duplicate would change English results.
+  "sektion",
+  "komponente",
+  "navigation",
+  "navigationsleiste",
+  "dashboard",
+  "endpunkt",
+  "backend",
+  "responsiv",
+  "animation",
+  "hochladen",
+  "suche",
+  "filter",
+  "warenkorb",
+  "integration",
+  "neue seite",
+  "neue route",
 ] as const;
 
 /**
- * ⚠️ AUTHORIZATION IS EXPLICIT PERMISSION, NOT AN ACTION WORD. "Redesign the
- * hero" is a real request (and classifies as a major change), but it does not
- * authorize deleting unrelated files. Only sentences that grant broad latitude
- * ("authorize", "full refactor", "across the whole project") do.
+ * ⚠️ AUTHORIZATION IS EXPLICIT PERMISSION, NOT AN ACTION WORD AND NOT A
+ * TRANSLATION OF ONE. "Redesign the hero" is a real request (and classifies as a
+ * major change), but it does not authorize deleting unrelated files. Only
+ * sentences that grant broad latitude ("authorize", "full refactor", "across the
+ * whole project", or an explicit equivalent in a supported language) do.
+ *
+ * Patterns run against normalized text, so Latin accents are already folded.
  */
-const AUTHORIZATION_PATTERNS =
-  /(?:^|[^a-z])(?:i\s+)?authori[sz]e|approved\s+to|you\s+may\s+(?:change|edit|modify|refactor|replace)|feel\s+free\s+to|across\s+the\s+(?:whole|entire)\s+project|full\s+refactor|refactor\s+the\s+(?:project|codebase)|go\s+ahead\s+and\s+(?:change|refactor|rewrite)/i;
+const AUTHORIZATION_PATTERNS: readonly RegExp[] = [
+  /(?:^|[^a-z])(?:i\s+)?authori[sz]e/,
+  /approved\s+to/,
+  /you\s+may\s+(?:change|edit|modify|refactor|replace)/,
+  /feel\s+free\s+to/,
+  /across\s+the\s+(?:whole|entire)\s+project/,
+  /full\s+refactor/,
+  /refactor\s+the\s+(?:project|codebase)/,
+  /go\s+ahead\s+and\s+(?:change|refactor|rewrite)/,
+  // Spanish
+  /(?:puedes|puede|podemos)\s+(?:cambiar|modificar|editar|rehacer)\s+(?:lo\s+)?todo/,
+  /tienes\s+permiso|tiene\s+permiso/,
+  /autorizo|autorizado\s+para/,
+  /cambia\s+lo\s+que\s+(?:sea|haga\s+falta)/,
+  /(?:todo\s+el\s+proyecto|toda\s+la\s+aplicacion)\s+esta\s+autorizad/,
+  // French
+  /(?:tu|vous)\s+(?:peux|pouvez)\s+tout\s+(?:changer|modifier|refaire)/,
+  /j\s+autorise|autorise\s+pour/,
+  /(?:tu\s+as|vous\s+avez)\s+la\s+permission/,
+  /change\s+ce\s+qui\s+est\s+necessaire/,
+  /refonte\s+complete\s+autorisee/,
+  // German
+  /(?:du|sie)\s+(?:darfst|durfen)\s+alles\s+(?:andern|umbauen|umandern)/,
+  /ich\s+autorisiere/,
+  /(?:du\s+hast|sie\s+haben)\s+die\s+erlaubnis/,
+  /andere\s+was\s+notig\s+ist/,
+  // Hindi (Devanagari)
+  /बदल\s+सकते\s+हैं|बदल\s+सकते\s+हो/,
+  /अनुमति\s+है|छूट\s+है|पूरा\s+अधिकार/,
+  /सब\s+कुछ\s+बदल/,
+  // Hinglish
+  /(?:aap|tum)\s+sab\s+kuch\s+badal\s+sakte/,
+  /(?:aapko|tumhe|mujhe)\s+(?:poori\s+chhoot|permission|ijazat)\s+hai/,
+  /(?:sab\s+kuch|poora\s+project)\s+badal\s+(?:do|sakte)/,
+  /authori[sz]e\s+karta\s+hoon/,
+];
 
 /**
  * A request that joins two edits ("add a page and update the navigation") can only
  * be satisfied by several coordinated files. Paired with a structural term it is
  * the difference between a component change and a multi-file change.
  */
-const COORDINATED_EDIT_PATTERN = /\b(?:and|also|plus|then|as\s+well|together)\b/i;
+const COORDINATED_EDIT_TERMS = [
+  "and",
+  "also",
+  "plus",
+  "then",
+  "as well",
+  "together",
+  "aur",
+  "bhi",
+  "y",
+  "tambien",
+  "et",
+  "aussi",
+  "und",
+  "auch",
+  "sowie",
+  "और",
+  "भी",
+] as const;
 
-const DELETION_PATTERN = /\b(?:delete|remove|drop|rename|replace|clean\s*up|no\s+longer\s+(?:need|want|use)|get\s+rid\s+of)\b/i;
+const DELETION_TERMS = [
+  "delete",
+  "remove",
+  "drop",
+  "rename",
+  "replace",
+  "clean up",
+  "cleanup",
+  "no longer need",
+  "no longer want",
+  "no longer use",
+  "get rid of",
+  // Hinglish / Romanized Hindi
+  "hatao",
+  "hata",
+  "hata do",
+  "mitao",
+  "naam badlo",
+  // Hindi (Devanagari)
+  "हटाओ",
+  "हटाएं",
+  "हटा",
+  "हटाना",
+  "मिटाओ",
+  "मिटाएं",
+  "मिटाना",
+  "नाम बदलो",
+  "रिप्लेस",
+  // Spanish
+  "borrar",
+  "borra",
+  "eliminar",
+  "elimina",
+  "quitar",
+  "quita",
+  "renombrar",
+  "renombra",
+  "reemplazar",
+  "reemplaza",
+  "sustituir",
+  // French
+  "supprimer",
+  "supprime",
+  "retirer",
+  "retire",
+  "renommer",
+  "renomme",
+  "remplacer",
+  "remplace",
+  // German
+  "loschen",
+  "losche",
+  "entfernen",
+  "entferne",
+  "umbenennen",
+  "ersetzen",
+  "ersetze",
+] as const;
 
-const API_TERMS =
-  /\b(?:api|route|endpoint|server|backend|auth|login|logout|session|database|data|save|saved|submit|form|email|payment|checkout|order|upload)\b/i;
+/**
+ * Infrastructure terms that make a protected file a legitimate target of a
+ * simple edit. ⚠️ These do NOT grant permission by themselves: a `visual` change
+ * is refused a protected file regardless of this list, and `.mavly/**` is never
+ * writable. They are translations of the same technical concepts the English
+ * list already covered, not new permissions.
+ */
+const API_TERMS = [
+  "api",
+  "route",
+  "endpoint",
+  "server",
+  "backend",
+  "auth",
+  "login",
+  "logout",
+  "session",
+  "database",
+  "data",
+  "save",
+  "saved",
+  "submit",
+  "form",
+  "email",
+  "payment",
+  "checkout",
+  "order",
+  "upload",
+  // Spanish
+  "servidor",
+  "autenticacion",
+  "inicio de sesion",
+  "sesion",
+  "base de datos",
+  "datos",
+  "guardar",
+  "enviar",
+  "formulario",
+  "correo",
+  "pago",
+  "pedido",
+  "subir",
+  "ruta",
+  "punto de acceso",
+  // French
+  "serveur",
+  "authentification",
+  "connexion",
+  "base de donnees",
+  "donnees",
+  "enregistrer",
+  "envoyer",
+  "formulaire",
+  "courriel",
+  "paiement",
+  "commande",
+  "televerser",
+  "point de terminaison",
+  // German
+  "server",
+  "authentifizierung",
+  "anmeldung",
+  "sitzung",
+  "datenbank",
+  "daten",
+  "speichern",
+  "senden",
+  "formular",
+  "zahlung",
+  "bestellung",
+  "hochladen",
+  "endpunkt",
+  // Hindi (Devanagari)
+  "एपीआई",
+  "रूट",
+  "एंडपॉइंट",
+  "सर्वर",
+  "ऑथेंटिकेशन",
+  "लॉगिन",
+  "सत्र",
+  "डेटाबेस",
+  "डेटा",
+  "सहेजें",
+  "सबमिट",
+  "फ़ॉर्म",
+  "ईमेल",
+  "भुगतान",
+  "ऑर्डर",
+  "अपलोड",
+] as const;
 
-const ENGINE_TERMS =
-  /\b(?:package|dependency|dependencies|install|library|npm|font|animation|chart|icon)\b/i;
+const ENGINE_TERMS = [
+  "package",
+  "dependency",
+  "dependencies",
+  "install",
+  "library",
+  "npm",
+  "font",
+  "animation",
+  "chart",
+  "icon",
+  // Spanish
+  "paquete",
+  "dependencia",
+  "dependencias",
+  "instalar",
+  "biblioteca",
+  "fuente",
+  "animacion",
+  "grafico",
+  "icono",
+  // French
+  "paquet",
+  "dependance",
+  "dependances",
+  "bibliotheque",
+  "graphique",
+  "icone",
+  // German
+  "paket",
+  "abhangigkeit",
+  "abhangigkeiten",
+  "installieren",
+  "bibliothek",
+  "schrift",
+  "diagramm",
+  // Hindi (Devanagari)
+  "पैकेज",
+  "निर्भरता",
+  "निर्भरताएँ",
+  "इंस्टॉल",
+  "लाइब्रेरी",
+  "फ़ॉन्ट",
+  "एनिमेशन",
+  "चार्ट",
+  "आइकन",
+] as const;
 
 /** The user explicitly asked for a broad change. */
 export function hasBroadAuthorization(prompt: string): boolean {
-  return AUTHORIZATION_PATTERNS.test(prompt);
+  const normalized = normalizeMultilingualText(prompt);
+  return AUTHORIZATION_PATTERNS.some((pattern) => pattern.test(normalized));
 }
 
-/** Whole-token match so "auth" does not match "author" and "search" not "research". */
-function containsTerm(lowerPrompt: string, term: string): boolean {
-  return new RegExp(`(^|[^a-z0-9])${escapeRegExp(term)}([^a-z0-9]|$)`).test(lowerPrompt);
+interface PromptSignals {
+  normalized: string;
+  tokens: readonly string[];
+}
+
+function readPromptSignals(prompt: string): PromptSignals {
+  const normalized = normalizeMultilingualText(prompt);
+  return { normalized, tokens: tokenizeMultilingualText(normalized) };
+}
+
+/**
+ * Whole-token/phrase matches from a fixed vocabulary, in list order.
+ *
+ * ⚠️ DE-DUPLICATED BY TERM STRING. The same word can legitimately appear in more
+ * than one language block ("section" is English and French), and a duplicate
+ * list entry must never count as two independent structural signals.
+ */
+function matchedTerms(tokens: readonly string[], list: readonly string[]): string[] {
+  return [...new Set(list.filter((term) => containsTerm(tokens, term)))];
 }
 
 /**
@@ -271,7 +1124,6 @@ export function classifyChangeScope(
   }
 
   const prompt = input.prompt.trim();
-  const lower = prompt.toLowerCase();
 
   if (hasBroadAuthorization(prompt)) {
     return {
@@ -283,18 +1135,23 @@ export function classifyChangeScope(
     };
   }
 
+  const { tokens } = readPromptSignals(prompt);
+
   /** ① A restructure — but of WHAT? "Redesign the hero" is not a project rebuild. */
-  const restructure = matchedTerms(lower, RESTRUCTURE_TERMS);
+  const restructure = matchedTerms(tokens, RESTRUCTURE_TERMS);
   if (restructure.length > 0) {
-    const broadTarget = BROAD_TARGET_PATTERN.test(prompt);
-    const narrowTarget = NARROW_TARGET_PATTERN.test(prompt);
+    const broadTarget = matchedTerms(tokens, BROAD_TARGET_TERMS).length > 0;
+    const narrowTarget = matchedTerms(tokens, NARROW_TARGET_TERMS).length > 0;
     if (narrowTarget && !broadTarget) {
       return {
         scope: "multi_file",
         changeClass: "medium",
         confidence: "high",
         reason: `The request reworks a named element ("${restructure[0]}"), which is a coordinated edit rather than a project restructure.`,
-        signals: [...restructure.slice(0, 4).map((term) => `restructure_term:${term}`), "narrow_target"],
+        signals: [
+          ...restructure.slice(0, 4).map((term) => `restructure_term:${term}`),
+          "narrow_target",
+        ],
       };
     }
     return {
@@ -308,10 +1165,11 @@ export function classifyChangeScope(
 
   /**
    * ② A FEATURE NOUN IS A SIZE ONLY WHEN IT IS INTRODUCED. "Change the login
-   * button color" mentions a feature; "add login" builds one.
+   * button color" mentions a feature; "add login" builds one. This is also what
+   * stops a translated feature mention from escalating into a full change.
    */
-  const feature = matchedTerms(lower, FEATURE_TERMS);
-  if (feature.length > 0 && INTRODUCTION_PATTERN.test(prompt)) {
+  const feature = matchedTerms(tokens, FEATURE_TERMS);
+  if (feature.length > 0 && matchedTerms(tokens, INTRODUCTION_TERMS).length > 0) {
     return {
       scope: "full",
       changeClass: "major",
@@ -324,13 +1182,10 @@ export function classifyChangeScope(
     };
   }
 
-  const structural = [
-    ...matchedTerms(lower, STRUCTURAL_TERMS),
-    ...matchedTerms(lower, HINGLISH_STRUCTURAL_TERMS),
-  ];
-  const visual = matchedTerms(lower, VISUAL_TERMS);
-  const coordinated = COORDINATED_EDIT_PATTERN.test(lower);
-  const wholeSurface = GLOBAL_SCOPE_PATTERN.test(prompt);
+  const structural = matchedTerms(tokens, STRUCTURAL_TERMS);
+  const visual = matchedTerms(tokens, VISUAL_TERMS);
+  const coordinated = matchedTerms(tokens, COORDINATED_EDIT_TERMS).length > 0;
+  const wholeSurface = matchedTerms(tokens, GLOBAL_SCOPE_TERMS).length > 0;
 
   if (structural.length >= 3) {
     return {
@@ -392,10 +1247,13 @@ export function classifyChangeScope(
 
   /**
    * ⚠️ NO PROMPT-LENGTH RULE, IN EITHER DIRECTION. A long request is not a bigger
-   * change and a short one is not necessarily a small one: length said nothing
-   * about scope and decided the answer whenever no vocabulary matched. A request
-   * with no recognisable target is COMPONENT with LOW confidence, which the caller
+   * change and a short one is not necessarily a small one. A request with no
+   * recognisable target is COMPONENT with LOW confidence, which the caller
    * answers by broadening its file selection instead of guessing narrowly.
+   *
+   * This is also the unsupported-language fallback: unknown vocabulary can never
+   * become `visual` (no destructive narrowing) and can never become `full`
+   * (no accidental broad permission).
    */
   return {
     scope: "component",
@@ -404,11 +1262,6 @@ export function classifyChangeScope(
     reason: "The request names no recognisable visual, structural or whole-surface target, so it is treated as a component-level edit with a deliberately broadened file selection.",
     signals: ["low_confidence"],
   };
-}
-
-/** Whole-token matches from a fixed vocabulary, in list order. */
-function matchedTerms(lowerPrompt: string, list: readonly string[]): string[] {
-  return list.filter((term) => containsTerm(lowerPrompt, term));
 }
 
 /**
@@ -496,6 +1349,7 @@ function mentionsPath(prompt: string, path: string): boolean {
   const lower = prompt.toLowerCase();
   const full = path.toLowerCase();
   if (lower.includes(full)) return true;
+  const { tokens } = readPromptSignals(prompt);
   const distinctive = path
     .toLowerCase()
     .split("/")
@@ -507,11 +1361,7 @@ function mentionsPath(prompt: string, path: string): boolean {
    * directory ("about" in app/about/page.tsx, "hero" in components/Hero.tsx) is
    * what identifies one file.
    */
-  return distinctive.some((segment) => containsTerm(lower, segment));
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return distinctive.some((segment) => containsTerm(tokens, segment));
 }
 
 function isProtectedFromSilentEdit(path: string): boolean {
@@ -526,15 +1376,15 @@ function isProtectedFromSilentEdit(path: string): boolean {
   );
 }
 
-function editAllowedForSimple(path: string, prompt: string): boolean {
+function editAllowedForSimple(path: string, tokens: readonly string[]): boolean {
   if (!isProtectedFromSilentEdit(path)) return true;
-  if (path === "package.json") return ENGINE_TERMS.test(prompt);
-  return API_TERMS.test(prompt);
+  if (path === "package.json") return matchedTerms(tokens, ENGINE_TERMS).length > 0;
+  return matchedTerms(tokens, API_TERMS).length > 0;
 }
 
-function deletionRequested(prompt: string, path: string): boolean {
+function deletionRequested(tokens: readonly string[], path: string, prompt: string): boolean {
   if (!mentionsPath(prompt, path)) return false;
-  return DELETION_PATTERN.test(prompt);
+  return matchedTerms(tokens, DELETION_TERMS).length > 0;
 }
 
 /**
@@ -547,6 +1397,7 @@ function deletionRequested(prompt: string, path: string): boolean {
 export function validateWebsiteScope(input: ScopeValidationInput): ScopeValidation {
   const violations: ScopeViolation[] = [];
   const broad = hasBroadAuthorization(input.prompt);
+  const { tokens } = readPromptSignals(input.prompt);
   const planned = [...new Set(input.plannedPaths)];
   const deleted = [...new Set(input.deletedPaths)];
   const required = new Set(input.requiredPaths);
@@ -566,11 +1417,11 @@ export function validateWebsiteScope(input: ScopeValidationInput): ScopeValidati
       violations.push({
         code: "control_file_delete",
         path,
-        message: `${path} is a Mavly control file and cannot be deleted.`,
+        message: `${path} is a Mavly control file and cannot be deleted by an agent.`,
       });
       continue;
     }
-    if (required.has(path) && !deletionRequested(input.prompt, path)) {
+    if (required.has(path) && !deletionRequested(tokens, path, input.prompt)) {
       violations.push({
         code: "protected_file_delete",
         path,
@@ -580,7 +1431,7 @@ export function validateWebsiteScope(input: ScopeValidationInput): ScopeValidati
     }
     if (
       !broad &&
-      !deletionRequested(input.prompt, path) &&
+      !deletionRequested(tokens, path, input.prompt) &&
       (input.changeClass === "simple" || input.changeClass === "medium")
     ) {
       violations.push({
@@ -593,7 +1444,22 @@ export function validateWebsiteScope(input: ScopeValidationInput): ScopeValidati
 
   if (input.mode === "update" && input.changeClass === "simple" && !broad) {
     for (const path of planned) {
-      if (!editAllowedForSimple(path, input.prompt)) {
+      /**
+       * ⚠️ A VISUAL EDIT NEVER REACHES PROTECTED INFRASTRUCTURE. "Change the login
+       * button color" matches the word `login`, which used to make an API/auth
+       * file an allowed target for a simple change. Visual copy is not
+       * authorization to touch authentication, middleware, configuration or the
+       * database layer, in any language.
+       */
+      if (input.changeScope === "visual" && isProtectedFromSilentEdit(path)) {
+        violations.push({
+          code: "protected_file_edit",
+          path,
+          message: `${path} is a protected API/auth/configuration file; a visual change must not modify it.`,
+        });
+        continue;
+      }
+      if (!editAllowedForSimple(path, tokens)) {
         violations.push({
           code: "protected_file_edit",
           path,

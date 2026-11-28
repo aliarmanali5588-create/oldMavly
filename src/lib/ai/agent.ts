@@ -399,10 +399,10 @@ export interface AgentGenerationInput {
   /** Verified completed work from a previous interrupted attempt. */
   resume?: AgentResumeState;
   /**
-   * Persisted website project rules (`.mavly/.agentrules.md`) and work state
-   * (`.mavly/.agentwork.md`), plus the backend-classified change size. Android
-   * runs do not use this. The files are server-owned: the model never writes
-   * anything under `.mavly/`.
+   * Server-supplied Mavly generation policy (never a project file) and the
+   * persisted work state (`.mavly/.agentwork.md`), plus the backend-classified
+   * change size. Android runs do not use this. The model never writes anything
+   * under `.mavly/`.
    */
   projectRules?: {
     rules: string;
@@ -1119,8 +1119,8 @@ function systemPromptFor(
         ? EXPO_SYSTEM_PROMPT
         : SYSTEM_PROMPT;
   /**
-   * The persisted project rules are server-authored repository policy, so they
-   * belong in the system message. They never reach an Android or Expo prompt:
+   * The internal Mavly policy is server-authored and never persisted, so it
+   * belongs in the system message. It never reaches an Android or Expo prompt:
    * those profiles have their own contract and path policy.
    */
   const rulesBlock =
@@ -3647,9 +3647,9 @@ function buildManifestMessages(input: AgentGenerationInput, model: AiModel): Cha
    */
   const supabaseSchema = input.supabaseSchemaContext?.trim().slice(0, 12_000) ?? "";
   /**
-   * The two `.mavly` control files are server-owned. They are passed as explicit
-   * rules/work-state context, never as ordinary project files the model might
-   * decide to rewrite.
+   * The `.mavly` work log is server-owned and the policy is server-internal.
+   * They are passed as explicit policy/work-state context, never as ordinary
+   * project files the model might decide to rewrite.
    */
   const rules = profile === "website" ? input.projectRules ?? null : null;
   const projectFiles = input.contextFiles ?? input.existingFiles ?? [];

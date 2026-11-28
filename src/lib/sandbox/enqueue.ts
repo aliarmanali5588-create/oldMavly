@@ -35,6 +35,49 @@ export type VerificationEnqueueOutcome =
   | "rate_limited"
   | "failed";
 
+// ── Which snapshot may be verified ──────────────────────────────────────────
+
+/**
+ * Why a completed run was not handed to durable verification.
+ *
+ * `snapshot_unavailable` is the important one: the run changed source but its
+ * result snapshot was not stored, so there is no immutable state that can be
+ * proven to be the code this run produced.
+ */
+export type VerificationHandoffRefusal = "inline_run" | "snapshot_unavailable";
+
+export type VerificationHandoffDecision =
+  | { handoff: true }
+  | { handoff: false; reason: VerificationHandoffRefusal };
+
+export interface VerificationHandoffInput {
+  /** Only the durable worker can advance a queued verification. */
+  worker: boolean;
+  /** The result snapshot this run stored, or null when the write did not land. */
+  resultSnapshotId: string | null;
+}
+
+/**
+ * Decide whether one completed run may enqueue verification, and which source
+ * state it may verify.
+ *
+ * ⚠️ THE PRE-RUN BASELINE IS NEVER A SUBSTITUTE. A baseline snapshot is a real,
+ * immutable, hash-valid snapshot of the *previous* source. Substituting it when
+ * the result snapshot is missing would enqueue a build of code this run did not
+ * produce, and its outcome would then be reported against this run. "There is
+ * nothing immutable to verify" must skip, not fall back.
+ *
+ * Pure: no database, no environment, no clock. `run-agent.ts` supplies the facts
+ * and performs the enqueue.
+ */
+export function verificationHandoffDecision(
+  input: VerificationHandoffInput,
+): VerificationHandoffDecision {
+  if (!input.worker) return { handoff: false, reason: "inline_run" };
+  if (!input.resultSnapshotId) return { handoff: false, reason: "snapshot_unavailable" };
+  return { handoff: true };
+}
+
 export async function maybeEnqueueVerification(
   input: VerificationEnqueueInput,
   config: VerificationSandboxConfig = verificationSandboxConfig(),

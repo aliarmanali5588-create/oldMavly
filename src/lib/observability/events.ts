@@ -74,6 +74,12 @@ export const GENERATION_EVENTS = [
   "generation.scheduler.heartbeat",
   "generation.scheduler.completed",
   "generation.scheduler.failed",
+  /**
+   * One bounded-fairness decision: which queue this tick advances and why.
+   * Carries the chosen turn, the reason and the verification head's wait —
+   * never a prompt, a source file or a credential.
+   */
+  "generation.scheduler.turn",
   /** An inline run that could not finish was moved onto the durable worker queue. */
   "generation.handoff_scheduled",
   /** A hand-off was considered and refused, with the exact reason. */

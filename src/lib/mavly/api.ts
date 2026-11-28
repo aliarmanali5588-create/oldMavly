@@ -161,6 +161,7 @@ import {
   captureRunLocale,
   findConversationByClientMessageId,
 } from "@/lib/agent-activity/locale";
+import { legacyAgentRulesDeletions } from "@/lib/project-rules/legacy-cleanup";
 import { ensureProjectRuleFiles } from "@/lib/project-rules/service";
 import { ensureProjectStarterFiles } from "@/lib/project-starter/service";
 import { isAgentControlPath } from "@/lib/project-rules/rules";
@@ -959,12 +960,13 @@ async function createProjectResponse(userId: string, body: unknown): Promise<Nex
   if (isStoreFailure(created)) return fail(created.code === "CONFLICT" ? 409 : 500, created.code ?? "UNKNOWN", created.error);
 
   /**
-   * ⚠️ EVERY WEBSITE PROJECT OWNS ITS STARTER AND CONTROL FILES FROM CREATION.
-   * The server-authored Next.js + Tailwind starter, the rules file and the
-   * (initially empty) work log live in `project_files`, so the explorer shows a
-   * real, runnable project before the first generation. A failure is reported and
-   * the just-created project is removed: a project with only control files (or no
-   * rules) is the empty state this starter exists to prevent.
+   * ⚠️ EVERY WEBSITE PROJECT OWNS ITS STARTER AND WORK LOG FROM CREATION.
+   * The server-authored Next.js + Tailwind starter and the initially empty work
+   * log live in `project_files`, so the explorer shows a real, runnable project
+   * before the first generation. Generation policy is server-internal and is
+   * never seeded here. A failure is reported and the just-created project is
+   * removed: a project with only control files is the empty state this starter
+   * exists to prevent.
    */
   if (projectType === "website") {
     const starter = await ensureProjectStarterFiles({
@@ -1064,8 +1066,8 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
   const mayReuseExistingProject = creationRequestId.length > 0;
 
   /**
-   * Persist the starter and the two control files BEFORE the run is admitted, so
-   * a real project is on disk before the planner can be called and a failure is
+   * Persist the starter and its control file BEFORE the run is admitted, so a
+   * real project is on disk before the planner can be called and a failure is
    * reported instead of silently planning into an empty project.
    *
    * A keyed retry can resolve to an EXISTING project; `ensureProjectStarterFiles`
@@ -3767,9 +3769,15 @@ async function fileTreeResponse(projectId: string, query: URLSearchParams): Prom
   const limit = clampInt(query.get("limit"), 1, 10_000, 5_000);
   const offset = clampInt(query.get("offset"), 0, Number.MAX_SAFE_INTEGER, 0);
 
+  /**
+   * A row left behind before the cleanup migration is never shown in the source
+   * explorer. Work-log and starter-marker rows remain visible as before.
+   */
+  const legacyPaths = new Set(legacyAgentRulesDeletions(files.data));
+  const readable = files.data.filter((file) => !legacyPaths.has(file.path));
   const visible = pathFilter
-    ? files.data.filter((file) => file.path === pathFilter || file.path.startsWith(`${pathFilter}/`))
-    : files.data;
+    ? readable.filter((file) => file.path === pathFilter || file.path.startsWith(`${pathFilter}/`))
+    : readable;
 
   const folders = new Set<string>();
   for (const file of visible) {
@@ -3810,6 +3818,11 @@ async function fileTreeResponse(projectId: string, query: URLSearchParams): Prom
 async function fileContentResponse(projectId: string, query: URLSearchParams): Promise<NextResponse> {
   const path = sanitizeProjectPath(query.get("path"));
   if (!path) return fail(400, "VALIDATION", "A valid file path is required.");
+  // The legacy rules file is never readable through the explorer, even if its
+  // database row predates the exact-path cleanup.
+  if (legacyAgentRulesDeletions([{ path }]).length > 0) {
+    return fail(404, "PROJECT_NOT_FOUND", "File not found.");
+  }
 
   const file = await getFile(projectId, path);
   if (isStoreFailure(file)) return fail(500, "UNKNOWN", "Could not load that file.");
@@ -3845,6 +3858,19 @@ async function fileWriteResponse(userId: string, projectId: string, body: unknow
   }
 
   /**
+   * `.mavly/` is Mavly-owned for every project type. An owner may not use the
+   * source editor to create or replace the work log, the starter marker or the
+   * legacy rules path, even on an Android project.
+   */
+  if (isAgentControlPath(path)) {
+    return fail(
+      403,
+      "FORBIDDEN",
+      "Mavly-managed control files cannot be edited from the source editor.",
+    );
+  }
+
+  /**
    * An Android project uses the same path profile as generated source. Manual
    * edits must not introduce a keystore, APK, environment file or build output.
    */
@@ -3852,14 +3878,6 @@ async function fileWriteResponse(userId: string, projectId: string, body: unknow
   if (isStoreFailure(project)) return fail(500, "UNKNOWN", "Could not load this project.");
   if (!project.data) return fail(404, "PROJECT_NOT_FOUND", "Project not found.");
   if (project.data.project_type === "website") {
-    if (isAgentControlPath(path)) {
-      return fail(
-        403,
-        "FORBIDDEN",
-        "Mavly-managed project rules and work-state files cannot be edited from the source editor.",
-      );
-    }
-
     const currentRun = await latestRun(projectId);
     if (isStoreFailure(currentRun)) {
       return fail(500, "UNKNOWN", "Could not check whether this project is being generated.");

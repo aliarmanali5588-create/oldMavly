@@ -323,6 +323,14 @@ upsert keyed by Mavly's pre-request provider attempt id. Unknown cost stays NULL
 no upstream attempt count is invented; repeated writes never downgrade known
 values. Without it the canonical model gate fails closed and per-request rows are
 logged as unavailable instead of being fabricated.
+Apply `88_remove_persisted_agent_rules.sql` after 87 (and after 03, which creates
+`project_files`) before relying on removal of the legacy persisted rules file from
+every existing project. It contains one exact-path `DELETE` for
+`.mavly/.agentrules.md` only: no schema, RLS, grant or unrelated-file change, and
+`.mavly/.agentwork.md` and `.mavly/.starter.json` are preserved. It is idempotent
+and has no data backfill because the removed text is deterministic and
+server-authored; rolling back the application restores the old seeding path. It
+must not be applied to production by an agent.
 
 Customer databases are encrypted with the server-only
 `MAVLY_CUSTOMER_INFRA_ENCRYPTION_KEY` (32 base64-encoded bytes) and key version;

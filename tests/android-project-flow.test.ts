@@ -114,7 +114,10 @@ test("Android projects use the native generation profile instead of the website 
   assert.match(runAgent, /project\.data\.project_type === "android" \? "android" : "website"/);
   assert.match(runAgent, /androidPackageForProject\(input\.projectId\)/);
   assert.match(runAgent, /projectType,\s*\n\s*androidPackage,/);
-  assert.match(runAgent, /if \(projectType === "website"\) \{\s*\n\s*await handOffVerification/);
+  assert.match(
+    runAgent,
+    /if \(projectType === "website" && !expoWeb\) \{[\s\S]*?await handOffVerification\(input, guard, resultSnapshot\);/,
+  );
 });
 
 test("Android projects do not receive a static website preview or website publish", () => {

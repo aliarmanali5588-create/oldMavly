@@ -221,8 +221,21 @@ process is admitted only when `MAVLY_GENERATION_WORKER_EXECUTION=runtime` and
   process.
 - The supervisor restarts a crashed app with capped backoff (1 s → 30 s, max 5),
   then exits non-zero for Railway's `ON_FAILURE` restart policy.
-- One tick may advance verification, an Android build, credit settlement or
-  runtime cleanup only through the existing queue ordering.
+- **Fair ordering.** A tick claims one generation job first. When the oldest
+  claimable verification in the deployment cohort has gone
+  `VERIFICATION_STARVATION_BOUND_MS` (120 s) without progress, the tick advances
+  one verification instead and does not claim generation in that tick. The wait
+  is derived from the row's own `updated_at` (written by claim, renew, release
+  and stage notes), so it survives worker restarts and every worker instance
+  reads the same evidence; an unreadable head keeps generation first. The
+  decision is logged as `generation.scheduler.turn` with `status`
+  (`generation` / `verification`), `reason` and `queueLagMs`. This changes which
+  queue a tick advances — never how many jobs it claims, and never a capacity
+  cap. A verification turn that finds nothing hands the tick to generation only
+  when it used at most 30 s, leaving room for the 240 s generation budget inside
+  the 300 s route; otherwise the tick ends and the next one retries.
+- One tick may advance an Android build, credit settlement or runtime cleanup
+  only through the existing queue ordering.
 
 ## Pause and drain
 
@@ -298,6 +311,7 @@ worker evidence.
 | Run dead-lettered | Attempt budget exhausted | Owner resumes from the workspace; checkpoints preserved |
 | `capacity_reached` | `MAVLY_WORKER_MAX_IN_FLIGHT` slots busy | Bounded backpressure. This is worker-slot saturation, not admission: the database backlog and the 2/user · 8-global execution caps remain authoritative |
 | Runs stay `queued` behind a large backlog | Worker slots are all executing | Expected bounded drain; raise `MAVLY_WORKER_MAX_IN_FLIGHT` (≤ 8) only with provider quota headroom. Migration `63` is what allows the backlog to exist |
+| `generation.scheduler.turn` keeps reporting `verification_starvation` | Verification rows are waiting behind generation, or the head row cannot be claimed | Expected bounded fairness for a real backlog; if it repeats while verification looks idle, inspect for an unclaimable row (provider mismatch, cohort removal, schema marker) |
 | `next_exited` repeats | App crash loop | Inspect stderr; the supervisor stops after 5 restarts so Railway can replace the container |
 
 No retry, pause or rollback deletes an accepted run, checkpoint or message.

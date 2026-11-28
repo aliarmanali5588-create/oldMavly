@@ -83,6 +83,8 @@ import {
   VERIFICATION_RUNTIME_TIMEOUT_MS,
   VERIFICATION_SESSION_TIMEOUT_MS,
   isTerminalStage,
+  mayDestroySandboxOnFinalize,
+  shouldClaimVerification,
   type VerificationErrorClass,
   type VerificationStage,
 } from "./state";
@@ -177,12 +179,19 @@ export async function runVerificationTick(
     ? await cleanupOrphans(options, adapter, remaining)
     : 0;
 
-  if (remaining() < 30_000) {
-    return {
-      status: cleaned > 0 ? "cleanup" : "empty",
-      recovered,
-      cleaned,
-    };
+  if (!shouldClaimVerification(remaining())) {
+    /**
+     * Recovery and cleanup above have already run; only the claim is skipped.
+     * The row keeps its queue position, so nothing is lost or duplicated.
+     */
+    if (cleaned > 0) {
+      return { status: "cleanup", recovered, cleaned };
+    }
+    emitVerificationEvent("verification.unavailable", {
+      workerId: options.workerId,
+      reason: "insufficient_tick_budget",
+    });
+    return { status: "empty", recovered, cleaned };
   }
 
   const claim = await claimVerification(
@@ -1049,12 +1058,27 @@ async function finalize(
     if (renewed === "lost") leaseLost = true;
   }
 
-  const { cleanupComplete, error: cleanupError } = await destroyForTerminal(
-    adapter,
-    record,
-    input.session,
-    input.sandboxAbsent === true,
-  );
+  /**
+   * ⚠️ A LOST LEASE FORBIDS PROVIDER MUTATION. If this tick no longer owns the
+   * row, a newer attempt may be using that same sandbox; deleting it here would
+   * convert a recoverable verification into `infrastructure_error`. A sandbox
+   * this tick created but never persisted is still ours alone, so it is always
+   * destroyed.
+   */
+  const mayDestroy = mayDestroySandboxOnFinalize({
+    leaseLost,
+    persistedSandboxId: record.sandboxId,
+  });
+
+  const cleanup = mayDestroy
+    ? await destroyForTerminal(
+        adapter,
+        record,
+        input.session,
+        input.sandboxAbsent === true,
+      )
+    : { cleanupComplete: false, error: null };
+  const { cleanupComplete, error: cleanupError } = cleanup;
 
   emitVerificationEvent("verification.cleanup", {
     traceId: record.correlationId,
@@ -1063,9 +1087,9 @@ async function finalize(
     verificationId: record.id,
     workerId: options.workerId,
     provider: adapter.provider,
-    status: cleanupComplete ? "confirmed" : "failed",
+    status: mayDestroy ? (cleanupComplete ? "confirmed" : "failed") : "deferred",
     cleanupComplete,
-    reason: cleanupError?.code,
+    reason: mayDestroy ? cleanupError?.code : "lease_lost",
   });
 
   if (leaseLost) {

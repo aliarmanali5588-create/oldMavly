@@ -163,11 +163,11 @@ export function prepareVerification(
     }
     const segments = safe.split("/");
     /**
-     * ⚠️ ONLY THE TWO CONTROL FILES MAY LIVE IN `.mavly/` HERE. The sandbox
+     * ⚠️ ONLY THE PERSISTED WORK LOG MAY LIVE IN `.mavly/` HERE. The sandbox
      * reserves that directory for its own exit/log markers, so any other path
      * under it still refuses the whole upload. The exact server-owned control
-     * files are HASHED but NOT UPLOADED: they are part of the snapshot (so the
-     * integrity check and restore stay consistent) but are Mavly's notes, not
+     * file is HASHED but NOT UPLOADED: it is part of the snapshot (so the
+     * integrity check and restore stay consistent) but is Mavly's note, not
      * build input.
      */
     const controlFile = isAgentControlFile(safe);

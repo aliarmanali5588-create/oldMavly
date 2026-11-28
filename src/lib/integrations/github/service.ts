@@ -16,6 +16,7 @@
 
 import { getProject, isStoreFailure, listFiles, writeFiles } from "@/lib/mavly/store";
 import { createSnapshot, diffPaths, diffSource, isSnapshotFailure } from "@/lib/mavly/snapshots";
+import { legacyAgentRulesDeletions } from "@/lib/project-rules/legacy-cleanup";
 import { isAgentControlPath } from "@/lib/project-rules/rules";
 import { STARTER_MARKER_PATH, isStarterProject } from "@/lib/project-starter/starter";
 import type { GithubIntegrationConfig } from "./config";
@@ -957,26 +958,25 @@ export async function importProjectSource(
   const project = await getProject(input.userId, input.projectId);
   if (isStoreFailure(project)) return { ok: false, code: "store_unavailable" };
   if (!project.data) return { ok: false, code: "project_not_connected" };
-  const websiteProject = project.data.project_type === "website";
   const localFiles: GitFile[] = local.data.map((file) => ({
     path: file.path,
     content: file.content,
   }));
+  const legacyPaths = new Set(legacyAgentRulesDeletions(localFiles));
 
-  const sourceLocalFiles = websiteProject
-    ? localFiles.filter((file) => !isAgentControlPath(file.path))
-    : localFiles;
-  const sourceRemoteFiles = websiteProject
-    ? policy.included.filter((file) => !isAgentControlPath(file.path))
-    : policy.included;
-  const controlFilesExcluded = websiteProject
-    ? policy.included
-        .filter((file) => isAgentControlPath(file.path))
-        .map((file) => ({
-          path: file.path,
-          reason: "reserved for Mavly website rules and work state",
-        }))
-    : [];
+  /**
+   * `.mavly/` is reserved for Mavly-managed control files on every project type,
+   * so an import can never create or replace the work log, the starter marker or
+   * the legacy rules path.
+   */
+  const sourceLocalFiles = localFiles.filter((file) => !isAgentControlPath(file.path));
+  const sourceRemoteFiles = policy.included.filter((file) => !isAgentControlPath(file.path));
+  const controlFilesExcluded = policy.included
+    .filter((file) => isAgentControlPath(file.path))
+    .map((file) => ({
+      path: file.path,
+      reason: "reserved for Mavly control files",
+    }));
   const diff = diffSource(sourceLocalFiles, sourceRemoteFiles);
   const unchanged = sourceRemoteFiles
     .filter((file) => !diff.added.includes(file.path) && !diff.modified.includes(file.path))
@@ -1003,7 +1003,7 @@ export async function importProjectSource(
     projectId: input.projectId,
     kind: "import",
     description: `Before importing ${connection.data.repository_full_name} (${connection.data.branch})`,
-    files: localFiles,
+    files: localFiles.filter((file) => !legacyPaths.has(file.path)),
     changedPaths: diffPaths(diff),
   });
   if (isSnapshotFailure(snapshot)) return { ok: false, code: "store_unavailable" };
@@ -1024,7 +1024,11 @@ export async function importProjectSource(
    * SAME write as the import, so the project never exists in a state where the
    * repository is imported but the marker still claims a Mavly starter.
    */
-  if (websiteProject && isStarterProject(localFiles) && !removedPaths.includes(STARTER_MARKER_PATH)) {
+  if (
+    project.data.project_type === "website" &&
+    isStarterProject(localFiles) &&
+    !removedPaths.includes(STARTER_MARKER_PATH)
+  ) {
     removedPaths.push(STARTER_MARKER_PATH);
   }
 

@@ -1,14 +1,15 @@
 /**
- * ═══ PERSISTED PROJECT RULES — SERVER SERVICE ═══════════════════════════════
+ * ═══ INTERNAL POLICY + PERSISTED WORK LOG — SERVER SERVICE ═══════════════════
  *
- * Storage is `project_files`, the same table the source explorer already reads,
- * so no migration and no second source of truth are needed. Every call uses the
- * caller's RLS-scoped client (or the worker's confined client), never a new
- * privileged path.
+ * Generation policy is server-authored in `internal-policy.ts` and is supplied
+ * directly to the prompt; it is never written to `project_files`. The only
+ * persisted control file is the work log, read by the source explorer like any
+ * other project file. Every call uses the caller's RLS-scoped client (or the
+ * worker's confined client), never a new privileged path.
  *
- * `ensure` is idempotent. It creates both files without replacing existing
- * work-state content, refreshes the server-authored rules when needed, and
- * reads both rows back before allowing planning.
+ * `ensure` is idempotent: it seeds the empty work log only when missing, removes
+ * the exact legacy rules-file entry if one exists, and reads the work log back
+ * before allowing planning.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -19,20 +20,18 @@ import {
   listFiles,
   writeFiles,
 } from "@/lib/mavly/store";
-import {
-  AGENT_RULES_CONTENT,
-  AGENT_RULES_PATH,
-  AGENT_WORK_PATH,
-} from "./rules";
+import { INTERNAL_AGENT_POLICY_CONTENT } from "./internal-policy";
+import { legacyAgentRulesDeletions } from "./legacy-cleanup";
+import { AGENT_WORK_PATH, CONTROL_FILE_SEED_FILES } from "./rules";
 import { ensureSelectionRule, findGlobalStylesheet, hasSelectionRule } from "./selection";
 import {
   buildWorkLogEntry,
-  initialWorkStateContent,
   mergeWorkState,
   type WorkLogInput,
 } from "./work-state";
 
 export interface ProjectRuleFiles {
+  /** Server-authored policy for this prompt; NOT read from `project_files`. */
   rules: string;
   workState: string;
 }
@@ -49,16 +48,19 @@ export interface EnsureProjectRulesInput {
 }
 
 /**
- * Create the two control files before planning and read both.
+ * Ensure the work log exists, remove the exact legacy rules-file entry and read
+ * the work log back before planning.
  *
  * ⚠️ A FAILURE IS RETURNED, NEVER SWALLOWED. The caller must fail the run (or
- * the project creation) with a truthful message instead of planning without
- * the rules.
+ * the project creation) with a truthful message instead of planning without the
+ * server policy or the durable work state.
  */
 export async function ensureProjectRuleFiles(
   input: EnsureProjectRulesInput,
 ): Promise<ProjectRuleFilesResult> {
   if (input.projectType !== "website") {
+    // Android and Expo use their own profile contracts; the website policy is
+    // not part of their prompts.
     return { ok: true, files: { rules: "", workState: "" } };
   }
 
@@ -66,67 +68,73 @@ export async function ensureProjectRuleFiles(
   if (isStoreFailure(current)) {
     return {
       ok: false,
-      error: `The project rules could not be read before planning: ${current.error}`,
+      error: `The project work log could not be read before planning: ${current.error}`,
     };
   }
 
-  const byPath = new Map(current.data.map((file) => [file.path, file.content]));
-  const existingRules = byPath.get(AGENT_RULES_PATH);
+  /**
+   * One-time cleanup of an existing project. `writeFiles` deletes only the exact
+   * path, scoped to this project through the caller's RLS client, and a repeat
+   * finds nothing to delete. `.agentwork.md`, `.starter.json` and all other files
+   * are never included in the deletion list.
+   */
+  const deletions = legacyAgentRulesDeletions(current.data);
+  if (deletions.length > 0) {
+    const cleaned = await writeFiles(
+      input.userId,
+      input.projectId,
+      [],
+      deletions,
+      input.client,
+    );
+    if (isStoreFailure(cleaned)) {
+      return {
+        ok: false,
+        error: `The legacy project rules file could not be removed before planning: ${cleaned.error}`,
+      };
+    }
+  }
 
   const seeded = await insertFilesIfMissing(
     input.userId,
     input.projectId,
-    [
-      { path: AGENT_RULES_PATH, content: AGENT_RULES_CONTENT },
-      { path: AGENT_WORK_PATH, content: initialWorkStateContent() },
-    ],
+    CONTROL_FILE_SEED_FILES,
     input.client,
   );
   if (isStoreFailure(seeded)) {
     return {
       ok: false,
-      error: `The project rules could not be saved before planning: ${seeded.error}`,
+      error: `The project work log could not be saved before planning: ${seeded.error}`,
     };
-  }
-
-  if (existingRules !== AGENT_RULES_CONTENT) {
-    const written = await writeFiles(
-      input.userId,
-      input.projectId,
-      [{ path: AGENT_RULES_PATH, content: AGENT_RULES_CONTENT }],
-      [],
-      input.client,
-    );
-    if (isStoreFailure(written)) {
-      return {
-        ok: false,
-        error: `The project rules could not be saved before planning: ${written.error}`,
-      };
-    }
   }
 
   const persisted = await listFiles(input.projectId, input.client);
   if (isStoreFailure(persisted)) {
     return {
       ok: false,
-      error: `The project rules could not be verified before planning: ${persisted.error}`,
+      error: `The project work log could not be verified before planning: ${persisted.error}`,
     };
   }
   const persistedByPath = new Map(
     persisted.data.map((file) => [file.path, file.content]),
   );
-  const rules = persistedByPath.get(AGENT_RULES_PATH);
   const workState = persistedByPath.get(AGENT_WORK_PATH);
-  if (rules !== AGENT_RULES_CONTENT || typeof workState !== "string") {
+  if (typeof workState !== "string") {
     return {
       ok: false,
-      error: "The project rules and work-state files were not both persisted and readable before planning.",
+      error: "The work-state file was not persisted and readable before planning.",
+    };
+  }
+  if (legacyAgentRulesDeletions(persisted.data).length > 0) {
+    return {
+      ok: false,
+      error: "The legacy project rules file is still present and could not be removed before planning.",
     };
   }
 
   return {
     ok: true,
-    files: { rules, workState },
+    files: { rules: INTERNAL_AGENT_POLICY_CONTENT, workState },
   };
 }
 

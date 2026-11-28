@@ -211,7 +211,10 @@ import {
   settleRunCredits,
 } from "@/lib/credits/service";
 import { emitGenerationEvent, emitVerificationEvent } from "@/lib/observability/events";
-import { maybeEnqueueVerification } from "@/lib/sandbox/enqueue";
+import {
+  maybeEnqueueVerification,
+  verificationHandoffDecision,
+} from "@/lib/sandbox/enqueue";
 import { buildAgentMemoryContext } from "@/lib/memory/context";
 import { recordRunFailureMemory } from "@/lib/memory/outcomes";
 import type { MemoryRunOutcome } from "@/lib/memory/types";
@@ -1366,10 +1369,10 @@ async function execute(
   await assertRunOwned(input, guard);
 
   /**
-   * ⚠️ THE RULES ARE PERSISTED AND READ BEFORE PLANNING. A website run without
-   * them would be an unconstrained plan, so a read/write failure fails the run
-   * with a truthful message instead of silently continuing. Android is untouched.
-   * This runs while this attempt still owns the run's fence.
+   * ⚠️ THE WORK LOG IS ENSURED BEFORE PLANNING AND THE LEGACY RULES FILE IS
+   * REMOVED. The policy itself is server-internal and always available, so a
+   * storage failure fails the run truthfully instead of silently continuing.
+   * Android is untouched. This runs while this attempt still owns the fence.
    */
   const ruleFiles = await ensureProjectRuleFiles({
     userId: input.userId,
@@ -3576,7 +3579,7 @@ async function complete(
       (path) => !isAgentControlPath(path),
     );
     if (changedSourcePaths.length > 0) {
-      await handOffVerification(input, guard, resultSnapshot ?? baseline);
+      await handOffVerification(input, guard, resultSnapshot);
     } else {
       emitVerificationEvent("verification.enqueue_skipped", {
         traceId: guard.traceId,
@@ -3593,10 +3596,11 @@ async function complete(
 /**
  * Hand the completed source to the durable verification queue.
  *
- * ⚠️ THE COMPARISON POINT IS THE STATE THIS RUN PRODUCED. A changed run hands
- * off its result snapshot; an unchanged run hands off the baseline, which is
- * the same content the run started with. With no usable snapshot there is
- * nothing immutable to verify, so nothing is enqueued.
+ * ⚠️ ONLY THE SNAPSHOT THIS RUN STORED MAY BE VERIFIED. The pre-run baseline is
+ * a valid immutable snapshot of the PREVIOUS source; verifying it would label
+ * another state's build result as this run's outcome. A changed run whose result
+ * snapshot could not be stored therefore skips verification with a visible
+ * reason instead of falling back.
  *
  * ⚠️ ONLY THE WORKER HAND-OFF EXISTS. Inline runs have no durable worker to
  * advance a verification, so enqueueing one would leave a row that never runs.
@@ -3606,17 +3610,22 @@ async function handOffVerification(
   guard: RunGuard,
   snapshot: SnapshotSummary | null,
 ): Promise<void> {
-  if (!input.worker) return;
+  const decision = verificationHandoffDecision({
+    worker: Boolean(input.worker),
+    resultSnapshotId: snapshot?.id ?? null,
+  });
 
-  if (!snapshot) {
+  if (decision.handoff === false) {
     emitVerificationEvent("verification.enqueue_skipped", {
       traceId: guard.traceId,
       runId: input.runId,
       projectId: input.projectId,
-      reason: "no_snapshot",
+      reason: decision.reason,
     });
     return;
   }
+
+  if (!snapshot) return;
 
   /**
    * A verification failure of any kind is reported as an event and never

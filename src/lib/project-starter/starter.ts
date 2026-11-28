@@ -33,8 +33,6 @@
  */
 
 import {
-  AGENT_RULES_CONTENT,
-  AGENT_RULES_PATH,
   AGENT_WORK_PATH,
   AGENT_WORK_INITIAL_CONTENT,
 } from "@/lib/project-rules/rules";
@@ -534,9 +532,9 @@ export interface StarterFile {
 /**
  * The complete website starter inventory, in dependency order.
  *
- * The two `.mavly` control files are included because every website project owns
- * them from creation; their content comes from `project-rules/rules.ts`, so there
- * is still one source of truth for the rules text.
+ * The single persisted `.mavly` control file is the work log. Generation policy
+ * is supplied internally by `project-rules/internal-policy.ts` and is never
+ * seeded into a project.
  */
 const WEBSITE_STARTER_FILES: readonly StarterFile[] = [
   { path: "package.json", content: PACKAGE_JSON },
@@ -548,7 +546,6 @@ const WEBSITE_STARTER_FILES: readonly StarterFile[] = [
   { path: "app/globals.css", content: APP_GLOBALS_CSS },
   { path: "README.md", content: README_MD },
   { path: STARTER_MARKER_PATH, content: STARTER_MARKER_CONTENT },
-  { path: AGENT_RULES_PATH, content: AGENT_RULES_CONTENT },
   { path: AGENT_WORK_PATH, content: AGENT_WORK_INITIAL_CONTENT },
 ];
 
@@ -566,7 +563,6 @@ const MOBILE_STARTER_FILES: readonly StarterFile[] = [
   { path: "app/index.tsx", content: MOBILE_APP_INDEX_TSX },
   { path: "README.md", content: MOBILE_README_MD },
   { path: STARTER_MARKER_PATH, content: MOBILE_STARTER_MARKER_CONTENT },
-  { path: AGENT_RULES_PATH, content: AGENT_RULES_CONTENT },
   { path: AGENT_WORK_PATH, content: AGENT_WORK_INITIAL_CONTENT },
 ];
 

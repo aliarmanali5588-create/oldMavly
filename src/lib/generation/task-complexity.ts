@@ -40,6 +40,13 @@
  * intent model and not a new pipeline stage.
  */
 
+import {
+  containsTokenSequence,
+  normalizeMultilingualText,
+  normalizeTerm,
+  tokenizeMultilingualText,
+} from "@/lib/text/multilingual";
+
 export type TaskComplexityClass = "A" | "B" | "C" | "D" | "E" | "F";
 
 export interface TaskComplexityInput {
@@ -142,40 +149,12 @@ interface SignalLexicon {
 }
 
 /**
- * Latin diacritics only. Devanagari vowel signs live outside U+0300–U+036F and
- * must be preserved, otherwise Hindi words would be corrupted.
+ * The normalization and tokenization policy lives in one shared pure module so
+ * the intent classifier and the scope guard cannot disagree about what a word
+ * is. Devanagari marks stay inside tokens; only Latin diacritics are folded.
  */
-const LATIN_COMBINING_MARKS = /[\u0300-\u036F]/g;
-/**
- * ⚠️ Combining marks (\p{M}) must be kept INSIDE a token: Devanagari vowel
- * signs are marks, not letters, so splitting on letters+numbers alone would
- * tear "लॉगिन" into "ल", "ग", "न" and no Hindi lexicon entry could match.
- */
-const TOKEN_SEPARATOR = /[^\p{L}\p{M}\p{N}]+/u;
-
-function normalizeText(value: string): string {
-  return value
-    .normalize("NFKC")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(LATIN_COMBINING_MARKS, "")
-    .normalize("NFC");
-}
-
-function tokenize(normalized: string): string[] {
-  return normalized.split(TOKEN_SEPARATOR).filter(Boolean);
-}
-
-function containsSequence(tokens: readonly string[], parts: readonly string[]): boolean {
-  if (parts.length === 0 || parts.length > tokens.length) return false;
-  outer: for (let i = 0; i <= tokens.length - parts.length; i += 1) {
-    for (let j = 0; j < parts.length; j += 1) {
-      if (tokens[i + j] !== parts[j]) continue outer;
-    }
-    return true;
-  }
-  return false;
-}
+const normalizeText = normalizeMultilingualText;
+const tokenize = tokenizeMultilingualText;
 
 function matchLexicon(
   tokens: readonly string[],
@@ -183,14 +162,14 @@ function matchLexicon(
   lexicon: SignalLexicon,
 ): string | null {
   for (const phrase of lexicon.phrases ?? []) {
-    const parts = normalizeText(phrase).split(/\s+/).filter(Boolean);
-    if (containsSequence(tokens, parts)) return phrase;
+    if (containsTokenSequence(tokens, normalizeTerm(phrase))) return phrase;
   }
   for (const token of lexicon.tokens ?? []) {
-    if (tokens.includes(normalizeText(token))) return token;
+    const normalizedToken = normalizeMultilingualText(token);
+    if (tokens.includes(normalizedToken)) return token;
   }
   for (const substring of lexicon.substrings ?? []) {
-    if (normalized.includes(normalizeText(substring))) return substring;
+    if (normalized.includes(normalizeMultilingualText(substring))) return substring;
   }
   return null;
 }

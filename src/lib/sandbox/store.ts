@@ -754,6 +754,88 @@ export async function markVerificationCleanup(
 
 // ── User-facing read / cancel ────────────────────────────────────────────────
 
+/**
+ * ═══ THE BOUNDED SCHEDULING SIGNAL ═════════════════════════════════════════
+ *
+ * How long the oldest claimable verification in this deployment's cohort has
+ * gone without progress. `updated_at` is written by every claim, renewal,
+ * release, stage note and repair write, so it is the durable "last progress"
+ * clock — `enqueued_at` would make a multi-tick verification look permanently
+ * stale and would invert the scheduling policy.
+ *
+ * ⚠️ THIS IS A HINT, NEVER A CLAIM. It reads worker-owned rows (no owner
+ * identity, no sandbox reference, no diagnostics) with the worker's confined
+ * client, and the actual claim remains `claim_verification`'s atomic
+ * `FOR UPDATE SKIP LOCKED`. A read failure returns `ok: false` so the caller
+ * keeps the existing generation-first order instead of guessing.
+ *
+ * ⚠️ THE COHORT FILTER IS APPLIED HERE, NOT IN THE QUERY. A 500-project cohort
+ * in an `in.(…)` filter would exceed a safe PostgREST URL length. The enqueue
+ * RPC caps unfinished verification rows at 8 globally, so a 50-row window of
+ * unfinished rows is the whole set; if a future cap raised it past the window,
+ * the answer degrades to "no known work", which keeps generation first (the
+ * safe direction) rather than guessing.
+ *
+ * Only statuses the claim RPC can pick are counted; a `queued` row that has
+ * exhausted its attempts is a rare false positive that simply makes the tick
+ * try verification first, find nothing, and fall through to generation.
+ */
+export interface VerificationQueueWait {
+  ok: boolean;
+  waitMs: number | null;
+}
+
+const CLAIMABLE_STATUSES = [
+  "queued",
+  "preparing",
+  "installing",
+  "building",
+  "runtime_starting",
+  "health_checking",
+] as const;
+
+/**
+ * More than the enqueue RPC's 8-unfinished-row global cap, with headroom. The
+ * query orders by `updated_at`, so a truncated window can only under-report.
+ */
+const VERIFICATION_QUEUE_WINDOW = 50;
+
+export async function readVerificationQueueWait(
+  supabase: SupabaseClient,
+  projectIds: readonly string[],
+): Promise<VerificationQueueWait> {
+  if (projectIds.length === 0) return { ok: true, waitMs: null };
+
+  const { data, error } = await supabase
+    .from("project_verifications")
+    .select("project_id,updated_at")
+    .is("finished_at", null)
+    .in("status", [...CLAIMABLE_STATUSES])
+    .order("updated_at", { ascending: true })
+    .limit(VERIFICATION_QUEUE_WINDOW);
+
+  if (error) {
+    console.warn("[verification] queue-head read failed:", error.message);
+    return { ok: false, waitMs: null };
+  }
+
+  const cohort = new Set(projectIds.map((projectId) => projectId.toLowerCase()));
+  const rows = Array.isArray(data) ? data : [];
+  for (const entry of rows) {
+    if (!entry || typeof entry !== "object") continue;
+    const row = entry as Record<string, unknown>;
+    if (typeof row.project_id !== "string" || !cohort.has(row.project_id.toLowerCase())) {
+      continue;
+    }
+    const updatedAt =
+      typeof row.updated_at === "string" ? Date.parse(row.updated_at) : Number.NaN;
+    if (!Number.isFinite(updatedAt)) return { ok: true, waitMs: null };
+    return { ok: true, waitMs: Math.max(0, Date.now() - updatedAt) };
+  }
+
+  return { ok: true, waitMs: null };
+}
+
 /** The latest verification for one run, read through the caller's RLS client. */
 export async function getVerificationForRun(
   supabase: SupabaseClient,

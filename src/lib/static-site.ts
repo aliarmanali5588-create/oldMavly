@@ -14,7 +14,7 @@ import { isAgentControlPath } from "@/lib/project-rules/rules";
 export const GENERATED_PREVIEW_PATH = "preview.html";
 
 /**
- * ⚠️ `.mavly/` IS NEVER PUBLIC. The two control files are visible in the source
+ * ⚠️ `.mavly/` IS NEVER PUBLIC. Control files may be visible in the source
  * explorer, but they are not part of the website: no preview request and no
  * published file may resolve to them. Imported static sites are filtered too,
  * because unlike a generated `preview.html` they publish every sibling asset.

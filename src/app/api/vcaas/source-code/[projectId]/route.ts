@@ -3,6 +3,7 @@ import { zipSync, strToU8 } from "fflate";
 
 import { authorizeProjectRequest } from "@/app/api/vcaas/_shared";
 import { isStoreFailure, listFiles } from "@/lib/mavly/store";
+import { legacyAgentRulesDeletions } from "@/lib/project-rules/legacy-cleanup";
 
 export const runtime = "nodejs";
 
@@ -67,7 +68,14 @@ export async function GET(
       { status: 500, headers: { "cache-control": "private, no-store, max-age=0" } },
     );
   }
-  if (files.data.length === 0) {
+  /**
+   * The legacy rules path is never exported, even in a project whose row predates
+   * the cleanup migration. Only that exact path is skipped; the work log and every
+   * other owned file are unchanged.
+   */
+  const legacyPaths = new Set(legacyAgentRulesDeletions(files.data));
+  const exportFiles = files.data.filter((file) => !legacyPaths.has(file.path));
+  if (exportFiles.length === 0) {
     return NextResponse.json(
       {
         ok: false,
@@ -81,7 +89,7 @@ export async function GET(
 
   const archive: Record<string, Uint8Array> = {};
   let commitSha = "";
-  for (const file of files.data) {
+  for (const file of exportFiles) {
     archive[file.path] = strToU8(file.content);
     if (file.updated_at > commitSha) commitSha = file.updated_at;
   }
@@ -94,7 +102,7 @@ export async function GET(
       "content-type": "application/zip",
       "content-disposition": `attachment; filename="${projectId}.zip"`,
       "x-commit-sha": commitSha,
-      "x-files-count": String(files.data.length),
+      "x-files-count": String(exportFiles.length),
       "cache-control": "private, no-store, max-age=0",
     },
   });

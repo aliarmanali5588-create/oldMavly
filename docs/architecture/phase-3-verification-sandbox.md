@@ -206,7 +206,12 @@ closed. See the Phase 4 document for the repair sequence and preview contract.
 - **Finalize.** The sandbox is destroyed, then the terminal write is fenced by
   the lease token. `complete_verification` is idempotent (`already_terminal`);
   cleanup failure is recorded as `cleanup_complete = false` and never replaces
-  the build outcome.
+  the build outcome. A tick that no longer holds the lease performs no provider
+  mutation when a sandbox reference is persisted — its cleanup event is
+  `deferred` and the durable cleanup queue (or the next owner) destroys it —
+  because a newer attempt may be building in that same sandbox. The only
+  exception is a sandbox this tick created before persisting its reference;
+  nothing else can see it, so it is destroyed immediately.
 
 ---
 

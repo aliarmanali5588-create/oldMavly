@@ -31,7 +31,8 @@ import {
   protectStarterDeletions,
 } from "../src/lib/project-starter/protection";
 import { hasSelectionRule } from "../src/lib/project-rules/selection";
-import { AGENT_RULES_CONTENT, AGENT_RULES_PATH, AGENT_WORK_PATH } from "../src/lib/project-rules/rules";
+import { AGENT_WORK_PATH } from "../src/lib/project-rules/rules";
+import { LEGACY_AGENT_RULES_PATH } from "../src/lib/project-rules/legacy-cleanup";
 import {
   mobileStarterGenerationContext,
   mobileStarterSystemBlock,
@@ -85,7 +86,6 @@ test("the website starter contains the full inventory and no preview.html", () =
   assert.deepEqual(
     paths,
     [
-      ".mavly/.agentrules.md",
       ".mavly/.agentwork.md",
       STARTER_MARKER_PATH,
       "README.md",
@@ -115,7 +115,6 @@ test("the mobile starter contains the Expo Router inventory and no Next.js files
   assert.deepEqual(
     paths,
     [
-      ".mavly/.agentrules.md",
       ".mavly/.agentwork.md",
       STARTER_MARKER_PATH,
       "README.md",
@@ -135,11 +134,11 @@ test("the mobile starter contains the Expo Router inventory and no Next.js files
   assert.equal(paths.includes("preview.html"), false);
 });
 
-test("the starter rules and work log are the single project-rules source", () => {
+test("both starters keep the work log and never persist the legacy rules file", () => {
   for (const files of [starterFilesFor("website"), mobileStarterFiles()]) {
     const byPath = filesByPath(files);
-    assert.equal(byPath.get(AGENT_RULES_PATH), AGENT_RULES_CONTENT);
     assert.equal(byPath.get(AGENT_WORK_PATH), "");
+    assert.equal(byPath.has(LEGACY_AGENT_RULES_PATH), false);
   }
 });
 
@@ -309,18 +308,15 @@ test("website seeding is idempotent and never overwrites real source", () => {
     [],
   );
 
-  // A legacy empty project (control files only, no marker) receives the starter.
+  // A legacy empty project (work log only, no marker) receives the starter.
   const legacy = planStarterSeed({
     projectType: "website",
-    files: [
-      { path: AGENT_RULES_PATH, content: AGENT_RULES_CONTENT },
-      { path: AGENT_WORK_PATH, content: "" },
-    ],
+    files: [{ path: AGENT_WORK_PATH, content: "" }],
   });
   const legacyPaths = legacy.map((file) => file.path);
   assert.ok(legacyPaths.includes("package.json"));
   assert.ok(legacyPaths.includes(STARTER_MARKER_PATH));
-  assert.equal(legacyPaths.includes(AGENT_RULES_PATH), false);
+  assert.equal(legacyPaths.includes(LEGACY_AGENT_RULES_PATH), false);
   assert.equal(legacyPaths.includes(AGENT_WORK_PATH), false);
 });
 
@@ -349,7 +345,8 @@ test("pristine starter removal keeps every edited file", () => {
   assert.equal(removed.includes("package.json"), true);
   assert.equal(removed.includes("app/page.tsx"), false);
   assert.equal(removed.includes(STARTER_MARKER_PATH), false);
-  assert.equal(removed.includes(AGENT_RULES_PATH), false);
+  assert.equal(removed.includes(LEGACY_AGENT_RULES_PATH), false);
+  assert.equal(removed.includes(AGENT_WORK_PATH), false);
   assert.deepEqual(
     pristineStarterRemovalPaths([{ path: "package.json", content: "{}" }]),
     [],

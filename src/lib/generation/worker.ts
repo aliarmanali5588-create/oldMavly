@@ -53,6 +53,8 @@ import { emitGenerationEvent, emitVerificationEvent } from "@/lib/observability/
 import { maintainCreditsForWorker } from "@/lib/credits/service";
 import type { CreditReconciliation } from "@/lib/credits/store";
 import { runVerificationTick } from "@/lib/sandbox/verification";
+import { readVerificationQueueWait } from "@/lib/sandbox/store";
+import { verificationSandboxConfig } from "@/lib/sandbox/config";
 import {
   runAndroidBuildTick,
   type AndroidBuildTickSummary,
@@ -73,6 +75,16 @@ import {
   generationWorkerConfig,
   type GenerationWorkerConfig,
 } from "./worker-config";
+import { planWorkerTurn } from "./scheduling";
+
+/**
+ * A verification turn that found no claimable row may hand the tick to the
+ * generation claim (otherwise an unclaimable verification head would block
+ * generation forever). That hand-off is only safe when the verification turn was
+ * cheap: the generation pipeline has its own 240 s budget inside a 300 s route,
+ * so a long verification turn must end the invocation instead.
+ */
+export const VERIFICATION_TURN_FALLTHROUGH_LIMIT_MS = 30_000;
 
 export type WorkerTickStatus =
   | "completed"
@@ -321,6 +333,86 @@ export async function runGenerationWorkerOnce(
     };
   }
 
+  /**
+   * ═══ BOUNDED-FAIR QUEUE TURN ═════════════════════════════════════════════
+   *
+   * Generation keeps priority. A verification turn is taken first only when its
+   * oldest claimable row has gone `VERIFICATION_STARVATION_BOUND_MS` without
+   * progress — otherwise a continuously busy generation queue means a
+   * verification can wait until its deadline and fail for a scheduling reason.
+   *
+   * ⚠️ THE DECISION IS DURABLE, NOT IN-MEMORY. It is derived from the row's own
+   * `updated_at`, which every claim/renew/release/stage note writes. Any worker
+   * that reads the same row makes the same decision after the same wait, and a
+   * restart loses nothing. The claims remain `FOR UPDATE SKIP LOCKED`, so two
+   * workers can never claim the same job.
+   *
+   * ⚠️ STILL ONE JOB PER TICK. When the verification turn does work, the tick
+   * returns without claiming a generation job. When it finds nothing it falls
+   * through to the normal generation claim — but only if the turn was cheap
+   * enough to leave the 300 s route budget for a 240 s generation.
+   */
+  const verificationConfig = verificationSandboxConfig();
+  const verificationEnabled =
+    verificationConfig.requested &&
+    verificationConfig.ready &&
+    verificationConfig.provider !== null;
+  const queueHead = verificationEnabled
+    ? await readVerificationQueueWait(client, verificationConfig.cohort)
+    : { ok: true, waitMs: null };
+  const turn = planWorkerTurn({
+    verificationEnabled,
+    verificationLookupOk: queueHead.ok,
+    verificationWaitMs: queueHead.ok ? queueHead.waitMs : null,
+  });
+  emitGenerationEvent("generation.scheduler.turn", {
+    workerId: config.workerId,
+    status: turn.turn,
+    reason: turn.reason,
+    queueLagMs: queueHead.ok ? queueHead.waitMs : null,
+    recovered,
+  });
+
+  let verificationFirst: WorkerVerificationSummary | null = null;
+  const verificationTurnStartedAt = Date.now();
+  if (turn.turn === "verification") {
+    verificationFirst = await runVerificationSafely(client, config.workerId);
+    /**
+     * Only actual progress (or cleanup) keeps the generation claim out of this
+     * tick. An empty turn, a disabled/unavailable verification config and an
+     * unexpected tick error all fall through, so a verification fault can never
+     * cost generation its turn.
+     */
+    const verificationProgressed =
+      verificationFirst !== null &&
+      (verificationFirst.status === "advanced" ||
+        verificationFirst.status === "completed" ||
+        verificationFirst.status === "cleanup");
+    if (verificationProgressed) {
+      return {
+        status: "empty",
+        recovered,
+        ...(credits ? { credits } : {}),
+        verification: verificationFirst,
+      };
+    }
+
+    /**
+     * Nothing to advance. Fall through to generation so an unclaimable
+     * verification head cannot block the generation queue — unless this turn
+     * already spent enough of the route's 300 s budget that a 240 s generation
+     * would overrun it. The next tick retries either way; no job is lost.
+     */
+    if (Date.now() - verificationTurnStartedAt > VERIFICATION_TURN_FALLTHROUGH_LIMIT_MS) {
+      return {
+        status: "empty",
+        recovered,
+        ...(credits ? { credits } : {}),
+        ...(verificationFirst ? { verification: verificationFirst } : {}),
+      };
+    }
+  }
+
   /** The claim RPC's own latency, distinct from queue wait and generation. */
   const claimStartedAt = Date.now();
   const claim = await claimWorkerJob(client, {
@@ -343,11 +435,15 @@ export async function runGenerationWorkerOnce(
       recovered,
     });
     /**
-     * No generation job is ready, so this invocation advances at most one
-     * verification. Running it only here keeps Phase 2's claim order intact;
-     * a busy generation queue delays verification, it never preempts it.
+     * No generation job is ready. This invocation may advance one side queue:
+     * the verification turn above already ran when it was due, so it is not
+     * retried in the same tick.
      */
-    const { verification, androidBuild } = await runIdleSideQueues(client, config.workerId);
+    const { verification, androidBuild } = await runIdleSideQueues(
+      client,
+      config.workerId,
+      { skipVerification: turn.turn === "verification" },
+    );
     return {
       status: "empty",
       recovered,
@@ -461,22 +557,24 @@ export async function runGenerationWorkerOnce(
 }
 
 /**
- * Persist/retry live-preview cleanup independently of the preview feature flag.
- * A sweep failure is never a generation failure, never affects a credit
- * settlement and never changes this tick's status.
+ * Side queues progress only after a generation-empty claim, or after a bounded
+ * verification turn that found no claimable row.
  */
-/** Side queues progress only after a generation-empty claim. */
 async function runIdleSideQueues(
   client: SupabaseClient,
   workerId: string,
+  options: { skipVerification?: boolean } = {},
 ): Promise<{
   verification: WorkerVerificationSummary | null;
   androidBuild: AndroidBuildTickSummary | null;
 }> {
-  const verification = await runVerificationSafely(client, workerId);
+  const verification = options.skipVerification
+    ? null
+    : await runVerificationSafely(client, workerId);
   /**
-   * Only one durable side queue is advanced per tick; generation always claims
-   * first, and verification and Android builds share the empty tick.
+   * Only one durable side queue is advanced per tick; generation claims first
+   * except on a bounded verification turn, and verification and Android builds
+   * share the empty tick.
    */
   const verificationAdvanced =
     verification !== null &&
@@ -488,6 +586,11 @@ async function runIdleSideQueues(
   return { verification, androidBuild };
 }
 
+/**
+ * Persist/retry live-preview cleanup independently of the preview feature flag.
+ * A sweep failure is never a generation failure, never affects a credit
+ * settlement and never changes this tick's status.
+ */
 async function sweepRuntimeSandboxesSafely(client: SupabaseClient): Promise<void> {
   try {
     const { runtimeSandboxConfig } = await import("@/lib/runtime-sandbox/config");

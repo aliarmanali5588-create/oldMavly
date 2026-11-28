@@ -290,6 +290,45 @@ export const VERIFICATION_LEASE_SECONDS = 120;
 export const VERIFICATION_LEASE_GRACE_SECONDS = 30;
 /** Total time from claim to terminal, including every retry. */
 export const VERIFICATION_DEADLINE_MS = 26 * 60 * 1000;
+
+/**
+ * The smallest remaining tick budget that may claim verification work.
+ *
+ * A claim creates a sandbox and uploads the snapshot (two provider round trips
+ * with their own timeouts). Claiming with less budget than this would start work
+ * the invocation is guaranteed to abandon, consuming part of the attempt budget
+ * for nothing. Recovery and cleanup are independent of this floor.
+ */
+export const VERIFICATION_MIN_CLAIM_BUDGET_MS = 90_000;
+
+/** Whether a tick with this much budget left may claim a verification. */
+export function shouldClaimVerification(remainingMs: number): boolean {
+  return (
+    Number.isFinite(remainingMs) && remainingMs >= VERIFICATION_MIN_CLAIM_BUDGET_MS
+  );
+}
+
+/**
+ * Whether this tick may delete the sandbox during its terminal write.
+ *
+ * ⚠️ A WORKER THAT LOST ITS LEASE MUST NOT MUTATE A PROVIDER RESOURCE. The row
+ * may already be owned by a newer attempt that is rebuilding or polling the same
+ * sandbox; deleting it would turn a recoverable verification into an
+ * `infrastructure_error`. Recovery and the durable cleanup queue own that
+ * sandbox from then on.
+ *
+ * The one exception is a sandbox this tick created and never persisted a
+ * reference for: nothing else can see it, so not destroying it would leak it
+ * until the provider's own session lifetime expires.
+ */
+export function mayDestroySandboxOnFinalize(input: {
+  leaseLost: boolean;
+  persistedSandboxId: string | null;
+}): boolean {
+  if (!input.leaseLost) return true;
+  return !input.persistedSandboxId;
+}
+
 export const VERIFICATION_MAX_ATTEMPTS = 2;
 
 // ── Bounded AI repair ──────────────────────────────────────────────────────

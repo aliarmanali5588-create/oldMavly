@@ -203,8 +203,8 @@ export type StarterResetResult =
  *
  * ⚠️ ONLY PRISTINE FILES ARE REMOVED. A starter file whose content differs from
  * the server-authored starter is user or model work and is kept. The `.mavly`
- * rules and work-log files stay: the project itself is still a website, and its
- * repository policy does not depend on the frontend profile.
+ * work log and starter marker stay: the project itself is still a website, and
+ * generation policy is server-internal rather than a frontend-profile file.
  */
 export async function removePristineStarterFiles(input: {
   userId: string;
