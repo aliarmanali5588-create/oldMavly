@@ -253,7 +253,9 @@ test("the worker execution function refuses non-Railway hosts before creating a 
 });
 
 test("fresh exact-model evidence is recorded before claims and preserves generation-first side queues", () => {
-  const gateStart = WORKER_SOURCE.indexOf("const modelAccess = await checkOpenRouterModelAccess();");
+  const gateStart = WORKER_SOURCE.indexOf(
+    "const modelAccess = await checkOpenRouterModelAccess(",
+  );
   const claimStart = WORKER_SOURCE.indexOf("const claim = await claimWorkerJob", gateStart);
   const idleQueueStart = WORKER_SOURCE.indexOf(
     "runIdleSideQueues(client, config.workerId)",
@@ -268,6 +270,12 @@ test("fresh exact-model evidence is recorded before claims and preserves generat
   assert.match(gate, /reason: "engineering_model_unverified"/);
   assert.match(gate, /recordEngineeringModelVerification/);
   assert.match(gate, /!modelAccess\.verified/);
+  /**
+   * `unauthorized` covers both a 401 and a 403, which need opposite operator
+   * actions. The provider's own HTTP status must travel with the event so the
+   * next occurrence is classifiable from logs alone.
+   */
+  assert.match(gate, /providerHttpStatus: modelAccess\.httpStatus/);
   assert.doesNotMatch(gate, /claimWorkerJob|runIdleSideQueues/);
 });
 
@@ -280,7 +288,9 @@ test("the verification record is a Railway duty, not a universal claim gate", ()
    * inside a `runtimeId !== null` branch, and the live `modelAccess` answer must
    * remain the gate that runs everywhere.
    */
-  const gateStart = WORKER_SOURCE.indexOf("const modelAccess = await checkOpenRouterModelAccess();");
+  const gateStart = WORKER_SOURCE.indexOf(
+    "const modelAccess = await checkOpenRouterModelAccess(",
+  );
   const claimStart = WORKER_SOURCE.indexOf("const claim = await claimWorkerJob", gateStart);
   assert.notEqual(gateStart, -1);
   assert.notEqual(claimStart, -1);

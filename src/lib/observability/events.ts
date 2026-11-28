@@ -182,6 +182,14 @@ const ALLOWED_FIELDS = new Set([
   "snapshotId",
   "provider",
   "providerStatus",
+  /**
+   * The provider's own HTTP status for a non-completion provider call (the
+   * model-access gate). Separate from `httpStatus`, which the allowlist only
+   * permits on `generation.provider_response_diagnostic`; this one distinguishes
+   * a 401 credential refusal from a 403 permission refusal on the worker's
+   * fail-closed gate.
+   */
+  "providerHttpStatus",
   "stage",
   "status",
   "dispatchMode",
@@ -344,6 +352,7 @@ const NUMERIC_FIELDS = new Set([
   "latencyMs",
   "remainingBudgetMs",
   "httpStatus",
+  "providerHttpStatus",
   "runAttempt",
   "rolloutBucket",
   "cleanupPending",
@@ -599,6 +608,8 @@ export interface GenerationEventFields {
   latencyMs?: number | null;
   remainingBudgetMs?: number | null;
   httpStatus?: number | null;
+  /** The model-access gate's own provider HTTP status (401 vs 403). */
+  providerHttpStatus?: number | null;
   server?: string | null;
   via?: string | null;
   "x-request-id"?: string | null;

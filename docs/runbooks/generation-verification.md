@@ -144,8 +144,35 @@ A matching fingerprint only proves the **same value** is deployed. It does not
 prove authentication or paid completions; only `check.status = valid` proves the
 non-billable key check passed.
 
-If `data.check.status` is `unauthorized`, the key is still rejected. Do not run
-the controlled generation.
+Read `data.check` and `data.modelAccess` together — they answer different
+questions and their combination names the actual problem:
+
+| `check.status` | `modelAccess.status` | `modelAccess.httpStatus` | Meaning |
+| --- | --- | --- | --- |
+| `valid` | `available` | `200` | Ready. This is the only combination that authorizes a controlled generation. |
+| `valid` | `unauthorized` | `403` | The key authenticates but is not permitted to list this account's models. Do not rotate the key; fix its scope/permission. |
+| `valid` | `unavailable` | `200` | The key works but this account's catalog does not contain `deepseek/deepseek-v4.1-flash`. |
+| `unauthorized` | `unauthorized` | `401` | The runtime's credential is missing, invalid, revoked or belongs to another account. Rotate `OPENROUTER_API_KEY` on the Railway service. |
+| `rate_limited` | `rate_limited` | `429` | A provider limit, not a credential problem. Retry later. |
+| `unreachable` | `unreachable` | `null` | OpenRouter could not be reached. A network/egress problem, not a key problem. |
+
+The worker's own `generation.worker_unavailable` event carries the same
+information when it fails before a claim:
+
+```json
+{
+  "event": "generation.worker_unavailable",
+  "reason": "engineering_model_unverified",
+  "providerStatus": "unauthorized",
+  "providerHttpStatus": 401
+}
+```
+
+`providerHttpStatus` is what separates `401` (rotate the credential) from `403`
+(fix its permission). Neither is fixed by redeploying the unchanged value.
+
+If `data.check.status` is `unauthorized` with `httpStatus` `401`, the key is still
+rejected. Do not run the controlled generation.
 
 ## 4. One controlled real generation
 

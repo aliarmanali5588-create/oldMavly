@@ -73,6 +73,40 @@ test("invalid credentials and provider failures never verify model access", asyn
   assert.equal(malformedResponse.verified, false);
 });
 
+test("a rejected key (401) and a permission refusal (403) stay distinguishable", async () => {
+  /**
+   * Both remain `unauthorized` so the migration-68/86 status vocabulary is
+   * unchanged, but an operator must be able to tell "rotate this key" from
+   * "this key is valid but not permitted". The HTTP status and the sentence
+   * carry that difference; the credential never appears in either.
+   */
+  const rejected = await checkOpenRouterModelAccess(env, async () =>
+    response(401, { error: { code: 401, message: "Missing Authentication header" } }),
+  );
+  const forbidden = await checkOpenRouterModelAccess(env, async () =>
+    response(403, {
+      error: { code: 403, message: "Only management keys can perform this operation" },
+    }),
+  );
+
+  assert.equal(rejected.status, "unauthorized");
+  assert.equal(rejected.httpStatus, 401);
+  assert.equal(rejected.verified, false);
+  assert.match(rejected.detail, /HTTP 401/);
+  assert.match(rejected.detail, /invalid, revoked/);
+
+  assert.equal(forbidden.status, "unauthorized");
+  assert.equal(forbidden.httpStatus, 403);
+  assert.equal(forbidden.verified, false);
+  assert.match(forbidden.detail, /HTTP 403/);
+  assert.match(forbidden.detail, /not permitted/);
+
+  assert.notEqual(rejected.detail, forbidden.detail);
+  for (const check of [rejected, forbidden]) {
+    assert.equal(check.detail.includes(KEY), false, "the credential is never echoed");
+  }
+});
+
 test("missing and malformed credentials fail locally without a provider request", async () => {
   let requestCount = 0;
   const fetchImpl: typeof fetch = async () => {

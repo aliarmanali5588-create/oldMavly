@@ -155,10 +155,28 @@ export async function checkOpenRouterModelAccess(
   }
 
   if (response.status === 401 || response.status === 403) {
+    /**
+     * ⚠️ 401 AND 403 ARE DIFFERENT OPERATOR PROBLEMS.
+     *
+     * OpenRouter documents them separately for this endpoint: 401 is
+     * "authentication required or invalid credentials" (a missing, revoked or
+     * wrong-account key) while 403 is "authentication successful but
+     * insufficient permissions" (the key is real but is not allowed to perform
+     * this operation). Both stay `unauthorized` because the database contract in
+     * migrations 68/86 constrains the status vocabulary, but the sentence an
+     * operator reads must not collapse them: rotating a good key does not fix a
+     * permission refusal, and asking support for scope does not fix a revoked
+     * key. The HTTP status is kept in `httpStatus` so the worker event can show
+     * which one actually happened.
+     */
     return result(
       credential,
       "unauthorized",
-      `OpenRouter rejected this runtime's key (HTTP ${response.status}).`,
+      response.status === 403
+        ? "OpenRouter accepted this runtime's key but refused to list the account's models (HTTP 403). " +
+            "The credential is valid but is not permitted to perform this operation."
+        : "OpenRouter rejected this runtime's key (HTTP 401). " +
+            "The credential is missing, invalid, revoked or belongs to a different account.",
       response.status,
     );
   }

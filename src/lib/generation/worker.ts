@@ -298,10 +298,20 @@ export async function runGenerationWorkerOnce(
     }
   }
   if (!modelAccess.verified) {
+    /**
+     * ⚠️ THE STATUS ALONE IS NOT A DIAGNOSIS.
+     *
+     * `unauthorized` covers both a 401 (the runtime's key is missing, invalid or
+     * revoked) and a 403 (the key authenticated but is not permitted to list the
+     * account's models). They need opposite operator actions, so the provider's
+     * own HTTP status travels with the event. It is a status code, never a
+     * credential or response body.
+     */
     emitGenerationEvent("generation.worker_unavailable", {
       workerId: config.workerId,
       reason: "engineering_model_unverified",
       providerStatus: modelAccess.status,
+      providerHttpStatus: modelAccess.httpStatus,
     });
     return {
       status: "unavailable",
