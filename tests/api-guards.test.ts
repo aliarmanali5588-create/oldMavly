@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
+import { readBody } from "../src/app/api/app/v1/apps/_shared";
 import { proxy } from "../src/proxy";
 import {
   authFailed,
@@ -296,4 +297,28 @@ test("the preview and visual-edit routes await their guards", async () => {
   // WITH await, which is load-bearing: without it the returned Promise is
   // truthy and every request would be "refused".
   assert.equal(apply.includes("await enforceProjectScope("), true, "visual-edit apply");
+});
+
+// ═══ Public app gateway body-size guard ═══════════════════════════════════
+
+test("the generated-app gateway rejects a multibyte body over 32 UTF-8 KB", async () => {
+  // 20,000 three-byte characters: fewer than 32,768 JS characters, but 60,000
+  // UTF-8 bytes. A character-count check would let this through.
+  const payload = JSON.stringify({ note: "€".repeat(20_000) });
+  const request = new NextRequest("http://localhost:3000/api/app/v1/apps/demo/data/items", {
+    method: "POST",
+    body: payload,
+  });
+  const result = await readBody(request);
+  assert.deepEqual(result, { ok: false, status: 413 });
+});
+
+test("the generated-app gateway accepts a body under the byte cap", async () => {
+  const request = new NextRequest("http://localhost:3000/api/app/v1/apps/demo/data/items", {
+    method: "POST",
+    body: JSON.stringify({ note: "€".repeat(100) }),
+  });
+  const result = await readBody(request);
+  assert.equal(result.ok, true);
+  assert.deepEqual((result as { ok: true; body: unknown }).body, { note: "€".repeat(100) });
 });

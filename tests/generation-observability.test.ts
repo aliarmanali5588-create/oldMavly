@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   isTraceId,
@@ -245,4 +246,48 @@ test("cost is known only when every attempt reported a finite non-negative value
     costUsd: null,
     known: false,
   });
+});
+
+// ── Observability corrections from the production-readiness gate ───────────
+
+test("a path-like command reason is rejected by the observability allowlist", () => {
+  const [line] = capture("generation.worker_error", {
+    runId: RUN_ID,
+    // `./node_modules/.bin/vite` contains characters outside the reason
+    // allowlist, which is why service.ts uses a fixed safe reason instead.
+    reason: "./node_modules/.bin/vite",
+  });
+  assert.equal("reason" in line.body, false);
+});
+
+test("a fixed command-failure reason survives sanitization", () => {
+  const [line] = capture("generation.worker_error", {
+    runId: RUN_ID,
+    reason: "provider_command_failed",
+  });
+  assert.equal(line.body.reason, "provider_command_failed");
+});
+
+test("the observability corrections remain present in the generation and worker paths", () => {
+  const runAgent = readFileSync(
+    new URL("../../src/lib/mavly/run-agent.ts", import.meta.url),
+    "utf8",
+  );
+  const worker = readFileSync(
+    new URL("../../src/lib/generation/worker.ts", import.meta.url),
+    "utf8",
+  );
+  const enqueue = readFileSync(
+    new URL("../../src/lib/sandbox/enqueue.ts", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(runAgent, /emitGenerationEvent\("generation\.finalization_failed"/);
+  assert.match(runAgent, /stage: "baseline_snapshot"/);
+  assert.match(runAgent, /stage: "result_snapshot"/);
+  assert.match(runAgent, /reason: failure\?\.code \?\? null/);
+  assert.match(worker, /emitGenerationEvent\("generation\.lease_recovered"/);
+  assert.match(worker, /errorClass:/);
+  assert.match(enqueue, /reason: "disabled"/);
+  assert.match(enqueue, /reason: "outside_cohort"/);
 });
