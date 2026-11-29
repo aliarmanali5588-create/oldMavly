@@ -156,6 +156,10 @@ export async function runVerificationTick(
 
   const config = options.config ?? verificationSandboxConfig();
   if (!config.requested) {
+    emitVerificationEvent("verification.unavailable", {
+      workerId: options.workerId,
+      reason: "disabled",
+    });
     return { status: "unavailable", reason: "disabled" };
   }
   if (!config.ready || !config.provider) {

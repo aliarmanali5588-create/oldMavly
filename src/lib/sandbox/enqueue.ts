@@ -82,7 +82,16 @@ export async function maybeEnqueueVerification(
   input: VerificationEnqueueInput,
   config: VerificationSandboxConfig = verificationSandboxConfig(),
 ): Promise<VerificationEnqueueOutcome> {
-  if (!config.requested) return "disabled";
+  if (!config.requested) {
+    emitVerificationEvent("verification.enqueue_skipped", {
+      runId: input.runId,
+      projectId: input.projectId,
+      snapshotId: input.snapshotId,
+      traceId: input.traceId,
+      reason: "disabled",
+    });
+    return "disabled";
+  }
 
   if (!config.ready || !config.provider) {
     emitVerificationEvent("verification.enqueue_skipped", {
@@ -96,6 +105,13 @@ export async function maybeEnqueueVerification(
   }
 
   if (!config.cohort.includes(input.projectId.toLowerCase())) {
+    emitVerificationEvent("verification.enqueue_skipped", {
+      runId: input.runId,
+      projectId: input.projectId,
+      snapshotId: input.snapshotId,
+      traceId: input.traceId,
+      reason: "outside_cohort",
+    });
     return "outside_cohort";
   }
 

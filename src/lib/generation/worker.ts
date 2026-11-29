@@ -721,7 +721,37 @@ async function abandonClaim(
     retryAfterSeconds: 5,
   });
 
-  if (isStoreFailure(scheduled) || scheduled.data.status !== "dead_letter") return;
+  if (isStoreFailure(scheduled)) {
+    emitGenerationEvent("generation.worker_error", {
+      traceId: job.traceId,
+      runId: job.runId,
+      projectId: job.projectId,
+      workerId: config.workerId,
+      reason: "abandon_retry_schedule_failed",
+    });
+    return;
+  }
+  if (scheduled.data.status === "retry") {
+    emitGenerationEvent("generation.retry_scheduled", {
+      traceId: job.traceId,
+      runId: job.runId,
+      projectId: job.projectId,
+      workerId: config.workerId,
+      errorClass: reason,
+      retryAfterSeconds: scheduled.data.retryAfterSeconds ?? null,
+    });
+    return;
+  }
+  if (scheduled.data.status !== "dead_letter") return;
+
+  emitGenerationEvent("generation.dead_letter", {
+    traceId: job.traceId,
+    runId: job.runId,
+    projectId: job.projectId,
+    workerId: config.workerId,
+    errorClass: reason,
+    reason,
+  });
 
   await insertMessage(
     job.projectId,
@@ -812,6 +842,15 @@ async function recoverExpired(
       runId: typeof row.runId === "string" ? row.runId : null,
       workerId: config.workerId,
       status: typeof row.status === "string" ? row.status : null,
+      errorClass:
+        typeof row.errorClass === "string"
+          ? row.errorClass
+          : typeof row.error_code === "string"
+            ? row.error_code
+            : typeof row.last_error_class === "string"
+              ? row.last_error_class
+              : null,
+      reason: typeof row.reason === "string" ? row.reason : null,
       attempt: typeof row.attempt === "number" ? row.attempt : null,
       retryAfterSeconds:
         typeof row.retryInSeconds === "number" ? row.retryInSeconds : null,

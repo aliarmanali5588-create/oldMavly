@@ -1635,7 +1635,7 @@ async function execute(
    * retry/resume the original baseline is reused; a second one would hide the
    * state the user actually wants to restore to.
    */
-  const baseline = await ensureBaseline(input, before, guard.client);
+  const baseline = await ensureBaseline(input, before, guard.client, guard.traceId);
 
   /** Runtime evidence is read only; this path never starts or changes a sandbox. */
   const runtimeConfig = runtimeSandboxConfig();
@@ -3449,6 +3449,7 @@ async function complete(
       afterWithWork,
       diffPaths(finalDiff),
       "The source this run produced",
+      guard.traceId,
     );
   }
   // A changed source without a persisted result snapshot is NOT a successful
@@ -3863,6 +3864,7 @@ async function fail(
         after,
         diffPaths(diff),
         "The partial source of a failed run",
+        guard.traceId,
       );
       restoreTarget = baseline?.id ?? null;
     }
@@ -3980,7 +3982,10 @@ async function fail(
         attempt: guard.jobAttempt,
         maxAttempts: guard.maxAttempts,
         errorClass: classification.errorClass,
+        reason: failure?.code ?? null,
       });
+      emitUsageSummary(input, guard, usage, cost, attempts);
+      await persistRunProviderCost(input, guard, usage, cost);
       return {
         status: "dead_letter",
         runId: input.runId,
@@ -4137,6 +4142,7 @@ async function fail(
     attempt: guard.jobAttempt,
     maxAttempts: guard.maxAttempts,
     errorClass: classification.errorClass,
+    reason: failure?.code ?? null,
     durationMs: Date.now() - guard.startedAtMs,
     filesWritten: writtenCount(before, failure),
     costUsd: cost.costUsd,
@@ -4374,6 +4380,7 @@ async function ensureBaseline(
   input: RunAgentInput,
   files: readonly SnapshotFile[],
   client: SupabaseClient | null,
+  traceId: string | null,
 ): Promise<SnapshotSummary | null> {
   const existing = await listSnapshots(input.projectId, { limit: 200 }, client);
   if (!isSnapshotFailure(existing)) {
@@ -4396,6 +4403,13 @@ async function ensureBaseline(
   );
 
   if (isSnapshotFailure(snapshot)) {
+    emitGenerationEvent("generation.finalization_failed", {
+      traceId,
+      runId: input.runId,
+      projectId: input.projectId,
+      stage: "baseline_snapshot",
+      reason: snapshot.code,
+    });
     await insertMessage(
       input.projectId,
       "agent",
@@ -4416,6 +4430,7 @@ async function captureResult(
   files: readonly SnapshotFile[],
   changedPaths: readonly string[],
   description: string,
+  traceId: string | null,
 ): Promise<SnapshotSummary | null> {
   const snapshot = await createSnapshot(
     {
@@ -4431,6 +4446,13 @@ async function captureResult(
   );
 
   if (isSnapshotFailure(snapshot)) {
+    emitGenerationEvent("generation.finalization_failed", {
+      traceId,
+      runId: input.runId,
+      projectId: input.projectId,
+      stage: "result_snapshot",
+      reason: snapshot.code,
+    });
     console.error("[mavly] result snapshot failed:", snapshot.error);
     return null;
   }

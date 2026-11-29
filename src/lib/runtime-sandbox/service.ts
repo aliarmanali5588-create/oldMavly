@@ -457,7 +457,12 @@ async function persistFailure(
       ? ctx.store.enqueueCleanup(record.id)
       : enqueueRuntimeSandboxCleanup(ctx.client, record.id));
     if (isRuntimeStoreFailure(queued)) {
-      console.warn("[runtime-sandbox] failed-start cleanup enqueue failed");
+      emit(ctx, "sandbox.cleanup.pending", {
+        projectId: ctx.projectId,
+        runtimeSandboxId: record.id,
+        status: "pending",
+        reason: "failed_start_enqueue",
+      });
     } else {
       cleanupJobId = queued.data?.id ?? null;
     }
@@ -469,10 +474,21 @@ async function persistFailure(
         ownerUserId: ctx.ownerUserId,
       });
       if (isRuntimeStoreFailure(completed) || !completed.data) {
-        console.warn("[runtime-sandbox] confirmed cleanup could not be finalized");
+        emit(ctx, "sandbox.cleanup.pending", {
+          projectId: ctx.projectId,
+          runtimeSandboxId: record.id,
+          status: "pending",
+          reason: "confirmed_cleanup_finalize",
+        });
       }
     } else if (!isRuntimeProviderOk(destroyed)) {
-      console.warn("[runtime-sandbox] failed-start provider cleanup remains pending");
+      emit(ctx, "sandbox.cleanup.pending", {
+        projectId: ctx.projectId,
+        runtimeSandboxId: record.id,
+        status: "pending",
+        errorClass: destroyed.error.code,
+        reason: "failed_start_provider_destroy",
+      });
     }
   }
 
@@ -480,7 +496,9 @@ async function persistFailure(
     projectId: ctx.projectId,
     runtimeSandboxId: record.id,
     status: "failed",
+    stage: record.state,
     errorClass: failureCode,
+    reason: reason.slice(0, 80),
   });
 
   return isRuntimeStoreFailure(updated) ? record : updated.data;
@@ -525,6 +543,13 @@ async function runCommand(
     timeoutMs,
   });
   if (!isRuntimeProviderOk(result)) {
+    emit(ctx, "sandbox.command.failed", {
+      projectId: ctx.projectId,
+      runtimeSandboxId: record.id,
+      status: "failed",
+      errorClass: result.error.code,
+      reason: command.command,
+    });
     return {
       exitCode: null,
       logs: `The provider could not run ${command.command}: ${result.error.message}`,
@@ -696,7 +721,12 @@ export async function getRuntimeSandboxStatus(input: {
           ? ctx.store.enqueueCleanup(record.id)
           : enqueueRuntimeSandboxCleanup(ctx.client, record.id));
         if (isRuntimeStoreFailure(queued)) {
-          console.warn("[runtime-sandbox] stopping sandbox cleanup enqueue failed");
+          emit(ctx, "sandbox.cleanup.pending", {
+            projectId: ctx.projectId,
+            runtimeSandboxId: record.id,
+            status: "pending",
+            reason: "stop_enqueue",
+          });
         }
       }
     } else {
@@ -722,7 +752,12 @@ export async function getRuntimeSandboxStatus(input: {
             ? ctx.store.enqueueCleanup(record.id)
             : enqueueRuntimeSandboxCleanup(ctx.client, record.id));
           if (isRuntimeStoreFailure(queued)) {
-            console.warn("[runtime-sandbox] expired sandbox cleanup enqueue failed");
+            emit(ctx, "sandbox.cleanup.pending", {
+              projectId: ctx.projectId,
+              runtimeSandboxId: record.id,
+              status: "pending",
+              reason: "expired_enqueue",
+            });
           }
         }
         emit(ctx, "sandbox.expired", {
@@ -772,7 +807,12 @@ export async function getRuntimeSandboxStatus(input: {
               ? ctx.store.enqueueCleanup(record.id)
               : enqueueRuntimeSandboxCleanup(ctx.client, record.id));
             if (isRuntimeStoreFailure(queued)) {
-              console.warn("[runtime-sandbox] provider-expired cleanup enqueue failed");
+              emit(ctx, "sandbox.cleanup.pending", {
+                projectId: ctx.projectId,
+                runtimeSandboxId: record.id,
+                status: "pending",
+                reason: "provider_expired_enqueue",
+              });
             }
           }
           emit(ctx, "sandbox.expired", {
@@ -1624,7 +1664,12 @@ export async function syncRuntimeSandbox(input: {
         ? ctx.store.enqueueCleanup(record.id)
         : enqueueRuntimeSandboxCleanup(ctx.client, record.id));
       if (isRuntimeStoreFailure(queued)) {
-        console.warn("[runtime-sandbox] provider-expired sync cleanup enqueue failed");
+        emit(ctx, "sandbox.cleanup.pending", {
+          projectId: ctx.projectId,
+          runtimeSandboxId: record.id,
+          status: "pending",
+          reason: "provider_expired_sync_enqueue",
+        });
       }
       emit(ctx, "sandbox.expired", {
         projectId: ctx.projectId,

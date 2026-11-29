@@ -44,6 +44,12 @@ export function sessionTokenFromRequest(
 export async function readBody(
   request: NextRequest,
 ): Promise<{ ok: true; body: unknown } | { ok: false; status: number }> {
+  // Reject an oversized declared body before buffering it. The post-read check
+  // below stays authoritative for chunked requests without a content length.
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > MAX_BODY_CHARS) {
+    return { ok: false, status: 413 };
+  }
   let text: string;
   try {
     text = await request.text();
