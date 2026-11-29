@@ -31,6 +31,18 @@
 
 -- ── 1. Durable sequence allocation + insert + fencing ────────────────────────
 
+-- Postgres cannot rename an input parameter through CREATE OR REPLACE (42P13).
+-- An earlier draft of THIS migration was already applied in some environments
+-- with a different name for the last (integer) parameter, so the
+-- type-identical function is dropped first. The signature is unchanged, no
+-- table row is touched, and the only writer is the service-role path that this
+-- migration re-grants below.
+drop function if exists public.append_agent_activity_event(
+  uuid, uuid, text, integer, text, text, text, text, text,
+  timestamptz, text, text, text, jsonb, jsonb, jsonb,
+  uuid, timestamptz, integer
+);
+
 create or replace function public.append_agent_activity_event(
   p_run_id uuid,
   p_conversation_id uuid,

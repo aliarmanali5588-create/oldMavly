@@ -62,6 +62,12 @@ export const GENERATION_EVENTS = [
   /** One durable per-request OpenRouter usage row (migration 86). */
   "generation.provider_usage",
   "generation.failed",
+  /**
+   * A run whose source changed but whose result snapshot could not be persisted.
+   * It is refused BEFORE any terminal success, message, settlement or hand-off,
+   * so the run fails with an explicit reason instead of claiming completion.
+   */
+  "generation.finalization_failed",
   "generation.cancelled",
   "generation.dead_letter",
   "generation.worker_empty",
@@ -697,6 +703,7 @@ export function emitGenerationEvent(
   try {
     if (
       event === "generation.failed" ||
+      event === "generation.finalization_failed" ||
       event === "generation.dead_letter" ||
       event === "generation.worker_error" ||
       event === "generation.scheduler.failed"

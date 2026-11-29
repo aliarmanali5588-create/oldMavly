@@ -131,6 +131,12 @@ import {
 } from "./snapshots";
 import { verifyCheckpointBatches } from "./checkpoints";
 import { verifyRunCompletion } from "./completion-gate";
+import {
+  canHandOffVerification,
+  classifyFinalizationSource,
+  finalizationCompletionDecision,
+  type FinalizationSourceState,
+} from "./finalization";
 import { resolveModel } from "@/lib/ai/models";
 import { isProjectInRuntimeCohort, runtimeSandboxConfig } from "@/lib/runtime-sandbox/config";
 import {
@@ -3433,7 +3439,7 @@ async function complete(
    * no result snapshot at all.
    */
   const finalDiff = diffSource(before, afterWithWork);
-  const changed = !finalDiff.unchanged;
+  const changed = diffPaths(finalDiff).some((path) => !isAgentControlPath(path));
 
   let resultSnapshot: SnapshotSummary | null = null;
   if (changed) {
@@ -3444,6 +3450,30 @@ async function complete(
       diffPaths(finalDiff),
       "The source this run produced",
     );
+  }
+  // A changed source without a persisted result snapshot is NOT a successful
+  // generation. Fail before any terminal success, assistant message, credit
+  // settlement or verification hand-off can claim otherwise.
+  const observedState: FinalizationSourceState = classifyFinalizationSource({
+    changedPaths: diffPaths(finalDiff),
+    isControlPath: isAgentControlPath,
+    resultSnapshot,
+  });
+  const completionDecision = finalizationCompletionDecision(observedState);
+  if (completionDecision.status === "failed") {
+    emitGenerationEvent("generation.finalization_failed", {
+      traceId: guard.traceId,
+      runId: input.runId,
+      projectId: input.projectId,
+      workerId: guard.workerId,
+      reason: "result_snapshot_unavailable",
+    });
+    return fail(input, guard, {
+      message: completionDecision.message!,
+      before,
+      baseline,
+      signals: { code: completionDecision.errorCode! },
+    });
   }
 
   /**
@@ -3586,17 +3616,20 @@ async function complete(
      * only source change is that log would otherwise pay for a sandbox build of
      * the same application again. A change to any real file still verifies.
      */
-    const changedSourcePaths = diffPaths(finalDiff).filter(
-      (path) => !isAgentControlPath(path),
-    );
-    if (changedSourcePaths.length > 0) {
+    if (
+      canHandOffVerification({
+        worker: Boolean(input.worker),
+        state: observedState,
+        resultSnapshot,
+      })
+    ) {
       await handOffVerification(input, guard, resultSnapshot);
     } else {
       emitVerificationEvent("verification.enqueue_skipped", {
         traceId: guard.traceId,
         runId: input.runId,
         projectId: input.projectId,
-        reason: "source_unchanged",
+        reason: observedState === "source_unchanged" ? "source_unchanged" : "snapshot_unavailable",
       });
     }
   }
