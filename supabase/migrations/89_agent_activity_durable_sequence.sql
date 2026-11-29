@@ -19,8 +19,8 @@
 --     `inserted` / `duplicate` outcome.
 --   · The run's fencing token is checked in SQL. A stale worker cannot publish
 --     any activity, including a terminal success, after its lease was lost.
---   · A caller-supplied attempt is bound to the run's persisted attempt count,
---     so a stale invocation cannot publish activity for a superseded attempt.
+--   · The lease's expiry is checked in SQL, matching `persist_generation_batch`.
+--     A run that was recovered after lease expiry cannot publish late activity.
 --   · The RPC is explicit about duplicates: an exact replay of an already
 --     persisted event returns `duplicate` and never creates a second row.
 --
@@ -50,7 +50,7 @@ create or replace function public.append_agent_activity_event(
   p_evidence jsonb,
   p_lease_token uuid default null,
   p_claimed_at timestamptz default null,
-  p_job_attempt integer default null
+  p_lease_seconds integer default 420
 )
 returns jsonb
 language plpgsql
@@ -62,6 +62,8 @@ declare
   v_sequence integer;
   v_existing public.agent_activity_events%rowtype;
   v_id text;
+  v_now timestamptz := now();
+  v_lease_seconds integer := greatest(60, least(coalesce(p_lease_seconds, 420), 900));
 begin
   -- Only the trusted server path may call this. No direct INSERT grant exists
   -- for an owner, and RLS still governs every owner-facing SELECT.
@@ -85,18 +87,17 @@ begin
     if v_run.lease_token is null or v_run.lease_token <> p_lease_token then
       raise exception 'LEASE_LOST' using errcode = 'P0001';
     end if;
+    if v_run.lease_expires_at is not null and v_run.lease_expires_at < v_now then
+      raise exception 'LEASE_LOST' using errcode = 'P0001';
+    end if;
   elsif p_claimed_at is not null then
     if v_run.claimed_at is null
        or v_run.claimed_at <> p_claimed_at
        or v_run.lease_token is not null then
       raise exception 'RUN_SUPERSEDED' using errcode = 'P0001';
     end if;
-  end if;
-
-  -- The durable attempt count is owned by the generation lease. An event from
-  -- an older attempt cannot be published after recovery re-claimed the run.
-  if p_job_attempt is not null and v_run.attempt_count <> p_job_attempt then
-    raise exception 'ATTEMPT_SUPERSEDED' using errcode = 'P0001';
+  else
+    raise exception 'LEASE_LOST' using errcode = 'P0001';
   end if;
 
   -- A finished run is immutable. The terminal event is written before the

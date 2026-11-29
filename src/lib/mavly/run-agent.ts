@@ -1294,7 +1294,7 @@ async function execute(
     guard: {
       leaseToken: guard.leaseToken,
       claimedAt: guard.claimedAt,
-      jobAttempt: guard.jobAttempt,
+      leaseSeconds: WORKER_LEASE_SECONDS,
     },
   };
   const executeStartedAt = Date.now();
@@ -3470,6 +3470,32 @@ async function complete(
    */
   await persistRunProviderCost(input, guard, usage, cost);
 
+  // Publish the terminal activity BEFORE the fenced finishRun: migration 89
+  // checks the live lease and refuses new events once finished_at is set.
+  const completionLocale = await readRunLocale(input.runId);
+  await publishActivity(
+    {
+      runId: input.runId,
+      conversationId: completionLocale.ok ? completionLocale.data.conversationId : null,
+      projectId: input.projectId,
+      locale: completionLocale.ok ? completionLocale.data.locale : "en",
+      target: projectType === "android" ? "android_app"
+        : generationMode === "3d" ? "immersive_3d_web" : "standard_web",
+      guard: {
+        leaseToken: guard.leaseToken,
+        claimedAt: guard.claimedAt,
+        leaseSeconds: WORKER_LEASE_SECONDS,
+      },
+    },
+    {
+      type: "execution_completed",
+      stage: "completion",
+      status: "completed",
+      messageKey: "execution_completed",
+      safeDetails: { filesWritten },
+    },
+  );
+
   const finished = await finishRun(
     input.runId,
     "done",
@@ -3534,31 +3560,6 @@ async function complete(
       guard.client,
     );
   }
-
-  // The run is genuinely complete: all gates above passed.
-  const completionLocale = await readRunLocale(input.runId);
-  await publishActivity(
-    {
-      runId: input.runId,
-      conversationId: completionLocale.ok ? completionLocale.data.conversationId : null,
-      projectId: input.projectId,
-      locale: completionLocale.ok ? completionLocale.data.locale : "en",
-      target: projectType === "android" ? "android_app"
-        : generationMode === "3d" ? "immersive_3d_web" : "standard_web",
-      guard: {
-        leaseToken: guard.leaseToken,
-        claimedAt: guard.claimedAt,
-        jobAttempt: guard.jobAttempt,
-      },
-    },
-    {
-      type: "execution_completed",
-      stage: "completion",
-      status: "completed",
-      messageKey: "execution_completed",
-      safeDetails: { filesWritten },
-    },
-  );
 
   emitGenerationEvent("generation.completed", {
     traceId: guard.traceId,
@@ -3975,6 +3976,66 @@ async function fail(
    */
   emitUsageSummary(input, guard, usage, cost, attempts);
   await persistRunProviderCost(input, guard, usage, cost);
+  // Publish the terminal failure activity BEFORE the fenced finishRun: migration
+  // 89 refuses new events once finished_at is set. The target must reflect the
+  // project type, not only the generation mode, and `fail` is a top-level
+  // function, so the type is read from the owned project row. A row that cannot
+  // be read is reported and the activity is skipped: a guessed target would
+  // label an Android failure as a website one.
+  const failureProject = await getProject(input.userId, input.projectId, guard.client);
+  const failureProjectType: AgentProjectType | null =
+    isStoreFailure(failureProject) || !failureProject.data
+      ? null
+      : failureProject.data.project_type === "android"
+        ? "android"
+        : "website";
+  const failureLocale = await readRunLocale(input.runId);
+  if (!failureProjectType) {
+    emitGenerationEvent("generation.agent_activity_unavailable", {
+      runId: input.runId,
+      projectId: input.projectId,
+      stage: "completion",
+      status: "project_type_unavailable",
+    });
+  } else {
+    const failureTarget: "standard_web" | "immersive_3d_web" | "android_app" =
+      failureProjectType === "android"
+        ? "android_app"
+        : generationCheckpointParts(current.generation_manifest).generationMode === "3d"
+          ? "immersive_3d_web"
+          : "standard_web";
+    await publishActivity(
+      {
+        runId: input.runId,
+        conversationId: failureLocale.ok ? failureLocale.data.conversationId : null,
+        projectId: input.projectId,
+        locale: failureLocale.ok ? failureLocale.data.locale : "en",
+        target: failureTarget,
+        guard: {
+          leaseToken: guard.leaseToken,
+          claimedAt: guard.claimedAt,
+          leaseSeconds: WORKER_LEASE_SECONDS,
+        },
+      },
+      {
+        type: exhausted ? "execution_blocked" : "execution_failed",
+        stage: "completion",
+        status: exhausted ? "blocked" : "failed",
+        messageKey: exhausted ? "execution_blocked" : "execution_failed",
+        messageParams: { reason: classification.errorClass },
+        // The compact operator log drops messageParams. Carry the machine-readable
+        // reason in safeDetails too, so a `stage: completion / status: blocked`
+        // line can be correlated with the exact failure class.
+        safeDetails: {
+          errorClass: classification.errorClass,
+          retryable: classification.retryable,
+          attempt: guard.jobAttempt,
+          maxAttempts: guard.maxAttempts,
+        },
+      },
+    );
+  }
+
   const finished = await finishRun(
     input.runId,
     "error",
@@ -4034,42 +4095,6 @@ async function fail(
     guard.client,
   );
   await touchProject(input.userId, input.projectId, guard.client);
-
-  const failureTarget: "standard_web" | "immersive_3d_web" | "android_app" =
-    generationCheckpointParts(current.generation_manifest).generationMode === "3d"
-      ? "immersive_3d_web"
-      : "standard_web";
-  const failureLocale = await readRunLocale(input.runId);
-  await publishActivity(
-    {
-      runId: input.runId,
-      conversationId: failureLocale.ok ? failureLocale.data.conversationId : null,
-      projectId: input.projectId,
-      locale: failureLocale.ok ? failureLocale.data.locale : "en",
-      target: failureTarget,
-      guard: {
-        leaseToken: guard.leaseToken,
-        claimedAt: guard.claimedAt,
-        jobAttempt: guard.jobAttempt,
-      },
-    },
-    {
-      type: exhausted ? "execution_blocked" : "execution_failed",
-      stage: "completion",
-      status: exhausted ? "blocked" : "failed",
-      messageKey: exhausted ? "execution_blocked" : "execution_failed",
-      messageParams: { reason: classification.errorClass },
-      // The compact operator log drops messageParams. Carry the machine-readable
-      // reason in safeDetails too, so a `stage: completion / status: blocked`
-      // line can be correlated with the exact failure class.
-      safeDetails: {
-        errorClass: classification.errorClass,
-        retryable: classification.retryable,
-        attempt: guard.jobAttempt,
-        maxAttempts: guard.maxAttempts,
-      },
-    },
-  );
 
   emitGenerationEvent("generation.failed", {
     traceId: guard.traceId,

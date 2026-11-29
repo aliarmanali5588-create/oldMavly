@@ -686,9 +686,12 @@ with HTTP **503** and `cache-control: private, no-store, max-age=0`.
   append-only, owner-readable event table; migration 89 adds one service-role-only,
   lease-fenced RPC that locks the run, allocates the next sequence from durable history
   and inserts in one transaction. The emitter has no in-process sequence counter, and
-  duplicate delivery is reported truthfully instead of as a fresh insert. Migration 89
-  must be applied before deploying this emitter; it is additive and does not rewrite 80.
-  No live migration, database or worker behavior has been verified here.
+  duplicate delivery is reported truthfully instead of as a fresh insert. The RPC uses
+  the same lease-token/claim/expiry fence as `persist_generation_batch`; it does not
+  compare a provider-attempt counter. Terminal activity is published before the fenced
+  terminal run write. Migration 89 must be applied before deploying this emitter; it is
+  additive and does not rewrite 80. No live migration, database or worker behavior has
+  been verified here.
 - `src/components/workspace/v2/ProjectActivityModal.tsx` — real generation-run activity panel.
 - `.env.example` — model placeholders plus server-only integration encryption keys
   placeholders. It contains no real secrets.

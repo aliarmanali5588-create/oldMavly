@@ -37,8 +37,8 @@ export interface ActivityWriteGuard {
   leaseToken?: string | null;
   /** Inline runs are fenced by their immutable claim timestamp. */
   claimedAt?: string | null;
-  /** The durable job attempt, checked against `project_runs.attempt_count`. */
-  jobAttempt?: number | null;
+  /** Lease duration in seconds, used by SQL to reject an expired worker lease. */
+  leaseSeconds?: number | null;
 }
 
 export interface ActivityAppendInput {
@@ -128,7 +128,7 @@ export async function appendAgentActivityEvent(
     p_evidence: event.evidence ?? {},
     p_lease_token: isUuid(guard?.leaseToken) ? guard!.leaseToken! : null,
     p_claimed_at: guard?.claimedAt ?? null,
-    p_job_attempt: Number.isInteger(guard?.jobAttempt) ? guard!.jobAttempt! : null,
+    p_lease_seconds: Number.isInteger(guard?.leaseSeconds) ? guard!.leaseSeconds! : null,
   });
 
   if (error) {

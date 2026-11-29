@@ -32,14 +32,14 @@ interface RunState {
   finishedAt: string | null;
   leaseToken: string | null;
   claimedAt: string | null;
-  attemptCount: number;
+  leaseExpired: boolean;
 }
 
 interface RpcInput {
   event: AgentActivityEvent;
   leaseToken?: string | null;
   claimedAt?: string | null;
-  jobAttempt?: number | null;
+  leaseSeconds?: number | null;
 }
 
 type RpcResult =
@@ -58,7 +58,7 @@ class DurableActivityDatabase {
         finishedAt: null,
         leaseToken: null,
         claimedAt: CLAIMED_AT,
-        attemptCount: 1,
+        leaseExpired: false,
       });
       this.journal.set(id, []);
     }
@@ -82,7 +82,7 @@ class DurableActivityDatabase {
     const history = this.journal.get(input.event.runId)!;
 
     if (input.leaseToken) {
-      if (state.leaseToken !== input.leaseToken) {
+      if (state.leaseToken !== input.leaseToken || state.leaseExpired) {
         return { status: "error", code: "LEASE_LOST", message: "lease lost" };
       }
     } else if (input.claimedAt) {
@@ -90,9 +90,7 @@ class DurableActivityDatabase {
         return { status: "error", code: "RUN_SUPERSEDED", message: "superseded" };
       }
     }
-    if (input.jobAttempt != null && state.attemptCount !== input.jobAttempt) {
-      return { status: "error", code: "ATTEMPT_SUPERSEDED", message: "attempt changed" };
-    }
+
 
     const existing = history.find((event) => event.id === input.event.id);
     if (existing) {
@@ -118,17 +116,21 @@ class DurableActivityDatabase {
     return { status: "inserted", inserted: true, sequence: next, id: input.event.id };
   }
 
-  recoverLease(runId: string, nextAttempt: number): void {
+  recoverLease(runId: string): void {
     const state = this.state(runId);
     state.leaseToken = null;
     state.claimedAt = CLAIMED_AT;
-    state.attemptCount = nextAttempt;
+    state.leaseExpired = false;
   }
 
-  claim(runId: string, token: string, attempt: number): void {
+  claim(runId: string, token: string): void {
     const state = this.state(runId);
     state.leaseToken = token;
-    state.attemptCount = attempt;
+    state.leaseExpired = false;
+  }
+
+  expireLease(runId: string): void {
+    this.state(runId).leaseExpired = true;
   }
 }
 
@@ -183,19 +185,19 @@ test("allocation: a resumed run continues after the persisted highest sequence",
 
 test("allocation: simulated worker restart never resets the sequence", async () => {
   const db = new DurableActivityDatabase([RUN_A]);
-  db.claim(RUN_A, LEASE_A, 1);
+  db.claim(RUN_A, LEASE_A);
   for (let i = 0; i < 4; i += 1) {
     const proposed = propose(db);
-    const result = await append(db, { event: proposed, leaseToken: LEASE_A, jobAttempt: 1 });
+    const result = await append(db, { event: proposed, leaseToken: LEASE_A });
     assert.equal(result.status, "inserted");
   }
   // New worker process, new lease after recovery, no carried counter.
-  db.recoverLease(RUN_A, 2);
-  db.claim(RUN_A, LEASE_B, 2);
+  db.recoverLease(RUN_A);
+  db.claim(RUN_A, LEASE_B);
   const afterRestart = propose(db);
   assert.equal(afterRestart.sequence, 5);
   assert.equal(
-    (await append(db, { event: afterRestart, leaseToken: LEASE_B, jobAttempt: 2 })).status,
+    (await append(db, { event: afterRestart, leaseToken: LEASE_B })).status,
     "inserted",
   );
   assert.deepEqual(db.history(RUN_A).map((item) => item.sequence), [1, 2, 3, 4, 5]);
@@ -203,12 +205,12 @@ test("allocation: simulated worker restart never resets the sequence", async () 
 
 test("allocation: concurrent proposals cannot collide", async () => {
   const db = new DurableActivityDatabase([RUN_A]);
-  db.claim(RUN_A, LEASE_A, 1);
+  db.claim(RUN_A, LEASE_A);
   // Every caller proposes from the same durable snapshot, as two workers would.
   const proposals = Array.from({ length: 12 }, () => propose(db));
   assert.ok(proposals.every((candidate) => candidate.sequence === 1));
   const results = await Promise.all(
-    proposals.map((candidate) => append(db, { event: candidate, leaseToken: LEASE_A, jobAttempt: 1 })),
+    proposals.map((candidate) => append(db, { event: candidate, leaseToken: LEASE_A })),
   );
   assert.equal(results.filter((result) => result.status === "inserted").length, 1);
   assert.equal(
@@ -220,13 +222,13 @@ test("allocation: concurrent proposals cannot collide", async () => {
 
 test("allocation: a stale proposal is retried at the committed sequence", async () => {
   const db = new DurableActivityDatabase([RUN_A]);
-  db.claim(RUN_A, LEASE_A, 1);
+  db.claim(RUN_A, LEASE_A);
 
   // Two producers read the same history; the first commits before the second.
   const first = propose(db);
   const stale = propose(db);
-  assert.equal((await append(db, { event: first, leaseToken: LEASE_A, jobAttempt: 1 })).status, "inserted");
-  const staleResult = await append(db, { event: stale, leaseToken: LEASE_A, jobAttempt: 1 });
+  assert.equal((await append(db, { event: first, leaseToken: LEASE_A })).status, "inserted");
+  const staleResult = await append(db, { event: stale, leaseToken: LEASE_A });
   assert.equal("code" in staleResult && staleResult.code === "SEQUENCE_STALE", true);
 
   // The emitter rebuilds the same event from a fresh durable read.
@@ -234,7 +236,7 @@ test("allocation: a stale proposal is retried at the committed sequence", async 
   assert.equal(retried.sequence, 2);
   assert.equal(retried.type, stale.type);
   assert.equal(retried.messageKey, stale.messageKey);
-  assert.equal((await append(db, { event: retried, leaseToken: LEASE_A, jobAttempt: 1 })).status, "inserted");
+  assert.equal((await append(db, { event: retried, leaseToken: LEASE_A })).status, "inserted");
   assert.deepEqual(db.history(RUN_A).map((item) => item.sequence), [1, 2]);
 });
 
@@ -260,9 +262,9 @@ test("allocation: a conflicting payload at an existing sequence is rejected", as
 
 test("allocation: failed persistence never reports a successful event", async () => {
   const db = new DurableActivityDatabase([RUN_A]);
-  db.claim(RUN_A, LEASE_A, 1);
+  db.claim(RUN_A, LEASE_A);
   const stale = event(1);
-  const result = await append(db, { event: stale, leaseToken: LEASE_B, jobAttempt: 1 });
+  const result = await append(db, { event: stale, leaseToken: LEASE_B });
   assert.equal(result.status, "error");
   assert.equal("code" in result && result.code === "LEASE_LOST", true);
   assert.equal(db.history(RUN_A).length, 0);
@@ -275,19 +277,19 @@ test("allocation: failed persistence never reports a successful event", async ()
 
 test("allocation: a stale worker cannot publish a false terminal event", async () => {
   const db = new DurableActivityDatabase([RUN_A]);
-  db.claim(RUN_A, LEASE_A, 1);
-  await append(db, { event: propose(db), leaseToken: LEASE_A, jobAttempt: 1 });
+  db.claim(RUN_A, LEASE_A);
+  await append(db, { event: propose(db), leaseToken: LEASE_A });
 
   // Lease recovery reassigns the run; the old worker still holds LEASE_A.
-  db.recoverLease(RUN_A, 2);
-  db.claim(RUN_A, LEASE_B, 2);
+  db.recoverLease(RUN_A);
+  db.claim(RUN_A, LEASE_B);
   const staleTerminal = event(nextSequenceFromHistory(db.history(RUN_A)), {
     type: "execution_completed",
     stage: "completion",
     status: "completed",
     messageKey: "execution_completed",
   });
-  const result = await append(db, { event: staleTerminal, leaseToken: LEASE_A, jobAttempt: 1 });
+  const result = await append(db, { event: staleTerminal, leaseToken: LEASE_A });
   assert.equal("code" in result && result.code === "LEASE_LOST", true);
   assert.equal(db.history(RUN_A).some((item) => item.type === "execution_completed"), false);
 
@@ -299,27 +301,28 @@ test("allocation: a stale worker cannot publish a false terminal event", async (
     messageKey: "execution_completed",
   });
   assert.equal(
-    (await append(db, { event: currentTerminal, leaseToken: LEASE_B, jobAttempt: 2 })).status,
+    (await append(db, { event: currentTerminal, leaseToken: LEASE_B })).status,
     "inserted",
   );
 });
 
-test("allocation: attempt fencing blocks an older attempt after recovery", async () => {
+test("allocation: an expired lease cannot publish late activity", async () => {
   const db = new DurableActivityDatabase([RUN_A]);
-  db.claim(RUN_A, LEASE_A, 1);
-  const result = await append(db, { event: propose(db), leaseToken: LEASE_A, jobAttempt: 0 });
-  assert.equal("code" in result && result.code === "ATTEMPT_SUPERSEDED", true);
+  db.claim(RUN_A, LEASE_A);
+  db.expireLease(RUN_A);
+  const result = await append(db, { event: propose(db), leaseToken: LEASE_A, leaseSeconds: 420 });
+  assert.equal("code" in result && result.code === "LEASE_LOST", true);
   assert.equal(db.history(RUN_A).length, 0);
 });
 
 test("allocation: history remains ordered and readable after a restart", async () => {
   const db = new DurableActivityDatabase([RUN_A, RUN_B]);
-  db.claim(RUN_A, LEASE_A, 1);
-  await append(db, { event: propose(db), leaseToken: LEASE_A, jobAttempt: 1 });
-  db.recoverLease(RUN_A, 2);
-  db.claim(RUN_A, LEASE_B, 2);
-  await append(db, { event: propose(db), leaseToken: LEASE_B, jobAttempt: 2 });
-  await append(db, { event: propose(db), leaseToken: LEASE_B, jobAttempt: 2 });
+  db.claim(RUN_A, LEASE_A);
+  await append(db, { event: propose(db), leaseToken: LEASE_A });
+  db.recoverLease(RUN_A);
+  db.claim(RUN_A, LEASE_B);
+  await append(db, { event: propose(db), leaseToken: LEASE_B });
+  await append(db, { event: propose(db), leaseToken: LEASE_B });
 
   const history = db.history(RUN_A);
   assert.deepEqual(history.map((item) => item.sequence), [1, 2, 3]);
@@ -382,19 +385,29 @@ test("static: durable allocator replaces the in-memory sequence authority", () =
   assert.match(emitter, /SEQUENCE_STALE/);
   assert.match(store, /SEQUENCE_STALE/);
   assert.match(store, /client\.rpc\("append_agent_activity_event"/);
+  assert.match(store, /p_lease_seconds/);
   assert.equal(/upsert\([\s\S]*ignoreDuplicates/.test(store), false);
   assert.match(store, /inserted: outcome\.status === "inserted"/);
   assert.match(store, /duplicate: outcome\.status === "duplicate"/);
 
-  // Every producer context carries the run's fencing guard.
+  // Every producer context carries the run's fencing guard, and terminal
+  // activity is published before the terminal run write.
   assert.equal((runAgent.match(/guard: \{/g) ?? []).length >= 3, true);
+  assert.match(runAgent, /leaseSeconds: WORKER_LEASE_SECONDS/);
+  assert.ok(
+    runAgent.indexOf("type: \"execution_completed\"") < runAgent.indexOf("finishRun(\n    input.runId,\n    \"done\""),
+  );
+  assert.ok(
+    runAgent.indexOf("type: exhausted ? \"execution_blocked\"") < runAgent.indexOf("finishRun(\n    input.runId,\n    \"error\""),
+  );
 
   // SQL: atomic lock, durable MAX, lease/attempt fences, truthful outcomes,
   // service-role-only execution, and no rewrite of migration 80.
   assert.match(sql, /for update/);
   assert.match(sql, /coalesce\(max\(sequence\), 0\) \+ 1/);
   assert.match(sql, /'LEASE_LOST'/);
-  assert.match(sql, /'ATTEMPT_SUPERSEDED'/);
+  assert.match(sql, /lease_expires_at < v_now/);
+  assert.equal(/ATTEMPT_SUPERSEDED|p_job_attempt/.test(sql), false);
   assert.match(sql, /'SEQUENCE_STALE'/);
   assert.match(sql, /'status', 'duplicate'/);
   assert.match(sql, /coalesce\(auth\.role\(\), ''\) <> 'service_role'/);
