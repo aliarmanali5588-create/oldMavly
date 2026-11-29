@@ -249,6 +249,16 @@ export interface RuntimeCreateOptions {
   template: string;
   timeoutMs: number;
   metadata: Record<string, string>;
+  /**
+   * Provider-side idempotency key. A request that times out locally can still
+   * create a sandbox; a later bounded lookup uses this key to adopt ONLY that
+   * creation instead of starting a second one.
+   */
+  idempotencyKey: string;
+  /** Metadata the late-create lookup must match before adopting a sandbox. */
+  adoptionMetadata: Record<string, string>;
+  /** Provider creation deadline; the lookup starts only after this elapses. */
+  createTimeoutMs: number;
 }
 
 /** The typed provider surface. One vendor (E2B) is implemented behind it. */

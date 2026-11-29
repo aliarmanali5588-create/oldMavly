@@ -6,7 +6,8 @@
  * second vendor, no local execution fallback.
  *
  * Verified against `e2b@2.62.0`'s type definitions:
- *   · `Sandbox.create({ template, timeoutMs, metadata, network, apiKey })`
+ *   · `Sandbox.create({ template, timeoutMs, metadata, idempotencyKey, apiKey })`
+ *   · `Sandbox.list({ query: { metadata, startedAfter } })` and `Sandbox.kill(id)`
  *   · `Sandbox.connect(sandboxId, { timeoutMs, apiKey })`
  *   · `sandbox.commands.run(cmd, { cwd, timeoutMs, background })` →
  *     `CommandResult { exitCode, stdout, stderr }` or a `CommandHandle { pid }`
@@ -194,16 +195,61 @@ export function createE2bRuntimeProvider(options: E2bProviderOptions): RuntimeSa
     name: "e2b",
 
     async create(create: RuntimeCreateOptions) {
-      return guard(async () => {
+      const startedAt = Date.now();
+      const created = await guard(async () => {
         const sandbox = await Sandbox.create({
           ...defaults,
           apiKey: options.apiKey,
           template: create.template,
           timeoutMs: create.timeoutMs,
           metadata: create.metadata,
+          idempotencyKey: create.idempotencyKey,
         });
         return { sandboxId: sandbox.sandboxId };
       }, createTimeoutMs);
+      if (isRuntimeProviderOk(created)) return created;
+
+      /**
+       * ⚠️ A LOCAL TIMEOUT IS NOT PROOF OF A PROVIDER FAILURE. E2B supports
+       * metadata-filtered listing, so a timed-out create can be reconciled
+       * instead of leaving an untracked microVM. The lookup is bounded, uses
+       * the SAME key/metadata as the create, and refuses ambiguous answers:
+       * adopting another project's sandbox would be worse than the leak.
+       */
+      if (created.error.code !== "timeout") return created;
+      const adopted = await opGuard(async () => {
+        const paginator = Sandbox.list({
+          ...defaults,
+          apiKey: options.apiKey,
+          query: {
+            metadata: create.adoptionMetadata,
+            state: ["running", "paused"],
+            startedAfter: new Date(startedAt - 60_000),
+          },
+          limit: 10,
+        });
+        const matches: string[] = [];
+        // Bounded even if the provider returns many pages: the lookup only
+        // needs one exact match or proof that the answer is ambiguous.
+        const MAX_LOOKUP_PAGES = 3;
+        for (let pageIndex = 0; pageIndex < MAX_LOOKUP_PAGES && paginator.hasNext && matches.length <= 1; pageIndex++) {
+          const page = await paginator.nextItems();
+          for (const info of page) {
+            const metadata = info.metadata ?? {};
+            const exact =
+              Object.keys(create.adoptionMetadata).length > 0 &&
+              Object.entries(create.adoptionMetadata).every(
+                ([key, value]) => metadata[key] === value,
+              );
+            if (exact) matches.push(info.sandboxId);
+            if (matches.length > 1) break;
+          }
+        }
+        return matches;
+      });
+      if (!isRuntimeProviderOk(adopted)) return created;
+      if (adopted.value.length !== 1) return created;
+      return { ok: true, value: { sandboxId: adopted.value[0] } };
     },
 
     async connect(sandboxId, connectOptions) {

@@ -96,10 +96,19 @@ export async function runE2bConnectionCheck(
   let error: { code: string; message: string } | null = null;
 
   try {
+    const smokeKey = `mavly-connection-check-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const smokeMetadata = {
+      mavly: "connection-check",
+      purpose: "smoke-test",
+      "mavly-create-key": smokeKey,
+    };
     const created = await provider.create({
       template,
       timeoutMs: SANDBOX_TIMEOUT_MS,
-      metadata: { mavly: "connection-check", purpose: "smoke-test" },
+      metadata: smokeMetadata,
+      idempotencyKey: smokeKey,
+      adoptionMetadata: smokeMetadata,
+      createTimeoutMs: 120_000,
     });
 
     if (!created.ok) {

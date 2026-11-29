@@ -1101,6 +1101,19 @@ export async function startRuntimeSandbox(input: {
     );
   }
 
+  /**
+   * A per-record key makes a timed-out create safe to reconcile. The key is a
+   * lowercase UUID-derived string, valid for E2B's Idempotency-Key header, and
+   * is never a credential or a user-supplied value.
+   */
+  const creationKey = `mavly-${record.id.toLowerCase().replace(/[^a-z0-9-]/g, "")}`;
+  const creationMetadata = {
+    mavly: "runtime-preview",
+    purpose: "preview",
+    "mavly-record": record.id,
+    "mavly-project": ctx.projectId,
+    "mavly-create-key": creationKey,
+  };
   const created = await ctx.provider.create({
     template: ctx.config.template,
     /**
@@ -1109,7 +1122,10 @@ export async function startRuntimeSandbox(input: {
      * 120 s create budget can never make the sandbox expire during install.
      */
     timeoutMs: ctx.config.maxLifetimeSeconds * 1000,
-    metadata: { mavly: "runtime-preview", purpose: "preview" },
+    metadata: creationMetadata,
+    idempotencyKey: creationKey,
+    adoptionMetadata: creationMetadata,
+    createTimeoutMs: ctx.config.createTimeoutMs,
   });
   if (!isRuntimeProviderOk(created)) {
     const failed = await persistFailure(

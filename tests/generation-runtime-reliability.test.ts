@@ -45,3 +45,23 @@ test("migration-required runtime message names migration 64", () => {
   const types = source("src/lib/runtime-sandbox/types.ts");
   assert.match(types, /migrations 34, 57, 58 and 64/);
 });
+
+test("E2B provider reconciles a late create with a scoped idempotency key", () => {
+  const sdk = readFileSync("node_modules/e2b/dist/index.d.ts", "utf8");
+  assert.match(sdk, /idempotencyKey\?: string/);
+  assert.match(sdk, /static list\(opts\?: SandboxListOpts\): SandboxPaginator/);
+  assert.match(sdk, /static kill\(sandboxId: string/);
+
+  const provider = source("src/lib/runtime-sandbox/e2b-provider.ts");
+  assert.match(provider, /idempotencyKey: create\.idempotencyKey/);
+  assert.match(provider, /Sandbox\.list\(\{/);
+  assert.match(provider, /metadata: create\.adoptionMetadata/);
+  assert.match(provider, /MAX_LOOKUP_PAGES = 3/);
+  assert.match(provider, /if \(adopted\.value\.length !== 1\) return created/);
+
+  const service = source("src/lib/runtime-sandbox/service.ts");
+  assert.match(service, /const creationKey = `mavly-\$\{record\.id/);
+  assert.match(service, /"mavly-record": record\.id/);
+  assert.match(service, /"mavly-project": ctx\.projectId/);
+  assert.match(service, /adoptionMetadata: creationMetadata/);
+});
