@@ -176,6 +176,8 @@ function toResult(row: VerificationRow): VerificationResult {
     projectId: row.project_id,
     runId: row.run_id,
     snapshotId: row.snapshot_id,
+    effectiveSnapshotId: row.effective_snapshot_id ?? row.snapshot_id,
+    effectiveSourceHash: row.effective_source_hash ?? row.source_hash,
     attempt: Number(row.attempt ?? 0),
     maxAttempts: Number(row.max_attempts ?? 0),
     stage,

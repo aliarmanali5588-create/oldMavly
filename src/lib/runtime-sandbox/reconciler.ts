@@ -16,7 +16,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { newTraceId } from "@/lib/observability/correlation";
-import { runtimeSandboxConfig } from "./config";
+import { isProjectInRuntimeCohort, runtimeSandboxConfig } from "./config";
 import { decideRuntimeRecovery } from "./recovery";
 import { ensureRuntimeSandbox } from "./service";
 import { normalizeRuntimeSandboxRow, RUNTIME_ROW_COLUMNS } from "./store";
@@ -77,7 +77,7 @@ export async function reconcilePreviewSandboxes(input: {
   for (const raw of data ?? []) {
     const record = normalizeRuntimeSandboxRow(raw);
     if (!record) continue;
-    if (!config.cohort.includes(record.projectId.toLowerCase())) continue;
+    if (!isProjectInRuntimeCohort(record.projectId, config)) continue;
     /**
      * Cost gate: only a preview with recent authoritative activity is eligible
      * for unattended background recovery. A historical project stays expired

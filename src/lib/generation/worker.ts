@@ -740,15 +740,26 @@ function startLeaseRenewal(
 ): { stop: () => void } {
   let stopped = false;
   let inFlight = false;
-  let lost = false;
+  let consecutiveFailures = 0;
 
   const timer = setInterval(() => {
-    if (stopped || inFlight || lost) return;
+    if (stopped || inFlight) return;
     inFlight = true;
     void renewWorkerLease(client, job.runId, job.leaseToken, WORKER_LEASE_SECONDS)
       .then((renewed) => {
-        if (renewed || stopped) return;
-        lost = true;
+        if (stopped) return;
+        if (renewed) {
+          consecutiveFailures = 0;
+          return;
+        }
+        /**
+         * A transient RPC error is not proof of lease loss. The RPC's token
+         * equality already makes a wrong-owner renewal a no-op, and run-agent's
+         * fenced writes are the authority. Keep renewing; only report repeated
+         * rejection so one blip cannot permanently disable this safety net.
+         */
+        consecutiveFailures += 1;
+        if (consecutiveFailures < 3) return;
         emitGenerationEvent("generation.lease_lost", {
           traceId: job.traceId,
           runId: job.runId,

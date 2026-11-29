@@ -181,7 +181,12 @@ export interface VerificationResult {
   id: string;
   projectId: string;
   runId: string;
+  /** The immutable snapshot this verification was originally enqueued for. */
   snapshotId: string;
+  /** The snapshot actually verified after any applied repair. */
+  effectiveSnapshotId: string | null;
+  /** Hash of the effective snapshot's persisted contents. */
+  effectiveSourceHash: string | null;
   attempt: number;
   maxAttempts: number;
   stage: VerificationStage;
@@ -232,6 +237,8 @@ export function notStartedVerification(runId: string, projectId: string): Verifi
     projectId,
     runId,
     snapshotId: "",
+    effectiveSnapshotId: null,
+    effectiveSourceHash: null,
     attempt: 0,
     maxAttempts: 0,
     stage: "queued",

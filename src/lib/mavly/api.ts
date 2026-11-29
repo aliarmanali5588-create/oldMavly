@@ -3308,6 +3308,8 @@ function toPublicVerification(result: VerificationResult): ProjectVerification {
     stage: result.stage,
     runId: result.runId,
     snapshotId: result.snapshotId,
+    effectiveSnapshotId: result.effectiveSnapshotId,
+    effectiveSourceHash: result.effectiveSourceHash,
     attempt: result.attempt,
     maxAttempts: result.maxAttempts,
     provider: result.provider,

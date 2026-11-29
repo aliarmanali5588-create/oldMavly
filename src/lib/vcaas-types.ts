@@ -684,7 +684,12 @@ export interface ProjectVerification {
   status: ProjectVerificationStatus;
   stage: ProjectVerificationStage;
   runId: string;
+  /** The immutable snapshot this verification was originally enqueued for. */
   snapshotId: string;
+  /** The snapshot actually verified after any applied repair. */
+  effectiveSnapshotId: string | null;
+  /** Hash of the effective snapshot's persisted contents. */
+  effectiveSourceHash: string | null;
   attempt: number;
   maxAttempts: number;
   provider: "vercel" | "e2b" | null;

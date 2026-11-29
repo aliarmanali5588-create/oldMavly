@@ -303,6 +303,8 @@ test("preview is a status contract with no URL and no provider access", () => {
     maxAttempts: 0,
     snapshotId: null,
   });
+  assert.equal(notStarted.effectiveSnapshotId, null);
+  assert.equal(notStarted.effectiveSourceHash, null);
   assert.equal(notStarted.buildPassed, null);
   assert.equal(notStarted.runtimeStarted, null);
   assert.equal(notStarted.healthPassed, null);

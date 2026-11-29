@@ -434,7 +434,9 @@ export async function finishRun(
     .eq("id", runId)
     .is("finished_at", null);
   if (patch.expectedLeaseToken) {
-    query = query.eq("lease_token", patch.expectedLeaseToken);
+    query = query
+      .eq("lease_token", patch.expectedLeaseToken)
+      .gt("lease_expires_at", new Date().toISOString());
   }
   if (patch.expectedClaimedAt) {
     query = query.eq("claimed_at", patch.expectedClaimedAt);
@@ -1208,7 +1210,9 @@ export async function heartbeatRun(
     .eq("id", runId)
     .is("finished_at", null);
   if (patch.expectedLeaseToken) {
-    query = query.eq("lease_token", patch.expectedLeaseToken);
+    query = query
+      .eq("lease_token", patch.expectedLeaseToken)
+      .gt("lease_expires_at", now);
   } else if (patch.expectedClaimedAt) {
     query = query.eq("claimed_at", patch.expectedClaimedAt);
   }
@@ -1242,7 +1246,9 @@ export async function setRunManifest(
     .eq("id", runId)
     .is("finished_at", null);
   if (expectedLeaseToken) {
-    query = query.eq("lease_token", expectedLeaseToken);
+    query = query
+      .eq("lease_token", expectedLeaseToken)
+      .gt("lease_expires_at", new Date().toISOString());
   } else if (expectedClaimedAt) {
     query = query.eq("claimed_at", expectedClaimedAt);
   }

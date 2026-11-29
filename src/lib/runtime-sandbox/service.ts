@@ -918,6 +918,7 @@ export async function startRuntimeSandbox(input: {
     if (
       activeRecord.state === "ready" &&
       activeRecord.sourceHash === sourceHash &&
+      runtimeFingerprintCompatible(activeRecord, runtimeFingerprint(ctx.config)) &&
       activeRecord.previewUrl
     ) {
       /** Reuse must also renew the provider lifetime, not only the DB expiry. */
@@ -1657,6 +1658,13 @@ export async function syncRuntimeSandbox(input: {
     return failure(
       "RUNTIME_SANDBOX_FAILED",
       "The project's framework changed. Restart the live preview instead of syncing it.",
+      status,
+    );
+  }
+  if (!runtimeFingerprintCompatible(record, runtimeFingerprint(ctx.config))) {
+    return failure(
+      "RUNTIME_SANDBOX_FAILED",
+      "The live preview runtime configuration changed. Restart the live preview instead of syncing it.",
       status,
     );
   }

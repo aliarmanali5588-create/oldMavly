@@ -444,7 +444,7 @@ export function runtimeCapabilityReasonMessage(reason: string | null): string | 
     case "misconfigured":
       return "Live runtime previews are enabled but not fully configured. An operator must finish the provider setup.";
     case "migration_required":
-      return "Live runtime previews need migrations 34, 57 and 58. Apply them in order before enabling the runtime.";
+      return "Live runtime previews need migrations 34, 57, 58 and 64. Apply them in order before enabling the runtime.";
     case "unsupported_project_type":
       return "Live runtime previews are available for website projects only.";
     default:

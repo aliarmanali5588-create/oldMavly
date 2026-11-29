@@ -168,6 +168,21 @@ test("the repair table is bounded, unique per attempt and RLS-scoped", () => {
   assert.match(granted, /cost_known/);
 });
 
+test("the public verification result exposes the effective repaired snapshot", () => {
+  const store = readFileSync(
+    new URL("../src/lib/sandbox/store.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(store, /effectiveSnapshotId: row\.effective_snapshot_id \?\? row\.snapshot_id/);
+  assert.match(store, /effectiveSourceHash: row\.effective_source_hash \?\? row\.source_hash/);
+  const api = readFileSync(
+    new URL("../src/lib/mavly/api.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(api, /effectiveSnapshotId: result\.effectiveSnapshotId/);
+  assert.match(api, /effectiveSourceHash: result\.effectiveSourceHash/);
+});
+
 test("an applied repair points at a new immutable same-run snapshot and requeues", () => {
   assert.match(sql, /create or replace function public\.finish_verification_repair\(/);
   assert.match(sql, /s\.kind = 'repair'/);
