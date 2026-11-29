@@ -22,9 +22,14 @@
 import {
   DEFAULT_IMAGE_MODEL_ID,
   IMAGE_PLAN_ASPECT_RATIOS,
+  IMAGE_PLAN_RESOLUTIONS,
   IMAGE_PROVIDER_USD_PER_IMAGE,
 } from "@/lib/ai/image-models";
-import type { ImageAspectRatio } from "@/lib/image-generation-options";
+import {
+  DEFAULT_IMAGE_RESOLUTION,
+  type ImageAspectRatio,
+  type ImageResolution,
+} from "@/lib/image-generation-options";
 
 /** The image plan schema this build writes and reads. */
 export const IMAGE_PLAN_SCHEMA_VERSION = 1;
@@ -91,6 +96,8 @@ export interface ImagePlanningPolicy {
   disabledReason: ImagePlanningDisabledReason | null;
   modelId: string;
   siteType: ImageSiteType;
+  /** The tier a plan uses when an asset does not ask for its own. */
+  defaultResolution: ImageResolution;
   /** The authorized number of NEW assets for this run. */
   maxAssets: number;
   standardMaxAssets: number;
@@ -230,6 +237,7 @@ export function imagePlanningPolicyFor(input: {
     disabledReason,
     modelId: DEFAULT_IMAGE_MODEL_ID,
     siteType,
+    defaultResolution: DEFAULT_IMAGE_RESOLUTION,
     maxAssets,
     standardMaxAssets,
     largeCatalogAuthorized,
@@ -263,3 +271,6 @@ export function imageStageBudgetMs(input: {
  * and the SQL check cannot drift apart.
  */
 export const IMAGE_PLAN_RATIOS: readonly ImageAspectRatio[] = IMAGE_PLAN_ASPECT_RATIOS;
+
+/** The resolution tiers an image plan may ask for. Same rule as the ratios. */
+export const IMAGE_PLAN_RESOLUTION_TIERS: readonly ImageResolution[] = IMAGE_PLAN_RESOLUTIONS;

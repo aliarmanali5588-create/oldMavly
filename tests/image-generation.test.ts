@@ -36,7 +36,7 @@ import { POST as catchAllPost } from "../src/app/api/vcaas/[...path]/route";
  * planning/budget/persistence suite lives in `tests/image-planning.test.ts`.
  */
 
-const FLUX = "black-forest-labs/flux.2-klein-4b";
+const FLUX = "black-forest-labs/flux-3-image-klein";
 
 /** A real 1×1 PNG — the signature is what `sniffImageFormat` checks. */
 const PNG_BASE64 =
@@ -92,6 +92,7 @@ const request = {
   model,
   prompt: "a red fox in fresh snow",
   aspectRatio: "16:9",
+  resolution: "1K" as const,
   outputFormat: "png" as const,
   seed: null,
 };
@@ -106,18 +107,25 @@ test("the image catalog uses the exact locked FLUX slug and its verified capabil
     [FLUX],
   );
   /**
-   * Exactly the endpoint record's enum — not a superset. The verified record
-   * lists aspect_ratio and n (1..6) only, so the unsupported knobs stay off.
+   * Exactly the endpoint record's enums — not a superset. FLUX 3 Image Klein
+   * lists 16 aspect ratios, the 768..4K resolution tiers, jpeg/png output and
+   * `n` 1..1.
    */
   assert.deepEqual(
     [...model.aspectRatios].sort(),
-    ["1:1", "3:4", "4:3", "16:9", "9:16", "auto"].sort(),
+    [
+      "21:9", "2:1", "16:9", "3:2", "7:5", "4:3", "5:4", "1:1",
+      "4:5", "3:4", "5:7", "2:3", "9:16", "1:2", "9:21", "auto",
+    ].sort(),
   );
-  assert.equal(model.supportsOutputFormat, false);
+  assert.deepEqual([...model.resolutions], ["768", "1K", "1.5K", "2K", "4K"]);
+  assert.equal(model.defaultResolution, "1K");
+  assert.equal(model.supportsOutputFormat, true);
   assert.equal(model.supportsSeed, false);
   assert.equal(model.maxImages, 1);
-  assert.equal(model.maxReferenceImages, 0);
-  assert.equal(model.providerUsdPerImage, 0.007);
+  // The endpoint accepts references; Mavly has no upload path, so none is sent.
+  assert.equal(model.maxReferenceImages, 10);
+  assert.equal(model.providerUsdPerImage, 0.008);
 });
 
 test("the image model is not selectable as the website-generation model", () => {
@@ -199,14 +207,17 @@ test("a generation calls the images endpoint with only supported parameters", as
       assert.equal(body.aspect_ratio, "16:9");
       assert.equal(body.n, 1);
       /**
-       * The verified endpoint record does not list `output_format`, so it must
-       * not be sent; chat-shaped and unsupported fields stay off the wire too.
+       * The verified endpoint record lists resolution, output_format and n, so
+       * those are sent; chat-shaped and unsupported fields stay off the wire.
        */
-      assert.equal("output_format" in body, false);
+      assert.equal(body.output_format, "png");
+      assert.equal(body.resolution, "1K");
+      // Explicitly bytes, never a 24-hour signed URL.
+      assert.equal(body.response_format, "b64_json");
       assert.equal("seed" in body, false);
       assert.equal("messages" in body, false);
-      assert.equal("resolution" in body, false);
       assert.equal("max_tokens" in body, false);
+      assert.equal("input_references" in body, false);
 
       assert.equal(result.image.base64, PNG_BASE64);
       assert.equal(result.image.mediaType, "image/png");
@@ -433,21 +444,20 @@ test("only parameters the model accepts are validated in", () => {
   const empty = parseImageGenerationRequest({ prompt: "   " }, model);
   assert.equal(empty.ok, false);
 
-  const ratio = parseImageGenerationRequest({ prompt: "x", aspectRatio: "5:4" }, model);
+  const ratio = parseImageGenerationRequest({ prompt: "x", aspectRatio: "5:6" }, model);
   assert.equal(ratio.ok, false);
 
   const format = parseImageGenerationRequest({ prompt: "x", outputFormat: "svg" }, model);
   assert.equal(format.ok, false);
 
-  // The endpoint decides the format, so asking for one is refused outright.
-  const fixedFormat = parseImageGenerationRequest({ prompt: "x", outputFormat: "png" }, model);
-  assert.equal(fixedFormat.ok, false);
-
   const many = parseImageGenerationRequest({ prompt: "x", n: 2 }, model);
   assert.equal(many.ok, false);
 
-  const resolution = parseImageGenerationRequest({ prompt: "x", resolution: "4K" }, model);
-  assert.equal(resolution.ok, false);
+  const unsupportedResolution = parseImageGenerationRequest(
+    { prompt: "x", resolution: "8K" },
+    model,
+  );
+  assert.equal(unsupportedResolution.ok, false);
 
   const references = parseImageGenerationRequest(
     { prompt: "x", input_references: [{ type: "image_url" }] },
@@ -458,11 +468,22 @@ test("only parameters the model accepts are validated in", () => {
   const anySeed = parseImageGenerationRequest({ prompt: "x", seed: 7 }, model);
   assert.equal(anySeed.ok, false, "this model does not accept a seed");
 
+  const accepted = parseImageGenerationRequest(
+    { prompt: "x", aspectRatio: "5:4", resolution: "2K", outputFormat: "jpeg" },
+    model,
+  );
+  assert.equal(accepted.ok, true);
+  if (!accepted.ok) return;
+  assert.equal(accepted.request.aspectRatio, "5:4");
+  assert.equal(accepted.request.resolution, "2K");
+  assert.equal(accepted.request.outputFormat, "jpeg");
+
   const valid = parseImageGenerationRequest({ prompt: "  a fox  " }, model);
   assert.equal(valid.ok, true);
   if (!valid.ok) return;
   assert.equal(valid.request.prompt, "a fox");
-  assert.equal(valid.request.aspectRatio, "1:1");
+  assert.equal(valid.request.aspectRatio, "16:9");
+  assert.equal(valid.request.resolution, "1K");
   assert.equal(valid.request.outputFormat, "png");
   assert.equal(valid.request.seed, null);
 });

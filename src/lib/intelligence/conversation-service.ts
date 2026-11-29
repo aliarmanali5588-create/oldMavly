@@ -1,13 +1,15 @@
 /**
  * Conversational response service.
  *
- * Uses the existing locked engineering model and provider adapter. It has no
- * generation queue, no credit reservation, no project-file writes and no
- * second model/provider. It is intentionally bounded and fail-closed.
+ * Uses the model the central router selects for the Planner role, through the
+ * existing provider adapter. It has no generation queue, no credit reservation,
+ * no project-file writes and no second provider. When the Planner model cannot
+ * be resolved or is not entitled, it fails closed and says so rather than
+ * substituting another model. It is intentionally bounded.
  */
 
 import { chatCompletion, isChatCompletionFailure, type ChatMessage } from "@/lib/ai/provider";
-import { resolveModel } from "@/lib/ai/models";
+import { CHAT_ROLE, resolveRoleModel } from "./model-router";
 import type { RouteResult } from "./action-router";
 import { renderLanguageDirective } from "./observability";
 
@@ -54,7 +56,21 @@ function boundedHistory(history: readonly { author: "user" | "agent"; message: s
 export async function respondConversationally(input: ConversationRequest): Promise<ConversationResult> {
   if (!input.message.trim()) return { ok: false, reason: "empty_message", reply: null };
 
-  const model = resolveModel(null, "app-generation");
+  /**
+   * ⚠️ ONE AUTHORITATIVE RESOLUTION PATH. A normal chat message is answered by
+   * the model the central router selects for the Planner role — the same model
+   * that classified the message. There is no separate chat-model setting that
+   * could drift, and no silent substitution when it is unavailable.
+   */
+  const resolution = await resolveRoleModel(CHAT_ROLE);
+  if ("code" in resolution) {
+    return {
+      ok: false,
+      reason: resolution.code === "MODEL_UNAVAILABLE" ? "model_unavailable" : "model_unroutable",
+      reply: null,
+    };
+  }
+  const model = resolution.model;
   const messages: ChatMessage[] = [
     { role: "system", content: `${SYSTEM_PROMPT}\n\n${renderLanguageDirective(input.route)}` },
     ...boundedHistory(input.history ?? []),

@@ -1,9 +1,9 @@
 /**
  * ═══ OPENROUTER IMAGE CLIENT — SERVER ONLY ══════════════════════════════════
  *
- * The image API is NOT chat completions. `black-forest-labs/flux.2-klein-4b` is served
- * by `POST https://openrouter.ai/api/v1/images`, which returns base64-encoded
- * bytes:
+ * The image API is NOT chat completions. `black-forest-labs/flux-3-image-klein`
+ * is served by `POST https://openrouter.ai/api/v1/images`, which returns
+ * base64-encoded bytes:
  *
  *   { created, data: [{ b64_json, media_type }], usage: { ..., cost } }
  *
@@ -33,18 +33,20 @@
  * second request would be a second charge that no client-side check can undo.
  *
  * ⚠️ ONLY SUPPORTED PARAMETERS ARE SENT. The locked endpoint record for
- * `black-forest-labs/flux.2-klein-4b` lists `aspect_ratio` and `n` (1..6) and
- * nothing else; `output_format`, `seed`, `resolution`, `quality` and `stream`
- * are not supported and are omitted here.
- * supported and are omitted here. The response carries no model field, so the
- * requested slug cannot be proven from the body — the catalog gate plus the
- * absence of any fallback are what keep the model fixed.
+ * `black-forest-labs/flux-3-image-klein` lists `resolution` (768..4K),
+ * `aspect_ratio` (16 ratios), `output_format` (jpeg/png) and `n` (exactly 1).
+ * `seed`, `quality`, `background` and `stream` are not in that record and are
+ * never sent. `response_format` is pinned to `b64_json` explicitly so a future
+ * provider default cannot silently hand Mavly a 24-hour URL instead of bytes.
+ * The response carries no model field, so the requested slug cannot be proven
+ * from the body — the catalog gate plus the absence of any fallback are what
+ * keep the model fixed.
  */
 
 import type { AiImageModel } from "./image-models";
 import { openRouterCredentialError, readOpenRouterCredential } from "./credentials";
 import { parseRetryAfterMs, retryWithBackoff, type RetryPolicy } from "./retry";
-import type { ImageOutputFormat } from "@/lib/image-generation-options";
+import type { ImageOutputFormat, ImageResolution } from "@/lib/image-generation-options";
 
 const OPENROUTER_IMAGES_URL = "https://openrouter.ai/api/v1/images";
 
@@ -139,6 +141,8 @@ export interface GenerateImageInput {
   model: AiImageModel;
   prompt: string;
   aspectRatio: string;
+  /** Normalized tier; the model's own default is used when omitted. */
+  resolution?: ImageResolution;
   outputFormat: ImageOutputFormat;
   seed?: number | null;
   timeoutMs?: number;
@@ -259,8 +263,13 @@ async function attemptImage(
     aspect_ratio: input.aspectRatio,
     // One asset per call: per-asset status, idempotency and cost stay exact.
     n: model.maxImages,
+    // Bytes, not a 24-hour signed URL: Mavly stores the authoritative copy.
+    response_format: "b64_json",
   };
   // Only the keys the endpoint record actually lists are ever sent.
+  if (model.resolutions.length > 0) {
+    body.resolution = input.resolution ?? model.defaultResolution;
+  }
   if (model.supportsOutputFormat) body.output_format = input.outputFormat;
   if (model.supportsSeed && typeof input.seed === "number") body.seed = input.seed;
 

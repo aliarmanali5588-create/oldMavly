@@ -151,6 +151,13 @@ owner-checked SECURITY DEFINER sync/claim/complete/fail/finish RPCs, schema mark
 the public-read `project-images` Storage bucket. It is additive and non-destructive, does
 not alter any credit, payment or pricing table, and stores no image bytes in Postgres.
 With the flag off the planner is never asked for an image plan and the stage never runs.
+Apply `92_planner_image_authorization.sql` after 33 before relying on Planner-controlled
+image authorization: it adds the `project_image_authorizations` table and its
+single-identity consume/revoke RPCs, the asset `resolution`/`cache_key`/INR-cost columns,
+the widened FLUX 3 aspect-ratio constraint, the cache-key reuse path and schema marker 92.
+It is additive and non-destructive, and it does not touch any credit, payment or pricing
+table. Without it the image stage fails closed with `authorization_unavailable` and
+generates nothing; it never degrades to un-authorized generation.
 Apply `34_runtime_sandboxes.sql` after 33 before setting
 `MAVLY_RUNTIME_SANDBOX_ENABLED`: it adds the `project_runtime_sandboxes` lifecycle
 table, owner-checked SECURITY DEFINER begin/update/stop RPCs, a service-role-only expiry
@@ -331,6 +338,19 @@ every existing project. It contains one exact-path `DELETE` for
 and has no data backfill because the removed text is deterministic and
 server-authored; rolling back the application restores the old seeding path. It
 must not be applied to production by an agent.
+Apply `90_adaptive_multi_agent_intelligence.sql` and
+`91_engineering_context.sql` after 88 before relying on the adaptive agent
+journal or durable engineering context: 90 adds owner-scoped `agent_review_tasks`,
+`agent_review_handoffs` and `agent_review_routing_decisions` plus their SECURITY DEFINER RPCs
+(named `agent_review_*` because `agent_tasks` already belongs to migration 29's
+specialist-workflow table);
+91 adds `engineering_context_documents`, `engineering_context_references`,
+`engineering_decisions` and `engineering_context_updates` with per-path
+invalidation. Both are additive and non-destructive, change no generation,
+credit, snapshot, verification, runtime or hosting state, and are **not applied
+by an agent**. Without 90 the review route reports `MIGRATION_REQUIRED` and
+`persisted: false`; without 91 context falls back to the code-authored Layer A
+plus saved source and reports the degraded status.
 
 Customer databases are encrypted with the server-only
 `MAVLY_CUSTOMER_INFRA_ENCRYPTION_KEY` (32 base64-encoded bytes) and key version;
@@ -874,8 +894,12 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   Every attempt records provider cost with `cost_known`; a timeout stays `uncertain` with
   a NULL cost, never zero. **There is no image credit price and no credit reservation,
   charge, refund or settlement for images** — provider spend is provider spend, and the
-  Phase 11 credit foundation still prices generation runs only. The model is locked to
-  `black-forest-labs/flux.2-klein-4b` through OpenRouter's dedicated image API with no fallback;
+  Phase 11 credit foundation still prices generation runs only. Migration 92 adds an INR
+  *evidence* column (with the exact rate, source and capture time, from
+  `MAVLY_USD_INR_RATE`/`_SOURCE`/`_CAPTURED_AT`); it never writes the credit ledger. The
+  model is locked to
+  `black-forest-labs/flux-3-image-klein` (FLUX 3 Image Klein, the 16-ratio/768–4K
+  replacement for the retired FLUX.2 slug) through OpenRouter's dedicated image API with no fallback;
   `MAVLY_IMAGE_MODEL` is a selector over the one-entry catalog, and an unregistered value
   resolves to that model rather than being forwarded. No UI surface calls the image stage:
   it is a generation-path feature, and the standalone unbilled
@@ -885,6 +909,19 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
   its best-effort per-instance admission window (5 per user / 40 per instance per 10
   minutes) and its 3 MB response cap; the plan-driven stage is bounded by its own count,
   spend, concurrency, attempt and deadline limits instead.
+  **Only the Planner can authorize an image (migration 92).** The planner returns an
+  explicit decision (`imagesRequired`, category, style, brand guidance, a short reasoning
+  summary, and assets only when required); `src/lib/images/authorization.ts` validates it,
+  derives `plannerDecisionId` instead of trusting a supplied one, refuses a claimed
+  project/run mismatch and refuses a reasoning transcript. `authorize_image_plan` records
+  the bound decision, `consume_image_authorization` performs the
+  `authorized → consumed` transition (idempotent for the same decision id so a resume
+  continues rather than wedging; a different decision id is refused as a duplicate), and
+  `claim_image_asset` independently requires a consumed authorization naming the asset key. No other agent receives a provider
+  credential or has a code path to `generateImage`; a `imagesRequired: false` decision
+  makes no provider call. Without migration 92 the stage reports
+  `authorization_unavailable` and generates nothing — it never degrades to un-authorized
+  generation.
 - **Live runtime previews are implemented but OFF BY DEFAULT (Phase 13).** For an
   existing **React + Vite, Next.js or Expo (React Native Web)** website project, Mavly can
   materialize the authoritative `project_files` into an isolated **E2B** sandbox, run
@@ -1010,14 +1047,26 @@ install/Vite dev server/readiness probe/QA build, or the migrations against a da
 - `OPENROUTER_API_KEY` is server-only. Railway is the production website/Android source
   generation runtime; Vercel may use its own independently scoped key for standalone image
   generation or non-production inline generation. Do not assume the Vercel and Railway
-  values match. The exact text model is `deepseek/deepseek-v4.1-flash`; production remains
-  blocked until migration 86 is applied and the actual Railway worker records fresh
-  account-model-list evidence. No model override, tier, specialist selection or fallback
-  exists. A successful account listing is not a paid completion or proof of production
-  generation health.
+  values match. **The generation engine's exact text model is
+  `deepseek/deepseek-v4.1-flash`**; production remains blocked until migration 86 is applied
+  and the actual Railway worker records fresh account-model-list evidence. No generation
+  model override, tier or fallback exists, and `resolveGenerationModelSelection` still
+  returns only that model. A successful account listing is not a paid completion or proof
+  of production generation health.
+  **The agent plane (Planner, Architect, Coder, Reviewer, Tester) routes through the
+  separate authoritative catalog `src/lib/ai/agent-models.ts`.** The approved assignment is
+  planner `google/gemini-3.8-flash` (also Mavly Chat's default), architect and frontend
+  coder `anthropic/claude-sonnet-5.5`, backend coder `deepseek/deepseek-v4.1-flash`,
+  reviewer `openai/gpt-6-luna`, tester `google/gemini-3.5-flash-lite`. These ids may not be
+  changed without a product decision, must resolve only through
+  `src/lib/intelligence/model-router.ts`, and are proven per account and per model by
+  `provider-model-check.ts` before every call. There is still **no fallback and no silent
+  substitution**: an unavailable or unentitled model is a reported refusal. A model id that
+  is in neither catalog is never forwarded.
   `MAVLY_IMAGE_MODEL` is a selector over the separate image catalog, whose single entry
-is `black-forest-labs/flux.2-klein-4b`; any value that is not a catalog entry resolves to that
-  model and is never forwarded. There is no second image model and no fallback.  `VERCEL_API_TOKEN` is also server-only and is never stored in the database or returned
+  is `black-forest-labs/flux-3-image-klein`; any value that is not a catalog entry resolves
+  to that model and is never forwarded. There is no second image model and no fallback.
+  `VERCEL_API_TOKEN` is also server-only and is never stored in the database or returned
   to a browser.
 - Obsolete operator secrets (`TOTALUM_VCAAS_API_KEY`, `VCAAS_API_KEY`, `TOTALUM_API_URL`)
   are not read. Their revocation/removal is a manual operator task; do not print, copy,
@@ -1168,7 +1217,10 @@ paths with `src/lib/vcaas-scope.ts`, so unknown shapes are refused before any wo
 | `supabase/migrations/26_android_builds.sql` | Durable Android build table, fenced lifecycle/recovery/cleanup RPCs, retention state, owner column grants, schema marker 26 and the private artifact bucket. |
 | `infra/android-build/` | Reproducible `android-debug-v1` image definition (digest-pinned base, checksum-verified JDK 17/Gradle 8.9/command-line tools, SDK 35 + `aapt`, seed-warmed offline Gradle cache), the seed project, pin templates, and `build.sh`/`verify.sh`/`publish.sh`. The repository never builds or publishes the image. |
 | `docs/architecture/phase-9-android.md`, `docs/runbooks/android.md` | Phase 9 Android profile, validation, isolation, artifact lifecycle, capability matrix, security boundaries and rollout. |
-| `src/lib/ai/image-models.ts` | The one-entry image-model catalog (locked `black-forest-labs/flux.2-klein-4b`, its verified aspect-ratio enum and $0.007/image price) and image-request validation, kept apart from the text catalog. |
+| `src/lib/ai/image-models.ts` | The one-entry image-model catalog (locked `black-forest-labs/flux-3-image-klein`, its verified 16 aspect ratios, 768–4K resolutions, jpeg/png output and $0.008 price floor) and image-request validation, kept apart from the text catalog. |
+| `src/lib/images/authorization.ts`, `authorization-store.ts` | The Planner image-authorization boundary: content validation, server-derived decision id, project/run binding, expiry/consumption rules, and the typed migration-92 RPC wrappers. Pure plus thin RPC calls. |
+| `src/lib/images/lifecycle.ts`, `src/lib/images/cost.ts` | Pure projection of durable asset facts onto `pending → queued → processing → completed` plus retryable/permanent failure, and USD→INR cost evidence through `src/lib/credits/accounting.ts` (never a charge). |
+| `supabase/migrations/92_planner_image_authorization.sql` | Durable planner-image authorization table and single-use consume RPC, image `resolution`/`cache_key`/INR-cost columns, the widened FLUX 3 aspect-ratio constraint, the cache-key reuse path, and schema marker 92. Additive; apply after 33. |
 | `src/lib/ai/openrouter-images.ts` | The separate OpenRouter image API client: response validation, size cap, bounded retry, server-only key. |
 | `src/lib/images/policy.ts` | Backend-owned image plan policy: site-type guidance, the effective asset ceiling, the large-catalog cohort, spend ceiling, concurrency/timeout/attempt bounds and the stage's deadline slice. Pure. |
 | `src/lib/images/manifest.ts` | The typed image plan: validation of the planner's `images` array (ids, paths, ratios, placements, bounds) and deterministic approval of required-first assets within the count and spend ceilings. Pure. |

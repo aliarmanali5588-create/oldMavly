@@ -6,15 +6,22 @@
  * admin dashboard, the AI Usage & Cost page, the settings payload — resolves a
  * model through here instead of carrying its own list.
  *
- *   1. IMAGE_GENERATION → `black-forest-labs/flux.2-klein-4b` (FLUX.2 Klein 4B)
+ *   1. IMAGE_GENERATION → `black-forest-labs/flux-3-image-klein` (FLUX 3 Image Klein)
  *   2. ENGINEERING      → `deepseek/deepseek-v4.1-flash` (DeepSeek V4.1 Flash)
  *
  * Previous engineering model, retained for rollback: `deepseek/deepseek-v4.1-flash-1017`.
  *
  * ⚠️ THERE IS NO THIRD ENTRY AND NO FALLBACK. `activeModelIds()` is the complete
- * answer to "what may be invoked". A model id that is not in this registry is
- * not routed, not offered and not counted as active — it can only appear as a
- * historical usage row, labelled legacy.
+ * answer to "what may be invoked" **by the generation and image paths**. A model
+ * id that is not in this registry is not routed, not offered and not counted as
+ * active — it can only appear as a historical usage row, labelled legacy.
+ *
+ * ⚠️ THE AGENT PLANE HAS ITS OWN CATALOG: `./agent-models.ts`. The Planner,
+ * Architect, Coder, Reviewer and Tester resolve there through
+ * `src/lib/intelligence/model-router.ts`. That catalog is deliberately separate
+ * because those models perform review and planning work, not generation: their
+ * usage is not `project_runs` tokens and must not be summed into generation
+ * accounting. This registry remains the operational view of what generates.
  *
  * ⚠️ CLIENT-SAFE BY CONSTRUCTION. This module imports nothing but the two pure
  * catalog modules and reads no `process.env`, so a client component can render
@@ -74,7 +81,7 @@ export interface RegisteredAiModel {
 export const AI_MODEL_REGISTRY: readonly RegisteredAiModel[] = [
   {
     id: DEFAULT_IMAGE_MODEL_ID,
-    label: "FLUX.2 Klein 4B",
+    label: "FLUX 3 Image Klein",
     category: "image-generation",
     provider: "openrouter",
     adapter: "src/lib/ai/openrouter-images.ts",
@@ -91,7 +98,7 @@ export const AI_MODEL_REGISTRY: readonly RegisteredAiModel[] = [
       // present them as a text-token metric.
       tokens: false,
       providerCost: true,
-      costUnit: "per output image (provider bills per megapixel)",
+      costUnit: "per output image (provider-listed price floor)",
     },
   },
   {

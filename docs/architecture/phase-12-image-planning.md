@@ -136,6 +136,10 @@ project files, secrets and credentials are never written to this bucket.
   spend.
 - **No second model, no fallback.** `MAVLY_IMAGE_MODEL` is a selector over a one-entry
   catalog; anything else resolves to the locked model.
+- **No image credit price.** Provider spend is recorded per asset in USD and, when an
+  operator supplies `MAVLY_USD_INR_RATE` + `MAVLY_USD_INR_RATE_CAPTURED_AT`, in INR paise.
+  That is evidence only: no credit ledger, reservation, settlement or refund is written for
+  an image.
 - **No public preview URL for assets beyond the bucket URL**, no reference-image input, no
   post-processing (crop/resize), no cross-project asset library, no UI to edit a plan.
 - **No credit or run-state change.** A failed image stage never fails the generation; a
@@ -166,17 +170,35 @@ The QA/Security prompt framing is unchanged.
 With the flag unset, the planner is never asked for images, the stage never runs, and
 generation is exactly the previous behaviour.
 
+## Planner authorization (migration 92)
+
+Migration 33 lets the planner propose images; migration **92** makes the planner's decision
+the only authority for spending. The planner returns `imagesRequired`, `websiteCategory`,
+`visualStyle`, `brandGuidelines`, `reasoningSummary` and (only when required) the assets.
+`src/lib/images/authorization.ts` validates that contract, derives `plannerDecisionId` from
+`(project, run, model, authorized asset keys)` — a supplied id is compared, never trusted —
+and refuses a decision that claims another project or run. `authorize_image_plan` records it;
+`consume_image_authorization` performs the single `authorized → consumed` transition;
+`claim_image_asset` requires a consumed authorization containing the asset key. A decline
+(`imagesRequired: false`) makes no provider call and creates no job. Without migration 92 the
+stage reports `authorization_unavailable` and generates nothing.
+
 ## What is verified
 
-- The model id, aspect-ratio enum, `n` range, `supports_streaming: false` and the $0.007
-  per-image price were read from
-  `https://openrouter.ai/api/v1/images/models/black-forest-labs/flux.2-klein-4b/endpoints`
-  on 2026-10-29. No paid generation was made.
+- The model id, the 16-value aspect-ratio enum, the 768–4K resolution tiers, jpeg/png
+  output, `n` (1..1) and the $0.008 price floor were read from
+  `https://openrouter.ai/api/v1/images/models/black-forest-labs/flux-3-image-klein` and its
+  `/endpoints` record on 2026-11-29. No paid generation was made.
 - `tests/image-planning.test.ts` covers validation, approval/budget, reuse, idempotency,
   storage failure, uncertainty, cancellation, deadlines and the coding prompt contract
   with every provider/database call mocked.
-- `tests/image-generation.test.ts` covers the model catalog, the request shape, response
-  validation, failure classification and retry safety, also mocked.
+- `tests/image-generation.test.ts` covers the model catalog, the request shape (including
+  `resolution`, `output_format`, `response_format`), response validation, failure
+  classification and retry safety, also mocked.
+- `tests/image-authorization.test.ts` covers the authorization contract: approval, decline,
+  contradiction, chain-of-thought rejection, scope mismatch, derived/forged decision ids,
+  expiry/revocation/consumption, the retryable-vs-permanent lifecycle, deterministic cache
+  keys and INR normalization — all pure, no provider or database call.
 
 **Not verified:** migration 33 against a real database, the RLS policies, the Storage
 bucket policies, a real provider image, a real upload, and the end-to-end run with a live

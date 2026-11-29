@@ -88,6 +88,8 @@ export async function syncImagePlan(
       alt: asset.alt,
       prompt: asset.prompt,
       aspectRatio: asset.aspectRatio,
+      resolution: asset.resolution,
+      cacheKey: asset.cacheKey,
       priority: asset.priority,
       required: asset.required,
       deferred: asset.deferred,
@@ -118,6 +120,8 @@ export interface ClaimedImageAsset {
   assetKey: string;
   prompt: string;
   aspectRatio: string;
+  resolution: string;
+  cacheKey: string | null;
   attempt: number;
   maxAttempts: number;
   pagePath: string;
@@ -138,6 +142,8 @@ function claimedFromPayload(data: unknown): ClaimedImageAsset | null {
     assetKey: record.assetKey,
     prompt: text(record.prompt),
     aspectRatio: text(record.aspectRatio, "16:9"),
+    resolution: text(record.resolution, "1K"),
+    cacheKey: typeof record.cacheKey === "string" ? record.cacheKey : null,
     attempt: typeof record.attempt === "number" ? record.attempt : 1,
     maxAttempts: typeof record.maxAttempts === "number" ? record.maxAttempts : 2,
     pagePath: text(record.pagePath, "/"),
@@ -292,10 +298,11 @@ export interface PersistedImageAssetRow {
   publicUrl: string | null;
   storagePath: string | null;
   mediaType: "image/png" | "image/jpeg" | null;
+  cacheKey: string | null;
 }
 
 const ASSET_COLUMNS =
-  "id,asset_key,page_path,section_id,purpose,product_id,product_image_index,alt_text,aspect_ratio,status,reuse_key,public_url,storage_path,media_type";
+  "id,asset_key,page_path,section_id,purpose,product_id,product_image_index,alt_text,aspect_ratio,status,reuse_key,cache_key,public_url,storage_path,media_type";
 
 function assetRowFrom(record: Record<string, unknown>): PersistedImageAssetRow {
   const text = (value: unknown, fallback = "") => (typeof value === "string" ? value : fallback);
@@ -318,6 +325,7 @@ function assetRowFrom(record: Record<string, unknown>): PersistedImageAssetRow {
       record.media_type === "image/png" || record.media_type === "image/jpeg"
         ? record.media_type
         : null,
+    cacheKey: typeof record.cache_key === "string" ? record.cache_key : null,
   };
 }
 
@@ -355,28 +363,92 @@ export async function findReusableImageAssets(
   client: SupabaseClient | null,
   projectId: string,
   reuseKeys: readonly string[],
+  /**
+   * Deterministic cache keys (normalized prompt + model + resolution + ratio +
+   * purpose). A ready asset with the same cache key is the SAME visual, so it is
+   * reusable across runs of this project without a second provider call.
+   */
+  cacheKeys: readonly string[] = [],
 ): Promise<ImageStoreResult<Map<string, PersistedImageAssetRow>>> {
   const keys = [...new Set(reuseKeys.filter(Boolean))].slice(0, 80);
-  if (keys.length === 0) return { ok: true, data: new Map() };
+  const cache = [...new Set(cacheKeys.filter(Boolean))].slice(0, 80);
+  if (keys.length === 0 && cache.length === 0) return { ok: true, data: new Map() };
   if (!client) return failure("Supabase is not configured for this run.");
 
-  const { data, error } = await client
-    .from("project_image_assets")
-    .select(ASSET_COLUMNS)
-    .eq("project_id", projectId)
-    .eq("status", "ready")
-    .in("reuse_key", keys)
-    .order("completed_at", { ascending: false });
-
-  if (error) return failure("Reusable image assets could not be read.", "UNAVAILABLE");
-
   const byKey = new Map<string, PersistedImageAssetRow>();
-  for (const row of Array.isArray(data) ? data : []) {
-    const asset = assetRowFrom(row as Record<string, unknown>);
-    if (!asset.reuseKey || !asset.publicUrl) continue;
-    if (!byKey.has(asset.reuseKey)) byKey.set(asset.reuseKey, asset);
+
+  const collect = (rows: readonly unknown[] | null | undefined): void => {
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const asset = assetRowFrom(row as Record<string, unknown>);
+      if (!asset.publicUrl) continue;
+      if (asset.reuseKey && !byKey.has(asset.reuseKey)) byKey.set(asset.reuseKey, asset);
+      if (asset.cacheKey && !byKey.has(asset.cacheKey)) byKey.set(asset.cacheKey, asset);
+    }
+  };
+
+  if (keys.length > 0) {
+    const { data, error } = await client
+      .from("project_image_assets")
+      .select(ASSET_COLUMNS)
+      .eq("project_id", projectId)
+      .eq("status", "ready")
+      .in("reuse_key", keys)
+      .order("completed_at", { ascending: false });
+    if (error) return failure("Reusable image assets could not be read.", "UNAVAILABLE");
+    collect(data as unknown[] | null);
   }
+
+  if (cache.length > 0) {
+    const { data, error } = await client
+      .from("project_image_assets")
+      .select(ASSET_COLUMNS)
+      .eq("project_id", projectId)
+      .eq("status", "ready")
+      .in("cache_key", cache)
+      .order("completed_at", { ascending: false });
+    // A deployment without migration 92's `cache_key` column simply finds no
+    // cache reuse; it never fails the stage or fabricates a match.
+    if (error) return { ok: true, data: byKey };
+    collect(data as unknown[] | null);
+  }
+
   return { ok: true, data: byKey };
+}
+
+/**
+ * Record the INR equivalent of one asset's provider spend.
+ *
+ * ⚠️ EVIDENCE, NOT A CHARGE. This writes the rupee figure and the exact rate /
+ * source / capture time used, so an operator can audit provider spend. It does
+ * not touch the credit ledger, a reservation or a user balance.
+ *
+ * Idempotent by construction: the RPC only fills columns that are still NULL, so
+ * a retried or recovered completion cannot double-count or overwrite a figure.
+ */
+export interface ImageInrCostInput {
+  assetId: string;
+  /** Paise, as a decimal string (bigint-safe over JSON). */
+  inrPaise: string;
+  fxRateMicros: string | null;
+  fxSource: string | null;
+  fxCapturedAt: string | null;
+}
+
+export async function recordImageAssetInrCost(
+  client: SupabaseClient | null,
+  input: ImageInrCostInput,
+): Promise<ImageStoreResult<boolean>> {
+  if (!client) return failure("Supabase is not configured for this run.");
+
+  const { data, error } = await client.rpc("record_image_asset_inr_cost", {
+    p_asset_id: input.assetId,
+    p_inr_paise: input.inrPaise,
+    p_fx_rate_micros: input.fxRateMicros,
+    p_fx_source: input.fxSource,
+    p_fx_captured_at: input.fxCapturedAt,
+  });
+  if (error) return rpcFailure(error.message, error.details);
+  return { ok: true, data: data === true };
 }
 
 export function isImageStoreFailure<T>(result: ImageStoreResult<T>): result is ImageStoreFailure {

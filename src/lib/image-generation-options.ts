@@ -1,5 +1,5 @@
 /**
- * ═══ IMAGE GENERATION — THE VALUES BOTH HALVES MUST AGREE ON ═════════════════
+ * ═══ IMAGE GENERATION — THE VALUES BOTH HALVES MUST AGREE ON ══════════════
  *
  * Pure data, no `process.env`, no provider client: the browser imports this to
  * render the form and the server imports it to validate a request. One list
@@ -7,16 +7,40 @@
  * accept one the UI never shows.
  *
  * ⚠️ THESE ARE THE LOCKED MODEL'S ACCEPTED VALUES, NOT A WISH LIST. They come
- * from OpenRouter's endpoint record for `black-forest-labs/flux.2-klein-4b`
- * (`GET /api/v1/images/models/black-forest-labs/flux.2-klein-4b/endpoints`):
- * `aspect_ratio` is exactly that enum, and the record lists no other
- * generation parameter beyond `n` (1..6). That endpoint accepts several images
- * per call; Mavly deliberately asks for one, because each asset has its own
- * prompt, aspect ratio and durable row. Re-check the record before widening any
- * of these — an unsupported value is a provider 400, not a silent fallback.
+ * from OpenRouter's endpoint record for
+ * `black-forest-labs/flux-3-image-klein`
+ * (`GET /api/v1/images/models/black-forest-labs/flux-3-image-klein/endpoints`,
+ * checked 2026-11-29):
+ *
+ *   resolution     "768" | "1K" | "1.5K" | "2K" | "4K"
+ *   aspect_ratio   21:9, 2:1, 16:9, 3:2, 7:5, 4:3, 5:4, 1:1, 4:5, 3:4, 5:7,
+ *                  2:3, 9:16, 1:2, 9:21, auto
+ *   output_format  "jpeg" | "png"
+ *   n              1..1  (exactly one image per call)
+ *   input_references 0..10 (Mavly has no upload path, so never sent)
+ *
+ * Re-check the record before widening any of these — an unsupported value is a
+ * provider 400, not a silent fallback.
  */
 
-export const IMAGE_ASPECT_RATIOS = ["1:1", "4:3", "3:4", "16:9", "9:16", "auto"] as const;
+export const IMAGE_ASPECT_RATIOS = [
+  "21:9",
+  "2:1",
+  "16:9",
+  "3:2",
+  "7:5",
+  "4:3",
+  "5:4",
+  "1:1",
+  "4:5",
+  "3:4",
+  "5:7",
+  "2:3",
+  "9:16",
+  "1:2",
+  "9:21",
+  "auto",
+] as const;
 
 export type ImageAspectRatio = (typeof IMAGE_ASPECT_RATIOS)[number];
 
@@ -25,8 +49,24 @@ export const IMAGE_OUTPUT_FORMATS = ["png", "jpeg"] as const;
 export type ImageOutputFormat = (typeof IMAGE_OUTPUT_FORMATS)[number];
 
 /**
- * The endpoint accepts `n` 1..6; Mavly sends exactly one, because every planned
- * asset is generated, validated, stored and accounted for on its own.
+ * Normalized resolution tiers. The provider derives concrete pixel dimensions
+ * per provider from these — Mavly never invents a width/height pair.
+ */
+export const IMAGE_RESOLUTIONS = ["768", "1K", "1.5K", "2K", "4K"] as const;
+
+export type ImageResolution = (typeof IMAGE_RESOLUTIONS)[number];
+
+/**
+ * 1K is the default: it is the tier that keeps a hero image inside the
+ * standalone route's delivery cap while still looking like a real photograph.
+ * Any tier may be requested per asset when the plan justifies it.
+ */
+export const DEFAULT_IMAGE_RESOLUTION: ImageResolution = "1K";
+
+/**
+ * The endpoint accepts exactly one image per request (`n` 1..1), which is also
+ * what every planned asset needs: its own prompt, ratio, resolution, durable
+ * row and cost.
  */
 export const IMAGE_MAX_PER_REQUEST = 1;
 
@@ -39,6 +79,10 @@ export function isImageAspectRatio(value: unknown): value is ImageAspectRatio {
 
 export function isImageOutputFormat(value: unknown): value is ImageOutputFormat {
   return typeof value === "string" && (IMAGE_OUTPUT_FORMATS as readonly string[]).includes(value);
+}
+
+export function isImageResolution(value: unknown): value is ImageResolution {
+  return typeof value === "string" && (IMAGE_RESOLUTIONS as readonly string[]).includes(value);
 }
 
 /** The file extension a downloaded image should carry. */

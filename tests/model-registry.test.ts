@@ -27,7 +27,7 @@ test("the registry contains exactly the two approved models", () => {
   assert.equal(AI_MODEL_REGISTRY.length, 2);
   assert.deepEqual(activeModelIds(), [DEFAULT_IMAGE_MODEL_ID, ENGINEERING_MODEL_ID]);
   assert.deepEqual(activeModelIds(), [
-    "black-forest-labs/flux.2-klein-4b",
+    "black-forest-labs/flux-3-image-klein",
     "deepseek/deepseek-v4.1-flash",
   ]);
 });
@@ -35,7 +35,7 @@ test("the registry contains exactly the two approved models", () => {
 test("each model carries its category, provider and adapter", () => {
   const image = imageGenerationModel();
   assert.equal(image.id, DEFAULT_IMAGE_MODEL_ID);
-  assert.equal(image.label, "FLUX.2 Klein 4B");
+  assert.equal(image.label, "FLUX 3 Image Klein");
   assert.equal(image.category, "image-generation");
   assert.equal(image.provider, "openrouter");
   assert.equal(image.adapter, "src/lib/ai/openrouter-images.ts");

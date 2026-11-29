@@ -15,7 +15,7 @@ both models are genuinely connected.
 
 | Category | Model | Slug | Adapter |
 | --- | --- | --- | --- |
-| Image generation | FLUX.2 Klein 4B | `black-forest-labs/flux.2-klein-4b` | `src/lib/ai/openrouter-images.ts` |
+| Image generation | FLUX 3 Image Klein | `black-forest-labs/flux-3-image-klein` | `src/lib/ai/openrouter-images.ts` |
 | Engineering & coding | DeepSeek V4.1 Flash (current) | `deepseek/deepseek-v4.1-flash` | `src/lib/ai/openrouter.ts` |
 
 Both are served through OpenRouter, the only integrated provider. There is no
@@ -115,9 +115,12 @@ fallback: a failed check still fails the request.
 ## 3. Routing guarantees
 
 - **All image generation** resolves through `resolveImageModel()` →
-  `black-forest-labs/flux.2-klein-4b`. `MAVLY_IMAGE_MODEL` is a *selector over
+  `black-forest-labs/flux-3-image-klein`. `MAVLY_IMAGE_MODEL` is a *selector over
   the catalog*, not a way to inject a slug; an unregistered value resolves to the
   locked default rather than being forwarded.
+- **The planner is the only role that can authorize an image** (migration 92). A
+  generation run must hold a consumed, run-bound authorization before the image
+  stage can claim an asset; no other agent has a path to the provider.
 - **All engineering work** resolves through `resolveModel()` →
   `deepseek/deepseek-v4.1-flash`. A stale persisted id, a client-supplied id or a
   retired tier is refused before any network call.

@@ -3777,6 +3777,10 @@ const base = {
       stopConfirmBody: "The agent stops where it is. Whatever it has already written stays, but the rest of this run is lost — you'd have to ask again to continue.",
       stopConfirmAction: "Stop the run",
       stopConfirmKeep: "Keep working",
+      /** Shown while the durable cancel request is in flight. */
+      stopPending: "Cancelling…",
+      /** Shown once the backend confirms the terminal cancelled state. */
+      stopped: "Cancelled",
       emptyTitle: "Tell the agent what to build",
       emptyDescription: "Describe a change and it writes the code, then updates the preview.",
       running: "The agent is working…",

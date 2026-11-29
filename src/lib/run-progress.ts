@@ -250,7 +250,7 @@ const STAGE_TEXT: Record<RunStage, string> = {
   "entry-page": "Setting the home page…",
   done: "Done",
   failed: "Stopped",
-  cancelled: "Stopped",
+  cancelled: "Cancelled",
   incomplete: "Stopped",
 };
 export const stageText = (stage: RunStage) => STAGE_TEXT[stage];

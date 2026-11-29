@@ -4,14 +4,24 @@
  */
 
 import { chatCompletion, isChatCompletionFailure, type ChatMessage } from "@/lib/ai/provider";
-import { resolveModel } from "@/lib/ai/models";
+import { CHAT_ROLE, resolveRoleModel } from "./model-router";
 import { routeAction, type RouteInput, type RouteResult } from "./action-router";
 import { INTENT_SYSTEM_PROMPT, intentUserPrompt } from "./prompts";
 
 const INTENT_TIMEOUT_MS = 20_000;
 
 export async function understandAndRoute(input: RouteInput): Promise<RouteResult> {
-  const model = resolveModel(null, "app-generation");
+  /**
+   * ⚠️ THE UNDERSTANDING MODEL IS THE PLANNER MODEL. It comes from the one
+   * central router (`model-router.ts`), which also verifies the account may use
+   * it. A resolution failure is handled as `modelUnavailable` so the fallback
+   * can never admit a generation run for an ordinary message.
+   */
+  const resolution = await resolveRoleModel(CHAT_ROLE);
+  if (!resolution.ok) {
+    return routeAction({ ...input, modelIntent: null, modelUnavailable: true });
+  }
+  const model = resolution.model;
   const messages: ChatMessage[] = [
     { role: "system", content: INTENT_SYSTEM_PROMPT },
     { role: "user", content: intentUserPrompt(input.message, {

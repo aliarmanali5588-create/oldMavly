@@ -19,6 +19,7 @@ import { AndroidWorkspace } from "@/components/workspace/AndroidWorkspace";
 import { PreviewPanel } from "@/components/workspace/PreviewPanel";
 import { LiveRuntimePreview } from "@/components/workspace/LiveRuntimePreview";
 import { useRunProgress } from "@/components/workspace/generation/useRunProgress";
+import { useRunResume } from "@/components/workspace/generation/useRunResume";
 import { isRunOver } from "@/lib/run-progress";
 import { AgentActivityTimeline } from "@/components/conversations/AgentActivityTimeline";
 import { workspacePresentation } from "@/lib/workspace/presentation";
@@ -483,6 +484,10 @@ export default function WorkspacePage() {
   }, [projectId]);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  /** Durable stop in flight: disables repeated Stop clicks until reconciled. */
+  const [stopping, setStopping] = useState(false);
+  /** Server-confirmed terminal cancel, kept visible until the next run starts. */
+  const [stopConfirmed, setStopConfirmed] = useState(false);
   const [deploying, setDeploying] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewCached, setPreviewCached] = useState(false);
@@ -1122,6 +1127,7 @@ export default function WorkspacePage() {
 
     sendingRef.current = true;
     setSending(true);
+    setStopConfirmed(false);
     const hasFiles = readyFiles.length > 0;
     if (hasFiles) sentFilesRef.current.push({ message: text, files: readyFiles });
     setMessages((prev) => [...prev, { author: "user", message: text, messageType: "regular", createdAt: new Date().toISOString(), files: hasFiles ? readyFiles : undefined, inputFiles: hasFiles ? readyFiles : undefined }]);
@@ -1592,7 +1598,44 @@ export default function WorkspacePage() {
     void visual.apply();
   }, [visual]);
 
-  const handleStopAgent = async () => { await vcaasApi.agent.stop(projectId); toast.info("Stop signal sent"); };
+  /**
+   * ⚠️ STOP IS A DURABLE REQUEST, NOT A LOCAL UI FLIP. The endpoint authenticates,
+   * checks project/run ownership, fences new claims, writes the terminal cancelled
+   * state and settles credits. We keep `stopping` true until the server is
+   * reconciled, disable every repeated click, and never claim completion early.
+   * A failed request leaves the run alone and lets the user try again.
+   */
+  const handleStopAgent = async () => {
+    if (stopping) return;
+    setStopping(true);
+    try {
+      const res = await vcaasApi.agent.stop(projectId);
+      if (!res.ok) {
+        toast.error(res.error || "Could not stop the run. It may have finished already.");
+        return;
+      }
+      /** Reconcile from the authoritative backend, never from the response alone. */
+      const [projectAfter, statusAfter] = await Promise.all([
+        vcaasApi.projects.get(projectId),
+        vcaasApi.agent.status(projectId),
+      ]);
+      if (projectAfter.ok && projectAfter.data && mountedRef.current) setProject(projectAfter.data);
+      const stage = statusAfter.ok ? statusAfter.data?.stage ?? null : null;
+      if (stage === "cancelled") {
+        setStopConfirmed(true);
+        toast.success("Cancelled. Completed files were kept.");
+      } else if (statusAfter.ok) {
+        toast.info("Stop request accepted. Checking the final state…");
+      }
+      stopAgentPolling();
+      pendingRunRef.current = false;
+      await fetchConversation();
+    } catch {
+      toast.error("Could not reach Mavly. The stop request was not confirmed.");
+    } finally {
+      setStopping(false);
+    }
+  };
   /**
    * Manual recovery for a failed/interrupted run. This is the existing
    * checkpoint-safe endpoint: it reopens the SAME run, re-checks ownership and
@@ -1898,7 +1941,31 @@ export default function WorkspacePage() {
   const isBuilding = project?.agentProcessStatus === "init";
   /** New engine: the live run timeline (`agent/progress`) for the chat and the preview loader. */
   const isV2 = isV2Project(project);
+  /**
+   * ⚠️ RECONNECT, NOT RESUBMIT. On every load this reads the authenticated
+   * backend for the existing run (same project, same account, any device) and
+   * restores its id, stage, start clock and timeline. A refresh or a crash
+   * never sends the prompt again. The page's status poller then keeps watching
+   * that run; a failed read only backs off, never cancels and never restarts.
+   */
+  const observedRun = useRunResume(projectId, isV2 && !loading);
   const runProgress = useRunProgress(projectId, isBuilding, isV2);
+
+  /**
+   * Restore the run clock from the authoritative read. The local `useRunClock`
+   * keeps a per-project stamp, but a hard refresh on another device has none;
+   * this fills it from `agent/status.startedAt` without touching the run.
+   */
+  useEffect(() => {
+    if (observedRun.startedAt !== null && runStartedAt === null) setRunStartedAt(observedRun.startedAt);
+  }, [observedRun.startedAt, runStartedAt]);
+  /**
+   * A run that was already active when this tab loaded is picked up by the
+   * existing poller. It reads the SAME run id; it does not dispatch a prompt.
+   */
+  useEffect(() => {
+    if (observedRun.status === "init" && !isBuilding && !loading) startAgentPolling();
+  }, [observedRun.status, observedRun.runId, isBuilding, loading]);
   /**
    * ⚠️ A FINISHED GENERATION CHANGES THE SOURCE, AND THE LIVE-PREVIEW STATUS IS A
    * ONE-SHOT READ. `LiveRuntimePreview` fetches `/api/runtime/{id}` on mount and
@@ -2063,6 +2130,9 @@ export default function WorkspacePage() {
   const composerProps = {
     v2: isV2Project(project),
     runProgress,
+    stopping,
+    runStage: stopConfirmed ? "cancelled" : observedRun.progress?.stage ?? null,
+    reconnecting: observedRun.reconnecting,
     filePanelActivitySlot:
       isV2 && (runProgress?.runId ?? retainedRunId) ? (
         <AgentActivityTimeline runId={(runProgress?.runId ?? retainedRunId)!} />

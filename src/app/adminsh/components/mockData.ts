@@ -412,7 +412,7 @@ export const MOCK_AUDIT_LOGS: AuditLogRecord[] = [
     status: "Success",
     source: "Admin Console",
     ip: "103.21.244.12",
-    payloadJson: '{"models": ["black-forest-labs/flux.2-klein-4b", "anthropic/claude-opus-5.5"], "changed_by": "super_admin"}',
+    payloadJson: '{"models": ["black-forest-labs/flux-3-image-klein", "anthropic/claude-opus-5.5"], "changed_by": "super_admin"}',
   },
   {
     id: "log-2",

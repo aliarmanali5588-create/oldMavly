@@ -41,7 +41,13 @@ interface ChatPanelProps {
   /** Optional idempotency metadata; model choice is server-owned. */
   onSend: (files?: AgentInputFile[]) => void;
   onRetryPrompt?: (text: string, files?: AgentInputFile[]) => void;
-  onStop: () => void;
+  onStop: () => void | Promise<void>;
+  /** True from the Stop click until the backend confirms the terminal state. */
+  stopping?: boolean;
+  /** The durable terminal stage from the server, used for the settled label. */
+  runStage?: string | null;
+  /** Observation failures only; never a claim that generation stopped. */
+  reconnecting?: boolean;
   sending: boolean;
   projectId: string;
   projectSecrets?: VcaasSecret[];
@@ -595,7 +601,7 @@ function BuildGroup({ group, projectId, onTellAi, projectSecrets, onRestored }: 
 }
 
 export function ChatPanel({
-  messages, isBuilding, prompt, setPrompt, onSend, onRetryPrompt, onStop, sending, projectId, projectSecrets,
+  messages, isBuilding, prompt, setPrompt, onSend, onRetryPrompt, onStop, stopping = false, runStage = null, reconnecting = false, sending, projectId, projectSecrets,
   runStartedAt = null, v2 = false, runProgress = null, onClearContext,
   attachedFiles, setAttachedFiles,
   onOpenFigma, figmaConnected = false, onDisconnectFigma,
@@ -865,8 +871,23 @@ export function ChatPanel({
           );
         })}
 
-        {isBuilding && (
+        {(isBuilding || stopping) && (
           <div className="py-2">
+            {stopping && (
+              <div role="status" className="pb-2 text-xs text-muted-foreground">
+                {t("workspace.chat.stopPending")}
+              </div>
+            )}
+            {reconnecting && !stopping && (
+              <div role="status" className="pb-2 text-xs text-muted-foreground">
+                Reconnecting… generation continues on the server.
+              </div>
+            )}
+            {runStage === "cancelled" && !isBuilding && !stopping && (
+              <div role="status" className="pb-2 text-xs text-muted-foreground">
+                {t("workspace.chat.stopped")} · completed files were kept.
+              </div>
+            )}
             {/*
               ⭐ THE LIVE STREAM, NOT A CHECKLIST. Every word and every pill is folded
               from the engine's own `agent/progress` projection — see `ThinkingStream`.
@@ -984,8 +1005,16 @@ export function ChatPanel({
                 </Tooltip>
               )}
             </div>
-            {isBuilding ? (
-              <button onClick={() => setConfirmingStop(true)} aria-label={t("workspace.chat.stop")} className="size-10 sm:size-8 rounded-full bg-destructive hover:bg-destructive/90 flex items-center justify-center transition-colors"><Square className="w-3 h-3 text-white" /></button>
+            {isBuilding || stopping ? (
+              <button
+                onClick={() => { if (!stopping) setConfirmingStop(true); }}
+                disabled={stopping}
+                aria-label={stopping ? t("workspace.chat.stopPending") : t("workspace.chat.stop")}
+                title={stopping ? t("workspace.chat.stopPending") : t("workspace.chat.stop")}
+                className="size-10 sm:size-8 rounded-full bg-destructive hover:bg-destructive/90 disabled:opacity-60 disabled:pointer-events-none flex items-center justify-center transition-colors"
+              >
+                {stopping ? <Loader2 className="w-3.5 h-3.5 animate-spin text-white" /> : <Square className="w-3 h-3 text-white" />}
+              </button>
             ) : (
               <button onClick={handleSend} disabled={uploading || hasPendingUpload || (!prompt.trim() && attachedFiles.length === 0) || sending}
                 className="size-10 sm:size-8 rounded-full bg-primary text-primary-foreground shadow-[var(--clay-elev-2)] active:shadow-[var(--clay-well-2)] disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center transition-[box-shadow] duration-200">
@@ -1002,7 +1031,8 @@ export function ChatPanel({
         tone="danger"
         title={t("workspace.chat.stopConfirmTitle")}
         description={t("workspace.chat.stopConfirmBody")}
-        confirmLabel={t("workspace.chat.stopConfirmAction")}
+        confirmLabel={stopping ? t("workspace.chat.stopPending") : t("workspace.chat.stopConfirmAction")}
+        confirmDisabled={stopping}
         /* "Cancel" next to "Stop" is two words for the same thing. */
         cancelLabel={t("workspace.chat.stopConfirmKeep")}
         /*

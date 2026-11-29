@@ -25,12 +25,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { resolveImageModel } from "@/lib/ai/image-models";
+import { authorizedAssetKeys, type PlannerImageAuthorization } from "./authorization";
+import { imageCostConfig, imageCostInInr, summarizeImageCost } from "./cost";
 import {
   generateImage,
   isImageGenerationFailure,
   type ImageGenerationResult,
 } from "@/lib/ai/openrouter-images";
-import type { ImageOutputFormat } from "@/lib/image-generation-options";
+import type { ImageOutputFormat, ImageResolution } from "@/lib/image-generation-options";
 import { uploadImageAsset, type ImageUploadResult } from "./asset-store";
 import {
   approveImagePlan,
@@ -48,6 +50,7 @@ import {
   finishImagePlan,
   isImageStoreFailure,
   listRunImageAssets,
+  recordImageAssetInrCost,
   syncImagePlan,
   type ClaimedImageAsset,
   type PersistedImageAssetRow,
@@ -64,6 +67,7 @@ export interface PendingImagePlacement {
 export type ImageStageStatus =
   | "disabled"
   | "skipped"
+  | "unauthorized"
   | "invalid"
   | "persist_failed"
   | "completed"
@@ -95,12 +99,25 @@ export interface ImageStageResult {
   requiredMissing: number;
   /** The plan status the database settled from its rows, when it answered. */
   planStatus: string | null;
+  /** The consumed Planner authorization this stage executed under. */
+  authorization: {
+    plannerDecisionId: string;
+    imagesRequired: boolean;
+    websiteCategory: string;
+  } | null;
+  /** Provider spend in paise, or null when any attempt was unknown. */
+  inrPaise: string | null;
+  /** Credits that INR total represents (evidence only — never a charge). */
+  creditEquivalent: string | null;
+  /** Why the INR figure is unavailable, when it is. */
+  costReason: string | null;
 }
 
 export interface ImageStageDeps {
   generate: (input: {
     prompt: string;
     aspectRatio: string;
+    resolution: string;
     outputFormat: ImageOutputFormat;
   }) => Promise<ImageGenerationResult>;
   upload: (input: {
@@ -118,6 +135,7 @@ export interface ImageStageDeps {
   listAssets: typeof listRunImageAssets;
   findReusable: typeof findReusableImageAssets;
   finishPlan: typeof finishImagePlan;
+  recordInr: typeof recordImageAssetInrCost;
   now: () => number;
 }
 
@@ -127,6 +145,12 @@ export interface ImageStageInput {
   runId: string;
   policy: ImagePlanningPolicy;
   plan: NormalizedImagePlan;
+  /**
+   * The CONSUMED Planner authorization for this exact run. Required: without it
+   * the stage refuses to claim an asset, because authority is a durable record
+   * and not a prompt claim.
+   */
+  authorization: PlannerImageAuthorization;
   /** Absolute deadline for the whole stage. */
   deadlineAt: number;
   /**
@@ -150,6 +174,10 @@ function emptyResult(status: ImageStageStatus, reason: string | null): ImageStag
     costKnown: true,
     requiredMissing: 0,
     planStatus: null,
+    authorization: null,
+    inrPaise: null,
+    creditEquivalent: null,
+    costReason: null,
   };
 }
 
@@ -208,7 +236,39 @@ export async function runImageStage(input: ImageStageInput): Promise<ImageStageR
     return emptyResult("invalid", "image_model_mismatch");
   }
 
+  /**
+   * ⚠️ AUTHORITY IS CHECKED BEFORE ANY CLAIM. The authorization is bound to this
+   * exact project, run and model by the server; a record for another run, a
+   * revoked/expired one, or one naming a different model cannot start a paid
+   * call. `run-agent` consumes it atomically first; this is the last line.
+   */
+  const authorization = input.authorization;
+  if (!authorization || !authorization.imagesRequired) {
+    return emptyResult("unauthorized", "planner_authorization_missing");
+  }
+  if (authorization.projectId !== input.projectId || authorization.runId !== input.runId) {
+    return emptyResult("unauthorized", "planner_authorization_scope_mismatch");
+  }
+  if (authorization.modelId !== policy.modelId) {
+    return emptyResult("unauthorized", "planner_authorization_model_mismatch");
+  }
+
   const approvedPlan = approveImagePlan(input.plan, policy);
+
+  /**
+   * The generated set must be exactly the authorized set. A plan that gained or
+   * lost an asset after authorization is refused wholesale rather than executed
+   * partially: a partially-authorized run would spend on assets nobody approved.
+   */
+  const authorizedKeys = new Set(authorizedAssetKeys(authorization));
+  const plannedKeys = new Set(input.plan.images.map((asset) => asset.assetId));
+  if (
+    authorizedKeys.size === 0 ||
+    approvedPlan.approved.some((asset) => !authorizedKeys.has(asset.assetId)) ||
+    [...authorizedKeys].some((key) => !plannedKeys.has(key))
+  ) {
+    return emptyResult("unauthorized", "planned_assets_not_authorized");
+  }
   const deps: ImageStageDeps = {
     generate: async (request) => {
       /**
@@ -226,6 +286,7 @@ export async function runImageStage(input: ImageStageInput): Promise<ImageStageR
         model,
         prompt: request.prompt,
         aspectRatio: request.aspectRatio,
+        resolution: request.resolution as ImageResolution,
         outputFormat: request.outputFormat,
         timeoutMs,
       });
@@ -241,9 +302,14 @@ export async function runImageStage(input: ImageStageInput): Promise<ImageStageR
     listAssets: listRunImageAssets,
     findReusable: findReusableImageAssets,
     finishPlan: finishImagePlan,
+    recordInr: recordImageAssetInrCost,
     now: () => Date.now(),
     ...input.deps,
   };
+
+  /** The operator's INR rate configuration — read once, never per attempt. */
+  const costConfig = imageCostConfig();
+  const costSamples: Array<number | null> = [];
 
   const allPlanned: Array<PlannedImage & { deferred: boolean }> = [
     ...approvedPlan.approved.map((asset) => ({ ...asset, deferred: false })),
@@ -286,7 +352,15 @@ export async function runImageStage(input: ImageStageInput): Promise<ImageStageR
   const reuseKeys = approvedPlan.approved
     .map((asset) => asset.reuseKey)
     .filter((key): key is string => typeof key === "string" && key.length > 0);
-  const reusable = await deps.findReusable(input.client, input.projectId, reuseKeys);
+  const cacheKeys = approvedPlan.approved
+    .map((asset) => asset.cacheKey)
+    .filter((key): key is string => typeof key === "string" && key.length > 0);
+  const reusable = await deps.findReusable(
+    input.client,
+    input.projectId,
+    reuseKeys,
+    cacheKeys,
+  );
   const reusableByKey = reusable.ok ? reusable.data : new Map<string, PersistedImageAssetRow>();
 
   const references: ImageAssetReference[] = [];
@@ -332,12 +406,37 @@ export async function runImageStage(input: ImageStageInput): Promise<ImageStageR
   }
 
   const recordCost = (costUsd: number | null): void => {
+    costSamples.push(costUsd);
     if (typeof costUsd === "number" && Number.isFinite(costUsd) && costUsd >= 0) {
       costSum = Math.round((costSum + costUsd) * 1_000_000) / 1_000_000;
       return;
     }
     // A missing provider cost is unknown, never zero.
     costKnown = false;
+  };
+
+  /**
+   * Persist the INR equivalent of one asset's provider spend as EVIDENCE.
+   *
+   * ⚠️ NOT A CHARGE. No credit ledger, reservation or balance is touched. A
+   * missing rate simply leaves the INR figure unknown; it never becomes zero and
+   * never fails the stage.
+   */
+  const recordInrCost = async (assetId: string, costUsd: number | null): Promise<void> => {
+    if (costUsd === null || !Number.isFinite(costUsd) || costUsd < 0) return;
+    const converted = imageCostInInr(costUsd, costConfig);
+    if (!converted.ok) return;
+    try {
+      await deps.recordInr(input.client, {
+        assetId,
+        inrPaise: converted.cost.inrPaise.toString(),
+        fxRateMicros: converted.cost.fxRateMicros?.toString() ?? null,
+        fxSource: converted.cost.fxSource,
+        fxCapturedAt: converted.cost.fxCapturedAt,
+      });
+    } catch {
+      // Accounting evidence never fails a generation.
+    }
   };
 
   const attemptOne = async (asset: PlannedImage): Promise<void> => {
@@ -404,11 +503,14 @@ export async function runImageStage(input: ImageStageInput): Promise<ImageStageR
 
     /**
      * ⚠️ REUSE ACROSS RUNS. A ready asset from an earlier run of THIS project
-     * with the same `reuse_key` already satisfies this placement. The claim
-     * above keeps the row exclusive, and the completion records a REAL cost of
-     * zero for this run because no provider call was made for it.
+     * with the same `reuse_key` — or the same deterministic cache key — already
+     * satisfies this placement. The claim above keeps the row exclusive, and the
+     * completion records a REAL cost of zero because no provider call was made.
      */
-    const reusableAsset = asset.reuseKey ? reusableByKey.get(asset.reuseKey) : null;
+    const reusableAsset =
+      (asset.reuseKey ? reusableByKey.get(asset.reuseKey) : null) ??
+      reusableByKey.get(asset.cacheKey) ??
+      null;
     if (reusableAsset && reusableAsset.publicUrl && reusableAsset.storagePath) {
       const completed = await deps.complete(input.client, {
         assetId: claim.id,
@@ -436,6 +538,8 @@ export async function runImageStage(input: ImageStageInput): Promise<ImageStageR
         );
         ready += 1;
         reused += 1;
+        // No provider call: a real, known zero for this run's spend.
+        costSamples.push(0);
         return;
       }
       // A failed reuse falls through to a real generation for this slot.
@@ -444,6 +548,7 @@ export async function runImageStage(input: ImageStageInput): Promise<ImageStageR
     const generated = await deps.generate({
       prompt: claim.prompt || asset.prompt,
       aspectRatio: claim.aspectRatio || asset.aspectRatio,
+      resolution: claim.resolution || asset.resolution,
       outputFormat: model.defaultOutputFormat,
     });
 
@@ -491,6 +596,7 @@ export async function runImageStage(input: ImageStageInput): Promise<ImageStageR
        * reported it) so a failed upload cannot look free.
        */
       recordCost(generated.usage.costUsd);
+      await recordInrCost(claim.id, generated.usage.costUsd);
       await deps.fail(input.client, {
         assetId: claim.id,
         errorCode: `${(uploaded as { code: string }).code}_STORAGE_FAILED`,
@@ -538,6 +644,7 @@ export async function runImageStage(input: ImageStageInput): Promise<ImageStageR
     }
 
     recordCost(generated.usage.costUsd);
+    await recordInrCost(claim.id, generated.usage.costUsd);
     references.push(
       referenceOf({
         assetId: asset.assetId,
@@ -677,6 +784,13 @@ export async function runImageStage(input: ImageStageInput): Promise<ImageStageR
     return "not_started";
   };
 
+  /**
+   * INR evidence for this stage. `summarizeImageCost` makes the WHOLE figure
+   * unknown when any attempt is unknown, so a partial sum is never presented as
+   * the run's spend.
+   */
+  const costSummary = summarizeImageCost(costSamples, costConfig);
+
   return {
     status,
     reason: cancelled
@@ -697,5 +811,13 @@ export async function runImageStage(input: ImageStageInput): Promise<ImageStageR
     costKnown,
     requiredMissing,
     planStatus: settled.ok && settled.data ? settled.data.status : null,
+    authorization: {
+      plannerDecisionId: authorization.plannerDecisionId,
+      imagesRequired: authorization.imagesRequired,
+      websiteCategory: authorization.websiteCategory,
+    },
+    inrPaise: costSummary.inrPaise?.toString() ?? null,
+    creditEquivalent: costSummary.credits?.toString() ?? null,
+    costReason: costSummary.reason,
   };
 }

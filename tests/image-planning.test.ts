@@ -27,6 +27,7 @@ import {
 import { batchImageBlock, plannerImageAddendum } from "../src/lib/images/prompt";
 import { runImageStage, type ImageStageDeps } from "../src/lib/images/service";
 import type { ClaimedImageAsset, PersistedImageAssetRow } from "../src/lib/images/store";
+import type { PlannerImageAuthorization } from "../src/lib/images/authorization";
 
 /**
  * ═══ PLANNING-DRIVEN WEBSITE IMAGERY — PURE AND MOCKED ═══════════════════════
@@ -40,8 +41,6 @@ import type { ClaimedImageAsset, PersistedImageAssetRow } from "../src/lib/image
  * refused, that approved count and spend are backend-owned, and that an asset is
  * only ever "ready" after its bytes were validated, stored and the row written.
  */
-
-const FLUX = "black-forest-labs/flux.2-klein-4b";
 
 const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -72,9 +71,11 @@ function planned(overrides: Partial<PlannedImage> = {}): PlannedImage {
     priority: 1,
     prompt: "Editorial hero photograph of a bright studio workspace",
     aspectRatio: "16:9",
+    resolution: "1K",
     productId: null,
     productImageIndex: null,
     reuseKey: null,
+    cacheKey: "cache-hero-home",
     alt: "Workspace bathed in daylight",
     ...overrides,
   };
@@ -465,6 +466,7 @@ function readyRow(overrides: Partial<PersistedImageAssetRow> = {}): PersistedIma
     aspectRatio: "16:9",
     status: "ready",
     reuseKey: null,
+    cacheKey: null,
     publicUrl: "https://cdn.test/project-images/demo-site/run/hero-home.png",
     storagePath: "demo-site/0f3f6f5e-1c2b-4f7a-9d61-5a3f2f9b7c11/hero-home.png",
     mediaType: "image/png",
@@ -513,6 +515,8 @@ function harness(options: HarnessOptions = {}) {
           assetKey: asset.assetId,
           prompt: asset.prompt,
           aspectRatio: asset.aspectRatio,
+          resolution: asset.resolution,
+          cacheKey: asset.cacheKey,
           attempt: 1,
           maxAttempts: 2,
           pagePath: asset.pagePath,
@@ -579,6 +583,35 @@ function harness(options: HarnessOptions = {}) {
   return { deps, events, generated, completed, failedAssets, syncedAssets: () => syncedAssets };
 }
 
+/**
+ * The consumed Planner authorization every stage test executes under. The stage
+ * refuses to claim an asset without one, which is the boundary these tests also
+ * prove (see `tests/image-authorization.test.ts`).
+ */
+function authorizationFor(
+  plan: PlannedImage[],
+  policy: ReturnType<typeof policyFor> = policyFor(),
+): PlannerImageAuthorization {
+  return {
+    schemaVersion: 1,
+    plannerDecisionId: "a".repeat(64),
+    authorizationHash: "b".repeat(64),
+    projectId: "demo-site",
+    runId: "0f3f6f5e-1c2b-4f7a-9d61-5a3f2f9b7c11",
+    imagesRequired: true,
+    websiteCategory: policy.siteType,
+    visualStyle: "editorial daylight photography",
+    brandGuidelines: [],
+    assets: plan,
+    reasoningSummary: "The landing page hero needs a real photograph.",
+    modelId: DEFAULT_IMAGE_MODEL_ID,
+    defaultResolution: "1K",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    claimedProjectId: null,
+    claimedRunId: null,
+  };
+}
+
 async function run(
   plan: PlannedImage[],
   options: HarnessOptions & { policy?: ReturnType<typeof policyFor>; deadlineAt?: number } = {},
@@ -591,6 +624,7 @@ async function run(
     runId: "0f3f6f5e-1c2b-4f7a-9d61-5a3f2f9b7c11",
     policy,
     plan: { schemaVersion: 1, siteType: policy.siteType, images: plan },
+    authorization: authorizationFor(plan, policy),
     deadlineAt: options.deadlineAt ?? 60_000,
     assertRunnable: options.assertRunnable,
     deps: built.deps,

@@ -20,17 +20,26 @@
  * a prompt is text, an id is matched against a strict pattern, and a route is a
  * sanitized path.
  *
- * Pure: no clock, no environment, no I/O.
+ * Pure: no clock, no environment, no I/O. The one hash it computes (the
+ * deterministic reuse key) is over text it already validated.
  */
 
-import { IMAGE_PROVIDER_USD_PER_IMAGE } from "@/lib/ai/image-models";
-import type { ImageAspectRatio } from "@/lib/image-generation-options";
+import { createHash } from "node:crypto";
+
+import { DEFAULT_IMAGE_MODEL_ID, IMAGE_PROVIDER_USD_PER_IMAGE } from "@/lib/ai/image-models";
+import {
+  DEFAULT_IMAGE_RESOLUTION,
+  isImageResolution,
+  type ImageAspectRatio,
+  type ImageResolution,
+} from "@/lib/image-generation-options";
 import {
   IMAGE_MAX_ALT_TEXT_CHARS,
   IMAGE_MAX_PAGE_PATH_CHARS,
   IMAGE_MAX_PLAN_ASSETS_FROM_MODEL,
   IMAGE_MAX_PROMPT_CHARS,
   IMAGE_PLAN_RATIOS,
+  IMAGE_PLAN_RESOLUTION_TIERS,
   IMAGE_PLAN_SCHEMA_VERSION,
   normalizeSiteType,
   type ImagePlanningPolicy,
@@ -63,6 +72,7 @@ export interface PlannedImage {
   priority: number;
   prompt: string;
   aspectRatio: ImageAspectRatio;
+  resolution: ImageResolution;
   productId: string | null;
   productImageIndex: number | null;
   /**
@@ -70,6 +80,13 @@ export interface PlannedImage {
    * generated asset. Never a prompt-similarity guess.
    */
   reuseKey: string | null;
+  /**
+   * Derived cache key over normalized prompt + model + resolution + ratio +
+   * purpose. Deliberately includes purpose: two placements that merely share a
+   * prompt but serve different roles (a hero and a product cut-out) must not
+   * collapse into one picture.
+   */
+  cacheKey: string;
   alt: string;
 }
 
@@ -116,6 +133,38 @@ function isRatio(value: unknown): value is ImageAspectRatio {
   return typeof value === "string" && (IMAGE_PLAN_RATIOS as readonly string[]).includes(value);
 }
 
+function isResolution(value: unknown): value is ImageResolution {
+  return isImageResolution(value) && (IMAGE_PLAN_RESOLUTION_TIERS as readonly string[]).includes(value);
+}
+
+/**
+ * The deterministic cache key for one planned visual.
+ *
+ * Normalization is deliberately conservative: case, surrounding whitespace and
+ * runs of whitespace are ignored (a re-planned prompt that differs only in
+ * spacing is the same picture), and nothing else is. Two prompts are never
+ * declared "similar" — either the normalized text matches exactly or the asset
+ * is generated.
+ */
+export function imageCacheKey(input: {
+  prompt: string;
+  modelId?: string;
+  resolution?: ImageResolution;
+  aspectRatio?: ImageAspectRatio;
+  purpose?: ImagePurpose;
+}): string {
+  const normalizedPrompt = input.prompt.trim().toLowerCase().replace(/\s+/g, " ");
+  const material = [
+    "mavly-image-v1",
+    input.modelId ?? DEFAULT_IMAGE_MODEL_ID,
+    input.resolution ?? DEFAULT_IMAGE_RESOLUTION,
+    input.aspectRatio ?? "16:9",
+    input.purpose ?? "other",
+    normalizedPrompt,
+  ].join("\u0000");
+  return createHash("sha256").update(material).digest("hex").slice(0, 40);
+}
+
 function boundedText(value: unknown, max: number): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
@@ -135,7 +184,12 @@ function normalisePurpose(value: unknown): ImagePurpose {
  */
 export function validateImagePlan(
   raw: unknown,
-  options: { maxAssets?: number } = {},
+  options: {
+    maxAssets?: number;
+    /** The model a cache key is derived for; defaults to the locked model. */
+    modelId?: string;
+    defaultResolution?: ImageResolution;
+  } = {},
 ): ImagePlanValidation {
   const maxAssets = Math.max(
     0,
@@ -248,6 +302,19 @@ export function validateImagePlan(
       continue;
     }
 
+    const rawResolution = record.resolution ?? record.size ?? record.quality;
+    const resolution = isResolution(rawResolution)
+      ? rawResolution
+      : (options.defaultResolution ?? DEFAULT_IMAGE_RESOLUTION);
+    if (rawResolution !== undefined && !isResolution(rawResolution)) {
+      issues.push({
+        code: "unsupported_resolution",
+        message: `Asset "${assetId}" asks for a resolution the image model does not support (${IMAGE_PLAN_RESOLUTION_TIERS.join(", ")}).`,
+        assetId,
+      });
+      continue;
+    }
+
     const sectionId = boundedText(record.sectionId ?? record.section_id ?? record.section, 64);
     if (sectionId && !SECTION_ID_PATTERN.test(sectionId)) {
       issues.push({
@@ -321,9 +388,17 @@ export function validateImagePlan(
       priority,
       prompt,
       aspectRatio,
+      resolution,
       productId: productId || null,
       productImageIndex,
       reuseKey: reuseKey || null,
+      cacheKey: imageCacheKey({
+        prompt,
+        modelId: options.modelId,
+        resolution,
+        aspectRatio,
+        purpose: normalisePurpose(record.purpose),
+      }),
       alt,
     });
   }

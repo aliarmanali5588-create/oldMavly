@@ -21,7 +21,14 @@ import type { ImageAssetReference } from "./manifest";
 import type { ImagePlanningPolicy } from "./policy";
 import { IMAGE_SITE_TYPE_BUDGETS } from "./policy";
 
-/** The planner addendum. Appended to the existing planner system prompt. */
+/**
+ * The planner addendum. Appended to the existing planner system prompt.
+ *
+ * ⚠️ IT ASKS FOR A DECISION, NOT A WISH LIST. The backend needs an explicit
+ * `imagesRequired` answer, the category, the style and brand guidance, a short
+ * factual reason, and — only when images are required — the asset list. A run
+ * whose planner says `false` never reaches the image provider.
+ */
 export function plannerImageAddendum(policy: ImagePlanningPolicy): string {
   const guidance = Object.entries(IMAGE_SITE_TYPE_BUDGETS)
     .map(([type, budget]) => `  - ${type}: ${budget.min}-${budget.max} images (${budget.label})`)
@@ -30,8 +37,17 @@ export function plannerImageAddendum(policy: ImagePlanningPolicy): string {
   return `
 
 Image planning (required for this website):
-Also return these two TOP-LEVEL fields in the same JSON object:
-  "siteType": "landing" | "saas" | "content" | "local" | "ecommerce" | "catalog" | "other",
+First decide, honestly, whether this website needs AI-generated photographs or
+illustrations at all. CSS gradients, SVG, icons, typography and abstract shapes
+are better (and free) for most decorative elements. Only a hero, a product visual
+or an editorial image that the page genuinely depends on justifies a paid image.
+
+Also return these TOP-LEVEL fields in the same JSON object:
+  "imagesRequired": true | false,
+  "websiteCategory": "landing" | "saas" | "content" | "local" | "ecommerce" | "catalog" | "other",
+  "visualStyle": "one short phrase describing the intended photographic/illustration style",
+  "brandGuidelines": ["at most 12 short constraints: palette, mood, subjects to avoid"],
+  "reasoningSummary": "one or two factual sentences explaining why imagery is or is not necessary",
   "images": [
     {
       "assetId": "lowercase-id-unique-in-this-plan",
@@ -42,6 +58,7 @@ Also return these two TOP-LEVEL fields in the same JSON object:
       "priority": 1,
       "prompt": "Specific visual description: subject, composition, lighting, palette, camera/style.",
       "aspectRatio": "16:9",
+      "resolution": "1K",
       "productId": "optional-product-id",
       "productImageIndex": 0,
       "reuseKey": "optional-shared-asset-key",
@@ -49,12 +66,18 @@ Also return these two TOP-LEVEL fields in the same JSON object:
     }
   ]
 
+Decision rules:
+- If \`imagesRequired\` is false, \`images\` MUST be an empty array. Do not list assets you do not want.
+- If \`imagesRequired\` is true, \`images\` MUST contain at least one asset and \`reasoningSummary\` MUST explain why.
+- \`reasoningSummary\` is a short explanation for an operator, NOT your thinking process. Never include step-by-step reasoning, chain-of-thought, or internal deliberation.
+
 How many images to plan (choose for THIS website, never a fixed number):
 ${guidance}
 Rules:
 - The backend will authorize at most ${policy.maxAssets} NEW image assets for this run and can only reduce that; never propose more, and never treat this number as a target.
 - Every image costs the operator real money (about $${policy.usdPerImage.toFixed(3)} each) and the run's image budget is $${policy.maxRunCostUsd.toFixed(2)}. Plan the smallest set that makes the site credible.
-- Use aspectRatio only from: 1:1, 4:3, 3:4, 16:9, 9:16, auto.
+- Use aspectRatio only from: 21:9, 2:1, 16:9, 3:2, 7:5, 4:3, 5:4, 1:1, 4:5, 3:4, 5:7, 2:3, 9:16, 1:2, 9:21, auto.
+- Use resolution only from: 768, 1K, 1.5K, 2K, 4K. Default to 1K; use 2K only for a full-width hero that will actually be displayed large, and never 4K for a card.
 - "required": true means the page is incomplete without it (a hero, a primary product image). Everything decorative is optional.
 - priority: 1 is highest, 5 is lowest. Required assets are considered first regardless.
 - Reuse: when two placements should show the SAME picture, give them the same "reuseKey" instead of planning a second image. Never reuse across different products, and never invent a reuseKey for unrelated visuals.
@@ -63,7 +86,7 @@ Rules:
 - Never invent factual product details, brands, prices, certifications or real people. Image prompts should describe illustrative imagery appropriate to the product context, not a fake photograph of real inventory.
 - alt must describe the intended image, not repeat the page title.
 - preview.html is the document Mavly actually renders, so it must show this imagery too: the backend passes the approved persisted URLs to the coding step, and both preview.html and the real pages reference those exact URLs. Never reference a URL you invented, and never load any other external script, font, image or API.
-- Titles ("siteType", "images") are the only additions. Do not add any other top-level field, and do not include image bytes or URLs.`;
+- These image fields are the only additions. Do not add any other top-level field, and do not include image bytes, URLs or a planner decision id (the server derives it).`;
 }
 
 /**

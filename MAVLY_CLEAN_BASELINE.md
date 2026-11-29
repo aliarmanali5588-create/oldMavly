@@ -50,7 +50,7 @@ revocation or database mutation was performed while preparing this document.
 | Managed Neon databases + app data API (opt-in) | Only worker-dispatched projects in an explicit cohort can provision one quota-bounded Neon project per Mavly project. A validated `dataModel` is compiled into additive, idempotent steps and applied by a ledgered, advisory-locked runner that reads the schema back before anything is called ready. `ready` separately requires a verified connection, a verified schema and a configured data gateway; `provisioned` alone is only "a database exists". Generated apps call `/api/app/v1/apps/{projectId}/data|auth/*`, which executes only Mavly-authored parameterized SQL and scopes user rows by the end user's own session; no connection credential ever reaches the model, browser or project files. End-user accounts (scrypt + hashed opaque sessions) live in the customer database. Requires approved Neon Agent Plan access, migrations 30 and 35, and explicit server configuration. **Not implemented:** a hosting runtime for generated server code, password reset, automatic database deletion/cleanup, backup/restore and Mavly credit pricing for databases. No live provisioning, schema run or gateway request has been verified. |
 | Project activity | Real run history aggregated from `project_runs`; visitor analytics are not collected. |
 | Project files | `project_files`; tree/content reads and content writes. |
-| Image generation | The locked model is `black-forest-labs/flux.2-klein-4b` on OpenRouter's dedicated image API. Planning-driven website imagery (off by default, migration 33) persists approved assets and gives the coding agent their URLs; the standalone `POST …/images/generate` route uses the same model, returns base64, persists nothing and has no UI caller. Nothing is charged to user credits. |
+| Image generation | The locked model is `black-forest-labs/flux-3-image-klein` (FLUX 3 Image Klein) on OpenRouter's dedicated image API. Planning-driven website imagery (off by default, migrations 33 + 92) is gated by a durable Planner authorization consumed once per run; it persists approved assets and gives the coding agent their URLs. The standalone `POST …/images/generate` route uses the same model, returns base64, persists nothing and has no UI caller. Provider spend is recorded in USD and (with an operator FX rate) INR as evidence; nothing is charged to user credits. |
 | Source archive | ZIP built from `project_files`. |
 | Restore points | `project_snapshots` + `project_snapshot_files`; a "Restore Code" action in the chat. |
 | GitHub | A GitHub App with user-to-server tokens: connect, push, import. |
@@ -252,15 +252,18 @@ RLS, project storage, runs, snapshots, and worker state.
 
 The image catalog lives in `src/lib/ai/image-models.ts` — deliberately separate from
 `models.ts`, so the website-generation model cannot resolve to an image model — and has
-**one entry**: `black-forest-labs/flux.2-klein-4b`, called on OpenRouter's **dedicated image
+**one entry**: `black-forest-labs/flux-3-image-klein`, called on OpenRouter's **dedicated image
 API** (`POST https://openrouter.ai/api/v1/images`), which is a different contract from
 chat completions. Its parameters come from the provider's own endpoint record
-(`GET /api/v1/images/models/black-forest-labs/flux.2-klein-4b/endpoints`, checked 2026-10-29):
-`aspect_ratio` is the enum 1:1, 4:3, 3:4, 16:9, 9:16, auto; `n` is 1..6 (Mavly always sends
-1); `supports_streaming` is false; billing is $0.007 per output image. The record lists no
-`output_format`, `seed`, `resolution`, `quality` or `background`, so none of those is ever
-sent. Mavly-specific request validation still refuses them rather than silently ignoring
-them; reference images would need an upload path (not implemented) or a server-side URL
+(`GET /api/v1/images/models/black-forest-labs/flux-3-image-klein/endpoints`, checked 2026-11-29):
+`aspect_ratio` is the 16-value enum (21:9, 2:1, 16:9, 3:2, 7:5, 4:3, 5:4, 1:1, 4:5, 3:4,
+5:7, 2:3, 9:16, 1:2, 9:21, auto); `resolution` is 768/1K/1.5K/2K/4K; `output_format` is
+jpeg/png; `n` is 1..1 (Mavly always sends 1); `input_references` accepts 0..10 but Mavly
+has no reference-upload path, so none is ever sent. `response_format` is pinned to
+`b64_json` explicitly. The provider lists a price floor of $0.008 per image; that floor is
+used only for the run's pre-flight spend estimate, never as a charge. `seed`, `quality`,
+`background` and `stream` are not in the record and are refused rather than silently
+ignored. Reference images would need an upload path (not implemented) or a server-side URL
 fetcher (an SSRF surface).
 
 `MAVLY_IMAGE_MODEL` is a **selector over that one-entry catalog, not an injection point**:
@@ -305,6 +308,19 @@ limit — `MAVLY_IMAGE_MAX_ASSETS` (default 40, clamped 1..40),
 `MAVLY_IMAGE_MAX_RUN_COST_USD` (default 0.30, clamped 0..1) and an explicit
 `MAVLY_IMAGE_LARGE_CATALOG_PROJECTS` cohort (80 assets, and only when the plan names a
 `catalog`) are the only sources of authority.
+
+**Planner authorization (migration 92, required).** The planner returns an explicit
+decision — `imagesRequired`, `websiteCategory`, `visualStyle`, `brandGuidelines`,
+`reasoningSummary` and, only when images are required, the asset list. The server validates
+it as a whole (a decline with assets, or an approval with none, is refused), derives a
+`plannerDecisionId` over `(project, run, model, authorized asset keys)` instead of trusting
+a supplied one, compares any claimed project/run id and refuses a mismatch, records the bound decision in `project_image_authorizations`, and **consumes it once**
+(idempotent for the same decision id, so a resume continues rather than wedging; a different
+decision id is refused). The
+claim RPC independently requires a consumed authorization for the asset key, so no code
+path — a Coder prompt, a replayed plan, or a second worker — can reach the provider without
+it. When migration 92 is absent the stage reports `authorization_unavailable` and generates
+nothing; it never falls back to un-authorized generation.
 
 `src/lib/images/service.ts` runs one bounded stage inside the existing durable run,
 between the persisted plan and the first code batch: it persists the approved plan and its

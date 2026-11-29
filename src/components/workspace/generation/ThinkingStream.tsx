@@ -50,7 +50,7 @@ const STATUS_COPY: Record<RunStage, string> = {
   "entry-page": "Setting the home page…",
   done: "Done",
   failed: "Stopped",
-  cancelled: "Stopped",
+  cancelled: "Cancelled",
   incomplete: "Stopped",
 };
 

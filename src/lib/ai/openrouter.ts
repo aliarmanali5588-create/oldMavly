@@ -42,6 +42,7 @@
 
 import type { AiModel } from "./models";
 import { OPENROUTER_MODEL_CATALOG } from "./models";
+import { isAgentModelId } from "./agent-models";
 import {
   openRouterCredentialError,
   readOpenRouterCredential,
@@ -204,7 +205,10 @@ export async function chatCompletion(
    * a client-supplied ID or a retired provider alias must fail here rather than be
    * forwarded and rejected upstream (or, worse, silently served by another model).
    */
-  if (!OPENROUTER_MODEL_CATALOG.some((candidate) => candidate.id === model.id)) {
+  if (
+    !OPENROUTER_MODEL_CATALOG.some((candidate) => candidate.id === model.id) &&
+    !isAgentModelId(model.id)
+  ) {
     return failure({
       code: "INVALID_REQUEST",
       retryable: false,
@@ -212,7 +216,12 @@ export async function chatCompletion(
       metadata: baseMetadata(model, null, maxTokens),
     });
   }
-  const modelAccess = await cachedOpenRouterModelAccess();
+  /**
+   * ⚠️ THE ENTITLEMENT CHECK IS FOR THE MODEL ACTUALLY BEING CALLED. Checking the
+   * generation engine while sending a Planner or Reviewer request would verify
+   * the wrong account permission.
+   */
+  const modelAccess = await cachedOpenRouterModelAccess(process.env, fetch, model.id);
   if (!modelAccess.verified) {
     return failure({
       code: "CONFIGURATION",

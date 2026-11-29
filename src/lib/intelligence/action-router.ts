@@ -24,6 +24,15 @@ export interface RouteInput {
   modelIntent?: unknown;
   previousRequirements?: readonly string[];
   preferredLanguage?: string | null;
+  /**
+   * The understanding model could not be resolved or reached.
+   *
+   * ⚠️ WITHOUT THIS FLAG the deterministic fallback classifies anything that is
+   * not a greeting or an explicit clarification request as CREATE_PROJECT — so a
+   * provider outage would admit a generation run for an ordinary chat message.
+   * When the flag is set the fallback answers CHAT and never allows generation.
+   */
+  modelUnavailable?: boolean;
 }
 
 export interface RouteResult {
@@ -121,6 +130,27 @@ export function routeAction(input: RouteInput): RouteResult {
   }
 
   const intent = deterministicIntent(input, language, normalized.ok ? "fallback" : normalized.reason ?? "fallback");
+  if (input.modelUnavailable) {
+    /**
+     * A provider outage is not a reason to start building. This is the safety
+     * floor for the unavailable case: reply conversationally, never generate.
+     */
+    return {
+      intent: {
+        ...intent,
+        action: "CHAT",
+        actionConfidence: 0,
+        goal: "Tell the user the assistant model is temporarily unavailable.",
+        missingInformation: [],
+        needsClarification: false,
+        clarificationQuestion: null,
+        proposedAction: "Ask the user to retry in a moment.",
+      },
+      fallback: true,
+      reason: "model_unavailable",
+      generationAllowed: false,
+    };
+  }
   return {
     intent,
     fallback: true,

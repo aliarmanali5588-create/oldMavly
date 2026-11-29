@@ -11,9 +11,12 @@
  * parameters. A request with an unsupported key is a provider 400 — there is no
  * fallback and no "best effort" mapping.
  *
- * `black-forest-labs/flux.2-klein-4b` is the ONLY registered entry and the
- * default for this build. It is treated as the locked image model while the live
- * provider account remains unverified in this repository.
+ * `black-forest-labs/flux-3-image-klein` (FLUX 3 Image Klein) is the ONLY
+ * registered entry and the default for this build. It replaced
+ * `black-forest-labs/flux.2-klein-4b`, whose endpoint record exposed a narrower
+ * parameter set (no `resolution`, no `output_format`, six aspect ratios). The
+ * old slug is retained only in migration history and tests that assert it can
+ * no longer be selected.
  *
  * ⚠️ THERE IS NO SECOND IMAGE MODEL AND NO FALLBACK. A request naming another
  * slug is refused before any network call; `MAVLY_IMAGE_MODEL` is a selector
@@ -22,14 +25,18 @@
  */
 
 import {
+  DEFAULT_IMAGE_RESOLUTION,
   IMAGE_ASPECT_RATIOS,
   IMAGE_MAX_PER_REQUEST,
   IMAGE_OUTPUT_FORMATS,
   IMAGE_PROMPT_MAX_LENGTH,
+  IMAGE_RESOLUTIONS,
   isImageAspectRatio,
   isImageOutputFormat,
+  isImageResolution,
   type ImageAspectRatio,
   type ImageOutputFormat,
+  type ImageResolution,
 } from "@/lib/image-generation-options";
 
 export interface AiImageModel {
@@ -37,6 +44,8 @@ export interface AiImageModel {
   id: string;
   label: string;
   aspectRatios: readonly ImageAspectRatio[];
+  resolutions: readonly ImageResolution[];
+  defaultResolution: ImageResolution;
   outputFormats: readonly ImageOutputFormat[];
   defaultAspectRatio: ImageAspectRatio;
   defaultOutputFormat: ImageOutputFormat;
@@ -51,8 +60,10 @@ export interface AiImageModel {
   maxReferenceImages: number;
   supportsSeed: boolean;
   /**
-   * The provider's own price, in USD per completed image. Operator information
-   * only — NEVER a Mavly credit price.
+   * The provider's listed price floor, in USD per completed image. Operator
+   * information only — used for the run's pre-flight spend ESTIMATE and NEVER as
+   * a Mavly credit price or a settlement amount. The real, chargeable figure is
+   * the provider-reported `usage.cost` on the response.
    */
   providerUsdPerImage: number | null;
   /**
@@ -63,24 +74,28 @@ export interface AiImageModel {
 }
 
 /** The locked, single image model for this build. */
-export const DEFAULT_IMAGE_MODEL_ID = "black-forest-labs/flux.2-klein-4b";
+export const DEFAULT_IMAGE_MODEL_ID = "black-forest-labs/flux-3-image-klein";
 
-/** Raw USD per completed output image, from the verified endpoint record. */
-export const IMAGE_PROVIDER_USD_PER_IMAGE = 0.007;
+/** Raw USD per completed output image, from the provider's listed price floor. */
+export const IMAGE_PROVIDER_USD_PER_IMAGE = 0.008;
 
 export const AI_IMAGE_MODEL_CATALOG: readonly AiImageModel[] = [
   {
     id: DEFAULT_IMAGE_MODEL_ID,
-    label: "FLUX.2 Klein 4B",
-    // Exactly the endpoint's enum — not a superset. Defined once in
+    label: "FLUX 3 Image Klein",
+    // Exactly the endpoint's enums — not a superset. Defined once in
     // `image-generation-options.ts` and narrowed to this record.
     aspectRatios: IMAGE_ASPECT_RATIOS,
+    resolutions: IMAGE_RESOLUTIONS,
+    defaultResolution: DEFAULT_IMAGE_RESOLUTION,
     outputFormats: IMAGE_OUTPUT_FORMATS,
     defaultAspectRatio: "16:9",
     defaultOutputFormat: "png",
-    supportsOutputFormat: false,
+    supportsOutputFormat: true,
     maxImages: IMAGE_MAX_PER_REQUEST,
-    maxReferenceImages: 0,
+    // The endpoint accepts up to 10 references, but Mavly has no reference-upload
+    // path (and would never fetch a client-supplied URL), so none is ever sent.
+    maxReferenceImages: 10,
     supportsSeed: false,
     providerUsdPerImage: IMAGE_PROVIDER_USD_PER_IMAGE,
     providerUsdPerMegapixel: null,
@@ -93,7 +108,7 @@ export const AI_IMAGE_MODEL_CATALOG: readonly AiImageModel[] = [
  *
  * ⚠️ VALIDATED, NOT TRUSTED. The variable is a SELECTOR over
  * `AI_IMAGE_MODEL_CATALOG`, not a way to inject a slug. A value that is not
- * registered here (a typo, a chat-completions model, another provider's slug) is
+ * registered here (a typo, a chat-completions model, the retired FLUX.2 slug) is
  * never forwarded to OpenRouter; it resolves to the default, exactly as an unset
  * variable does.
  *
@@ -126,6 +141,7 @@ export function isLockedImageModel(id: string): boolean {
 export interface ImageGenerationRequest {
   prompt: string;
   aspectRatio: ImageAspectRatio;
+  resolution: ImageResolution;
   /**
    * The format Mavly would prefer. It is sent only when the endpoint lists
    * `output_format`; the real format always comes from the returned bytes.
@@ -142,9 +158,12 @@ export type ImageRequestValidation =
  * Validate the body of `POST …/images/generate`.
  *
  * ⚠️ UNSUPPORTED KNOBS ARE REFUSED, NOT IGNORED. A caller that sends
- * `resolution: "4K"` and receives a 1K image was told nothing; answering with
- * the supported set is the only honest option. Unknown keys are ignored so a
+ * `quality: "high"` and receives a default render was told nothing; answering
+ * with the supported set is the only honest option. Unknown keys are ignored so a
  * client can add metadata without a breaking release.
+ *
+ * Reference images are refused because implementing them would need either an
+ * upload path (not built) or a server-side URL fetcher (an SSRF surface).
  */
 export function parseImageGenerationRequest(
   body: unknown,
@@ -166,19 +185,20 @@ export function parseImageGenerationRequest(
   }
 
   for (const unsupported of [
-    "resolution",
     "quality",
     "background",
     "output_compression",
     "stream",
     "input_references",
+    "inputReferences",
     "referenceImages",
     "references",
+    "seed",
   ] as const) {
     if (record[unsupported] !== undefined && record[unsupported] !== null) {
       return {
         ok: false,
-        error: `This image model does not support \`${unsupported}\`. Supported options: prompt and aspect ratio.`,
+        error: `This image model integration does not support \`${unsupported}\`. Supported options: prompt, aspect ratio, resolution and output format.`,
       };
     }
   }
@@ -197,6 +217,20 @@ export function parseImageGenerationRequest(
       };
     }
     aspectRatio = rawAspect;
+  }
+
+  const rawResolution = record.resolution;
+  let resolution: ImageResolution = model.defaultResolution;
+  if (rawResolution !== undefined && rawResolution !== null && rawResolution !== "") {
+    const normalized =
+      typeof rawResolution === "number" ? String(rawResolution) : rawResolution;
+    if (!isImageResolution(normalized) || !model.resolutions.includes(normalized)) {
+      return {
+        ok: false,
+        error: `Unsupported resolution. Choose one of: ${model.resolutions.join(", ")}.`,
+      };
+    }
+    resolution = normalized;
   }
 
   const rawFormat = record.outputFormat ?? record.output_format;
@@ -219,23 +253,11 @@ export function parseImageGenerationRequest(
     outputFormat = rawFormat;
   }
 
-  let seed: number | null = null;
   if (record.seed !== undefined && record.seed !== null) {
-    if (!model.supportsSeed) {
-      return { ok: false, error: "This image model does not accept a seed." };
-    }
-    if (
-      typeof record.seed !== "number" ||
-      !Number.isInteger(record.seed) ||
-      record.seed < 0 ||
-      record.seed > 2_147_483_647
-    ) {
-      return { ok: false, error: "A seed must be a whole number between 0 and 2,147,483,647." };
-    }
-    seed = record.seed;
+    return { ok: false, error: "This image model does not accept a seed." };
   }
 
-  return { ok: true, request: { prompt, aspectRatio, outputFormat, seed } };
+  return { ok: true, request: { prompt, aspectRatio, resolution, outputFormat, seed: null } };
 }
 
 /**
@@ -244,3 +266,7 @@ export function parseImageGenerationRequest(
  */
 export const IMAGE_PLAN_ASPECT_RATIOS: readonly ImageAspectRatio[] =
   AI_IMAGE_MODEL_CATALOG[0].aspectRatios;
+
+/** The resolution tiers the image plan validator accepts. */
+export const IMAGE_PLAN_RESOLUTIONS: readonly ImageResolution[] =
+  AI_IMAGE_MODEL_CATALOG[0].resolutions;

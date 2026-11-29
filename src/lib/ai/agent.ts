@@ -83,11 +83,8 @@ import {
   validateAndroidProject,
 } from "@/lib/android/contract";
 import { PREVIEW_ENTRY_PATH, previewDocumentProblem } from "@/lib/preview-document";
-import {
-  validateImagePlan,
-  type ImageAssetReference,
-  type PlannedImage,
-} from "@/lib/images/manifest";
+import { parsePlannerImageDecision } from "@/lib/images/authorization";
+import type { ImageAssetReference, PlannedImage } from "@/lib/images/manifest";
 import type { PendingImagePlacement } from "@/lib/images/service";
 import type { ImageSiteType } from "@/lib/images/policy";
 import { batchImageBlock, imagePlanBlock } from "@/lib/images/prompt";
@@ -178,10 +175,25 @@ export interface AgentManifest {
    * The Planning Agent's structured image plan, already schema-validated. It is
    * NOT an authorization: the backend approves and trims it separately.
    */
-  images?: PlannedImage[];
-  imageSiteType?: ImageSiteType;
-  /** Set when the planner proposed images that failed validation. */
-  imagePlanIssue?: string;
+      images?: PlannedImage[];
+    imageSiteType?: ImageSiteType;
+    /**
+     * The planner's explicit image decision. `false` means no provider call is
+     * ever made for this run; `true` requires a non-empty asset list.
+     */
+    imagesRequired?: boolean;
+    imageVisualStyle?: string;
+    imageBrandGuidelines?: string[];
+    imageReasoning?: string;
+    /**
+     * The scope the planner CLAIMED. The server compares these with the run's
+     * real project/run and refuses a mismatch — they are never used as authority.
+     */
+    imageClaimedProjectId?: string;
+    imageClaimedRunId?: string;
+    imageClaimedDecisionId?: string;
+    /** Set when the planner proposed images that failed validation. */
+    imagePlanIssue?: string;
   backendRequirement?: {
     requiresDatabase: boolean;
     reason: string;
@@ -2669,16 +2681,45 @@ function parseManifest(
   let images: AgentManifest["images"];
   let imageSiteType: AgentManifest["imageSiteType"];
   let imagePlanIssue: string | undefined;
-  if (profile === "website" && record.images !== undefined) {
-    const validated = validateImagePlan({
-      siteType: record.siteType ?? record.site_type,
-      images: record.images,
-    });
-    if (validated.ok) {
-      images = validated.plan.images;
-      imageSiteType = validated.plan.siteType;
-    } else {
-      imagePlanIssue = (validated as { error: string }).error.slice(0, 300);
+  let imagesRequired: boolean | undefined;
+  let imageVisualStyle: string | undefined;
+  let imageBrandGuidelines: string[] | undefined;
+  let imageReasoning: string | undefined;
+  let imageClaimedProjectId: string | undefined;
+  let imageClaimedRunId: string | undefined;
+  let imageClaimedDecisionId: string | undefined;
+  const hasImageDecision =
+    record.images !== undefined ||
+    record.imagesRequired !== undefined ||
+    record.images_required !== undefined;
+  if (profile === "website" && hasImageDecision) {
+    /**
+     * A legacy plan (assets, no explicit decision) is treated as "images
+     * required" only because it already listed assets; it still has to pass the
+     * same validation, and a resumed run cannot bypass authorization with it.
+     */
+    const decisionInput: Record<string, unknown> = {
+      ...record,
+      imagesRequired:
+        record.imagesRequired ??
+        record.images_required ??
+        (Array.isArray(record.images) ? record.images.length > 0 : undefined),
+    };
+    const parsed = parsePlannerImageDecision(decisionInput);
+    if (parsed.ok) {
+      imagesRequired = parsed.decision.imagesRequired;
+      imageSiteType = parsed.decision.websiteCategory;
+      imageVisualStyle = parsed.decision.visualStyle || undefined;
+      imageBrandGuidelines = parsed.decision.brandGuidelines.length
+        ? parsed.decision.brandGuidelines
+        : undefined;
+      imageReasoning = parsed.decision.reasoningSummary || undefined;
+      imageClaimedProjectId = parsed.decision.claimedProjectId ?? undefined;
+      imageClaimedRunId = parsed.decision.claimedRunId ?? undefined;
+      imageClaimedDecisionId = parsed.decision.claimedPlannerDecisionId ?? undefined;
+      images = parsed.decision.assets.length ? parsed.decision.assets : undefined;
+    } else if ("error" in parsed) {
+      imagePlanIssue = parsed.error.slice(0, 300);
     }
   }
 
@@ -2772,6 +2813,13 @@ function parseManifest(
       ...dataModelFields,
       ...(images ? { images } : {}),
       ...(imageSiteType ? { imageSiteType } : {}),
+      ...(imagesRequired !== undefined ? { imagesRequired } : {}),
+      ...(imageVisualStyle ? { imageVisualStyle } : {}),
+      ...(imageBrandGuidelines ? { imageBrandGuidelines } : {}),
+      ...(imageReasoning ? { imageReasoning } : {}),
+      ...(imageClaimedProjectId ? { imageClaimedProjectId } : {}),
+      ...(imageClaimedRunId ? { imageClaimedRunId } : {}),
+      ...(imageClaimedDecisionId ? { imageClaimedDecisionId } : {}),
       ...(imagePlanIssue ? { imagePlanIssue } : {}),
       files: [...entries.values()],
       deletedPaths,

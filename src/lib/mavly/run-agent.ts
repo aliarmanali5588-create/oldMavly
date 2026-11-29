@@ -145,6 +145,11 @@ import {
   runtimeRepairSummary,
 } from "@/lib/runtime-sandbox/evidence";
 import { latestRuntimeSandbox } from "@/lib/runtime-sandbox/store";
+import { bindPlannerImageAuthorization, parsePlannerImageDecision } from "@/lib/images/authorization";
+import {
+  authorizeImagePlan,
+  consumeImageAuthorization,
+} from "@/lib/images/authorization-store";
 import { validateImagePlan } from "@/lib/images/manifest";
 import {
   IMAGE_STAGE_MAX_MS,
@@ -1271,6 +1276,54 @@ async function publishActivity(
   }
 }
 
+/**
+ * Backend-owned cancellation watcher for ONE generation invocation.
+ *
+ * The authenticated cancel endpoint durably writes `cancellation_requested_at`
+ * and the terminal `cancelled` stage. It cannot recall a provider request that
+ * was already accepted. This watcher polls the authoritative run row from the
+ * SERVER and aborts the in-flight provider call as soon as the request is
+ * observed, so a long streamed response does not keep billing or writing after
+ * a cancel. It is an observer only: it never keeps a run alive, never writes to
+ * the run, and stops when this invocation settles. A transient read failure is
+ * ignored; the next tick retries.
+ */
+const CANCEL_WATCH_MS = 2_000;
+
+function watchRunCancellation(
+  input: RunAgentInput,
+  guard: RunGuard,
+  controller: AbortController,
+): () => void {
+  let stopped = false;
+  const timer = setInterval(() => {
+    if (stopped || controller.signal.aborted) return;
+    void getRun(input.projectId, input.runId, guard.client)
+      .then((latest) => {
+        if (stopped || controller.signal.aborted || isStoreFailure(latest)) return;
+        const run = latest.data;
+        if (
+          !run ||
+          run.stage === "cancelled" ||
+          !!run.cancellation_requested_at ||
+          !!run.finished_at
+        ) {
+          controller.abort();
+        }
+      })
+      .catch(() => {
+        // A failed observation must never cancel work; the next tick retries.
+      });
+  }, CANCEL_WATCH_MS);
+  // Node's timer object can unref; the browser's numeric id cannot. Neither
+  // keeps a server alive after the invocation settles (the finally clears it).
+  (timer as unknown as { unref?: () => void }).unref?.();
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+  };
+}
+
 async function execute(
   input: RunAgentInput,
   run: RunRow,
@@ -2144,7 +2197,27 @@ async function execute(
       });
       return;
     }
+    /**
+     * ⚠️ A PLANNER DECLINE ENDS THE IMAGE PATH HERE. `imagesRequired: false` is a
+     * decision, not a missing field: no provider call, no job row, no spend.
+     */
+    if (manifest.imagesRequired === false) {
+      imageStageSummary =
+        "The planner decided this website does not need generated imagery, so no image was generated.";
+      emitGenerationEvent("image.plan", {
+        traceId: guard.traceId,
+        runId,
+        projectId: input.projectId,
+        workerId: guard.workerId,
+        status: "declined",
+        reason: "planner_declined",
+      });
+      return;
+    }
     if (!manifest.images || manifest.images.length === 0) return;
+    // Captured once: every authorization/plan reference below uses this exact
+    // validated list, so an await cannot change what was approved.
+    const plannedImages = manifest.images;
 
     const policy = imagePlanningPolicyFor({
       siteType: manifest.imageSiteType,
@@ -2165,19 +2238,109 @@ async function execute(
         workerId: guard.workerId,
         status: "disabled",
         reason: policy.disabledReason ?? "disabled",
-        imageAssets: manifest.images.length,
+        imageAssets: plannedImages.length,
       });
       return;
     }
 
-    const validated = validateImagePlan({
-      siteType: manifest.imageSiteType,
-      images: manifest.images,
-    });
-    if (!validated.ok) {
-      imageStageSummary = `The saved image plan could not be re-validated (${(validated as { error: string }).error}). No images were generated for this run.`;
+    /**
+     * ═══ PLANNER AUTHORIZATION — THE ONLY DOOR TO THE IMAGE PROVIDER ══════
+     *
+     * The decision is re-validated as a whole, bound to THIS project and THIS
+     * run (a claimed mismatch is a refusal, never a correction), recorded
+     * durably, and consumed exactly once. Nothing downstream can reach
+     * `generateImage` without that consumed record, so a Coder-written prompt or
+     * a replayed plan has no path to a paid call.
+     */
+    const parsedDecision = parsePlannerImageDecision(
+      {
+        imagesRequired: manifest.imagesRequired ?? true,
+        websiteCategory: manifest.imageSiteType,
+        visualStyle: manifest.imageVisualStyle,
+        brandGuidelines: manifest.imageBrandGuidelines,
+        reasoningSummary: manifest.imageReasoning,
+        assets: plannedImages,
+        projectId: manifest.imageClaimedProjectId,
+        runId: manifest.imageClaimedRunId,
+        plannerDecisionId: manifest.imageClaimedDecisionId,
+      },
+      {
+        maxAssets: policy.maxAssets,
+        modelId: policy.modelId,
+        defaultResolution: policy.defaultResolution,
+      },
+    );
+    if ("error" in parsedDecision) {
+      imageStageSummary = `Mavly refused the planner's image authorization (${parsedDecision.error.slice(0, 200)}). No images were generated for this run.`;
+      emitGenerationEvent("image.plan", {
+        traceId: guard.traceId,
+        runId,
+        projectId: input.projectId,
+        workerId: guard.workerId,
+        status: "rejected",
+        reason: "authorization_invalid",
+      });
       return;
     }
+
+    const bound = bindPlannerImageAuthorization(parsedDecision.decision, {
+      projectId: input.projectId,
+      runId,
+      modelId: policy.modelId,
+      defaultResolution: policy.defaultResolution,
+      createdAt: new Date().toISOString(),
+    });
+    if ("error" in bound) {
+      imageStageSummary = `Mavly refused the planner's image authorization (${bound.error}). No images were generated for this run.`;
+      emitGenerationEvent("image.plan", {
+        traceId: guard.traceId,
+        runId,
+        projectId: input.projectId,
+        workerId: guard.workerId,
+        status: "rejected",
+        reason: bound.code,
+      });
+      return;
+    }
+
+    const recorded = await authorizeImagePlan(client, { authorization: bound.authorization });
+    if ("error" in recorded) {
+      imageStageSummary = `Mavly could not record the Planner's image authorization (${recorded.error.slice(0, 160)}). No images were generated for this run.`;
+      emitGenerationEvent("image.plan", {
+        traceId: guard.traceId,
+        runId,
+        projectId: input.projectId,
+        workerId: guard.workerId,
+        status: "unavailable",
+        reason: recorded.code,
+        imageAssets: plannedImages.length,
+      });
+      return;
+    }
+
+    const consumed = await consumeImageAuthorization(client, {
+      projectId: input.projectId,
+      runId,
+      plannerDecisionId: bound.authorization.plannerDecisionId,
+    });
+    if ("code" in consumed || !consumed.data) {
+      imageStageSummary = "The Planner's image authorization was not usable (it may have been consumed, revoked or expired), so no images were generated.";
+      emitGenerationEvent("image.plan", {
+        traceId: guard.traceId,
+        runId,
+        projectId: input.projectId,
+        workerId: guard.workerId,
+        status: "rejected",
+        reason: "code" in consumed ? consumed.code : "authorization_consumed",
+      });
+      return;
+    }
+
+    const imagePlan = {
+      schemaVersion: bound.authorization.schemaVersion,
+      siteType: bound.authorization.websiteCategory,
+      images: plannedImages,
+    };
 
     /**
      * ⚠️ THE STAGE HAS ITS OWN SLICE OF THE RUN'S REMAINING BUDGET. It can never
@@ -2191,7 +2354,7 @@ async function execute(
     });
 
     if (stageBudgetMs <= 0) {
-      imageStageSummary = `The run's remaining time was too short to generate the ${validated.plan.images.length} planned image(s); no images were generated for this run.`;
+      imageStageSummary = `The run's remaining time was too short to generate the ${plannedImages.length} planned image(s); no images were generated for this run.`;
       emitGenerationEvent("image.stage", {
         traceId: guard.traceId,
         runId,
@@ -2199,7 +2362,7 @@ async function execute(
         workerId: guard.workerId,
         status: "skipped",
         reason: "insufficient_time",
-        imageAssets: validated.plan.images.length,
+        imageAssets: plannedImages.length,
       });
       return;
     }
@@ -2212,7 +2375,8 @@ async function execute(
         projectId: input.projectId,
         runId,
         policy,
-        plan: validated.plan,
+        plan: imagePlan,
+        authorization: bound.authorization,
         deadlineAt: Date.now() + stageBudgetMs,
         assertRunnable: () => assertRunOwned(input, guard),
       });
@@ -2234,6 +2398,8 @@ async function execute(
     } else if (result.status === "invalid") {
       imageStageSummary =
         "The configured image model does not match the approved catalog, so no images were generated. The pages use placeholders.";
+    } else if (result.status === "unauthorized") {
+      imageStageSummary = `Mavly did not run the image stage because the Planner's authorization did not cover it (${result.reason ?? "unauthorized"}). The pages use placeholders.`;
     } else if (approved > 0) {
       imageStageSummary =
         result.status === "completed"
@@ -2936,20 +3102,38 @@ async function execute(
     for (const file of guarded.files) writtenPaths.add(file.path);
   }
 
-  const generated = await generateApp(
-    nextGenerationInput,
-    {
-      // Keep the most recent provider request id for the run summary. Every
-      // attempt is also persisted separately by the agent.
-      complete: async (model, messages, options) => {
-        const result = await chatCompletion(model, messages, options);
-        latestProviderRequestId = result.metadata.providerRequestId;
-        return result;
-      },
-      onProviderAttempt: async (event) => {
-        if (event.type === "dispatching") {
-          await assertRunOwned(input, guard);
-          if (!guard.trackProviderUsage || !guard.client || !guard.leaseToken) return;
+  /**
+   * ONE controller for this invocation, armed before the first provider call
+   * and disposed when `generateApp` settles. The cancellation watcher is the
+   * only writer to it; the existing `assertRunOwned` checks at each dispatch,
+   * batch and completion boundary remain the durable authority. An abort here
+   * only stops the local stream: it never marks the run cancelled and never
+   * deletes a checkpoint. The provider adapter already classifies an external
+   * abort as a non-retryable cancellation.
+   */
+  const cancellation = new AbortController();
+  const stopWatching = watchRunCancellation(input, guard, cancellation);
+  let generated: Awaited<ReturnType<typeof generateApp>>;
+  try {
+    generated = await generateApp(
+      nextGenerationInput,
+      {
+        // Keep the most recent provider request id for the run summary. Every
+        // attempt is also persisted separately by the agent.
+        complete: async (model, messages, options) => {
+          if (cancellation.signal.aborted) throw new RunCancelledError();
+          const result = await chatCompletion(model, messages, {
+            ...(typeof options === "number" ? { timeoutMs: options } : options),
+            signal: cancellation.signal,
+          });
+          latestProviderRequestId = result.metadata.providerRequestId;
+          return result;
+        },
+        onProviderAttempt: async (event) => {
+          if (cancellation.signal.aborted) throw new RunCancelledError();
+          if (event.type === "dispatching") {
+            await assertRunOwned(input, guard);
+            if (!guard.trackProviderUsage || !guard.client || !guard.leaseToken) return;
           const inputForStart = {
             attemptId: event.attemptId,
             runId,
@@ -3126,11 +3310,36 @@ async function execute(
             status: "deferred",
           });
         }
+        },
       },
-    },
-  );
+    );
+  } finally {
+    stopWatching();
+  }
 
   if (isGenerationFailure(generated)) {
+    /**
+     * ⚠️ A LOCALLY ABORTED CALL IS NOT A RETRYABLE TIMEOUT. The transport reports
+     * an external abort as `TIMEOUT`/`external`, which the failure taxonomy would
+     * otherwise treat as a transient provider timeout and schedule a new attempt
+     * for. The abort only fires after the authoritative row says cancelled or
+     * finished, so this re-read decides the truth: a cancelled run stays
+     * cancelled, and anything else is a fenced no-op rather than a retry.
+     */
+    if (cancellation.signal.aborted) {
+      const latest = await getRun(input.projectId, input.runId, guard.client);
+      if (!isStoreFailure(latest)) {
+        const current = latest.data;
+        if (!current) return { status: "skipped", runId: input.runId, reason: "run_missing" };
+        if (current.stage === "cancelled" || current.cancellation_requested_at) {
+          return { status: "cancelled", runId: input.runId };
+        }
+        if (current.finished_at) {
+          return { status: "skipped", runId: input.runId, reason: "already_finished" };
+        }
+      }
+      return { status: "skipped", runId: input.runId, reason: "cancelled_locally" };
+    }
     return fail(input, guard, {
       message: generated.error,
       before,
@@ -4523,7 +4732,18 @@ function parseManifest(value: unknown): AgentManifest | null {
         ? record.message.slice(0, 8_000)
         : "Updated the project.",
     ...(resumeImages.ok && resumeImages.plan.images.length > 0
-      ? { images: resumeImages.plan.images, imageSiteType: resumeImages.plan.siteType }
+      ? {
+          images: resumeImages.plan.images,
+          imageSiteType: resumeImages.plan.siteType,
+          /**
+           * A resumed plan is still `imagesRequired: true` — the planner approved
+           * it before the interruption. The explanation is server-authored (the
+           * stored model reasoning is not replayed as a fresh decision), and the
+           * durable authorization is re-recorded and consumed for this run.
+           */
+          imagesRequired: true as const,
+          imageReasoning: "Resuming the image plan approved for this run.",
+        }
       : {}),
     ...(typeof record.plan === "string" && record.plan.trim()
       ? { plan: record.plan.trim().slice(0, 2_000) }
