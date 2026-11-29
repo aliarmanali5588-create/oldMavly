@@ -56,7 +56,7 @@ export async function readBody(
   } catch {
     return { ok: false, status: 400 };
   }
-  if (text.length > MAX_BODY_CHARS) return { ok: false, status: 413 };
+  if (Buffer.byteLength(text, "utf8") > MAX_BODY_CHARS) return { ok: false, status: 413 };
   if (!text.trim()) return { ok: true, body: {} };
   try {
     return { ok: true, body: JSON.parse(text) as unknown };

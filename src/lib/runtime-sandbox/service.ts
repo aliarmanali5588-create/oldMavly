@@ -548,7 +548,7 @@ async function runCommand(
       runtimeSandboxId: record.id,
       status: "failed",
       errorClass: result.error.code,
-      reason: command.command,
+      reason: "provider_command_failed",
     });
     return {
       exitCode: null,
