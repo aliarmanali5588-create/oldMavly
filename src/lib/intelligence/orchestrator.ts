@@ -45,7 +45,12 @@ import {
   type WorkflowPlan,
   type WorkflowStage,
 } from "./task-assessment";
-import { invokeAgent, roleObjective, type AgentEvidenceFile } from "./review-service";
+import {
+  invokeAgent,
+  roleObjective,
+  type AgentEvidenceFile,
+  type ReviewProviderAttempt,
+} from "./review-service";
 import {
   blockingFindings,
   findingFingerprints,
@@ -60,6 +65,22 @@ import { agentRoleDefinition, type AgentRole } from "./agent-roles";
 import { routingAuditRecord, type RoutingAuditRecord, type RoutingDecision } from "./model-router";
 import type { CoderExecutionEvidence, CoderExecutionSpec } from "./coder-adapter";
 import type { CoderRoutingPlan } from "./coder-routing";
+
+export interface ReworkRequest {
+  cycle: number;
+  findings: readonly Finding[];
+  reason: string;
+}
+
+export type ReworkOutcome =
+  | {
+      status: "applied";
+      /** Current source after the engine ran; required to continue a review. */
+      evidence: readonly AgentEvidenceFile[];
+      changeSummary?: string | null;
+    }
+  | { status: "not_applied"; reason: string }
+  | { status: "cancelled" };
 
 export interface EngineeringReviewInput {
   taskId: string;
@@ -94,6 +115,22 @@ export interface EngineeringReviewInput {
   coderRequired?: boolean;
   /** Hard ceiling on paid agent calls. */
   maxInvocations?: number;
+  /** Clamped to the adaptive plan; a caller may lower but never raise it. */
+  maxReworkCycles?: number;
+  /** Stops every pending review call and refuses any late result. */
+  signal?: AbortSignal;
+  /** One record per real extra provider attempt, for forward-only migration 94. */
+  onProviderAttempt?: (attempt: ReviewProviderAttempt) => void | Promise<void>;
+  /**
+   * The ONLY permitted rework path. It must invoke the existing generation
+   * engine (or decline); the orchestrator never edits source itself.
+   */
+  rework?: (request: ReworkRequest) => Promise<ReworkOutcome>;
+  /**
+   * Re-read source after rework. When omitted, `ReworkOutcome.evidence` is used.
+   * Both are bounded by the caller, never invented here.
+   */
+  refreshEvidence?: () => Promise<readonly AgentEvidenceFile[]> | readonly AgentEvidenceFile[];
   /** Persistence hook. Called once per completed/failed handoff and routing record. */
   persist?: (
     handoff: AgentHandoff,
@@ -135,6 +172,7 @@ export interface OrchestrationResult {
     runId: string | null;
     status: string | null;
     model: string | null;
+    modelsUsed: string[];
     filesWritten: number;
     checkpointCount: number;
     routing: CoderRoutingPlan | null;
@@ -177,10 +215,23 @@ function stageById(plan: WorkflowPlan, id: string): WorkflowStage | null {
 export async function runEngineeringReview(
   input: EngineeringReviewInput,
 ): Promise<OrchestrationResult> {
-  const { assessment, plan } = planForSignals({
+  const { assessment, plan: adaptivePlan } = planForSignals({
     action: input.action,
     ...input.signals,
   });
+  /**
+   * ⚠️ A caller can lower the rework ceiling but not raise it. The adaptive plan
+   * remains authoritative for roles and gates; only its bounded loop count is
+   * tightened by an explicit deployment configuration.
+   */
+  const requestedRework =
+    typeof input.maxReworkCycles === "number" && Number.isFinite(input.maxReworkCycles)
+      ? Math.max(0, Math.floor(input.maxReworkCycles))
+      : adaptivePlan.maxReworkCycles;
+  const plan: WorkflowPlan = {
+    ...adaptivePlan,
+    maxReworkCycles: Math.min(adaptivePlan.maxReworkCycles, requestedRework),
+  };
 
   const handoffs: AgentHandoff[] = [];
   const routing: RoutingAuditRecord[] = [];
@@ -190,6 +241,9 @@ export async function runEngineeringReview(
   let cycles = 0;
   const maxInvocations = Math.max(1, Math.min(40, input.maxInvocations ?? DEFAULT_MAX_INVOCATIONS));
   const invoked = new Set<string>();
+  let currentEvidence: readonly AgentEvidenceFile[] = input.evidence;
+  let currentChangeSummary: string | null = input.changeSummary ?? null;
+  const cancelled = (): boolean => input.signal?.aborted === true;
 
   const coderMapping = agentRoleDefinition("coder").implementation;
 
@@ -227,6 +281,7 @@ export async function runEngineeringReview(
       runId: coderEvidence?.runId ?? null,
       status: coderEvidence?.status ?? null,
       model: coderEvidence?.modelUsed ?? coderEvidence?.model ?? null,
+      modelsUsed: coderEvidence?.modelsUsed ?? [],
       filesWritten: coderEvidence?.filesWritten ?? 0,
       checkpointCount: coderEvidence?.checkpointCount ?? 0,
       routing: coderRouting,
@@ -266,6 +321,7 @@ export async function runEngineeringReview(
         runId: coderEvidence?.runId ?? null,
         status: coderEvidence?.status ?? null,
         model: coderEvidence?.modelUsed ?? coderEvidence?.model ?? null,
+        modelsUsed: coderEvidence?.modelsUsed ?? [],
         filesWritten: coderEvidence?.filesWritten ?? 0,
         checkpointCount: coderEvidence?.checkpointCount ?? 0,
         routing: coderRouting,
@@ -274,6 +330,10 @@ export async function runEngineeringReview(
       notes,
     };
   };
+
+  if (cancelled()) {
+    return finalize({ verdict: "blocked", blockedReason: "cancelled" });
+  }
 
   /** Conversational and clarification work never staffs the implementation. */
   if (plan.kind === "conversational" || plan.kind === "clarification") {
@@ -320,6 +380,10 @@ export async function runEngineeringReview(
     objective: string,
   ): Promise<{ handoff: AgentHandoff; decision: RoutingDecision } | null> => {
     const key = `${role}:${cycle}`;
+    if (cancelled()) {
+      notes.push(`review_cancelled:${role}`);
+      return null;
+    }
     if (invoked.has(key)) {
       notes.push(`duplicate_invocation_refused:${role}`);
       return null;
@@ -338,11 +402,24 @@ export async function runEngineeringReview(
       originalRequest: input.request,
       objective,
       acceptanceCriteria,
-      evidence: input.evidence,
+      evidence: currentEvidence,
       priorHandoffs: handoffs.filter((handoff) => handoff.agent !== role),
-      changeSummary: input.changeSummary ?? null,
+      changeSummary: currentChangeSummary,
       contextBlock: input.contextBlock ?? null,
+    }, {
+      ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.onProviderAttempt ? { onProviderAttempt: input.onProviderAttempt } : {}),
     });
+
+    /**
+     * ⚠️ A provider may return just as Stop is observed. The call was real and
+     * its usage stays recorded, but its handoff is a late result: do not add it
+     * to the review or persist it as evidence for this run.
+     */
+    if (cancelled()) {
+      notes.push(`review_cancelled_after_call:${role}`);
+      return null;
+    }
 
     handoffs.push(result.handoff);
     routing.push(routingAuditRecord(result.decision));
@@ -458,6 +535,7 @@ export async function runEngineeringReview(
             `The existing generateApp run ${coderEvidence.runId} reported ` +
             `${coderEvidence.evidenceCode} with ${coderEvidence.checkpointCount} checkpoint(s), ` +
             `${coderEvidence.filesWritten} written file(s) and ${coderEvidence.batchCount} batch(es). ` +
+            `modelsUsed=${coderEvidence.modelsUsed.join(",") || "unknown"}. ` +
             `engineExecuted=${coderEvidence.engineExecuted}. ` +
             `surfaceModelExecuted=${coderEvidence.surfaceModelExecuted}. ` +
             `The orchestrator did not write source; the engine did.`,
@@ -583,12 +661,56 @@ export async function runEngineeringReview(
     }
 
     previousFingerprints = findingFingerprints(blockingFindings(cycleFindings));
-    /**
-     * ⚠️ THIS ORCHESTRATOR DOES NOT EDIT SOURCE. A rework cycle therefore runs
-     * with UNCHANGED evidence; the next decision's anti-loop guard is what stops
-     * it, and the verdict asks the Coder pipeline (or a human) to change code.
-     */
     notes.push(`rework_requested:cycle=${decision.cycle}`);
+
+    /**
+     * ⚠️ THIS ORCHESTRATOR DOES NOT EDIT SOURCE. In normal generation the caller
+     * supplies a bounded hook that invokes the SAME `generateApp` engine and
+     * returns refreshed evidence. With no hook the standalone review API keeps
+     * its prior behavior: it reports the request and lets the anti-loop guard
+     * stop a second identical review.
+     */
+    if (!input.rework) {
+      notes.push("rework_not_attached:evidence_unchanged");
+      continue;
+    }
+
+    const outcome = await input.rework({
+      cycle: decision.cycle,
+      findings: cycleFindings,
+      reason: decision.reason,
+    });
+    if (cancelled() || outcome.status === "cancelled") {
+      return finalize({ verdict: "blocked", blockedReason: "cancelled" });
+    }
+    if (outcome.status === "not_applied") {
+      notes.push(`rework_not_applied:${outcome.reason}`);
+      return finalize({
+        verdict: "rework_required",
+        blockedReason: `rework_not_applied:${outcome.reason}`,
+      });
+    }
+
+    const refreshed =
+      outcome.evidence.length > 0
+        ? outcome.evidence
+        : input.refreshEvidence
+          ? await input.refreshEvidence()
+          : [];
+    if (cancelled()) {
+      return finalize({ verdict: "blocked", blockedReason: "cancelled" });
+    }
+    if (refreshed.length === 0) {
+      notes.push("rework_evidence_not_refreshed");
+      return finalize({
+        verdict: "rework_required",
+        blockedReason: "rework_evidence_not_refreshed",
+      });
+    }
+    currentEvidence = refreshed;
+    currentChangeSummary = outcome.changeSummary ?? currentChangeSummary;
+    evidenceChanged = true;
+    notes.push(`rework_engine_applied:cycle=${decision.cycle}`);
   }
 
   return finalize({ verdict: "rework_required", blockedReason: "rework_limit" });

@@ -194,11 +194,12 @@ export const AGENT_MODEL_CATALOG: readonly AgentModel[] = [
     provider: "openrouter",
     active: true,
     /**
-     * ⚠️ The Coder's designated model is the SAME model the existing generation
-     * engine is pinned to. That is not a routing compromise: it is what lets the
-     * orchestrator describe the Coder truthfully. See `coder-routing.ts` for the
-     * frontend/backend split and `coder-adapter.ts` for why the engine's model
-     * cannot be changed by this layer.
+     * ⚠️ The intelligence-layer Coder role remains DeepSeek. The generation engine
+     * also uses DeepSeek for backend/shared files and manifest planning; a focused
+     * repair uses the exact model of its owning batch.
+     * `src/lib/ai/generation-coder.ts` assigns frontend batches to the Claude id
+     * from this catalog. See `coder-routing.ts` for designation and
+     * `coder-evidence.ts` for attempt-derived execution truth.
      */
     roles: ["coder"],
     capabilities: [

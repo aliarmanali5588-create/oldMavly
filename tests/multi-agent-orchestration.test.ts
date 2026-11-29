@@ -217,7 +217,7 @@ test("historical orchestration migration retains the owner approval consume gate
 
 test("unified generation keeps deterministic security review and the approval UI is distinct from history", () => {
   assert.match(RUN_AGENT, /securityReview\(/);
-  assert.match(RUN_AGENT, /role: "engineering"/);
+  assert.match(RUN_AGENT, /role: event\.role \?\? "engineering"/);
   assert.match(WORKSPACE, /Deployment approval/);
   assert.match(WORKSPACE, /Historical specialist workflow/);
   assert.doesNotMatch(RUN_AGENT, /runMultiAgentWorkflow|runAgentWorkflow/);

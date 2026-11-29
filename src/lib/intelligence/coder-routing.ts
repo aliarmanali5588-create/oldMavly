@@ -15,9 +15,9 @@
  * ═══⚠️ THIS MODULE DECIDES, IT DOES NOT GENERATE ═════════════════════════════
  *
  * The existing `generateApp` engine remains the only writer of `project_files`.
- * This plan is what the orchestrator records and what the Coder adapter reports
- * against. See `coder-adapter.ts` for the executed-vs-planned distinction, which
- * is deliberately explicit rather than blurred.
+ * This plan is what the orchestrator records. `src/lib/ai/generation-coder.ts`
+ * is the trusted per-batch execution seam; `coder-evidence.ts` reports executed
+ * models from durable attempts, so a designation is never counted as execution.
  *
  * Pure: no model, no I/O, no clock.
  */

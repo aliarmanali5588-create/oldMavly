@@ -64,6 +64,17 @@ import {
   resolveRequestedModel,
   type AiModel,
 } from "./models";
+import {
+  coderTaskKeyFor,
+  partitionCoderBatch,
+  resolveCoderBatchAssignment,
+  type CoderExecutionAssignment,
+  type CoderExecutionPhase,
+  type CoderExecutionRole,
+  type CoderExecutionSurface,
+  type CoderPartitionResult,
+} from "./generation-coder";
+import type { GenerationCostEvidence } from "@/lib/credits/generation-cost-evidence";
 import { retryWithBackoff, type RetryDecision, type RetryPolicy } from "./retry";
 import {
   MIN_USEFUL_ATTEMPT_MS,
@@ -500,6 +511,16 @@ export interface AgentProviderAttempt {
   retryAfterMs: number | null;
   errorCode: string | null;
   costUsd: number | null;
+  /**
+   * Server-derived INR evidence for this exact provider amount. It is attached
+   * at the durable-run boundary, never supplied by a model or a browser, and it
+   * never changes credit settlement.
+   */
+  costEvidence?: GenerationCostEvidence | null;
+  /** Trusted server-side Coder attribution; absent for the planning calls. */
+  role?: CoderExecutionRole | null;
+  taskKey?: string | null;
+  surface?: CoderExecutionSurface | null;
   /** Observability: which instruction profile was assembled for this request. */
   instructionProfile?: string | null;
   /** SHA-256 (hex, short) of the instruction/system content sent. */
@@ -533,6 +554,8 @@ export interface AgentGenerationResult {
   usage: AgentUsageTotals;
   attempts: AgentProviderAttempt[];
   batches: number;
+  /** Every exact model that made a real provider call, in first-use order. */
+  modelsUsed?: string[];
 }
 
 export type AgentGenerationFailureCode =
@@ -561,6 +584,8 @@ export interface AgentGenerationFailure {
   model: AiModel;
   usage: AgentUsageTotals;
   attempts: AgentProviderAttempt[];
+  /** Every exact model that made a real provider call, in first-use order. */
+  modelsUsed?: string[];
   partial: {
     completedPaths: string[];
     batchesCompleted: number;
@@ -590,6 +615,9 @@ export interface AgentDependencies {
           attempt: number;
           runAttempt: number;
           model: string;
+          role?: CoderExecutionRole | null;
+          taskKey?: string | null;
+          surface?: CoderExecutionSurface | null;
         }
       | { type: "result"; attempt: AgentProviderAttempt },
   ) => Promise<void> | void;
@@ -1439,6 +1467,7 @@ export async function generateApp(
     model,
     usage: totalsFor(state),
     attempts: state.attempts,
+    modelsUsed: modelsUsedFromAttempts(state.attempts),
     partial: {
       completedPaths: [...state.completedPaths],
       batchesCompleted: state.batchesCompleted,
@@ -1844,10 +1873,21 @@ export async function generateApp(
   const projectContextFiles = (input.contextFiles ?? input.existingFiles ?? []).filter(
     (file) => !isAgentControlPath(file.path),
   );
-  let pending = buildBatches(
+  const batching = buildBatches(
     manifest.files.filter((entry) => !state.completedPaths.has(entry.path)),
     profile,
   );
+  if (batching.ok === false) {
+    return fail(
+      batching.reason === "unauthorized_assignment"
+        ? "GENERATION_MODEL_NOT_ALLOWED"
+        : "GENERATION_MALFORMED",
+      batching.reason === "unauthorized_assignment"
+        ? "No approved Coder model is available for this batch. Nothing further was generated."
+        : "A generated batch spans more than one model assignment. Nothing further was generated.",
+    );
+  }
+  let pending = batching.groups;
   const missingCounts = new Map<string, number>();
   const compactRetried = new Set<string>(resumedPartial ? [resumedPartial.path] : []);
   // Every split halves a group and every single file gets one compact retry, so
@@ -1885,6 +1925,28 @@ export async function generateApp(
     const requestedPaths = group.map((entry) => entry.path);
     const compact = compactRetried.has(requestedPaths[0] ?? "");
     /**
+     * ═══ TRUSTED PER-BATCH MODEL AUTHORITY ═══════════════════════════════════
+     *
+     * `buildBatches` has already partitioned mixed groups so every group has one
+     * owner. This second check is the dispatch fence: a group that somehow still
+     * spans two assignments is refused, never sent to a guessed model. No client
+     * field, prompt word or environment value participates in this decision.
+     */
+    const assignmentResult = resolveCoderBatchAssignment(group, profile);
+    if (assignmentResult.ok === false) {
+      return fail(
+        assignmentResult.reason === "unauthorized_assignment"
+          ? "GENERATION_MODEL_NOT_ALLOWED"
+          : "GENERATION_MALFORMED",
+        assignmentResult.reason === "unauthorized_assignment"
+          ? "No approved Coder model is available for this batch. Nothing further was generated."
+          : "A generated batch spans more than one model assignment. Nothing further was generated.",
+      );
+    }
+    const assignment = assignmentResult.assignment;
+    const activeModel = assignment.model;
+    const coderContext = coderAttemptContext(assignment, "batch");
+    /**
      * The preview gets its own deliberate ceiling. A compact retry keeps the
      * SAME ceiling on purpose: truncation is solved by reducing scope in the
      * prompt, not by asking for the same file with less room (which reproduces
@@ -1896,12 +1958,17 @@ export async function generateApp(
     const batchPolicy = providerCallPolicyFor("batch", {
       previewBatch,
       groupBytes,
-      modelMaxTokens: model.maxOutputTokens,
+      modelMaxTokens: activeModel.maxOutputTokens,
       minAttemptMs: batchGroupFloorFor(group, profile),
     });
 
-    const partialResponse =
+    const checkpointedPartial =
       group.length === 1 ? state.partialResponses.get(group[0].path) ?? null : null;
+    /** Partial text is model-specific evidence; it is never handed to another model. */
+    const partialResponse =
+      checkpointedPartial && checkpointedPartial.model === activeModel.id
+        ? checkpointedPartial
+        : null;
     const batchStartedAt = now();
     /**
      * ⚠️ CONTEXT IS SELECTED PER BATCH, NOT ONCE PER RUN AND NOT FOR THE WHOLE
@@ -1918,7 +1985,7 @@ export async function generateApp(
     });
     const messages = buildBatchMessages(
       input,
-      model,
+      activeModel,
       manifest,
       group,
       compact,
@@ -1929,12 +1996,13 @@ export async function generateApp(
     );
     const call = await callModel(
       "batch",
-      model,
+      activeModel,
       messages,
       {
         policy: batchPolicy,
         batchIndex: state.nextBatchIndex,
         contextMetrics: computeInstructionContext("batch", messages, input),
+        ...coderContext,
         /**
          * ⚠️ EVERY QUEUED GROUP KEEPS ITS OWN MINIMUM. Reserving a fraction of
          * the window (the old 40 % cap) let this call take its whole 150 s
@@ -2176,18 +2244,19 @@ export async function generateApp(
          * was repaired at the flat class ceiling and truncated again.
          */
         groupBytes,
-        modelMaxTokens: model.maxOutputTokens,
+        modelMaxTokens: activeModel.maxOutputTokens,
         // Same rule as the original request: a small document gets a small floor.
         minAttemptMs: batchAttemptFloorMs(REPAIR_TIMEOUT_MS, groupBytes),
       });
       const repaired = await callModel(
         "repair",
-        model,
+        activeModel,
         repairMessages(messages, previousContent, requestedPaths),
         {
           policy: repairPolicy,
           batchIndex: state.nextBatchIndex,
           contextMetrics: computeInstructionContext("repair", repairMessages(messages, previousContent, requestedPaths), input),
+          ...coderAttemptContext(assignment, "repair"),
           reserveForOthersMs: reserveForPendingFloors({
             pendingFloorsMs: pending.map((queued) => batchGroupFloorFor(queued, profile)),
             minAttemptMs: repairPolicy.minAttemptMs,
@@ -2448,6 +2517,7 @@ function success(
       usage: totalsFor(state),
       attempts: state.attempts,
       batches: state.batchesCompleted,
+      modelsUsed: modelsUsedFromAttempts(state.attempts),
     },
   };
 }
@@ -2884,7 +2954,24 @@ export function splitStylesheetEntries(
   return added;
 }
 
+/**
+ * The existing byte/file grouping, kept intact. The wrapper below partitions
+ * its output by trusted Coder assignment before any provider call.
+ */
 function buildBatches(
+  entries: readonly AgentManifestEntry[],
+  profile: AgentGenerationProfile,
+): CoderPartitionResult<AgentManifestEntry> {
+  const groups: AgentManifestEntry[][] = [];
+  for (const group of buildLegacyBatches(entries, profile)) {
+    const partitioned = partitionCoderBatch(group, profile);
+    if (partitioned.ok === false) return partitioned;
+    groups.push(...partitioned.groups);
+  }
+  return { ok: true, groups };
+}
+
+function buildLegacyBatches(
   entries: readonly AgentManifestEntry[],
   profile: AgentGenerationProfile,
 ): AgentManifestEntry[][] {
@@ -3265,6 +3352,18 @@ export function cumulativeProviderAttempts(state: {
   return Math.max(0, state.runAttemptOffset) + Math.max(0, state.usage.attempts);
 }
 
+/** One trusted attribution record for a Coder batch or its focused repair. */
+function coderAttemptContext(
+  assignment: CoderExecutionAssignment,
+  phase: CoderExecutionPhase,
+): { role: CoderExecutionRole; taskKey: string; surface: CoderExecutionSurface } {
+  return {
+    role: assignment.role,
+    taskKey: coderTaskKeyFor(assignment, phase),
+    surface: assignment.surface,
+  };
+}
+
 async function callModel(
   phase: "manifest" | "batch" | "repair",
   model: AiModel,
@@ -3274,6 +3373,9 @@ async function callModel(
     reserveForOthersMs?: number;
     batchIndex?: number | null;
     contextMetrics?: InstructionContextMetrics;
+    role?: CoderExecutionRole | null;
+    taskKey?: string | null;
+    surface?: CoderExecutionSurface | null;
   },
   state: GenerationState,
   deps: AgentDependencies,
@@ -3345,6 +3447,9 @@ async function callModel(
         attempt: attemptNumber,
         runAttempt,
         model: model.id,
+        role: options.role ?? null,
+        taskKey: options.taskKey ?? null,
+        surface: options.surface ?? null,
       });
 
       const startedAtMs = now();
@@ -3418,6 +3523,9 @@ async function callModel(
           providerAttemptId,
           attemptTiming,
           options.contextMetrics,
+          options.role ?? null,
+          options.taskKey ?? null,
+          options.surface ?? null,
         );
         if (attempt) {
           await deps.onProviderAttempt?.({ type: "result", attempt });
@@ -3475,6 +3583,9 @@ function recordAttempt(
   providerAttemptId: string | null,
   timing: ProviderAttemptTiming | null,
   contextMetrics?: InstructionContextMetrics,
+  role: CoderExecutionRole | null = null,
+  taskKey: string | null = null,
+  surface: CoderExecutionSurface | null = null,
 ): AgentProviderAttempt | null {
   if (!providerAttemptId) return null;
   const metadata = result.metadata;
@@ -3487,6 +3598,9 @@ function recordAttempt(
     timing,
     isChatCompletionFailure(result) ? result.timeoutClassification ?? null : null,
     contextMetrics,
+    role,
+    taskKey,
+    surface,
   );
   if (state.attempts.length < MAX_ATTEMPTS_RECORDED) state.attempts.push(attempt);
   /**
@@ -3514,6 +3628,9 @@ function attemptFromMetadata(
   timing: ProviderAttemptTiming,
   timeoutClassification: "idle" | "absolute" | "external" | null,
   contextMetrics?: InstructionContextMetrics,
+  role: CoderExecutionRole | null = null,
+  taskKey: string | null = null,
+  surface: CoderExecutionSurface | null = null,
 ): AgentProviderAttempt {
   const code = metadata.errorCode;
   return {
@@ -3560,6 +3677,9 @@ function attemptFromMetadata(
     retryAfterMs: metadata.retryAfterMs,
     errorCode: metadata.errorCode,
     costUsd: metadata.usage.costUsd,
+    role,
+    taskKey,
+    surface,
     instructionProfile: contextMetrics?.instructionProfile ?? null,
     instructionHash: contextMetrics?.instructionHash ?? null,
     instructionChars: contextMetrics?.instructionChars ?? null,
@@ -3571,6 +3691,20 @@ function attemptFromMetadata(
 
 function totalsFor(state: GenerationState): AgentUsageTotals {
   return { ...state.usage, retries: state.retries };
+}
+
+/**
+ * Exact models that actually reached a provider call, in first-use order.
+ * `requestedModel` is a request intent, not proof of execution, so only the
+ * provider-resolved `model` field is counted here.
+ */
+function modelsUsedFromAttempts(attempts: readonly AgentProviderAttempt[]): string[] {
+  const used: string[] = [];
+  for (const attempt of attempts) {
+    const id = typeof attempt.model === "string" ? attempt.model.trim() : "";
+    if (id && !used.includes(id)) used.push(id);
+  }
+  return used;
 }
 
 async function emitProgress(

@@ -52,6 +52,11 @@ import { createSupabaseWorkerClient } from "@/lib/supabase/worker";
 import { emitGenerationEvent, emitVerificationEvent } from "@/lib/observability/events";
 import { maintainCreditsForWorker } from "@/lib/credits/service";
 import type { CreditReconciliation } from "@/lib/credits/store";
+import {
+  recoveryBacklog,
+  runRecoveryScanSafely,
+  type RecoveryBacklog,
+} from "./recovery-coordinator";
 import { runVerificationTick } from "@/lib/sandbox/verification";
 import { readVerificationQueueWait } from "@/lib/sandbox/store";
 import { verificationSandboxConfig } from "@/lib/sandbox/config";
@@ -110,6 +115,11 @@ export interface WorkerTickResult {
   credits?: CreditReconciliation;
   /** Present only when this tick advanced the Android build queue instead. */
   androidBuild?: AndroidBuildTickSummary;
+  /**
+   * The recovery backlog this tick observed. Counts only: it is a report, not an
+   * action. Present whenever the bounded recovery scan completed.
+   */
+  recovery?: RecoveryBacklog;
 }
 
 export interface WorkerVerificationSummary {
@@ -217,6 +227,27 @@ export async function runGenerationWorkerOnce(
   await recoverOrphaned(client, config);
 
   /**
+   * ═══ THE RECOVERY COORDINATOR'S BOUNDED PASS ══════════════════════════════
+   *
+   * The two sweeps above ACT on expired leases and never-claimed runs. Neither
+   * can answer "what is stuck?", because each returns only what it just changed.
+   * This pass reads one bounded page of unfinished runs and classifies them, so
+   * a stalled queue is visible as a number instead of as an absence of work.
+   *
+   * ⚠️ IT SCHEDULES NOTHING. Every action it can name is already owned by an
+   * existing sweep, and `delegatedToExistingSweep` is how it says so. A second
+   * actor moving runs would be the duplicate recovery action this platform must
+   * not have — two schedulers racing one row, or a credit hold released twice.
+   *
+   * ⚠️ IT RUNS AFTER THE SWEEPS AND BEFORE ANY CLAIM. Reading after them means
+   * the backlog it reports is what remains, not what was about to be fixed. It
+   * is one indexed read plus pure comparisons, and a failure is reported as an
+   * event rather than raised, so it can never cost the tick its claim.
+   */
+  const recoveryScan = await runRecoveryScanSafely(client);
+  const recovery = recoveryScan ? recoveryBacklog(recoveryScan.summary) : undefined;
+
+  /**
    * Retry any prior workflow-history write that was interrupted after its
    * durable run reached a terminal state. The migration RPC derives the outcome
    * from the locked run row and bounds work so it cannot consume a queue loop.
@@ -306,6 +337,7 @@ export async function runGenerationWorkerOnce(
         reason: recorded.reason,
         recovered,
         ...(credits ? { credits } : {}),
+        ...(recovery ? { recovery } : {}),
       };
     }
   }
@@ -330,6 +362,7 @@ export async function runGenerationWorkerOnce(
       reason: "engineering_model_unverified",
       recovered,
       ...(credits ? { credits } : {}),
+      ...(recovery ? { recovery } : {}),
     };
   }
 
@@ -393,6 +426,7 @@ export async function runGenerationWorkerOnce(
         status: "empty",
         recovered,
         ...(credits ? { credits } : {}),
+        ...(recovery ? { recovery } : {}),
         verification: verificationFirst,
       };
     }
@@ -408,6 +442,7 @@ export async function runGenerationWorkerOnce(
         status: "empty",
         recovered,
         ...(credits ? { credits } : {}),
+        ...(recovery ? { recovery } : {}),
         ...(verificationFirst ? { verification: verificationFirst } : {}),
       };
     }
@@ -448,6 +483,7 @@ export async function runGenerationWorkerOnce(
       status: "empty",
       recovered,
       ...(credits ? { credits } : {}),
+      ...(recovery ? { recovery } : {}),
       ...(verification ? { verification } : {}),
       ...(androidBuild ? { androidBuild } : {}),
     };
@@ -553,6 +589,7 @@ export async function runGenerationWorkerOnce(
     ...(outcome.status === "skipped" ? { reason: outcome.reason } : {}),
     recovered,
     ...(credits ? { credits } : {}),
+    ...(recovery ? { recovery } : {}),
   };
 }
 

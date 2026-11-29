@@ -115,6 +115,12 @@ function emitOutcome(input: ProviderRequestUsageInput, outcome: ProviderRequestU
     batchIndex: attempt.batchIndex,
     model: attempt.model ?? attempt.requestedModel,
     requestedModel: attempt.requestedModel,
+    // Role/surface attribution travels with the Mavly attempt. Migration 86's
+    // insert-only fallback still hardcodes `engineering`; the worker's migration
+    // 32 begin row is what preserves the real Coder role for a worker run.
+    role: attempt.role ?? null,
+    taskKey: attempt.taskKey ?? null,
+    surface: attempt.surface ?? null,
     providerAttemptId: attempt.providerAttemptId,
     providerRequestId: attempt.providerRequestId,
     generationId: attempt.generationId,
@@ -125,6 +131,12 @@ function emitOutcome(input: ProviderRequestUsageInput, outcome: ProviderRequestU
     errorClass: providerRequestErrorClass(attempt) ?? undefined,
     costUsd: attempt.costUsd,
     costKnown: "costKnown" in outcome ? outcome.costKnown : attempt.costUsd !== null,
+    // The same INR evidence travels in the bounded run attempt. These scalar
+    // fields let an operator reconcile spend without reading a source row.
+    inrPaise: attempt.costEvidence?.inrPaise ?? undefined,
+    inrCredits: attempt.costEvidence?.credits ?? undefined,
+    inrEvidenceCode: attempt.costEvidence?.code ?? undefined,
+    inrKnown: typeof attempt.costEvidence?.known === "boolean" ? attempt.costEvidence.known : undefined,
   });
 }
 

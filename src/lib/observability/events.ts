@@ -24,6 +24,19 @@ export const GENERATION_EVENTS = [
   "generation.retry_scheduled",
   "generation.lease_recovered",
   "generation.orphaned_run_recovered",
+  /**
+   * One bounded recovery pass over the durable queue. Carries counts only —
+   * never a prompt, a file body or a credential. `recovered` is the number of
+   * runs the existing queue can still recover with no human input; `cleaned` is
+   * the number that need a human.
+   */
+  "generation.recovery_scan",
+  /**
+   * One per-run recovery verdict. `status` is the decision, `reason` is the
+   * closed-vocabulary cause. Emitted only for runs that are not healthy, so a
+   * normal tick does not flood the log.
+   */
+  "generation.recovery_decision",
   "generation.lease_lost",
   "generation.completed",
   /**
@@ -68,6 +81,12 @@ export const GENERATION_EVENTS = [
    * so the run fails with an explicit reason instead of claiming completion.
    */
   "generation.finalization_failed",
+  /**
+   * The normal-generation review gate's decision for one run: whether the
+   * Architect/Reviewer/Tester verdict let the run proceed, and the exact
+   * refusal reason when it did not. Never carries a prompt or a file body.
+   */
+  "generation.agent_review_gate",
   "generation.cancelled",
   "generation.dead_letter",
   "generation.worker_empty",
@@ -97,6 +116,61 @@ export const GENERATION_EVENTS = [
   /** A hand-off was considered and refused, with the exact reason. */
   "generation.handoff_skipped",
   "orchestration.skipped",
+  /**
+   * ═══ LAYER B — ADAPTIVE ORCHESTRATION ═════════════════════════════════════
+   *
+   * One plan was built for one request. Carries the counts and the workflow kind
+   * — never a prompt, a source file or a credential. `tasks` is how many agent
+   * tasks were staffed; `groups` is how many may run concurrently; `skipped` is
+   * how many roles were considered and deliberately not staffed.
+   */
+  "orchestration.plan_created",
+  /** One agent task reached a terminal state, with its role and status. */
+  "orchestration.task_outcome",
+  /**
+   * Two coder tasks were found to share a write scope. `status` is
+   * `serialised` when the plan kept them apart, or `refused` when ownership
+   * could not be bounded at all.
+   */
+  "orchestration.ownership_conflict",
+  /**
+   * Two agents disagreed. `status` is the resolution kind
+   * (resolved_by_authority / resolved_by_evidence / needs_evidence /
+   * needs_architect / needs_human). An unresolved critical contradiction is
+   * reported as `blocking`.
+   */
+  "orchestration.contradiction",
+  /** A review finding produced a targeted rework task. */
+  "orchestration.rework_requested",
+  /**
+   * ═══ LAYER C — PROJECT INTELLIGENCE ═══════════════════════════════════════
+   *
+   * A project inventory was built or refreshed. Carries counts, the inventory
+   * version and whether a previous snapshot was reused — never a file body, a
+   * path list or a dependency name.
+   */
+  "project.inventory_built",
+  /** A derived artefact changed freshness state (CURRENT/STALE/PARTIAL/...). */
+  "project.memory_freshness",
+  /**
+   * An incremental update was planned. `recompute` and `reuse` are counts of
+   * artefacts, `changed`/`added`/`removed` are counts of files. This is the cost
+   * signal: a large `recompute` for a one-file change means the mapping is wrong.
+   */
+  "project.incremental_update",
+  /** A dependency graph was built, with its edge and incompleteness counts. */
+  "project.dependency_graph",
+  /**
+   * A schema or API snapshot was derived. `status` is the deployment status, which
+   * is `not_verified` for anything read from a migration file.
+   */
+  "project.contract_snapshot",
+  /** Design-system facts were extracted, with extracted/inferred counts. */
+  "project.design_system",
+  /** Project context was assembled for one agent role. */
+  "project.context_retrieved",
+  /** Stored memory was invalidated because a referenced file changed. */
+  "project.memory_invalidated",
   /** A conversation-only routing decision. Never a generation run. */
   "conversation.routed",
   /** Durable conversation lifecycle facts. Never a generation run. */
@@ -158,6 +232,94 @@ export const VERIFICATION_EVENTS = [
 ] as const;
 
 export type VerificationEventName = (typeof VERIFICATION_EVENTS)[number];
+
+/**
+ * ═══ LAYER D — QUALITY LIFECYCLE EVENTS ═════════════════════════════════════
+ *
+ * A separate channel from verification on purpose. Verification is the sandbox
+ * lifecycle (install, build, runtime, health). Quality is the judgement layer on
+ * top: which checks were selected, what they found, what repair was planned.
+ * Mixing them would make "verification.repair" mean two different things.
+ *
+ * ⚠️ EVERY FIELD IS A COUNT, A CLOSED VOCABULARY OR A REVISION DIGEST. There is
+ * no field here that can carry a file body, a secret, a prompt or a path list.
+ */
+export const QUALITY_EVENTS = [
+  "quality.cycle_created",
+  "quality.profile_selected",
+  "quality.check_scheduled",
+  "quality.check_started",
+  "quality.check_completed",
+  "quality.check_failed",
+  "quality.evidence_captured",
+  "quality.repair_planned",
+  "quality.repair_started",
+  "quality.repair_completed",
+  "quality.reverification_started",
+  "quality.reverification_completed",
+  "quality.repair_budget_exhausted",
+  "quality.cycle_finalized",
+  "quality.result_rejected",
+] as const;
+
+export type QualityEventName = (typeof QUALITY_EVENTS)[number];
+
+export interface QualityEventFields {
+  traceId?: string | null;
+  runId?: string | null;
+  projectId?: string | null;
+  workerId?: string | null;
+  verificationId?: string | null;
+  /** A short digest of the checked revision. Never the file set. */
+  projectRevision?: string | null;
+  /** minimal | standard | comprehensive */
+  profile?: string | null;
+  /** A CheckType from the quality contract. */
+  checkType?: string | null;
+  /** A CheckStatus from the quality contract. */
+  checkStatus?: string | null;
+  /** A QualityState from the quality contract. */
+  qualityState?: string | null;
+  /** Why a check was selected, skipped or refused. Closed vocabulary. */
+  reason?: string | null;
+  /** Counts only. */
+  planned?: number | null;
+  passed?: number | null;
+  failed?: number | null;
+  blocked?: number | null;
+  notRun?: number | null;
+  unsupported?: number | null;
+  findings?: number | null;
+  repairs?: number | null;
+  defects?: number | null;
+  durationMs?: number | null;
+  /** The agent role a repair was assigned to. */
+  agentRole?: string | null;
+  /** True when a human must act before any automatic repair. */
+  requiresHuman?: boolean | null;
+}
+
+/**
+ * Emit one quality lifecycle line under the same allowlist and redaction as every
+ * other event. An unknown event name is dropped rather than logged.
+ */
+export function emitQualityEvent(
+  event: QualityEventName,
+  fields: QualityEventFields = {},
+): void {
+  if (!(QUALITY_EVENTS as readonly string[]).includes(event)) return;
+
+  const line = serializeEvent(event, fields as Record<string, unknown>);
+  try {
+    if (event === "quality.check_failed" || event === "quality.result_rejected") {
+      console.warn(line);
+    } else {
+      console.info(line);
+    }
+  } catch {
+    // Logging must never break a quality cycle.
+  }
+}
 
 /**
  * Live runtime sandbox lifecycle events (Phase 13). Same allowlist, redaction
@@ -239,11 +401,16 @@ const ALLOWED_FIELDS = new Set([
   "checkpoints",
   "recovered",
   "cleaned",
+  "noteCount",
   "exitCode",
   "cleanupComplete",
   "scheduledTime",
   "model",
   "requestedModel",
+  /** Trusted server-side Coder attribution; never accepted from a client. */
+  "role",
+  "taskKey",
+  "surface",
   "phase",
   "providerRequestId",
   "providerAttemptId",
@@ -267,6 +434,11 @@ const ALLOWED_FIELDS = new Set([
   "reasoningTokens",
   "costUsd",
   "costKnown",
+  /** INR evidence derived from the exact provider amount, never a charge. */
+  "inrPaise",
+  "inrCredits",
+  "inrEvidenceCode",
+  "inrKnown",
   "runtimePort",
   "healthHttpStatus",
   "repairAttempt",
@@ -274,6 +446,49 @@ const ALLOWED_FIELDS = new Set([
   "credits",
   "imageAssets",
   "imageReady",
+  /**
+   * ═══ LAYER B — ORCHESTRATION ATTRIBUTION ══════════════════════════════════
+   *
+   * `planId` and `taskId` are opaque server-generated identifiers, never client
+   * input. `agentRole` is one of the five fixed roles. `tasks`, `groups`,
+   * `skipped`, `conflicts` and `findings` are counts. None of these can carry a
+   * prompt, a file body or a credential, which is why they are safe to allow.
+   */
+  "planId",
+  "taskId",
+  "verdict",
+  "agentRole",
+  "tasks",
+  "groups",
+  "skipped",
+  "conflicts",
+  "findings",
+  "noteCount",
+  "resolution",
+  /**
+   * ═══ LAYER C — PROJECT INTELLIGENCE ATTRIBUTION ═══════════════════════════
+   *
+   * `inventoryVersion` is a SHA-256 of the file set, so it identifies a source
+   * state without revealing any of it. `freshness` is one of the five closed
+   * states. `artefact` is one of six fixed names. `recompute`/`reuse`/`extracted`/
+   * `inferred`/`edges`/`incomplete`/`tables`/`contracts` are counts. None of these
+   * can carry a path, a file body or a credential.
+   */
+  "inventoryVersion",
+  "freshness",
+  "artefact",
+  "recompute",
+  "reuse",
+  "extracted",
+  "inferred",
+  "edges",
+  "incomplete",
+  "tables",
+  "contracts",
+  "added",
+  "removed",
+  "changed",
+  "invalidated",
   "generationMode",
   "strategy",
   "conversationId",
@@ -399,6 +614,7 @@ const NUMERIC_FIELDS = new Set([
 const BOOLEAN_FIELDS = new Set([
   "coldStart",
   "costKnown",
+  "inrKnown",
   "cleanupComplete",
   "cleanupThresholdExceeded",
   "interrupted",
@@ -523,16 +739,55 @@ function sanitize(name: string, value: EmitValue): string | number | boolean | n
   if (name === "retryReason") {
     return /^[a-z0-9_:-]{1,80}$/.test(value) ? value : undefined;
   }
+  if (name === "inrPaise" || name === "inrCredits") {
+    return /^\d{1,20}$/.test(value) ? value : undefined;
+  }
+  if (name === "inrEvidenceCode") {
+    return /^[a-z_]{1,40}$/.test(value) ? value : undefined;
+  }
   if (
     name === "stage" ||
     name === "status" ||
     name === "providerStatus" ||
     name === "dispatchMode" ||
     name === "generationMode" ||
+    name === "role" ||
+    name === "taskKey" ||
+    name === "surface" ||
     name === "strategy" ||
     name === "errorClass" ||
     name === "reason" ||
-    name === "repairStatus"
+    name === "repairStatus" ||
+    /**
+     * Layer B identifiers and closed-vocabulary values. A plan id, task id,
+     * agent role and resolution kind are all server-generated tokens, so the same
+     * character class applies: no whitespace, no punctuation that could smuggle
+     * a sentence into a log line.
+     */
+    name === "planId" ||
+    name === "taskId" ||
+    name === "verdict" ||
+    name === "agentRole" ||
+    name === "resolution" ||
+    /**
+     * Layer C. `inventoryVersion` is a hex digest, `freshness` and `artefact` are
+     * closed vocabularies. Same character class: no whitespace, so no sentence can
+     * be smuggled into a log line.
+     */
+    name === "inventoryVersion" ||
+    name === "freshness" ||
+    name === "artefact" ||
+    /**
+     * Layer D. Every one of these is a closed vocabulary from the quality
+     * contract (`profile`, `checkType`, `checkStatus`, `qualityState`, `reason`)
+     * or a revision digest. None can carry a file body or a secret, and the
+     * character class forbids whitespace so no sentence can be smuggled in.
+     */
+    name === "profile" ||
+    name === "checkType" ||
+    name === "checkStatus" ||
+    name === "qualityState" ||
+    name === "projectRevision"
   ) {
     return /^[A-Za-z0-9._:-]{1,80}$/.test(value) ? value : undefined;
   }
@@ -596,6 +851,10 @@ export interface GenerationEventFields {
   runId?: string | null;
   projectId?: string | null;
   workerId?: string | null;
+  /** The review task this event belongs to, when it belongs to one. */
+  taskId?: string | null;
+  /** The review gate verdict: completed, blocked or needs_changes. */
+  verdict?: string | null;
   stage?: string | null;
   status?: string | null;
   dispatchMode?: string | null;
@@ -623,6 +882,10 @@ export interface GenerationEventFields {
   scheduledTime?: number | null;
   model?: string | null;
   requestedModel?: string | null;
+  /** Trusted server-side Coder attribution; never accepted from a client. */
+  role?: string | null;
+  taskKey?: string | null;
+  surface?: string | null;
   phase?: string | null;
   providerRequestId?: string | null;
   providerAttemptId?: string | null;
@@ -658,12 +921,21 @@ export interface GenerationEventFields {
   filesWritten?: number | null;
   checkpoints?: number | null;
   recovered?: number | null;
+  /** Notes the review gate left on the run. */
+  noteCount?: number | null;
+  /** Records the recovery scan found that need manual intervention. */
+  cleaned?: number | null;
   promptTokens?: number | null;
   completionTokens?: number | null;
   totalTokens?: number | null;
   reasoningTokens?: number | null;
   costUsd?: number | null;
   costKnown?: boolean | null;
+  /** INR evidence derived from the exact provider amount, never a charge. */
+  inrPaise?: string | null;
+  inrCredits?: string | null;
+  inrEvidenceCode?: string | null;
+  inrKnown?: boolean | null;
   /** Whole credits for a reservation/settlement/release event. */
   credits?: number | null;
   /** Image assets approved/planned for one stage. */
@@ -736,7 +1008,8 @@ export function emitGenerationEvent(
       event === "generation.retry_scheduled" ||
       event === "generation.lease_lost" ||
       event === "generation.heartbeat_failed" ||
-      event === "generation.provider_response_diagnostic"
+      event === "generation.provider_response_diagnostic" ||
+      event === "generation.recovery_decision"
     ) {
       console.warn(`[generation] ${line}`);
     } else {

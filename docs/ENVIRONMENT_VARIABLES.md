@@ -100,6 +100,7 @@ All are off unless set, and all cohort values must be explicit project ids —
 | `MAVLY_RUNTIME_SANDBOX_*` | Phase 13 live preview |
 | `MAVLY_BUSINESS_INTEGRATIONS_ENABLED`, `..._PROJECTS`, `..._RPC_SECRET` | Razorpay for generated apps |
 | `MAVLY_AGENT_MEMORY_ENABLED`, `MAVLY_AGENT_MEMORY_PROJECTS` | Agent memory |
+| `MAVLY_NORMAL_GENERATION_AGENTS_ENABLED`, `..._PROJECTS`, `..._MAX_INVOCATIONS`, `..._MAX_REWORK_CYCLES` | Opt-in Architect/Reviewer/Tester attachment to worker-dispatched normal generation; explicit cohort only |
 | `MAVLY_DEPLOYMENT_APPROVAL_REQUIRED`, `..._TTL_MINUTES` | Deployment approval gate; legacy `MAVLY_MULTI_AGENT_PROJECTS` project entries remain approval-gated only |
 | `MAVLY_CREDITS_ENABLED`, `..._PROJECTS`, `..._GENERATION_COST` | Credit enforcement |
 | `MAVLY_IMAGE_PLANNING_ENABLED` and the `MAVLY_IMAGE_*` bounds | Planned imagery |

@@ -573,13 +573,16 @@ test("settlement follows the terminal run write, not the reverse", () => {
 });
 
 test("provider attempts are durably marked before dispatch and updated by stable ID", () => {
-  assert.match(RUN_AGENT, /isProjectInCreditsCohort\(input\.projectId, creditConfig\)/);
-  assert.match(RUN_AGENT, /!!liveReservation\.data/);
+  // Every worker attempt is attributed, not only credit-cohort runs. The
+  // migration-32 row preserves role/task before migration 86 upserts the call.
+  assert.match(RUN_AGENT, /trackProviderUsage: true/);
+  assert.match(RUN_AGENT, /requireProviderAttemptTracking,/);
+  assert.match(RUN_AGENT, /started\.code === "MIGRATION_REQUIRED"/);
   assert.match(CREDIT_SERVICE, /isProjectInCreditsCohort\(context\.projectId, config\)/);
   assert.match(RUN_AGENT, /beginProviderAttempt\(inputForStart, guard\.client\)/);
   assert.match(RUN_AGENT, /started\.data !== "started"/);
-  assert.match(RUN_AGENT, /role: "engineering"/);
-  assert.match(RUN_AGENT, /taskKey: `generation:\$\{event\.phase\}`/);
+  assert.match(RUN_AGENT, /role: event\.role \?\? "engineering"/);
+  assert.match(RUN_AGENT, /taskKey: event\.taskKey \?\? `generation:\$\{event\.phase\}`/);
   assert.match(RUN_AGENT, /completeProviderAttempt\(/);
   assert.match(CREDIT_RELIABILITY_SQL, /create or replace function public\.begin_ai_provider_attempt/);
   assert.match(CREDIT_RELIABILITY_SQL, /'dispatchState', 'dispatching'/);

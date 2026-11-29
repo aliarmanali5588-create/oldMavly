@@ -29,7 +29,10 @@
  * not a verification result.
  */
 
+import { randomUUID } from "node:crypto";
+
 import { chatCompletion, isChatCompletionFailure, type ChatMessage } from "@/lib/ai/provider";
+import type { ChatCompletionMetadata } from "@/lib/ai/chat-contract";
 import { agentRoleDefinition, type AgentRole } from "./agent-roles";
 import {
   resolveRoleModel,
@@ -37,7 +40,12 @@ import {
   type RoutingDecision,
 } from "./model-router";
 import { parseFindings, type Finding } from "./findings";
-import { buildHandoff, renderPriorHandoffs, type AgentHandoff } from "./handoff";
+import {
+  buildHandoff,
+  renderPriorHandoffs,
+  type AgentHandoff,
+  type TestEvidence,
+} from "./handoff";
 
 export interface AgentEvidenceFile {
   path: string;
@@ -64,6 +72,39 @@ export interface AgentInvocationInput {
   maxEvidenceChars?: number;
 }
 
+/**
+ * One real extra paid review call. It is deliberately separate from the
+ * generation engine's `AgentProviderAttempt` contract: migration 86 only admits
+ * `manifest|batch|repair`, so widening that phase would misdescribe a review.
+ * Forward-only migration 94 records this as `stage = 'review'`.
+ */
+export interface ReviewProviderAttempt {
+  providerAttemptId: string;
+  taskId: string;
+  role: AgentRole;
+  requestedModel: string;
+  servedModel: string | null;
+  providerName: string | null;
+  responseId: string | null;
+  generationId: string | null;
+  providerRequestId: string | null;
+  status: number | null;
+  finishReason: string | null;
+  usage: ChatCompletionMetadata["usage"];
+  startedAt: string;
+  endedAt: string;
+  latencyMs: number;
+  maxTokens: number | null;
+  errorCode: string | null;
+}
+
+export interface AgentInvocationOptions {
+  /** Cancellation from the durable run; a late review result is never persisted. */
+  signal?: AbortSignal;
+  /** Called once for every real provider outcome, including failures. */
+  onProviderAttempt?: (attempt: ReviewProviderAttempt) => void | Promise<void>;
+}
+
 export interface AgentOutput {
   analysis: string;
   decisions: string[];
@@ -75,6 +116,7 @@ export interface AgentOutput {
   confidence: number;
   position: "approve" | "revise" | "clarify" | "reject";
   findings: Finding[];
+  testEvidence: Partial<TestEvidence> | null;
 }
 
 export type AgentInvocationResult =
@@ -115,8 +157,19 @@ const ROLE_OUTPUT_SHAPE = `Return ONLY valid JSON with this exact shape:
       "evidence": [{ "path": "relative/file.ts", "line": 12, "note": "what the evidence shows" }],
       "requiredCorrection": "the exact correction required"
     }
-  ]
+  ],
+  "testEvidence": {
+    "proposed": ["test names only proposed"],
+    "added": ["test names you saw added to source"],
+    "executed": ["test names you actually ran"],
+    "passed": ["test names you actually saw pass"],
+    "notes": ["short limitations"]
+  }
 }
+
+Rules:
+- \`testEvidence\` is for the Tester only and is OPTIONAL. An empty list is the honest answer when you did not observe that step.
+- Never move a name from \`proposed\` to \`added\`, \`executed\` or \`passed\` without evidence in the provided files. Mavly does not run tests for you and does not treat this field as proof.
 
 Rules for findings:
 - Every finding MUST cite at least one real file path from the evidence provided. A finding you cannot point at is not reported.
@@ -239,6 +292,10 @@ function parseAgentOutput(content: string, role: AgentRole): AgentOutput | null 
         : 0,
     position,
     findings,
+    testEvidence:
+      record.testEvidence && typeof record.testEvidence === "object"
+        ? (record.testEvidence as Partial<TestEvidence>)
+        : null,
   };
 }
 
@@ -283,6 +340,48 @@ function failureHandoff(
   });
 }
 
+async function reportProviderAttempt(
+  options: AgentInvocationOptions,
+  attempt: ReviewProviderAttempt,
+): Promise<void> {
+  if (!options.onProviderAttempt) return;
+  try {
+    await options.onProviderAttempt(attempt);
+  } catch {
+    /** Telemetry is subordinate: a write failure never changes a review result. */
+  }
+}
+
+function providerAttempt(
+  providerAttemptId: string,
+  input: AgentInvocationInput,
+  role: AgentRole,
+  resolution: Extract<RoleModelResolution, { ok: true }>,
+  metadata: ChatCompletionMetadata,
+  startedAtMs: number,
+  endedAtMs: number,
+): ReviewProviderAttempt {
+  return {
+    providerAttemptId,
+    taskId: input.taskId,
+    role,
+    requestedModel: resolution.decision.modelId ?? resolution.model.id,
+    servedModel: metadata.model,
+    providerName: metadata.provider,
+    responseId: metadata.responseId,
+    generationId: metadata.generationId,
+    providerRequestId: metadata.providerRequestId,
+    status: metadata.status,
+    finishReason: metadata.finishReason,
+    usage: metadata.usage,
+    startedAt: new Date(startedAtMs).toISOString(),
+    endedAt: new Date(endedAtMs).toISOString(),
+    latencyMs: Math.max(0, endedAtMs - startedAtMs),
+    maxTokens: metadata.maxTokens,
+    errorCode: metadata.errorCode,
+  };
+}
+
 /**
  * Run ONE agent. Resolves the model through the central router, makes a single
  * bounded call, validates the structured output and returns a persisted-shaped
@@ -291,8 +390,28 @@ function failureHandoff(
 export async function invokeAgent(
   role: AgentRole,
   input: AgentInvocationInput,
+  options: AgentInvocationOptions = {},
 ): Promise<AgentInvocationResult> {
-  const startedAt = new Date().toISOString();
+  if (options.signal?.aborted) {
+    const resolution = await resolveRoleModel(role);
+    return {
+      ok: false,
+      code: "CANCELLED",
+      detail: "The run was stopped before this review call was sent.",
+      decision: resolution.decision,
+      handoff: failureHandoff(
+        role,
+        input,
+        resolution,
+        "The run was stopped before this review call was sent.",
+        "CANCELLED",
+      ),
+    };
+  }
+
+  const startedAtMs = Date.now();
+  const startedAt = new Date(startedAtMs).toISOString();
+  const providerAttemptId = randomUUID();
   const resolution = await resolveRoleModel(role);
 
   if ("code" in resolution) {
@@ -318,9 +437,22 @@ export async function invokeAgent(
     timeoutMs: timeoutFor(role),
     maxTokens: maxTokensFor(role),
     temperature: 0.1,
+    ...(options.signal ? { signal: options.signal } : {}),
   });
 
   if (isChatCompletionFailure(result)) {
+    await reportProviderAttempt(
+      options,
+      providerAttempt(
+        providerAttemptId,
+        input,
+        role,
+        resolution,
+        result.metadata,
+        startedAtMs,
+        Date.now(),
+      ),
+    );
     return {
       ok: false,
       code: result.code,
@@ -332,6 +464,19 @@ export async function invokeAgent(
 
   const output = parseAgentOutput(result.content, role);
   if (!output) {
+    /** The completion was already paid for; an unparseable answer is still an attempt. */
+    await reportProviderAttempt(
+      options,
+      providerAttempt(
+        providerAttemptId,
+        input,
+        role,
+        resolution,
+        result.metadata,
+        startedAtMs,
+        Date.now(),
+      ),
+    );
     return {
       ok: false,
       code: "UNPARSEABLE_OUTPUT",
@@ -346,6 +491,19 @@ export async function invokeAgent(
       ),
     };
   }
+
+  await reportProviderAttempt(
+    options,
+    providerAttempt(
+      providerAttemptId,
+      input,
+      role,
+      resolution,
+      result.metadata,
+      startedAtMs,
+      Date.now(),
+    ),
+  );
 
   const usage = result.metadata.usage;
   const handoff = buildHandoff({
@@ -367,6 +525,7 @@ export async function invokeAgent(
     acceptanceCriteria: output.acceptanceCriteria,
     recommendedNextAction: output.recommendedNextAction,
     findings: output.findings,
+    testEvidence: output.testEvidence,
     confidence: output.confidence,
     tokenUsage: {
       promptTokens: usage.promptTokens ?? 0,

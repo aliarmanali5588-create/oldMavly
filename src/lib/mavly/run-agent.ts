@@ -107,6 +107,15 @@ import { handoffDecision } from "@/lib/generation/dispatch";
 import { planContext, renderContextPlan } from "@/lib/intelligence/context-engine";
 import { loadGenerationEngineeringContext } from "@/lib/intelligence/context-service";
 import { retrievalMetrics } from "@/lib/intelligence/observability";
+import {
+  normalGenerationAgentsConfig,
+} from "@/lib/intelligence/normal-generation-config";
+import {
+  normalGenerationGatePreflight,
+  reworkCompletedPaths,
+  reviewEvidence,
+  runNormalGenerationGate,
+} from "@/lib/intelligence/normal-generation-orchestration";
 import { classifyRequest, routeGenerationStrategy } from "@/lib/generation/strategy-router";
 import { effectiveChangeClass } from "@/lib/generation/complexity-guidance";
 import {
@@ -217,6 +226,7 @@ import {
   beginProviderAttempt,
   completeProviderAttempt,
 } from "@/lib/credits/store";
+import { generationCostEvidence } from "@/lib/credits/generation-cost-evidence";
 import {
   recordRunUsage,
   releaseRunCredits,
@@ -338,8 +348,14 @@ interface RunGuard {
   budget: RunBudget;
   /** Automatic inline continuations already used (never more than the cap). */
   recoveryAttempts: number;
-  /** Persist per-call usage for credit-enabled runs or runs with a live hold. */
+  /**
+   * Attempt relational per-call attribution for every worker call. Where the
+   * migration is unavailable, a non-credit run degrades to bounded run JSON plus
+   * usage logs; a credit run still fails closed.
+   */
   trackProviderUsage: boolean;
+  /** True only when migration 32 is a required correctness gate for this run. */
+  requireProviderAttemptTracking: boolean;
   /**
    * ⚠️ PROVIDER USAGE IS CUMULATIVE FOR THE RUN. Migration 16 is explicit: a
    * manual resume resets the job-attempt budget, never the provider counters.
@@ -681,6 +697,7 @@ async function runInlineAgent(input: RunAgentInput): Promise<RunAgentOutcome> {
     budget,
     recoveryAttempts: 0,
     trackProviderUsage: false,
+    requireProviderAttemptTracking: false,
     ...carriedUsage(run),
   };
 
@@ -900,6 +917,13 @@ async function runWorkerAgent(
     return { status: "skipped", runId: input.runId, reason: "owner_mismatch" };
   }
 
+  /**
+   * ⚠️ A LIVE HOLD OR A CONFIGURED CREDIT COHORT MAKES MIGRATION 32 MANDATORY.
+   * For an ordinary run we still TRY the attribution write, but a missing RPC
+   * must not change existing DeepSeek behavior: the bounded run attempts and
+   * usage logs remain authoritative until the operator applies the forward-only
+   * migration.
+   */
   const liveReservation = await worker.client
     .from("credit_reservations")
     .select("id")
@@ -914,8 +938,12 @@ async function runWorkerAgent(
       reason: "credit_reservation_check_failed",
     };
   }
-
   const creditConfig = creditsConfig();
+  const requireProviderAttemptTracking =
+    !!liveReservation.data ||
+    (creditConfig.requested &&
+      isProjectInCreditsCohort(input.projectId, creditConfig));
+
   const guard: RunGuard = {
     claimedAt: run.claimed_at,
     leaseToken: worker.leaseToken,
@@ -941,10 +969,14 @@ async function runWorkerAgent(
       ),
     ),
     recoveryAttempts: MAX_INLINE_RECOVERY_ATTEMPTS,
-    trackProviderUsage:
-      !!liveReservation.data ||
-      (creditConfig.requested &&
-        isProjectInCreditsCohort(input.projectId, creditConfig)),
+    /**
+     * EVERY worker attempt is offered to migration 32's lease-fenced RPC, so a
+     * deployed schema preserves the real Coder role for non-credit runs too.
+     * Migration 86's per-request row then updates that same attempt key without
+     * overwriting the server-derived role.
+     */
+    trackProviderUsage: true,
+    requireProviderAttemptTracking,
     ...carriedUsage(run),
   };
 
@@ -3157,205 +3189,250 @@ async function execute(
   const cancellation = new AbortController();
   const stopWatching = watchRunCancellation(input, guard, cancellation);
   let generated: Awaited<ReturnType<typeof generateApp>>;
-  try {
-    generated = await generateApp(
-      nextGenerationInput,
-      {
-        // Keep the most recent provider request id for the run summary. Every
-        // attempt is also persisted separately by the agent.
-        complete: async (model, messages, options) => {
-          if (cancellation.signal.aborted) throw new RunCancelledError();
-          const result = await chatCompletion(model, messages, {
-            ...(typeof options === "number" ? { timeoutMs: options } : options),
-            signal: cancellation.signal,
-          });
-          latestProviderRequestId = result.metadata.providerRequestId;
-          return result;
-        },
-        onProviderAttempt: async (event) => {
-          if (cancellation.signal.aborted) throw new RunCancelledError();
-          if (event.type === "dispatching") {
-            await assertRunOwned(input, guard);
-            if (!guard.trackProviderUsage || !guard.client || !guard.leaseToken) return;
-          const inputForStart = {
-            attemptId: event.attemptId,
-            runId,
-            leaseToken: guard.leaseToken,
-            userId: input.userId,
-            projectId: input.projectId,
-            workflowId: null,
-            role: "engineering",
-            taskKey: `generation:${event.phase}`,
-            attemptIndex: event.attempt,
-            phase: event.phase,
-            model: event.model,
-          };
-          let started = await beginProviderAttempt(inputForStart, guard.client);
-          if (started.ok === false) {
-            started = await beginProviderAttempt(inputForStart, guard.client);
-          }
-          if (started.ok === false || started.data !== "started") {
-            throw new RunStoreError(
-              started.ok === false
-                ? `Provider attempt could not be recorded: ${started.code}`
-                : "Provider attempt already exists; refusing duplicate dispatch.",
-            );
-          }
-          return;
-        }
-
-        const attempt = event.attempt;
-        observedProviderAttempts.push(attempt);
-
-        // A real provider response (or a real classified failure) arrived.
-        await publishActivity(activityContext, {
-          type: attempt.errorCode ? "issue_detected" : "provider_response_received",
-          stage: "provider",
-          status: attempt.errorCode ? "failed" : "completed",
-          messageKey: attempt.errorCode ? "issue_detected" : "provider_response_received",
-          messageParams: {
-            attempt: attempt.runAttempt,
-            ...(attempt.errorCode ? { reason: attempt.errorCode } : {}),
-          },
-          evidence: { attempt: attempt.runAttempt, operationId: attempt.providerRequestId ?? undefined },
-        });
-
-        emitGenerationEvent("generation.provider_attempt", {
-          traceId: guard.traceId,
+  /**
+   * ONE engine callback set for this invocation. A bounded review rework calls
+   * `generateApp` again with the SAME callbacks, so cancellation, lease checks
+   * and per-request provider usage stay identical across passes.
+   */
+  const generationOptions: Parameters<typeof generateApp>[1] = {
+    // Keep the most recent provider request id for the run summary. Every
+    // attempt is also persisted separately by the agent.
+    complete: async (model, messages, options) => {
+      if (cancellation.signal.aborted) throw new RunCancelledError();
+      const result = await chatCompletion(model, messages, {
+        ...(typeof options === "number" ? { timeoutMs: options } : options),
+        signal: cancellation.signal,
+      });
+      latestProviderRequestId = result.metadata.providerRequestId;
+      return result;
+    },
+    onProviderAttempt: async (event) => {
+      if (cancellation.signal.aborted) throw new RunCancelledError();
+      if (event.type === "dispatching") {
+        await assertRunOwned(input, guard);
+        if (!guard.trackProviderUsage || !guard.client || !guard.leaseToken) return;
+        const inputForStart = {
+          attemptId: event.attemptId,
           runId,
-          projectId: input.projectId,
-          workerId: guard.workerId,
-          attempt: attempt.runAttempt,
-          runAttempt: attempt.runAttempt,
-          phaseAttempt: attempt.attempt,
-          stage: attempt.phase,
-          status: attempt.errorCode ?? "completed",
-          model: attempt.model ?? attempt.requestedModel,
-          providerRequestId: attempt.providerRequestId,
-          providerAttemptId: attempt.providerAttemptId,
-          startedAt: attempt.startedAt,
-          endedAt: attempt.endedAt,
-          latencyMs: attempt.latencyMs,
-          remainingBudgetMs: attempt.remainingBudgetMs,
-          httpStatus: attempt.status,
-          finishReason: attempt.finishReason,
-          timeoutClassification: attempt.timeoutClassification,
-          retryReason: attempt.retryReason,
-          promptTokens: attempt.promptTokens,
-          completionTokens: attempt.completionTokens,
-          totalTokens: attempt.totalTokens,
-          reasoningTokens: attempt.reasoningTokens,
-          costUsd: attempt.costUsd,
-          costKnown: attempt.costUsd !== null,
-          instructionProfile: attempt.instructionProfile ?? null,
-          instructionHash: attempt.instructionHash ?? null,
-          instructionChars: attempt.instructionChars ?? null,
-          projectContextChars: attempt.projectContextChars ?? null,
-          contextFileCount: attempt.contextFileCount ?? null,
-        });
-
-        /**
-         * One durable row per real outbound call, independent of credits. This
-         * is what distinguishes a Mavly retry from an OpenRouter generation
-         * record and a reported upstream provider; it never changes the run's
-         * terminal outcome or invents an upstream attempt count.
-         */
-        await persistProviderRequestUsage({
-          runId,
-          projectId: input.projectId,
+          leaseToken: guard.leaseToken,
           userId: input.userId,
-          traceId: guard.traceId,
-          attempt,
-        });
-
-        if (guard.client) {
-          const totals = observedProviderAttempts.reduce(
-            (current, recorded) => ({
-              promptTokens: current.promptTokens + (recorded.promptTokens ?? 0),
-              completionTokens: current.completionTokens + (recorded.completionTokens ?? 0),
-              totalTokens: current.totalTokens + (recorded.totalTokens ?? 0),
-              reasoningTokens: current.reasoningTokens + (recorded.reasoningTokens ?? 0),
-            }),
-            {
-              promptTokens: guard.priorUsage.promptTokens,
-              completionTokens: guard.priorUsage.completionTokens,
-              totalTokens: guard.priorUsage.totalTokens,
-              reasoningTokens: guard.priorUsage.reasoningTokens,
-            },
-          );
-          const attemptsPersisted = await heartbeatRun(
-            runId,
-            {
-              attemptCount: guard.priorUsage.attempts + observedProviderAttempts.length,
-              promptTokens: totals.promptTokens,
-              completionTokens: totals.completionTokens,
-              totalTokens: totals.totalTokens,
-              reasoningTokens: totals.reasoningTokens,
-              providerAttempts: [...guard.priorAttempts, ...observedProviderAttempts].slice(-60),
-              providerRequestId:
-                attempt.providerRequestId ?? latestProviderRequestId ?? undefined,
-              ...(guard.leaseToken
-                ? { expectedLeaseToken: guard.leaseToken, leaseSeconds: WORKER_LEASE_SECONDS }
-                : { expectedClaimedAt: guard.claimedAt ?? undefined }),
-            },
-            guard.client,
-          );
-          if (!attemptsPersisted) {
-            emitGenerationEvent("generation.heartbeat_failed", {
-              traceId: guard.traceId,
-              runId,
-              projectId: input.projectId,
-              workerId: guard.workerId,
-              reason: "provider_attempt_persist_failed",
-            });
-          }
+          projectId: input.projectId,
+          workflowId: null,
+          // Planning calls stay `engineering`. Coder batch/repair calls carry
+          // the server-derived role and surface from `generateApp`; a client
+          // cannot supply either value.
+          role: event.role ?? "engineering",
+          taskKey: event.taskKey ?? `generation:${event.phase}`,
+          attemptIndex: event.attempt,
+          phase: event.phase,
+          model: event.model,
+        };
+        let started = await beginProviderAttempt(inputForStart, guard.client);
+        if (started.ok === false) {
+          started = await beginProviderAttempt(inputForStart, guard.client);
         }
-
         if (
-          !guard.trackProviderUsage ||
-          !guard.client ||
-          !guard.leaseToken ||
-          !attempt.providerAttemptId
+          started.ok === false &&
+          !guard.requireProviderAttemptTracking &&
+          started.code === "MIGRATION_REQUIRED"
         ) {
-          return;
-        }
-        const completed = await completeProviderAttempt(
-          {
-            attemptId: attempt.providerAttemptId,
-            runId,
-            model: attempt.model,
-            providerRequestId: attempt.providerRequestId,
-            status: attempt.status,
-            finishReason: attempt.finishReason,
-            promptTokens: attempt.promptTokens,
-            completionTokens: attempt.completionTokens,
-            cachedReadTokens: attempt.cachedReadTokens,
-            cachedWriteTokens: attempt.cachedWriteTokens,
-            reasoningTokens: attempt.reasoningTokens,
-            totalTokens: attempt.totalTokens,
-            errorCode: attempt.errorCode,
-            retryAfterMs: attempt.retryAfterMs,
-            actualCostUsd: attempt.costUsd,
-            uncertain:
-              attempt.status === null ||
-              attempt.errorCode === "TIMEOUT" ||
-              attempt.errorCode === "NETWORK" ||
-              attempt.errorCode === "UNKNOWN",
-          },
-          guard.client,
-        );
-        if (completed.ok === false) {
+          /**
+           * Non-credit behavior is unchanged when migration 32 is absent:
+           * the bounded run attempt and provider-usage log still carry the
+           * exact role/task/model. A credit-enabled run takes the fail-closed
+           * branch below because its reservation safety depends on this RPC.
+           */
           emitGenerationEvent("credits.usage_recorded", {
             traceId: guard.traceId,
             runId,
             projectId: input.projectId,
-            reason: completed.code,
+            reason: started.code,
             status: "deferred",
           });
+          return;
         }
+        if (started.ok === false || started.data !== "started") {
+          throw new RunStoreError(
+            started.ok === false
+              ? `Provider attempt could not be recorded: ${started.code}`
+              : "Provider attempt already exists; refusing duplicate dispatch.",
+          );
+        }
+        return;
+      }
+
+      /**
+       * Attach INR evidence at the trusted boundary. The agent is pure and
+       * never reads operator FX configuration; this is the one server-owned
+       * place that turns a provider-reported USD amount into auditable paise
+       * and its ₹0.35 credit equivalent. Unknown stays unknown.
+       */
+      const attempt: AgentProviderAttempt = {
+        ...event.attempt,
+        costEvidence: generationCostEvidence(event.attempt.costUsd, process.env),
+      };
+      observedProviderAttempts.push(attempt);
+
+      // A real provider response (or a real classified failure) arrived.
+      await publishActivity(activityContext, {
+        type: attempt.errorCode ? "issue_detected" : "provider_response_received",
+        stage: "provider",
+        status: attempt.errorCode ? "failed" : "completed",
+        messageKey: attempt.errorCode ? "issue_detected" : "provider_response_received",
+        messageParams: {
+          attempt: attempt.runAttempt,
+          ...(attempt.errorCode ? { reason: attempt.errorCode } : {}),
         },
-      },
-    );
+        evidence: { attempt: attempt.runAttempt, operationId: attempt.providerRequestId ?? undefined },
+      });
+
+      emitGenerationEvent("generation.provider_attempt", {
+        traceId: guard.traceId,
+        runId,
+        projectId: input.projectId,
+        workerId: guard.workerId,
+        attempt: attempt.runAttempt,
+        runAttempt: attempt.runAttempt,
+        phaseAttempt: attempt.attempt,
+        stage: attempt.phase,
+        status: attempt.errorCode ?? "completed",
+        model: attempt.model ?? attempt.requestedModel,
+        role: attempt.role ?? null,
+        taskKey: attempt.taskKey ?? null,
+        surface: attempt.surface ?? null,
+        providerRequestId: attempt.providerRequestId,
+        providerAttemptId: attempt.providerAttemptId,
+        startedAt: attempt.startedAt,
+        endedAt: attempt.endedAt,
+        latencyMs: attempt.latencyMs,
+        remainingBudgetMs: attempt.remainingBudgetMs,
+        httpStatus: attempt.status,
+        finishReason: attempt.finishReason,
+        timeoutClassification: attempt.timeoutClassification,
+        retryReason: attempt.retryReason,
+        promptTokens: attempt.promptTokens,
+        completionTokens: attempt.completionTokens,
+        totalTokens: attempt.totalTokens,
+        reasoningTokens: attempt.reasoningTokens,
+        costUsd: attempt.costUsd,
+        costKnown: attempt.costUsd !== null,
+        inrPaise: attempt.costEvidence?.inrPaise ?? null,
+        inrCredits: attempt.costEvidence?.credits ?? null,
+        inrEvidenceCode: attempt.costEvidence?.code ?? null,
+        inrKnown:
+          typeof attempt.costEvidence?.known === "boolean"
+            ? attempt.costEvidence.known
+            : null,
+        instructionProfile: attempt.instructionProfile ?? null,
+        instructionHash: attempt.instructionHash ?? null,
+        instructionChars: attempt.instructionChars ?? null,
+        projectContextChars: attempt.projectContextChars ?? null,
+        contextFileCount: attempt.contextFileCount ?? null,
+      });
+
+      /**
+       * One durable row per real outbound call, independent of credits. This
+       * is what distinguishes a Mavly retry from an OpenRouter generation
+       * record and a reported upstream provider; it never changes the run's
+       * terminal outcome or invents an upstream attempt count.
+       */
+      await persistProviderRequestUsage({
+        runId,
+        projectId: input.projectId,
+        userId: input.userId,
+        traceId: guard.traceId,
+        attempt,
+      });
+
+      if (guard.client) {
+        const totals = observedProviderAttempts.reduce(
+          (current, recorded) => ({
+            promptTokens: current.promptTokens + (recorded.promptTokens ?? 0),
+            completionTokens: current.completionTokens + (recorded.completionTokens ?? 0),
+            totalTokens: current.totalTokens + (recorded.totalTokens ?? 0),
+            reasoningTokens: current.reasoningTokens + (recorded.reasoningTokens ?? 0),
+          }),
+          {
+            promptTokens: guard.priorUsage.promptTokens,
+            completionTokens: guard.priorUsage.completionTokens,
+            totalTokens: guard.priorUsage.totalTokens,
+            reasoningTokens: guard.priorUsage.reasoningTokens,
+          },
+        );
+        const attemptsPersisted = await heartbeatRun(
+          runId,
+          {
+            attemptCount: guard.priorUsage.attempts + observedProviderAttempts.length,
+            promptTokens: totals.promptTokens,
+            completionTokens: totals.completionTokens,
+            totalTokens: totals.totalTokens,
+            reasoningTokens: totals.reasoningTokens,
+            providerAttempts: [...guard.priorAttempts, ...observedProviderAttempts].slice(-60),
+            providerRequestId:
+              attempt.providerRequestId ?? latestProviderRequestId ?? undefined,
+            ...(guard.leaseToken
+              ? { expectedLeaseToken: guard.leaseToken, leaseSeconds: WORKER_LEASE_SECONDS }
+              : { expectedClaimedAt: guard.claimedAt ?? undefined }),
+          },
+          guard.client,
+        );
+        if (!attemptsPersisted) {
+          emitGenerationEvent("generation.heartbeat_failed", {
+            traceId: guard.traceId,
+            runId,
+            projectId: input.projectId,
+            workerId: guard.workerId,
+            reason: "provider_attempt_persist_failed",
+          });
+        }
+      }
+
+      if (
+        !guard.trackProviderUsage ||
+        !guard.client ||
+        !guard.leaseToken ||
+        !attempt.providerAttemptId
+      ) {
+        return;
+      }
+      const completed = await completeProviderAttempt(
+        {
+          attemptId: attempt.providerAttemptId,
+          runId,
+          model: attempt.model,
+          providerRequestId: attempt.providerRequestId,
+          status: attempt.status,
+          finishReason: attempt.finishReason,
+          promptTokens: attempt.promptTokens,
+          completionTokens: attempt.completionTokens,
+          cachedReadTokens: attempt.cachedReadTokens,
+          cachedWriteTokens: attempt.cachedWriteTokens,
+          reasoningTokens: attempt.reasoningTokens,
+          totalTokens: attempt.totalTokens,
+          errorCode: attempt.errorCode,
+          retryAfterMs: attempt.retryAfterMs,
+          actualCostUsd: attempt.costUsd,
+          uncertain:
+            attempt.status === null ||
+            attempt.errorCode === "TIMEOUT" ||
+            attempt.errorCode === "NETWORK" ||
+            attempt.errorCode === "UNKNOWN",
+        },
+        guard.client,
+      );
+      if (completed.ok === false) {
+        emitGenerationEvent("credits.usage_recorded", {
+          traceId: guard.traceId,
+          runId,
+          projectId: input.projectId,
+          reason: completed.code,
+          status: "deferred",
+        });
+      }
+    },
+  };
+  try {
+    generated = await generateApp(nextGenerationInput, generationOptions);
   } finally {
     stopWatching();
   }
@@ -3398,7 +3475,7 @@ async function execute(
    * ready backend, a blocked request and a static site are three different
    * facts, and none of them may read as "CRUD works" when it does not.
    */
-  const resultWithBackendBoundary = managedBackendSummary
+  let resultWithBackendBoundary = managedBackendSummary
     ? {
         ...generated.result,
         message: `${generated.result.message}\n\n${managedBackendSummary}`,
@@ -3437,11 +3514,20 @@ async function execute(
    * model can forget. This adds it to the project's EXISTING global stylesheet
    * after the generated files are persisted. It never creates a stylesheet the
    * project does not have and never rewrites the rest of the file.
+   *
+   * The helper is intentionally reusable: an adaptive-review rework runs the
+   * SAME `generateApp` engine again, so the final pass must re-apply the rule
+   * before any completion verification.
    */
-  let selectionRuleEnsured = false;
-  let selectionRulePath: string | null = null;
-  let selectionRuleError: string | null = null;
-  if (projectType === "website" && !expoWeb) {
+  async function ensureSelectionRule(): Promise<{
+    ok: boolean;
+    error: string | null;
+    path: string | null;
+    updated: boolean;
+  }> {
+    if (projectType !== "website" || expoWeb) {
+      return { ok: true, error: null, path: null, updated: false };
+    }
     const afterGeneration = await readCurrentFiles(input.projectId, client);
     const selection = await applySelectionRule({
       userId: input.userId,
@@ -3450,37 +3536,42 @@ async function execute(
       files: afterGeneration,
     });
     if (selection.ok === false) {
-      selectionRulePath = null;
-      selectionRuleError = selection.error;
       console.warn(
         `[mavly] run ${runId}: global selection rule could not be added:`,
         selection.error,
       );
-    } else {
-      selectionRulePath = selection.path;
-      if (selection.updated && selection.path) {
-        selectionRuleEnsured = true;
-        writtenPaths.add(selection.path);
-      }
+      return { ok: false, error: selection.error, path: null, updated: false };
     }
-    if (selectionRuleError || !selectionRulePath) {
-      return fail(input, guard, {
-        message:
-          selectionRuleError ??
-          "The website has no recognized global stylesheet, so Mavly could not apply the required text-selection styling.",
-        before,
-        baseline,
-        signals: { code: "GENERATION_PERSIST_FAILED" },
-      });
-    }
+    return {
+      ok: true,
+      error: null,
+      path: selection.path,
+      updated: selection.updated && !!selection.path,
+    };
   }
+
+  const initialSelection = await ensureSelectionRule();
+  if (!initialSelection.ok || !initialSelection.path) {
+    return fail(input, guard, {
+      message:
+        initialSelection.error ??
+        "The website has no recognized global stylesheet, so Mavly could not apply the required text-selection styling.",
+      before,
+      baseline,
+      signals: { code: "GENERATION_PERSIST_FAILED" },
+    });
+  }
+  let selectionRuleEnsured = initialSelection.updated;
+  let selectionRulePath = initialSelection.path;
+  let selectionRuleError = initialSelection.error;
+  if (initialSelection.updated) writtenPaths.add(initialSelection.path);
 
   /**
    * ⚠️ THE IMAGE OUTCOME IS STATED SEPARATELY FROM THE GENERATION OUTCOME. A
    * partial or deferred image set must never read as a complete website image
    * set, and a failed image must not be hidden behind "built successfully".
    */
-  const resultWithImages =
+  let resultWithImages =
     imageStageSummary === null
       ? resultWithBackendBoundary
       : {
@@ -3488,6 +3579,305 @@ async function execute(
           message: `${resultWithBackendBoundary.message}\n\n${imageStageSummary}`,
         };
 
+  /**
+   * ═══ OPTIONAL ADAPTIVE REVIEW GATE ON THE NORMAL DURABLE RUN ════════════════
+   *
+   * This does NOT replace `generateApp`. When explicitly enabled for this
+   * project, the existing adaptive orchestrator attaches to the finished engine
+   * pass, may request bounded rework, and can block completion on a real
+   * finding. Every rework pass calls the SAME engine with the SAME callbacks and
+   * a fresh lease check; the orchestrator never edits source itself.
+   */
+  const gateConfig = normalGenerationAgentsConfig();
+  /**
+   * Re-read before preflight: heartbeat renews `lease_expires_at` on the row,
+   * so the row captured at claim time can no longer decide whether this lease
+   * is live when the review gate opens.
+   */
+  const gateEarlyRunResult = await getRun(input.projectId, input.runId, guard.client);
+  if (isStoreFailure(gateEarlyRunResult)) {
+    return fail(input, guard, {
+      message: `Could not re-read the run before adaptive review preflight: ${gateEarlyRunResult.error}`,
+      before,
+      baseline,
+      signals: { code: "GENERATION_PERSIST_FAILED" },
+    });
+  }
+  const gateEarlyRun = gateEarlyRunResult.data;
+  if (!gateEarlyRun) {
+    emitGenerationEvent("generation.agent_review_gate", {
+      traceId: guard.traceId,
+      runId,
+      projectId: input.projectId,
+      workerId: guard.workerId,
+      status: "skipped",
+      reason: "run_missing",
+    });
+  }
+  const gatePreflight = gateEarlyRun
+    ? await normalGenerationGatePreflight({
+        projectId: input.projectId,
+        config: gateConfig,
+        run: gateEarlyRun,
+        leaseToken: guard.leaseToken,
+        signal: cancellation.signal,
+      })
+    : { applicable: false, reason: "run_missing" };
+  if (!gatePreflight.applicable) {
+    emitGenerationEvent("generation.agent_review_gate", {
+      traceId: guard.traceId,
+      runId,
+      projectId: input.projectId,
+      workerId: guard.workerId,
+      status: "skipped",
+      reason: gatePreflight.reason,
+    });
+  } else {
+    const stopReviewWatching = watchRunCancellation(input, guard, cancellation);
+    try {
+      const gateBatches = await listRunBatches(runId, guard.client);
+      if (isStoreFailure(gateBatches)) {
+        return fail(input, guard, {
+          message: `Could not verify the generated source before adaptive review: ${gateBatches.error}`,
+          before,
+          baseline,
+          signals: { code: "GENERATION_PERSIST_FAILED" },
+        });
+      }
+      const latestGateBatch = gateBatches.data
+        .filter((batch) => batch.status === "done")
+        .sort((left, right) => right.batch_index - left.batch_index)[0];
+      if (!latestGateBatch || !/^[a-f0-9]{64}$/.test(latestGateBatch.source_hash)) {
+        return fail(input, guard, {
+          message: "The generated source has no verified durable batch for adaptive review.",
+          before,
+          baseline,
+          signals: { code: "GENERATION_INCOMPLETE" },
+        });
+      }
+
+      await assertRunOwned(input, guard);
+      const gateRunResult = await getRun(input.projectId, input.runId, guard.client);
+      if (isStoreFailure(gateRunResult)) {
+        return fail(input, guard, {
+          message: `Could not re-read the run before adaptive review: ${gateRunResult.error}`,
+          before,
+          baseline,
+          signals: { code: "GENERATION_PERSIST_FAILED" },
+        });
+      }
+      const gateRun = gateRunResult.data;
+      if (!gateRun) {
+        return { status: "skipped", runId, reason: "run_missing" };
+      }
+      if (guard.leaseToken && gateRun.lease_token !== guard.leaseToken) {
+        throw new RunLeaseLostError();
+      }
+      const gateFiles = await readCurrentFiles(input.projectId, guard.client);
+
+      const gate = await runNormalGenerationGate({
+        projectId: input.projectId,
+        runId,
+        userId: input.userId,
+        prompt: input.prompt,
+        conversationId: activityContext.conversationId,
+        leaseToken: guard.leaseToken,
+        claimedAt: guard.claimedAt,
+        idempotencyKey: gateRun.idempotency_key,
+        snapshotId: baseline?.id ?? null,
+        sourceHash: latestGateBatch.source_hash,
+        reviewSequence: Math.max(0, gateRun.job_attempt - 1),
+        files: gateFiles,
+        run: gateRun,
+        config: gateConfig,
+        signal: cancellation.signal,
+        contextBlock: combinedPlanContext,
+        rework: async ({ cycle, findings }) => {
+          if (cancellation.signal.aborted) return { status: "cancelled" };
+          await assertRunOwned(input, guard);
+
+          const reworkRunResult = await getRun(input.projectId, input.runId, guard.client);
+          if (
+            isStoreFailure(reworkRunResult) ||
+            !reworkRunResult.data ||
+            (guard.leaseToken && reworkRunResult.data.lease_token !== guard.leaseToken)
+          ) {
+            return { status: "not_applied", reason: "lease_lost" };
+          }
+          const reworkBatches = await listRunBatches(runId, guard.client);
+          if (isStoreFailure(reworkBatches)) {
+            return { status: "not_applied", reason: "checkpoint_unavailable" };
+          }
+          const nextReworkBatchIndex =
+            reworkBatches.data.reduce((highest, batch) => Math.max(highest, batch.batch_index), -1) + 1;
+          const remaining = Math.max(0, remainingRunMs(guard.budget, Date.now()));
+          if (remaining < 30_000) {
+            return { status: "not_applied", reason: "insufficient_budget" };
+          }
+
+          const correction = findings
+            .slice(0, 4)
+            .map((finding) => {
+              const evidencePaths = [
+                ...new Set((finding.evidence ?? []).map((evidence) => evidence.path)),
+              ]
+                .slice(0, 3)
+                .join(", ");
+              return (
+                `- [${finding.severity}/${finding.category}] ${finding.claim}` +
+                (evidencePaths ? `\n  Evidence: ${evidencePaths}` : "") +
+                `\n  Required: ${finding.requiredCorrection}`
+              );
+            })
+            .join("\n")
+            .slice(0, 6_000);
+          const currentFiles = await readCurrentFiles(input.projectId, guard.client);
+          /**
+           * Reuse the persisted manifest so rework cannot silently become a new
+           * planning pass. Findings with durable paths regenerate only those
+           * manifest files; with no usable path the whole manifest is reworked.
+           */
+          const completedPathsForRework = reworkCompletedPaths(
+            resumeManifest?.files.map((file) => file.path) ?? [],
+            findings,
+          );
+          const reworkInput: AgentGenerationInput = {
+            ...nextGenerationInput,
+            prompt: `${input.prompt}\n\nSubordinate adaptive-review rework, cycle ${cycle}. The original request still governs the result; apply only the evidence-backed corrections below:\n${correction}`,
+            existingFiles: currentFiles,
+            budgetMs: remaining,
+            priorAttemptCount: guard.priorUsage.attempts + observedProviderAttempts.length,
+            resumeBudgetGranted: false,
+            resume: {
+              manifest: resumeManifest,
+              planningCheckpoint: null,
+              partialResponse: null,
+              completedPaths: completedPathsForRework,
+              nextBatchIndex: nextReworkBatchIndex,
+            },
+          };
+
+          let reworkGenerated: Awaited<ReturnType<typeof generateApp>>;
+          try {
+            reworkGenerated = await generateApp(reworkInput, generationOptions);
+          } catch (error) {
+            if (
+              error instanceof RunCancelledError ||
+              error instanceof RunSupersededError ||
+              error instanceof RunLeaseLostError
+            ) {
+              throw error;
+            }
+            return { status: "not_applied", reason: "engine_error" };
+          }
+          if (cancellation.signal.aborted) return { status: "cancelled" };
+          if (isGenerationFailure(reworkGenerated)) {
+            return { status: "not_applied", reason: reworkGenerated.code };
+          }
+
+          if (reworkGenerated.result.deletedPaths.length > 0) {
+            const deleted = await writeFiles(
+              input.userId,
+              input.projectId,
+              [],
+              reworkGenerated.result.deletedPaths,
+              guard.client,
+            );
+            if (isStoreFailure(deleted)) {
+              return { status: "not_applied", reason: "delete_persist_failed" };
+            }
+          }
+          const reworkSelection = await ensureSelectionRule();
+          if (!reworkSelection.ok || !reworkSelection.path) {
+            return { status: "not_applied", reason: "selection_rule_failed" };
+          }
+          /** Preserve an initial-pass write; a later no-op must not erase it. */
+          selectionRuleEnsured = selectionRuleEnsured || reworkSelection.updated;
+          selectionRulePath = reworkSelection.path;
+          selectionRuleError = reworkSelection.error;
+          if (reworkSelection.updated) writtenPaths.add(reworkSelection.path);
+
+          for (const file of reworkGenerated.result.files) writtenPaths.add(file.path);
+          const refreshedFiles = await readCurrentFiles(input.projectId, guard.client);
+          /** Accumulate across cycles: the previous value already includes pass 1 and earlier cycles. */
+          const accumulatedResult = resultWithBackendBoundary;
+          const combinedModels = [
+            ...new Set([
+              ...(accumulatedResult.modelsUsed ?? [accumulatedResult.model.id]),
+              ...(reworkGenerated.result.modelsUsed ?? [reworkGenerated.result.model.id]),
+            ]),
+          ];
+          resultWithBackendBoundary = {
+            ...reworkGenerated.result,
+            files: refreshedFiles,
+            usage: addUsage(accumulatedResult.usage, reworkGenerated.result.usage),
+            attempts: [...accumulatedResult.attempts, ...reworkGenerated.result.attempts],
+            modelsUsed: combinedModels,
+            message: `${accumulatedResult.message}\n\n${reworkGenerated.result.message}`,
+          };
+          /** The backend summary is already present in `accumulatedResult.message`. */
+          resultWithImages =
+            imageStageSummary === null
+              ? resultWithBackendBoundary
+              : {
+                  ...resultWithBackendBoundary,
+                  message: `${resultWithBackendBoundary.message}\n\n${imageStageSummary}`,
+                };
+
+          return {
+            status: "applied",
+            evidence: reviewEvidence(refreshedFiles),
+            changeSummary: `Cycle ${cycle}: the existing generateApp engine persisted ${reworkGenerated.result.files.length} file(s) and ${reworkGenerated.result.deletedPaths.length} deletion(s) under this run's live lease.`,
+          };
+        },
+      });
+
+      emitGenerationEvent("generation.agent_review_gate", {
+        traceId: guard.traceId,
+        runId,
+        projectId: input.projectId,
+        workerId: guard.workerId,
+        status: gate.status,
+        reason: gate.reason,
+        verdict: gate.verdict,
+        taskId: gate.taskId,
+        noteCount: gate.notes.length,
+      });
+      if (gate.status === "blocked" || gate.status === "failed") {
+        const detail = gate.notes.slice(-2).join("; ");
+        return fail(input, guard, {
+          message:
+            `Adaptive review ${gate.status}${gate.reason ? `: ${gate.reason}` : " did not pass"}.` +
+            (detail ? ` ${detail}` : ""),
+          before,
+          baseline,
+          signals: {
+            code:
+              gate.status === "blocked" ? "GENERATION_REVIEW_BLOCKED" : "GENERATION_REVIEW_FAILED",
+          },
+        });
+      }
+
+    } finally {
+      stopReviewWatching();
+    }
+  }
+  /**
+   * A Stop observed only after the engine pass is still authoritative. The
+   * watcher may have been detached while a skipped gate did no agent work, so
+   * re-read the run instead of letting a late completion win the fence.
+   */
+  if (cancellation.signal.aborted) {
+    const latest = await getRun(input.projectId, input.runId, guard.client);
+    if (!isStoreFailure(latest)) {
+      const current = latest.data;
+      if (!current) return { status: "skipped", runId, reason: "run_missing" };
+      if (current.stage === "cancelled" || current.cancellation_requested_at) {
+        return { status: "cancelled", runId };
+      }
+      if (current.finished_at) return { status: "skipped", runId, reason: "already_finished" };
+    }
+  }
   /**
    * ⚠️ A RUN IS NOT COMPLETE UNTIL EVERY PLANNED FILE IS VERIFIED. The failed
    * AUREX run had 15 written files and a 24-file partial snapshot while

@@ -16,11 +16,11 @@
  *
  * ═══⚠️ THE SURFACE SPLIT IS REPORTED, NOT FAKED ══════════════════════════════
  *
- * `coder-routing.ts` designates different models per surface. The generation
- * engine is pinned to its canonical verified model by migration 86's runtime
- * gate, so a frontend designation does not silently become the executed model.
- * `surfaceModelExecuted` states whether the run's recorded model matches every
- * designated surface model. When it does not, the notes explain exactly why.
+ * `coder-routing.ts` designates different models per surface. `generateApp`
+ * assigns them per coding batch from server-owned path evidence; it never takes a
+ * model from the prompt or the browser. `surfaceModelExecuted` is true only when
+ * the run's durable attempt records prove that EVERY designated model made a real
+ * coding call. A designation alone never counts as execution.
  *
  * Pure: no I/O, no model, no clock. `import type` only from the store module, so
  * nothing server-only loads when a test imports this file.
@@ -85,7 +85,10 @@ export interface CoderExecutionEvidence {
   status: RunStatus | "unknown";
   stage: string | null;
   model: string | null;
+  /** The last actual model, kept for the single-model run field. */
   modelUsed: string | null;
+  /** Every exact model that made a real provider call, in first-use order. */
+  modelsUsed: string[];
 
   filesWritten: number;
   checkpointCount: number;
@@ -103,9 +106,9 @@ export interface CoderExecutionEvidence {
   failure: { code: string | null; message: string | null } | null;
 
   routing: CoderRoutingPlan;
-  /** The engine's model is fixed by the canonical model gate. */
+  /** The canonical engine model is one of the approved Coder models. */
   engineModelPinned: boolean;
-  /** Did the designated surface model actually generate this run? */
+  /** Did EVERY designated surface model actually generate this run? */
   surfaceModelExecuted: boolean;
 
   notes: string[];
@@ -137,12 +140,49 @@ export function engineExecutedFrom(
   );
 }
 
+/**
+ * Extract exact models from the run's bounded attempt records. Only coding
+ * phases count; a failed planning call cannot make a surface look executed.
+ */
+export function modelsUsedFromProviderAttempts(attempts: unknown): string[] {
+  if (!Array.isArray(attempts)) return [];
+  const used: string[] = [];
+  for (const item of attempts) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const record = item as Record<string, unknown>;
+    const phase = typeof record.phase === "string" ? record.phase : null;
+    const role = typeof record.role === "string" ? record.role : null;
+    const isCodingAttempt =
+      phase === "batch" ||
+      phase === "repair" ||
+      role === "frontend_coder" ||
+      role === "backend_coder";
+    if (!isCodingAttempt) continue;
+    // Only the provider-resolved model proves an execution. `requestedModel` is
+    // an intent and is deliberately not promoted to evidence.
+    const modelId = typeof record.model === "string" ? record.model.trim() : "";
+    if (modelId && modelId.length <= 200 && !used.includes(modelId)) used.push(modelId);
+  }
+  return used;
+}
+
+/**
+ * First-use order from durable attempts ONLY. A run-level `model`/`model_used`
+ * field is a designation or a legacy summary; it is never proof of execution.
+ */
+export function modelsUsedFromRun(
+  run: Pick<RunRow, "provider_attempts">,
+): string[] {
+  return modelsUsedFromProviderAttempts(run.provider_attempts);
+}
+
 export function surfaceModelExecutedFrom(
-  actualModel: string | null,
+  actualModels: readonly string[],
   routing: CoderRoutingPlan,
 ): boolean {
-  if (!actualModel) return false;
-  return routing.subtasks.every((subtask) => subtask.modelId === actualModel);
+  if (actualModels.length === 0) return false;
+  const designated = [...new Set(routing.subtasks.map((subtask) => subtask.modelId))];
+  return designated.length > 0 && designated.every((modelId) => actualModels.includes(modelId));
 }
 
 function base(spec: CoderExecutionSpec): Omit<CoderExecutionEvidence, "evidenceCode" | "notes"> {
@@ -162,6 +202,7 @@ function base(spec: CoderExecutionSpec): Omit<CoderExecutionEvidence, "evidenceC
     stage: null,
     model: null,
     modelUsed: null,
+    modelsUsed: [],
     filesWritten: 0,
     checkpointCount: 0,
     batchCount: 0,
@@ -201,7 +242,8 @@ export function coderEvidenceFromRun(
 ): CoderExecutionEvidence {
   const executed = engineExecutedFrom(run);
   const actualModel = run.model_used ?? run.model ?? null;
-  const surfaceModelExecuted = surfaceModelExecutedFrom(actualModel, spec.routing);
+  const modelsUsed = modelsUsedFromRun(run);
+  const surfaceModelExecuted = surfaceModelExecutedFrom(modelsUsed, spec.routing);
   const notes: string[] = [];
 
   if (!executed) {
@@ -212,13 +254,17 @@ export function coderEvidenceFromRun(
   if (run.cancellation_requested_at) {
     notes.push("Cancellation was requested for this run; the engine's persisted state wins.");
   }
-  if (!surfaceModelExecuted && actualModel) {
+  if (!surfaceModelExecuted) {
     const designated = [...new Set(spec.routing.subtasks.map((subtask) => subtask.modelId))];
+    const recorded = modelsUsed.length > 0 ? modelsUsed.join(", ") : "no durable coding attempts";
     notes.push(
-      `surface_model_not_executed: the durable run recorded ${actualModel}, while this task's designated surface model(s) are ${designated.join(", ")}. ` +
-        "Generation is pinned to its canonical verified model; the split is planned and audited, not silently substituted.",
+      `surface_model_not_executed: the durable coding attempts recorded ${recorded}, while this task's designated surface model(s) are ${designated.join(", ")}. ` +
+        "A designation is not execution; the run reports the models that actually made coding calls.",
     );
   }
+  notes.push(
+    `Actual coding models: ${modelsUsed.join(", ") || "unknown"}. A planned model is never counted without a durable attempt.`,
+  );
   notes.push(
     "The orchestrator did not write project_files, a checkpoint, a snapshot or a credit row.",
   );
@@ -231,6 +277,7 @@ export function coderEvidenceFromRun(
     stage: run.stage ?? null,
     model: run.model ?? null,
     modelUsed: actualModel,
+    modelsUsed,
     filesWritten: positiveCount(run.files_written),
     checkpointCount: positiveCount(run.checkpoint_count),
     batchCount: positiveCount(run.batch_count),
@@ -262,5 +309,6 @@ export function summarizeCoderEvidence(evidence: CoderExecutionEvidence): string
     `checkpoints=${evidence.checkpointCount}`,
     `files=${evidence.filesWritten}`,
     `model=${evidence.modelUsed ?? "unknown"}`,
+    `modelsUsed=${evidence.modelsUsed.join(",") || "unknown"}`,
   ].join(" ");
 }

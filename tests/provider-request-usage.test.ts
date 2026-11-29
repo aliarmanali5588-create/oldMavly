@@ -119,9 +119,23 @@ test("provider-usage event identity and numeric fields survive sanitization", ()
     events.indexOf("const BOOLEAN_FIELDS"),
   );
   assert.match(events, /"generation\.provider_usage"/);
-  for (const field of ["generationId", "responseId", "upstreamProvider", "batchIndex", "maxTokens"]) {
+  for (const field of [
+    "generationId",
+    "responseId",
+    "upstreamProvider",
+    "batchIndex",
+    "maxTokens",
+    "inrPaise",
+    "inrCredits",
+    "inrEvidenceCode",
+  ]) {
     assert.match(allowed, new RegExp(`"${field}"`));
   }
   assert.match(numeric, /"batchIndex"/);
   assert.match(numeric, /"maxTokens"/);
+  const boolean = events.slice(
+    events.indexOf("const BOOLEAN_FIELDS"),
+    events.indexOf("const SAFE_PROVIDER_ERROR_CODES"),
+  );
+  assert.match(boolean, /"inrKnown"/);
 });

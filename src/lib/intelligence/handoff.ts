@@ -35,6 +35,24 @@ export interface HandoffTokenUsage {
   totalTokens: number;
 }
 
+/**
+ * ⚠️ TESTER EVIDENCE IS FOUR SEPARATE FACTS.
+ *
+ * A test may be proposed by the model, added to source, actually executed, or
+ * actually passing. None of those implies the next one: a proposed test was not
+ * added, an added test was not run, and an executed test did not pass. The
+ * orchestrator and the UI must never collapse these into "tests passed".
+ */
+export interface TestEvidence {
+  proposed: string[];
+  added: string[];
+  executed: string[];
+  passed: string[];
+  executionStatus: "not_executed" | "partial" | "executed";
+  passStatus: "not_passed" | "partial" | "passed";
+  notes: string[];
+}
+
 export interface AgentHandoff {
   version: typeof HANDOFF_VERSION;
   taskId: string;
@@ -63,6 +81,8 @@ export interface AgentHandoff {
   acceptanceCriteria: string[];
   recommendedNextAction: string;
   findings: Finding[];
+  /** Present only for a Tester. Never inferred from a finding or a source path. */
+  testEvidence: TestEvidence | null;
 
   /** Self-reported, and never treated as proof of correctness. */
   confidence: number;
@@ -112,6 +132,51 @@ function nonNegative(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
 }
 
+function boundedTestNames(value: unknown): string[] {
+  return list(value, 300).slice(0, 40);
+}
+
+/**
+ * Build Tester evidence from explicit names only. `added`, `executed` and
+ * `passed` are never promoted from a broader list: the model has to name each
+ * test in the matching category.
+ */
+function buildTestEvidence(
+  agent: AgentRole,
+  value: Partial<TestEvidence> | null | undefined,
+): TestEvidence | null {
+  if (agent !== "tester") return null;
+  const proposed = boundedTestNames(value?.proposed);
+  const added = boundedTestNames(value?.added);
+  /** A test must first be reported as added before it can qualify as executed. */
+  const addedNames = new Set(added);
+  const executed = boundedTestNames(value?.executed).filter((name) => addedNames.has(name));
+  /** A passed test must also have been reported as executed; never promote a claim. */
+  const executedNames = new Set(executed);
+  const passed = boundedTestNames(value?.passed).filter((name) => executedNames.has(name));
+  const executionStatus: TestEvidence["executionStatus"] =
+    executed.length === 0
+      ? "not_executed"
+      : executed.length < added.length
+        ? "partial"
+        : "executed";
+  const passStatus: TestEvidence["passStatus"] =
+    executed.length === 0 || passed.length === 0
+      ? "not_passed"
+      : passed.length < executed.length
+        ? "partial"
+        : "passed";
+  return {
+    proposed,
+    added,
+    executed,
+    passed,
+    executionStatus,
+    passStatus,
+    notes: boundedTestNames(value?.notes).slice(0, 8),
+  };
+}
+
 export interface HandoffInput {
   taskId: string;
   runId?: string | null;
@@ -133,6 +198,7 @@ export interface HandoffInput {
   acceptanceCriteria?: readonly string[];
   recommendedNextAction?: string;
   findings?: readonly Finding[];
+  testEvidence?: Partial<TestEvidence> | null;
   confidence?: number;
   tokenUsage?: Partial<HandoffTokenUsage> | null;
   costUsd?: number | null;
@@ -183,6 +249,7 @@ export function buildHandoff(input: HandoffInput, now: string = new Date().toISO
     acceptanceCriteria: list(input.acceptanceCriteria),
     recommendedNextAction: text(input.recommendedNextAction, 600),
     findings: (input.findings ?? []).slice(0, 40),
+    testEvidence: buildTestEvidence(input.agent, input.testEvidence),
     confidence,
     tokenUsage: { promptTokens, completionTokens, totalTokens },
     costUsd,
@@ -206,6 +273,15 @@ export function validateHandoff(handoff: AgentHandoff): HandoffValidation {
   if (handoff.costKnown && handoff.costUsd === null) errors.push("costKnown without a cost");
   if (!handoff.costKnown && handoff.costUsd !== null) errors.push("cost without costKnown");
   if (handoff.confidence < 0 || handoff.confidence > 1) errors.push("confidence out of range");
+  if (handoff.testEvidence) {
+    const { added, executed, passed } = handoff.testEvidence;
+    if (executed.some((name) => !added.includes(name))) {
+      errors.push("executed test was not reported as added");
+    }
+    if (passed.some((name) => !executed.includes(name))) {
+      errors.push("passed test was not reported as executed");
+    }
+  }
   return { ok: errors.length === 0, errors };
 }
 
@@ -245,6 +321,15 @@ export function renderPriorHandoffs(
             .map((finding) => `[${finding.severity}/${finding.category}] ${finding.claim}`)
             .join(" | ")}`
         : "findings: none reported",
+      handoff.testEvidence
+        ? [
+            `tests proposed: ${handoff.testEvidence.proposed.join(", ") || "none"}`,
+            `tests added: ${handoff.testEvidence.added.join(", ") || "none"}`,
+            `tests executed: ${handoff.testEvidence.executed.join(", ") || "none"}`,
+            `tests passed: ${handoff.testEvidence.passed.join(", ") || "none"}`,
+            `execution status: ${handoff.testEvidence.executionStatus}; pass status: ${handoff.testEvidence.passStatus}`,
+          ].join("\n")
+        : "",
       "</handoff>",
     ].filter(Boolean);
 

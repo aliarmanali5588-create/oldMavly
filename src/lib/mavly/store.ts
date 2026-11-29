@@ -540,6 +540,9 @@ function boundedAttempts(attempts: readonly unknown[]): unknown[] {
       "phase",
       "attempt",
       "status",
+      "role",
+      "taskKey",
+      "surface",
       "requestedModel",
       "model",
       "responseId",
@@ -566,6 +569,7 @@ function boundedAttempts(attempts: readonly unknown[]): unknown[] {
       "retryAfterMs",
       "errorCode",
       "costUsd",
+      "costEvidence",
       "instructionProfile",
       "instructionHash",
       "instructionChars",
@@ -1583,6 +1587,112 @@ export async function recoverOrphanedQueuedRuns(
     );
   }
   return { ok: true, data };
+}
+
+/**
+ * ═══ THE RECOVERY CANDIDATE READ ═════════════════════════════════════════════
+ *
+ * A read-only page of unfinished runs, for the recovery coordinator to classify.
+ * The RPC (migration 93) performs no state transition; the verdict is reached in
+ * TypeScript by the pure `decideRunRecovery` engine.
+ *
+ * ⚠️ A MISSING FUNCTION IS NOT AN ERROR HERE. This is an observability read: on
+ * a database without migration 93 the worker tick must keep working, so the
+ * caller receives `MIGRATION_REQUIRED` and reports it rather than failing.
+ *
+ * ⚠️ THE PAYLOAD IS VALIDATED, NOT TRUSTED. Every field is coerced and bounded
+ * before it reaches the decision engine, so a malformed row cannot make the
+ * coordinator believe a run is terminal when it is not.
+ */
+export async function readRecoveryCandidates(
+  supabase: SupabaseClient,
+  limit = 50,
+): Promise<StoreResult<RecoveryCandidateRow[]>> {
+  const { data, error } = await supabase.rpc("read_recovery_candidates", {
+    p_limit: Math.max(1, Math.min(Math.round(limit), 50)),
+  });
+  if (error) {
+    if (isMissingFunction(error)) {
+      return {
+        ok: false,
+        error: "Recovery candidate reads are not installed.",
+        code: "MIGRATION_REQUIRED",
+      };
+    }
+    return dbError("read recovery candidates", error.message ?? "read failed", error.code);
+  }
+
+  const record = data && typeof data === "object" && !Array.isArray(data)
+    ? (data as Record<string, unknown>)
+    : {};
+  const rows = Array.isArray(record.candidates) ? record.candidates : [];
+  return { ok: true, data: rows.map(recoveryCandidateRow).filter((row) => row !== null) };
+}
+
+/** The subset of a run row the recovery decision needs. */
+export interface RecoveryCandidateRow {
+  id: string;
+  project_id: string;
+  stage: string | null;
+  dispatch_mode: string | null;
+  finished_at: string | null;
+  lease_token: string | null;
+  lease_expires_at: string | null;
+  claimed_at: string | null;
+  worker_id: string | null;
+  heartbeat_at: string | null;
+  last_progress_at: string | null;
+  started_at: string | null;
+  next_attempt_at: string | null;
+  cancellation_requested_at: string | null;
+  dead_lettered_at: string | null;
+  job_attempt: number | null;
+  max_job_attempts: number | null;
+  error_code: string | null;
+  last_error_class: string | null;
+}
+
+function optionalText(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function optionalCount(value: unknown): number | null {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) ? Math.trunc(parsed) : null;
+}
+
+/**
+ * ⚠️ A ROW WITHOUT AN IDENTITY IS DROPPED, NOT GUESSED. The coordinator cannot
+ * report on a run it cannot name, and inventing an id would make the log lie.
+ */
+function recoveryCandidateRow(raw: unknown): RecoveryCandidateRow | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  const id = optionalText(record.id);
+  const projectId = optionalText(record.project_id);
+  if (!id || !projectId) return null;
+
+  return {
+    id,
+    project_id: projectId,
+    stage: optionalText(record.stage),
+    dispatch_mode: optionalText(record.dispatch_mode),
+    finished_at: optionalText(record.finished_at),
+    lease_token: optionalText(record.lease_token),
+    lease_expires_at: optionalText(record.lease_expires_at),
+    claimed_at: optionalText(record.claimed_at),
+    worker_id: optionalText(record.worker_id),
+    heartbeat_at: optionalText(record.heartbeat_at),
+    last_progress_at: optionalText(record.last_progress_at),
+    started_at: optionalText(record.started_at),
+    next_attempt_at: optionalText(record.next_attempt_at),
+    cancellation_requested_at: optionalText(record.cancellation_requested_at),
+    dead_lettered_at: optionalText(record.dead_lettered_at),
+    job_attempt: optionalCount(record.job_attempt),
+    max_job_attempts: optionalCount(record.max_job_attempts),
+    error_code: optionalText(record.error_code),
+    last_error_class: optionalText(record.last_error_class),
+  };
 }
 
 export type RetrySchedule =

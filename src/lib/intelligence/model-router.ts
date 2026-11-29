@@ -27,8 +27,10 @@
  *   tester    → google/gemini-3.5-flash-lite
  *
  * The frontend/backend Coder split is a SURFACE decision, not a role decision:
- * see `coder-routing.ts`. The Coder role above is the model the existing
- * generation engine actually runs on.
+ * see `coder-routing.ts` for designation and `generation-coder.ts` for the
+ * server-owned per-batch execution assignment inside `generateApp`. The Coder
+ * role above remains DeepSeek for intelligence-layer role resolution; it is not
+ * a client override of the generation engine's surface-specific calls.
  *
  * ⚠️ NO SILENT FALLBACK. A refused resolution returns `ok: false` with a code,
  * the provider's own status and the decision record. It never returns another

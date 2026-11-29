@@ -107,6 +107,168 @@ export function canResumeStage(stage: GenerationStage): boolean {
   return stage === "failed" || stage === "interrupted";
 }
 
+// ── Transition authorization ───────────────────────────────────────────────
+
+/**
+ * ═══ AN ALLOWED EDGE IS NOT AN AUTHORIZED WRITE ══════════════════════════════
+ *
+ * `canTransition` answers "does this edge exist in the graph?". That is not the
+ * same question as "may THIS actor make it, right now, with THIS evidence?".
+ * A stale worker holds a real lease token for a run another worker has since
+ * claimed; the edge `generating → completed` exists, and the write must still be
+ * refused.
+ *
+ * This layer adds the second question without changing the graph. It is
+ * deliberately separate from `TRANSITIONS` so no existing caller's behaviour
+ * changes: the SQL RPCs remain the enforcement point, and this is the shared
+ * TypeScript statement of the same rules so application code cannot invent a
+ * write the database would reject.
+ */
+export type TransitionActor =
+  /** The worker that holds the run's lease. */
+  | "worker"
+  /** The project owner, through an authenticated route. */
+  | "owner"
+  /** A bounded recovery sweep acting on its own verdict. */
+  | "recovery"
+  /** An internal terminal write (finalization, cancellation settlement). */
+  | "system";
+
+export interface TransitionRequest {
+  from: GenerationStage;
+  to: GenerationStage;
+  actor: TransitionActor;
+  /** The lease token the actor presents. `null`/absent means it presents none. */
+  leaseToken?: string | null;
+  /** The lease token currently stored on the row. */
+  currentLeaseToken?: string | null;
+  /** Whether the row's lease has already expired. */
+  leaseExpired?: boolean;
+  /** Whether the row carries `cancellation_requested_at`. */
+  cancellationRequested?: boolean;
+  /** The row's `finished_at`, when it has one. */
+  finishedAt?: string | null;
+}
+
+export type TransitionRefusal =
+  /** The edge does not exist in the graph. */
+  | "unknown_edge"
+  /** The source is terminal and this actor cannot leave it. */
+  | "terminal_state"
+  /** Cancellation outranks the requested transition. */
+  | "cancellation_precedence"
+  /** This actor must present a lease and did not. */
+  | "lease_required"
+  /** The presented lease is not the row's lease. */
+  | "lease_mismatch"
+  /** The presented lease has expired, so it authorizes nothing. */
+  | "lease_expired"
+  /** Only the owner may make this transition. */
+  | "owner_only";
+
+export interface TransitionDecision {
+  allowed: boolean;
+  refusal: TransitionRefusal | null;
+  /** Bounded, log-safe explanation. Never contains a prompt or a file body. */
+  detail: string;
+}
+
+/** Stages only a worker holding the lease may enter. */
+const WORKER_ONLY_TARGETS: readonly GenerationStage[] = ["validating", "generating", "retrying"];
+
+/**
+ * Decide whether one transition may be written.
+ *
+ * Order is authority, not convenience: an unknown edge is refused before
+ * anything else, then terminal protection, then cancellation, then ownership.
+ * A refusal never mutates anything and never throws.
+ */
+export function authorizeTransition(request: TransitionRequest): TransitionDecision {
+  const { from, to, actor } = request;
+  const refuse = (refusal: TransitionRefusal, detail: string): TransitionDecision => ({
+    allowed: false,
+    refusal,
+    detail,
+  });
+  const allow = (detail: string): TransitionDecision => ({
+    allowed: true,
+    refusal: null,
+    detail,
+  });
+
+  if (!canTransition(from, to)) {
+    return refuse("unknown_edge", `The transition ${from} → ${to} is not defined.`);
+  }
+
+  /**
+   * ⚠️ TERMINAL PROTECTION. `completed` and `cancelled` have no outgoing edge at
+   * all, so the graph already refuses them. `failed`/`interrupted` have exactly
+   * one — back to `queued` — and only the owner may take it, because that is the
+   * explicit resume path with its own attempt-budget reset.
+   */
+  if (from === "completed" || from === "cancelled") {
+    return refuse("terminal_state", `The run is terminal (${from}) and cannot transition.`);
+  }
+  if (from === "failed" || from === "interrupted") {
+    if (actor !== "owner") {
+      return refuse(
+        "owner_only",
+        `Only the owner may resume a ${from} run; ${actor} may not.`,
+      );
+    }
+    if (request.finishedAt && to !== "queued") {
+      return refuse("terminal_state", "A finished run may only return to queued.");
+    }
+  }
+
+  /**
+   * ⚠️ CANCELLATION PRECEDENCE. Once the owner has asked to stop, the ONLY
+   * permitted target is `cancelled` — the transition that settles the stop.
+   *
+   * This deliberately does not exempt terminal targets. `generating → completed`
+   * is a terminal edge and would otherwise slip through, which is precisely the
+   * "a cancelled run completed anyway" failure this rule exists to prevent.
+   */
+  if (request.cancellationRequested && to !== "cancelled") {
+    return refuse(
+      "cancellation_precedence",
+      `Cancellation was requested; ${from} → ${to} is refused.`,
+    );
+  }
+
+  /**
+   * ⚠️ A WORKER WRITE REQUIRES THE ROW'S CURRENT, UNEXPIRED LEASE. This is the
+   * fencing rule the SQL RPCs enforce; stating it here keeps application code
+   * from attempting a write that would be silently dropped.
+   */
+  if (actor === "worker") {
+    if (!request.leaseToken) {
+      return refuse("lease_required", "A worker transition requires a lease token.");
+    }
+    if (request.currentLeaseToken && request.leaseToken !== request.currentLeaseToken) {
+      return refuse("lease_mismatch", "The presented lease is not the run's current lease.");
+    }
+    if (request.leaseExpired) {
+      return refuse("lease_expired", "The presented lease has expired.");
+    }
+  }
+
+  /**
+   * ⚠️ THE OWNER AND A RECOVERY SWEEP CANNOT ENTER AN EXECUTION STAGE. Those
+   * stages mean "a worker is running this", and only a lease holder may say
+   * that. An owner resume goes to `queued`; a recovery sweep delegates to the
+   * existing RPC, which claims through the lease mechanism.
+   */
+  if (actor !== "worker" && WORKER_ONLY_TARGETS.includes(to)) {
+    return refuse(
+      "lease_required",
+      `Only a lease-holding worker may move a run into ${to}.`,
+    );
+  }
+
+  return allow(`The transition ${from} → ${to} is authorized for ${actor}.`);
+}
+
 // ── Failure classification ─────────────────────────────────────────────────
 
 export type GenerationErrorClass =

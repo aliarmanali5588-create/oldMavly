@@ -888,7 +888,7 @@ test("unknown cost stays null and known cost is preserved separately", () => {
   assert.equal(known.costKnown, true);
 });
 
-test("the surface model is reported as NOT executed when the engine is pinned", () => {
+test("the surface model is reported as NOT executed without a durable coding attempt", () => {
   const frontend = coderRoutingPlan({
     request: "restyle the hero component",
     paths: ["src/components/Hero.tsx"],
@@ -897,7 +897,7 @@ test("the surface model is reported as NOT executed when the engine is pinned", 
   const evidence = coderEvidenceFromRun(specFor(frontend), runRow());
   assert.equal(evidence.surfaceModelExecuted, false);
   assert.ok(evidence.notes.some((note) => note.startsWith("surface_model_not_executed")));
-  // It still records the model that actually ran; it never claims Claude ran.
+  // It still reports the run's single-model field; it never claims Claude ran.
   assert.equal(evidence.modelUsed, BACKEND_CODER_MODEL_ID);
 });
 
@@ -907,8 +907,37 @@ test("a backend task's designated model matches the executed engine model", () =
     paths: ["src/app/api/x/route.ts"],
   });
   assert.equal(backend.surface, "backend");
-  const evidence = coderEvidenceFromRun(specFor(backend), runRow());
+  const evidence = coderEvidenceFromRun(
+    specFor(backend),
+    runRow({
+      provider_attempts: [
+        { phase: "manifest", model: ENGINEERING_MODEL_ID },
+        { phase: "batch", role: "backend_coder", model: BACKEND_CODER_MODEL_ID },
+      ],
+    }),
+  );
   assert.equal(evidence.surfaceModelExecuted, true);
+});
+
+test("durable coding attempts prove both designated full-stack models ran", () => {
+  const fullStack = coderRoutingPlan({
+    request: "build a page with a real api endpoint",
+    paths: ["src/components/Hero.tsx", "src/app/api/hero/route.ts"],
+  });
+  assert.equal(fullStack.surface, "full_stack");
+  const evidence = coderEvidenceFromRun(
+    specFor(fullStack),
+    runRow({
+      provider_attempts: [
+        { phase: "manifest", model: BACKEND_CODER_MODEL_ID },
+        { phase: "batch", role: "frontend_coder", model: FRONTEND_CODER_MODEL_ID },
+        { phase: "batch", role: "backend_coder", model: BACKEND_CODER_MODEL_ID },
+      ],
+    }),
+  );
+  assert.deepEqual(evidence.modelsUsed, [FRONTEND_CODER_MODEL_ID, BACKEND_CODER_MODEL_ID]);
+  assert.equal(evidence.surfaceModelExecuted, true);
+  assert.ok(evidence.notes.some((note) => note.startsWith("Actual coding models:")));
 });
 
 test("engineExecuted is derived, not asserted", () => {
