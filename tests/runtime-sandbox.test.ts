@@ -1743,3 +1743,157 @@ test("migration 64 makes lifecycle writes server-only and bounds admission", asy
     assert.equal(text.includes("64_runtime_sandbox_hardening"), false);
   }
 });
+
+// ── Startup-timeout observability (Bean House incident) ──────────────────────
+
+function captureRuntimeEvents(
+  run: () => Promise<void>,
+): Promise<{ event: string; body: Record<string, unknown> }[]> {
+  const lines: { event: string; body: Record<string, unknown> }[] = [];
+  const original = { info: console.info, warn: console.warn, error: console.error };
+  const record =
+    () =>
+    (...args: unknown[]) => {
+      const text = args.map(String).join(" ");
+      const json = text.startsWith("[runtime-sandbox] ") ? text.slice("[runtime-sandbox] ".length) : text;
+      try {
+        const body = JSON.parse(json) as Record<string, unknown>;
+        if (typeof body.event === "string") lines.push({ event: body.event, body });
+      } catch {
+        // Non-event console lines are not part of the contract.
+      }
+    };
+  console.info = record() as typeof console.info;
+  console.warn = record() as typeof console.warn;
+  console.error = record() as typeof console.error;
+  return run().finally(() => {
+    console.info = original.info;
+    console.warn = original.warn;
+    console.error = original.error;
+  }).then(() => lines);
+}
+
+test("a readiness timeout records distinct process-started and HTTP-readiness evidence", async () => {
+  const store = new MemoryStore();
+  const provider = mockProvider();
+  const attempts: number[] = [];
+  const options = deps(store, provider, {
+    probe: async () => {
+      attempts.push(1);
+      return { status: 503 };
+    },
+    startupTimeoutMs: 10,
+  });
+  options.traceId = "0123456789abcdef0123456789abcdef";
+
+  let events: { event: string; body: Record<string, unknown> }[] = [];
+  let started: Awaited<ReturnType<typeof startRuntimeSandbox>> | null = null;
+  await captureRuntimeEvents(async () => {
+    started = await startRuntimeSandbox({
+      client: clientStub(),
+      projectId: "demo-site",
+      projectType: "website",
+      deps: options,
+    });
+  }).then((lines) => {
+    events = lines;
+  });
+
+  assert.equal(started?.ok, false);
+  assert.equal(started?.status?.session?.failureCode, "STARTUP_TIMEOUT");
+  assert.ok(attempts.length > 0, "the readiness probe must actually run");
+  const processEvent = events.find((line) => line.event === "sandbox.server.started");
+  assert.ok(processEvent, "process spawn must be observable");
+  assert.equal(processEvent.body.status, "process_spawned");
+  assert.equal(processEvent.body.stage, "process_start");
+  const readinessEvents = events.filter((line) => line.body.stage === "readiness");
+  assert.ok(readinessEvents.length > 0, "readiness failures must be observable");
+  assert.equal(readinessEvents[0].body.reason, "http_503");
+  assert.equal(readinessEvents[0].body.runtimePort, 5173);
+  assert.equal(typeof readinessEvents[0].body.commandMs, "number");
+  assert.equal(typeof readinessEvents[0].body.remainingBudgetMs, "number");
+  const failure = events.find((line) => line.event === "sandbox.start_failed");
+  assert.ok(failure, "the terminal failure must be observable");
+  assert.equal(failure.body.errorClass, "STARTUP_TIMEOUT");
+  assert.equal(failure.body.reason, "STARTUP_TIMEOUT");
+  assert.equal(failure.body.healthHttpStatus, 503);
+  assert.equal(failure.body.runtimePort, 5173);
+});
+
+test("a probe that never answers is distinguished from a wrong HTTP status", async () => {
+  const store = new MemoryStore();
+  const provider = mockProvider();
+  const options = deps(store, provider, {
+    probe: async () => null,
+    startupTimeoutMs: 10,
+  });
+
+  let events: { event: string; body: Record<string, unknown> }[] = [];
+  await captureRuntimeEvents(async () => {
+    await startRuntimeSandbox({
+      client: clientStub(),
+      projectId: "demo-site",
+      projectType: "website",
+      deps: options,
+    });
+  }).then((lines) => {
+    events = lines;
+  });
+
+  const readiness = events.find((line) => line.body.stage === "readiness");
+  assert.ok(readiness);
+  assert.equal(readiness.body.reason, "no_response");
+  const failure = events.find((line) => line.event === "sandbox.start_failed");
+  assert.ok(failure);
+  assert.equal("healthHttpStatus" in failure.body, false);
+});
+
+test("readiness success is a separate event from process spawn", async () => {
+  const store = new MemoryStore();
+  const provider = mockProvider();
+  let probeCalls = 0;
+  const options = deps(store, provider, {
+    probe: async () => {
+      probeCalls += 1;
+      return probeCalls < 2 ? { status: 503 } : { status: 200 };
+    },
+  });
+
+  let events: { event: string; body: Record<string, unknown> }[] = [];
+  let started: Awaited<ReturnType<typeof startRuntimeSandbox>> | null = null;
+  await captureRuntimeEvents(async () => {
+    started = await startRuntimeSandbox({
+      client: clientStub(),
+      projectId: "demo-site",
+      projectType: "website",
+      deps: options,
+    });
+  }).then((lines) => {
+    events = lines;
+  });
+
+  assert.equal(started?.ok, true);
+  assert.equal(started?.status?.session?.state, "ready");
+  assert.ok(events.some((line) => line.event === "sandbox.server.started"));
+  assert.ok(events.some((line) => line.event === "sandbox.ready"));
+  assert.equal(events.some((line) => line.event === "sandbox.start_failed"), false);
+});
+
+test("a failed runtime start never deletes the generated source snapshot", async () => {
+  const store = new MemoryStore();
+  const provider = mockProvider();
+  const files = projectFiles();
+  const sourceHash = sourceHashForFiles(files);
+  const started = await startRuntimeSandbox({
+    client: clientStub(),
+    projectId: "demo-site",
+    projectType: "website",
+    deps: deps(store, provider, { probe: async () => null, files, startupTimeoutMs: 5 }),
+  });
+
+  assert.equal(started.ok, false);
+  assert.equal(store.rows[0].sourceHash, sourceHash);
+  assert.equal(store.rows[0].state, "failed");
+  assert.equal(provider.calls.destroy, 1, "only the sandbox is destroyed, never the source");
+  assert.equal(provider.calls.write, 6, "the original source was synced before the failure");
+});

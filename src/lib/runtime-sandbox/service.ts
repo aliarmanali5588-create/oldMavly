@@ -398,6 +398,15 @@ function emit(
   emitRuntimeSandboxEvent(event, { ...fields, traceId: ctx.traceId });
 }
 
+/**
+ * The event allowlist accepts only `[A-Za-z0-9._:-]` in `reason`. Failure codes
+ * are already stable safe tokens, so they survive serialization; a human sentence
+ * does not. Never pass a raw provider message here.
+ */
+function safeEventReason(failureCode: string): string {
+  return /^[A-Za-z0-9._:-]{1,80}$/.test(failureCode) ? failureCode : "startup_failed";
+}
+
 /** True only when the caller's request was aborted (disconnect or deadline). */
 function interrupted(ctx: ServiceContext): boolean {
   if (ctx.signal?.aborted) return true;
@@ -498,7 +507,15 @@ async function persistFailure(
     status: "failed",
     stage: record.state,
     errorClass: failureCode,
-    reason: reason.slice(0, 80),
+    // `reason` is an allowlisted safe-token field: a prose sentence is dropped
+    // by the event sanitizer. The durable failureReason keeps the full text.
+    reason: safeEventReason(failureCode),
+    runtimePort: ctx.config.port,
+    healthHttpStatus: typeof diagnostics.healthHttpStatus === "number" ? diagnostics.healthHttpStatus : null,
+    redirects: typeof diagnostics.redirects === "number" ? diagnostics.redirects : null,
+    commandMs: typeof diagnostics.commandMs === "number" ? diagnostics.commandMs : null,
+    remainingBudgetMs:
+      typeof diagnostics.remainingBudgetMs === "number" ? diagnostics.remainingBudgetMs : null,
   });
 
   return isRuntimeStoreFailure(updated) ? record : updated.data;
@@ -1408,7 +1425,8 @@ export async function startRuntimeSandbox(input: {
   emit(ctx, "sandbox.server.started", {
     projectId: ctx.projectId,
     runtimeSandboxId: record.id,
-    status: "started",
+    status: "process_spawned",
+    stage: "process_start",
     runtimePort: ctx.config.port,
   });
 
@@ -1444,6 +1462,7 @@ export async function startRuntimeSandbox(input: {
   let exitObserved = false;
   let redirects = 0;
   let lastHeartbeat = ctx.now();
+  let lastReadinessOutcome: string | null = null;
 
   while (ctx.now() - startupStarted < ctx.config.startupTimeoutMs) {
     // A disconnected request must not keep polling forever. Existing provider
@@ -1493,6 +1512,28 @@ export async function startRuntimeSandbox(input: {
         break;
       }
     }
+    /**
+     * Bounded readiness evidence: one line per distinct outcome, not per poll.
+     * Without this, a healthy process whose HTTP answer never arrives produces
+     * only `server.started` then `start_failed`, which cannot distinguish a
+     * transport failure from a wrong status or a redirect loop.
+     */
+    const readinessOutcome = probed ? `http_${probed.status}` : "no_response";
+    if (readinessOutcome !== lastReadinessOutcome) {
+      lastReadinessOutcome = readinessOutcome;
+      emit(ctx, "sandbox.command.failed", {
+        projectId: ctx.projectId,
+        runtimeSandboxId: record.id,
+        stage: "readiness",
+        status: "failed",
+        errorClass: "READINESS_PROBE_FAILED",
+        reason: readinessOutcome,
+        runtimePort: ctx.config.port,
+        redirects,
+        commandMs: ctx.now() - startupStarted,
+        remainingBudgetMs: Math.max(0, ctx.config.startupTimeoutMs - (ctx.now() - startupStarted)),
+      });
+    }
     await new Promise((resolve) => setTimeout(resolve, ctx.pollIntervalMs));
   }
 
@@ -1509,7 +1550,15 @@ export async function startRuntimeSandbox(input: {
           ? `The development server answered HTTP ${lastStatus} instead of a ready page.`
           : "The development server did not become ready within its limit.",
       logs,
-      { installMs, devPid, egressRestricted, healthHttpStatus: lastStatus, redirects },
+      {
+        installMs,
+        devPid,
+        egressRestricted,
+        healthHttpStatus: lastStatus,
+        redirects,
+        commandMs: ctx.now() - startupStarted,
+        remainingBudgetMs: 0,
+      },
     );
     return failure(
       "RUNTIME_SANDBOX_FAILED",

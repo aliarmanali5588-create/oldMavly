@@ -761,6 +761,10 @@ export interface RuntimeSandboxEventFields {
   commandMs?: number | null;
   exitCode?: number | null;
   runtimePort?: number | null;
+  /** The readiness probe's HTTP status, when a response was received. */
+  healthHttpStatus?: number | null;
+  /** The bounded startup budget left when this line was emitted. */
+  remainingBudgetMs?: number | null;
   fileCount?: number | null;
   fileBytes?: number | null;
   cleanupPending?: number | null;
