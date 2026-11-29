@@ -30,6 +30,8 @@
 
 import { createHash } from "node:crypto";
 
+import type { ContextStoreCode, DecisionRecord } from "./context-store";
+
 export const CONTEXT_MANIFEST_VERSION = 1 as const;
 
 export type ContextLayer = "global" | "project" | "task" | "history";
@@ -311,5 +313,108 @@ export function buildContextManifest(input: ManifestInput): ContextManifest {
     testLocations: paths(input.testLocations),
     entryCount: entries.length,
     staleEntryCount: entries.filter((entry) => entry.verification === "stale").length,
+  };
+}
+
+/**
+ * ═══ LAYER A — CODE-AUTHORED, VERSIONED WITH THIS RELEASE ═══════════════════
+ *
+ * These invariants are deliberately in the pure manifest module: they must be
+ * available even when migration 91 is absent and even when a caller has no
+ * Supabase client. They are context, never instructions, and they never override
+ * the current files or the current user request.
+ */
+export const GLOBAL_INVARIANTS: readonly string[] = [
+  "OpenRouter is the only text provider and the generation engine's model is the canonical verified one.",
+  "A session is verified server-side; project access is an owned row in public.projects read through RLS.",
+  "Generated source is data. Only the existing generation engine writes project_files.",
+  "One durable run per logical request; the worker lease and claim fencing are authoritative.",
+  "Credit accounting is append-only and server-only; unknown provider cost is NULL, never zero.",
+  "Migrations are additive and are applied by a human operator, never by an agent.",
+  "The verification sandbox is off by default and a running preview is not a build, a test or a deployment.",
+];
+
+export const GLOBAL_CONTEXT_ENTRY: ContextEntry = buildContextEntry(
+  {
+    layer: "global",
+    key: "mavly/architecture-invariants",
+    summary: GLOBAL_INVARIANTS.map((line) => `- ${line}`).join("\n"),
+    verification: "verified",
+    updatedAt: "2026-11-29T00:00:00.000Z",
+  },
+  "2026-11-29T00:00:00.000Z",
+);
+
+export function globalContextManifest(): ContextManifest {
+  return buildContextManifest({
+    sourceRevision: "release",
+    architectureDocs: [
+      "AGENTS.md",
+      "MAVLY_CLEAN_BASELINE.md",
+      "docs/architecture/ADAPTIVE_MULTI_AGENT_ARCHITECTURE.md",
+      "docs/architecture/MAVLY_CONTEXT_ENGINEERING.md",
+    ],
+    importantPaths: [
+      "src/lib/ai/agent.ts",
+      "src/lib/mavly/run-agent.ts",
+      "src/lib/intelligence/orchestrator.ts",
+      "src/lib/intelligence/coder-adapter.ts",
+    ],
+    protectedSubsystems: [
+      "src/lib/generation",
+      "src/lib/credits",
+      "src/lib/sandbox",
+      "src/lib/runtime-sandbox",
+      "supabase/migrations",
+    ],
+    invariants: [...GLOBAL_INVARIANTS],
+    testLocations: ["tests/"],
+    entries: [GLOBAL_CONTEXT_ENTRY],
+    generatedAt: "2026-11-29T00:00:00.000Z",
+  });
+}
+
+export type ContextLoadStatus = "ok" | "migration_required" | "unavailable";
+
+export interface EngineeringContextLoad {
+  status: ContextLoadStatus;
+  code: ContextStoreCode | null;
+  block: string;
+  selection: ContextSelectionResult;
+  storedDocuments: number;
+  staleDocuments: number;
+  decisions: DecisionRecord[];
+  manifest: ContextManifest;
+  notes: string[];
+}
+
+/**
+ * The smallest truthful context when durable rows cannot be read. Layer A is
+ * still code-authored and versioned with this release, so a missing migration 91
+ * degrades the context rather than fabricating project knowledge.
+ */
+export function unavailableEngineeringContext(input: {
+  projectId: string;
+  terms: readonly string[];
+  maxEntries?: number;
+  status?: ContextLoadStatus;
+  code?: ContextStoreCode | null;
+  notes?: readonly string[];
+}): EngineeringContextLoad {
+  const selection = selectContextEntries([GLOBAL_CONTEXT_ENTRY], {
+    projectId: input.projectId,
+    terms: input.terms,
+    ...(input.maxEntries ? { maxEntries: input.maxEntries } : {}),
+  });
+  return {
+    status: input.status ?? "unavailable",
+    code: input.code ?? null,
+    block: renderContextManifest(selection, { projectId: input.projectId }),
+    selection,
+    storedDocuments: 0,
+    staleDocuments: 0,
+    decisions: [],
+    manifest: globalContextManifest(),
+    notes: [...(input.notes ?? [])],
   };
 }

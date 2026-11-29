@@ -72,8 +72,10 @@ import {
   markStaleEntries,
   renderContextManifest,
   selectContextEntries,
+  unavailableEngineeringContext,
 } from "../src/lib/intelligence/context-manifest";
 import { renderLanguageDirective } from "../src/lib/intelligence/observability";
+import { GENERATION_EVENTS } from "../src/lib/observability/events";
 
 /* ── 1. Role registration ────────────────────────────────────────────────── */
 
@@ -914,5 +916,47 @@ test("engineExecuted is derived, not asserted", () => {
   assert.equal(
     engineExecutedFrom(runRow({ checkpoint_count: 0, files_written: 0, batch_count: 0, status: "init", stage: "queued" })),
     false,
+  );
+});
+
+test("a missing durable context store degrades to Layer A and reports why", () => {
+  const degraded = unavailableEngineeringContext({
+    projectId: "demo-site",
+    terms: ["checkout"],
+    status: "migration_required",
+    code: "MIGRATION_REQUIRED",
+    notes: ["context_owner_not_verified"],
+  });
+
+  assert.equal(degraded.status, "migration_required");
+  assert.equal(degraded.code, "MIGRATION_REQUIRED");
+  assert.equal(degraded.storedDocuments, 0);
+  assert.equal(degraded.decisions.length, 0);
+  assert.deepEqual(degraded.notes, ["context_owner_not_verified"]);
+  assert.match(degraded.block, /PERSISTENT ENGINEERING CONTEXT/);
+  assert.match(degraded.block, /NOT the source of truth/);
+  assert.match(degraded.block, /OpenRouter is the only text provider/);
+});
+
+test("degraded context keeps Layer A project-scoped", () => {
+  const own = unavailableEngineeringContext({
+    projectId: "demo-site",
+    terms: ["architecture"],
+    maxEntries: 2,
+  });
+  const other = unavailableEngineeringContext({
+    projectId: "another-site",
+    terms: ["architecture"],
+    maxEntries: 2,
+  });
+  assert.equal(own.selection.crossProjectRejected, 0);
+  assert.equal(other.selection.crossProjectRejected, 0);
+  assert.ok(own.block.includes("mavly/architecture-invariants"));
+});
+
+test("the durable context load has a allowlisted, metadata-only generation event", () => {
+  assert.ok(
+    (GENERATION_EVENTS as readonly string[]).includes("generation.context"),
+    "generation.context must be registered or the event is silently dropped",
   );
 });

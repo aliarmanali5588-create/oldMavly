@@ -105,6 +105,7 @@ import {
 } from "@/lib/generation/worker-config";
 import { handoffDecision } from "@/lib/generation/dispatch";
 import { planContext, renderContextPlan } from "@/lib/intelligence/context-engine";
+import { loadGenerationEngineeringContext } from "@/lib/intelligence/context-service";
 import { retrievalMetrics } from "@/lib/intelligence/observability";
 import { classifyRequest, routeGenerationStrategy } from "@/lib/generation/strategy-router";
 import { effectiveChangeClass } from "@/lib/generation/complexity-guidance";
@@ -2953,6 +2954,48 @@ async function execute(
     maxChars: 48_000,
   });
   const retrievalContext = renderContextPlan(retrievalSource, retrievalPlan);
+
+  /**
+   * ═══ DURABLE ENGINEERING CONTEXT IS SUBORDINATE EVIDENCE ════════════════════
+   *
+   * Migration 91's owner-scoped documents and decisions are read once here, with
+   * the run's own client and an explicit owner re-check for the worker path. The
+   * block is passed through `planContext`, which the engine already labels as
+   * untrusted evidence: the user request, project rules and current files still
+   * outrank it. A migration gap or a store failure degrades the block to Layer A
+   * only and is reported; it never fails or mutates the run.
+   */
+  const engineeringContext = await loadGenerationEngineeringContext({
+    projectId: input.projectId,
+    userId: input.userId,
+    client: guard.client,
+    files: retrievalSource,
+    terms: [input.prompt, ...(incrementalFocus?.paths ?? [])],
+    maxEntries: 12,
+  });
+  emitGenerationEvent("generation.context", {
+    traceId: guard.traceId,
+    runId,
+    projectId: input.projectId,
+    workerId: guard.workerId,
+    status: engineeringContext.status,
+    contextStoreCode: engineeringContext.code,
+    contextDocuments: engineeringContext.storedDocuments,
+    contextStale: engineeringContext.staleDocuments,
+    contextSelected: engineeringContext.selection.selected.length,
+    contextNotes: engineeringContext.notes.join(",") || null,
+  });
+  /**
+   * Both blocks are subordinate evidence. They are capped separately so neither
+   * can crowd the other out of the engine's single bounded `planContext` slot.
+   */
+  const combinedPlanContext = [
+    generationPlanContext?.trim().slice(0, 4_000) ?? "",
+    engineeringContext.block.trim().slice(0, 4_000),
+  ]
+    .filter(Boolean)
+    .join("\n\n") || null;
+
   const retrievalMetricsForRun = retrievalMetrics(retrievalPlan, {
     intent: {
       version: 1,
@@ -3043,7 +3086,7 @@ async function execute(
     ...(planningPolicy.enabled && !expoWeb
       ? { imagePlanning: { addendum: plannerImageAddendum(planningPolicy) } }
       : {}),
-    ...(generationPlanContext ? { planContext: generationPlanContext } : {}),
+    ...(combinedPlanContext ? { planContext: combinedPlanContext } : {}),
     ...(resumeManifest ||
     resumePlanningCheckpoint ||
     resumePartialResponse ||

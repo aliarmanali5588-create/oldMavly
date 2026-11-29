@@ -75,6 +75,12 @@ export const GENERATION_EVENTS = [
   "generation.worker_error",
   "generation.workflow_reconciled",
   "generation.security_review",
+  /**
+   * One bounded load of migration-91 engineering context. Carries only status,
+   * counts and deterministic reason codes — never a stored summary, a file body
+   * or a prompt.
+   */
+  "generation.context",
   "generation.provider_attempt",
   "generation.provider_response_diagnostic",
   "generation.scheduler.heartbeat",
@@ -285,6 +291,14 @@ const ALLOWED_FIELDS = new Set([
   "instructionChars",
   "projectContextChars",
   "contextFileCount",
+  /** Deterministic migration-91 load code, e.g. `MIGRATION_REQUIRED`. */
+  "contextStoreCode",
+  /** Durable documents considered, stale rows withheld and rows selected. */
+  "contextDocuments",
+  "contextStale",
+  "contextSelected",
+  /** Comma-joined bounded reason codes; never a stored summary or file body. */
+  "contextNotes",
   "runtimeSandboxId",
   "commandMs",
   "fileCount",
@@ -375,6 +389,9 @@ const NUMERIC_FIELDS = new Set([
   "findingCount",
   "criticalFindingCount",
   "highFindingCount",
+  "contextDocuments",
+  "contextStale",
+  "contextSelected",
   "redirects",
   "staleSeconds",
 ]);
@@ -675,6 +692,12 @@ export interface GenerationEventFields {
   retrievedBytes?: number | null;
   omittedFiles?: number | null;
   contextChars?: number | null;
+  /** Deterministic migration-91 load code. Never a stored summary or file body. */
+  contextStoreCode?: string | null;
+  contextDocuments?: number | null;
+  contextStale?: number | null;
+  contextSelected?: number | null;
+  contextNotes?: string | null;
   instructionProfile?: string | null;
   instructionHash?: string | null;
   instructionChars?: number | null;

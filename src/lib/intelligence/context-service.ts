@@ -28,16 +28,21 @@
  * deployment.
  */
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { getProject, isStoreFailure } from "@/lib/mavly/store";
 import {
+  GLOBAL_CONTEXT_ENTRY,
   buildContextEntry,
-  buildContextManifest,
   contentHash,
+  globalContextManifest,
   markStaleEntries,
   renderContextManifest,
   selectContextEntries,
+  unavailableEngineeringContext,
   type ContextEntry,
-  type ContextSelectionResult,
-  type ContextManifest,
+  type ContextLoadStatus,
+  type EngineeringContextLoad,
 } from "./context-manifest";
 import {
   listContextDocuments,
@@ -49,70 +54,18 @@ import {
   type DecisionRecord,
 } from "./context-store";
 
-/** Layer A is code-authored so it can never drift from the release it ships in. */
-const GLOBAL_INVARIANTS: readonly string[] = [
-  "OpenRouter is the only text provider and the generation engine's model is the canonical verified one.",
-  "A session is verified server-side; project access is an owned row in public.projects read through RLS.",
-  "Generated source is data. Only the existing generation engine writes project_files.",
-  "One durable run per logical request; the worker lease and claim fencing are authoritative.",
-  "Credit accounting is append-only and server-only; unknown provider cost is NULL, never zero.",
-  "Migrations are additive and are applied by a human operator, never by an agent.",
-  "The verification sandbox is off by default and a running preview is not a build, a test or a deployment.",
-];
-
-export const GLOBAL_CONTEXT_ENTRY: ContextEntry = buildContextEntry(
-  {
-    layer: "global",
-    key: "mavly/architecture-invariants",
-    summary: GLOBAL_INVARIANTS.map((line) => `- ${line}`).join("\n"),
-    verification: "verified",
-    updatedAt: "2026-11-29T00:00:00.000Z",
-  },
-  "2026-11-29T00:00:00.000Z",
-);
-
-export function globalContextManifest(): ContextManifest {
-  return buildContextManifest({
-    sourceRevision: "release",
-    architectureDocs: [
-      "AGENTS.md",
-      "MAVLY_CLEAN_BASELINE.md",
-      "docs/architecture/ADAPTIVE_MULTI_AGENT_ARCHITECTURE.md",
-      "docs/architecture/MAVLY_CONTEXT_ENGINEERING.md",
-    ],
-    importantPaths: [
-      "src/lib/ai/agent.ts",
-      "src/lib/mavly/run-agent.ts",
-      "src/lib/intelligence/orchestrator.ts",
-      "src/lib/intelligence/coder-adapter.ts",
-    ],
-    protectedSubsystems: [
-      "src/lib/generation",
-      "src/lib/credits",
-      "src/lib/sandbox",
-      "src/lib/runtime-sandbox",
-      "supabase/migrations",
-    ],
-    invariants: [...GLOBAL_INVARIANTS],
-    testLocations: ["tests/"],
-    entries: [GLOBAL_CONTEXT_ENTRY],
-    generatedAt: "2026-11-29T00:00:00.000Z",
-  });
-}
-
-export type ContextLoadStatus = "ok" | "migration_required" | "unavailable";
-
-export interface EngineeringContextLoad {
-  status: ContextLoadStatus;
-  code: ContextStoreCode | null;
-  block: string;
-  selection: ContextSelectionResult;
-  storedDocuments: number;
-  staleDocuments: number;
-  decisions: DecisionRecord[];
-  manifest: ContextManifest;
-  notes: string[];
-}
+/**
+ * The code-authored Layer A and the degraded fallback live in the pure manifest
+ * module so a missing migration 91 cannot depend on a Supabase client. Re-export
+ * them here for existing callers; the generation helper below is the only new
+ * entry point.
+ */
+export {
+  GLOBAL_CONTEXT_ENTRY,
+  globalContextManifest,
+  unavailableEngineeringContext,
+} from "./context-manifest";
+export type { ContextLoadStatus, EngineeringContextLoad } from "./context-manifest";
 
 function decisionsAsEntries(decisions: readonly DecisionRecord[]): ContextEntry[] {
   return decisions.map((decision) =>
@@ -139,9 +92,11 @@ export async function loadEngineeringContext(input: {
   files: readonly { path: string; content: string }[];
   terms: readonly string[];
   maxEntries?: number;
+  /** Caller-scoped client. When omitted the existing server client is used. */
+  supabase?: SupabaseClient | null;
 }): Promise<EngineeringContextLoad> {
   const notes: string[] = [];
-  const documents = await listContextDocuments(input.projectId);
+  const documents = await listContextDocuments(input.projectId, 60, input.supabase ?? null);
 
   let stored: ContextEntry[] = [];
   let status: ContextLoadStatus = "ok";
@@ -159,7 +114,7 @@ export async function loadEngineeringContext(input: {
     stored = markStaleEntries(documents.data, input.files);
   }
 
-  const decisionsResult = await listEngineeringDecisions(input.projectId);
+  const decisionsResult = await listEngineeringDecisions(input.projectId, 10, input.supabase ?? null);
   const decisions = decisionsResult.ok ? decisionsResult.data : [];
   if ("code" in decisionsResult && status === "ok") {
     notes.push(`decision_store_${decisionsResult.code.toLowerCase()}`);
@@ -190,6 +145,49 @@ export async function loadEngineeringContext(input: {
     manifest: globalContextManifest(),
     notes,
   };
+}
+
+/**
+ * The generation path's read-only entry point.
+ *
+ * The durable worker uses a service-role client, which is not RLS-scoped. The
+ * owner is therefore re-verified through the same `(project_id, user_id)` lookup
+ * the rest of the run uses before any context row is read. An unverifiable owner
+ * never yields project context; it yields only the code-authored Layer A block.
+ *
+ * This helper performs no model call, no write and no run-state mutation. A
+ * missing migration 91 is reported in `status` and the run continues with the
+ * degraded block, because durable context is subordinate evidence, not authority.
+ */
+export async function loadGenerationEngineeringContext(input: {
+  projectId: string;
+  userId: string;
+  files: readonly { path: string; content: string }[];
+  terms: readonly string[];
+  client: SupabaseClient | null;
+  maxEntries?: number;
+}): Promise<EngineeringContextLoad> {
+  const base = {
+    projectId: input.projectId,
+    terms: input.terms,
+    maxEntries: input.maxEntries,
+  };
+  if (!input.client) {
+    return unavailableEngineeringContext({
+      ...base,
+      notes: ["context_unavailable_no_client"],
+    });
+  }
+
+  const owned = await getProject(input.userId, input.projectId, input.client);
+  if (isStoreFailure(owned) || !owned.data) {
+    return unavailableEngineeringContext({
+      ...base,
+      notes: ["context_owner_not_verified"],
+    });
+  }
+
+  return loadEngineeringContext({ ...base, files: input.files, supabase: input.client });
 }
 
 export interface ReviewContextRecordInput {

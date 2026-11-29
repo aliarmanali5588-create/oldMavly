@@ -11,7 +11,9 @@ import {
   authorizationUsability,
   bindPlannerImageAuthorization,
   parsePlannerImageDecision,
+  type PlannerImageAuthorization,
 } from "../src/lib/images/authorization";
+import { runImageStage } from "../src/lib/images/service";
 import { imageJobState, isRetryableImageFailureCode } from "../src/lib/images/lifecycle";
 import { imageCostConfig, imageCostInInr, summarizeImageCost } from "../src/lib/images/cost";
 import { imagePlanningPolicyFor } from "../src/lib/images/policy";
@@ -455,4 +457,89 @@ test("the planner addendum requires an explicit decision and forbids invention",
   assert.match(addendum, /NOT your thinking process/);
   // The planner is told the ceiling but can never raise it.
   assert.match(addendum, new RegExp(`at most ${policy.maxAssets} NEW image assets`));
+});
+
+// ── the paid stage refuses before any provider call ─────────────────────────
+
+function enabledStagePolicy() {
+  return imagePlanningPolicyFor({
+    siteType: "landing",
+    projectId: PROJECT,
+    projectType: "website",
+    providerConfigured: true,
+    env: { MAVLY_IMAGE_PLANNING_ENABLED: "1" } as unknown as NodeJS.ProcessEnv,
+  });
+}
+
+function stagePlan(assetId: string) {
+  const planned = validateImagePlan({
+    siteType: "landing",
+    images: [asset({ assetId })],
+  });
+  assert.equal(planned.ok, true);
+  if (!planned.ok) throw new Error("test plan was rejected");
+  return planned.plan;
+}
+
+function stageAuthorization(): PlannerImageAuthorization {
+  const parsed = parse(decision());
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) throw new Error("test decision was rejected");
+  const bound = bindPlannerImageAuthorization(parsed.decision, {
+    projectId: PROJECT,
+    runId: RUN,
+    modelId: MODEL,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  });
+  assert.equal(bound.ok, true);
+  if (!bound.ok) throw new Error("test authorization could not be bound");
+  return bound.authorization;
+}
+
+test("the image stage makes no provider call without a consumed planner authorization", async () => {
+  let generateCalls = 0;
+  const result = await runImageStage({
+    client: null,
+    projectId: PROJECT,
+    runId: RUN,
+    policy: enabledStagePolicy(),
+    plan: stagePlan("hero-home"),
+    authorization: null as unknown as PlannerImageAuthorization,
+    deadlineAt: Date.parse("2026-01-01T00:15:00.000Z"),
+    deps: {
+      generate: async () => {
+        generateCalls += 1;
+        throw new Error("the paid provider must never be reached in this test");
+      },
+    },
+  });
+
+  assert.equal(result.status, "unauthorized");
+  assert.equal(result.reason, "planner_authorization_missing");
+  assert.equal(generateCalls, 0);
+  assert.deepEqual(result.references, []);
+});
+
+test("a plan that changed after authorization is refused before any claim or provider call", async () => {
+  let generateCalls = 0;
+  const authorization = stageAuthorization();
+  const result = await runImageStage({
+    client: null,
+    projectId: PROJECT,
+    runId: RUN,
+    policy: enabledStagePolicy(),
+    plan: stagePlan("different-asset-after-authorization"),
+    authorization,
+    deadlineAt: Date.parse("2026-01-01T00:15:00.000Z"),
+    deps: {
+      generate: async () => {
+        generateCalls += 1;
+        throw new Error("the paid provider must never be reached in this test");
+      },
+    },
+  });
+
+  assert.equal(result.status, "unauthorized");
+  assert.equal(result.reason, "planned_assets_not_authorized");
+  assert.equal(generateCalls, 0);
 });
