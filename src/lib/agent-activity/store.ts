@@ -7,11 +7,13 @@
  * caller's RLS-scoped client, so a user can only see events for their own
  * conversations/projects. Missing migration 80 degrades to an honest no-op on
  * writes and an unavailable result on reads; it never fails a generation.
+ * Migration 89 adds the atomic, lease-fenced sequence allocator used below.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createSupabaseWorkerClient } from "@/lib/supabase/worker";
+import { interpretAllocationResult, type AllocationOutcome } from "./allocation";
 import {
   type AgentActivityEvent,
   validateAgentActivityEvent,
@@ -20,9 +22,36 @@ import {
 export const ACTIVITY_HISTORY_LIMIT = 200;
 const MAX_HISTORY_LIMIT = 500;
 
+export type ActivityStoreErrorCode =
+  | "MIGRATION_REQUIRED"
+  | "UNAVAILABLE"
+  | "FORBIDDEN"
+  | "SEQUENCE_STALE";
+
 export type ActivityStoreResult<T> =
   | { ok: true; data: T }
-  | { ok: false; error: string; code: "MIGRATION_REQUIRED" | "UNAVAILABLE" | "FORBIDDEN" };
+  | { ok: false; error: string; code: ActivityStoreErrorCode };
+
+export interface ActivityWriteGuard {
+  /** The worker lease token. A stale worker's activity write is refused in SQL. */
+  leaseToken?: string | null;
+  /** Inline runs are fenced by their immutable claim timestamp. */
+  claimedAt?: string | null;
+  /** The durable job attempt, checked against `project_runs.attempt_count`. */
+  jobAttempt?: number | null;
+}
+
+export interface ActivityAppendInput {
+  event: AgentActivityEvent;
+  guard?: ActivityWriteGuard;
+}
+
+export interface ActivityAppendResult {
+  inserted: boolean;
+  duplicate: boolean;
+  sequence: number;
+  id: string;
+}
 
 function rowToEvent(row: Record<string, unknown>): AgentActivityEvent | null {
   const id = row.id;
@@ -53,14 +82,23 @@ function rowToEvent(row: Record<string, unknown>): AgentActivityEvent | null {
   };
 }
 
+function isUuid(value: string | null | undefined): value is string {
+  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
 /**
- * Append one validated event. Deterministic IDs make duplicate delivery a
- * no-op at the database primary key, so a worker retry can never produce two
- * visible completed rows.
+ * Append one validated event through migration 89's atomic allocator.
+ *
+ * The RPC locks the run, checks its fencing guard, derives the next sequence
+ * from the durable journal and inserts in one transaction. There is no
+ * `upsert(ignoreDuplicates)` here: a duplicate id is resolved explicitly and
+ * reported truthfully. A stale lease, stale attempt, stale sequence or failed
+ * transport is a refusal, never a successful event.
  */
 export async function appendAgentActivityEvent(
-  event: AgentActivityEvent,
-): Promise<ActivityStoreResult<{ inserted: boolean }>> {
+  input: ActivityAppendInput,
+): Promise<ActivityStoreResult<ActivityAppendResult>> {
+  const { event, guard } = input;
   const validation = validateAgentActivityEvent(event);
   if (!validation.ok) {
     return { ok: false, error: validation.errors.join("; "), code: "UNAVAILABLE" };
@@ -71,36 +109,87 @@ export async function appendAgentActivityEvent(
     return { ok: false, error: "trusted execution client unavailable", code: "UNAVAILABLE" };
   }
 
-  const { error } = await client.from("agent_activity_events").upsert(
-    {
-      id: event.id,
-      schema_version: event.schemaVersion,
-      run_id: event.runId,
-      conversation_id: event.conversationId,
-      project_id: event.projectId,
-      sequence: event.sequence,
-      step_id: event.stepId,
-      parent_step_id: event.parentStepId,
-      event_type: event.type,
-      stage: event.stage,
-      status: event.status,
-      occurred_at: event.occurredAt,
-      locale: event.locale,
-      target: event.target,
-      message_key: event.messageKey,
-      message_params: event.messageParams ?? {},
-      safe_details: event.safeDetails ?? {},
-      evidence: event.evidence ?? {},
-    },
-    { onConflict: "id", ignoreDuplicates: true },
-  );
+  const { data, error } = await client.rpc("append_agent_activity_event", {
+    p_run_id: event.runId,
+    p_conversation_id: isUuid(event.conversationId) ? event.conversationId : null,
+    p_project_id: event.projectId ?? null,
+    p_sequence: event.sequence,
+    p_step_id: event.stepId,
+    p_parent_step_id: event.parentStepId,
+    p_event_type: event.type,
+    p_stage: event.stage,
+    p_status: event.status,
+    p_occurred_at: event.occurredAt,
+    p_locale: event.locale,
+    p_target: event.target,
+    p_message_key: event.messageKey,
+    p_message_params: event.messageParams ?? {},
+    p_safe_details: event.safeDetails ?? {},
+    p_evidence: event.evidence ?? {},
+    p_lease_token: isUuid(guard?.leaseToken) ? guard!.leaseToken! : null,
+    p_claimed_at: guard?.claimedAt ?? null,
+    p_job_attempt: Number.isInteger(guard?.jobAttempt) ? guard!.jobAttempt! : null,
+  });
 
   if (error) {
-    // A missing relation is a deployment prerequisite, not a generation error.
+    // Missing RPC/columns is a deployment prerequisite, not a generation error.
+    // A stale sequence is recoverable: the emitter re-reads the journal and
+    // rebuilds the event with the current committed sequence.
+    const code: ActivityStoreErrorCode =
+      error.code === "42883" || error.code === "42P01" || error.code === "42703"
+        ? "MIGRATION_REQUIRED"
+        : error.code === "42501"
+          ? "FORBIDDEN"
+          : error.code === "P0001" && error.message.includes("SEQUENCE_STALE")
+            ? "SEQUENCE_STALE"
+            : "UNAVAILABLE";
+    return { ok: false, error: error.message, code };
+  }
+
+  const outcome: AllocationOutcome = interpretAllocationResult(data, event.sequence);
+  if (outcome.status === "rejected") {
+    return {
+      ok: false,
+      error: outcome.reason ?? "activity sequence allocation was refused",
+      code: "UNAVAILABLE",
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      inserted: outcome.status === "inserted",
+      duplicate: outcome.status === "duplicate",
+      sequence: outcome.sequence!,
+      id: event.id,
+    },
+  };
+}
+
+/**
+ * Read the highest persisted sequence for a run. The worker client is used so a
+ * resumed invocation can seed its proposed sequence from durable history; the
+ * RPC remains the authority that decides the committed value.
+ */
+export async function latestActivitySequence(
+  runId: string,
+): Promise<ActivityStoreResult<number>> {
+  const client = createSupabaseWorkerClient();
+  if (!client) {
+    return { ok: false, error: "trusted execution client unavailable", code: "UNAVAILABLE" };
+  }
+  const { data, error } = await client
+    .from("agent_activity_events")
+    .select("sequence")
+    .eq("run_id", runId)
+    .order("sequence", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
     const code = error.code === "42P01" || error.code === "42703" ? "MIGRATION_REQUIRED" : "UNAVAILABLE";
     return { ok: false, error: error.message, code };
   }
-  return { ok: true, data: { inserted: true } };
+  return { ok: true, data: typeof data?.sequence === "number" ? data.sequence : 0 };
 }
 
 /**

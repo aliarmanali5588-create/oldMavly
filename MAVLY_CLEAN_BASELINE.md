@@ -682,6 +682,13 @@ with HTTP **503** and `cache-control: private, no-store, max-age=0`.
 - `src/lib/deployments/service.ts` — Railway customer-hosting orchestration plus retired
   Vercel/shared-hosting guards and historical status projection.
 - `src/lib/project-activity.ts` — shared project-activity types and range helper.
+- `src/lib/agent-activity/` — the truthful execution-activity journal. Migration 80 is the
+  append-only, owner-readable event table; migration 89 adds one service-role-only,
+  lease-fenced RPC that locks the run, allocates the next sequence from durable history
+  and inserts in one transaction. The emitter has no in-process sequence counter, and
+  duplicate delivery is reported truthfully instead of as a fresh insert. Migration 89
+  must be applied before deploying this emitter; it is additive and does not rewrite 80.
+  No live migration, database or worker behavior has been verified here.
 - `src/components/workspace/v2/ProjectActivityModal.tsx` — real generation-run activity panel.
 - `.env.example` — model placeholders plus server-only integration encryption keys
   placeholders. It contains no real secrets.

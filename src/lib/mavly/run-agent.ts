@@ -1291,6 +1291,11 @@ async function execute(
     projectId: input.projectId,
     locale: runLocale,
     target: "standard_web",
+    guard: {
+      leaseToken: guard.leaseToken,
+      claimedAt: guard.claimedAt,
+      jobAttempt: guard.jobAttempt,
+    },
   };
   const executeStartedAt = Date.now();
 
@@ -3540,6 +3545,11 @@ async function complete(
       locale: completionLocale.ok ? completionLocale.data.locale : "en",
       target: projectType === "android" ? "android_app"
         : generationMode === "3d" ? "immersive_3d_web" : "standard_web",
+      guard: {
+        leaseToken: guard.leaseToken,
+        claimedAt: guard.claimedAt,
+        jobAttempt: guard.jobAttempt,
+      },
     },
     {
       type: "execution_completed",
@@ -4037,6 +4047,11 @@ async function fail(
       projectId: input.projectId,
       locale: failureLocale.ok ? failureLocale.data.locale : "en",
       target: failureTarget,
+      guard: {
+        leaseToken: guard.leaseToken,
+        claimedAt: guard.claimedAt,
+        jobAttempt: guard.jobAttempt,
+      },
     },
     {
       type: exhausted ? "execution_blocked" : "execution_failed",

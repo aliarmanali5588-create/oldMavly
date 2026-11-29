@@ -1,14 +1,19 @@
 /**
  * The single activity emitter. Producers call `emitActivity` at real execution
- * boundaries; the emitter assigns a monotonic sequence, validates the event,
- * persists it BEFORE any live publish, and records a compact structured log
- * line through the existing observability allowlist.
+ * boundaries; the emitter derives a proposed sequence from the durable journal,
+ * validates the event, asks migration 89's atomic RPC to allocate and persist
+ * it, and only then records a compact structured operator log line.
  *
- * ⚠️ Emitting NEVER fails a generation. A missing migration or a transport
- * failure is logged and surfaced as an honest `available: false` result.
+ * ⚠️ There is NO in-process sequence Map. A worker restart, a resume on another
+ * process or a lease-recovery retry cannot reset the sequence: the database
+ * locks the run and allocates from persisted history.
+ *
+ * ⚠️ Emitting NEVER fails a generation. A missing migration, a stale lease or a
+ * transport failure is logged and surfaced as an honest `ok: false` result.
  */
 
 import { emitGenerationEvent } from "@/lib/observability/events";
+import { nextSequenceFromHistory } from "./allocation";
 import {
   buildAgentActivityEvent,
   type AgentActivityEvent,
@@ -17,7 +22,11 @@ import {
   type AgentActivityTarget,
   type AgentActivityEvidence,
 } from "./contract";
-import { appendAgentActivityEvent } from "./store";
+import {
+  appendAgentActivityEvent,
+  latestActivitySequence,
+  type ActivityWriteGuard,
+} from "./store";
 
 export interface ActivityProducerContext {
   runId: string;
@@ -25,6 +34,8 @@ export interface ActivityProducerContext {
   projectId: string | null;
   locale: string;
   target: AgentActivityTarget;
+  /** Passed through to the fenced SQL write; never logged. */
+  guard?: ActivityWriteGuard;
 }
 
 export interface EmitActivityInput {
@@ -41,94 +52,114 @@ export interface EmitActivityInput {
 
 export interface ActivityEmitResult {
   ok: boolean;
+  /** True only when the database committed a new event. */
+  inserted: boolean;
+  /** True when the exact event was already persisted (acknowledged replay). */
+  duplicate: boolean;
   event: AgentActivityEvent | null;
   reason?: string;
 }
 
-/** One sequence counter per run. A resumed run continues from its last event. */
-const sequences = new Map<string, number>();
+/** Bounded re-reads when another writer committed between proposal and RPC. */
+const MAX_SEQUENCE_ATTEMPTS = 3;
 
-/** Seed the counter from persisted history so a resumed worker never repeats a sequence. */
-export function seedActivitySequence(runId: string, lastSequence: number): void {
-  const current = sequences.get(runId) ?? 0;
-  if (lastSequence > current) sequences.set(runId, lastSequence);
+function buildEvent(
+  context: ActivityProducerContext,
+  input: EmitActivityInput,
+  sequence: number,
+): AgentActivityEvent {
+  return buildAgentActivityEvent({
+    runId: context.runId,
+    conversationId: context.conversationId,
+    projectId: context.projectId,
+    sequence,
+    stepId: input.stepId ?? null,
+    parentStepId: input.parentStepId ?? null,
+    type: input.type,
+    stage: input.stage,
+    status: input.status,
+    locale: context.locale,
+    target: context.target,
+    messageKey: input.messageKey,
+    messageParams: input.messageParams,
+    safeDetails: input.safeDetails,
+    evidence: input.evidence,
+  });
 }
 
-export function nextActivitySequence(runId: string): number {
-  const next = (sequences.get(runId) ?? 0) + 1;
-  sequences.set(runId, next);
-  return next;
-}
-
-/** Release a finished run's counter. Safe to call from a terminal boundary. */
-export function clearActivitySequence(runId: string): void {
-  sequences.delete(runId);
+function unavailable(
+  context: ActivityProducerContext,
+  input: EmitActivityInput,
+  event: AgentActivityEvent | null,
+  reason: string,
+): ActivityEmitResult {
+  console.warn("[agent-activity] event not persisted", {
+    runId: context.runId,
+    id: event?.id ?? null,
+    code: reason,
+  });
+  emitGenerationEvent("generation.agent_activity_unavailable", {
+    runId: context.runId,
+    projectId: context.projectId,
+    stage: input.stage,
+    status: reason,
+  });
+  return { ok: false, inserted: false, duplicate: false, event, reason };
 }
 
 /**
- * Emit one grounded activity event. Persistence is awaited so a reconnecting
- * client can always replay it from the journal.
+ * Emit one grounded activity event. The returned event is the event the
+ * allocator accepted; `ok/inserted/duplicate` describe what it actually did.
  */
 export async function emitActivity(
   context: ActivityProducerContext,
   input: EmitActivityInput,
 ): Promise<ActivityEmitResult> {
-  let event: AgentActivityEvent;
-  try {
-    event = buildAgentActivityEvent({
-      runId: context.runId,
-      conversationId: context.conversationId,
-      projectId: context.projectId,
-      sequence: nextActivitySequence(context.runId),
-      stepId: input.stepId ?? null,
-      parentStepId: input.parentStepId ?? null,
-      type: input.type,
-      stage: input.stage,
-      status: input.status,
-      locale: context.locale,
-      target: context.target,
-      messageKey: input.messageKey,
-      messageParams: input.messageParams,
-      safeDetails: input.safeDetails,
-      evidence: input.evidence,
-    });
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : "invalid activity event";
-    console.warn("[agent-activity] refused to emit an invalid event", reason);
-    return { ok: false, event: null, reason };
-  }
+  for (let attempt = 0; attempt < MAX_SEQUENCE_ATTEMPTS; attempt += 1) {
+    const latest = await latestActivitySequence(context.runId);
+    if ("code" in latest) return unavailable(context, input, null, latest.code);
 
-  const stored = await appendAgentActivityEvent(event);
-  if ("code" in stored) {
-    // The event is still logged so operators see the gap; generation continues.
-    console.warn("[agent-activity] event not persisted", {
-      id: event.id,
-      code: stored.code,
-    });
-    emitGenerationEvent("generation.agent_activity_unavailable", {
+    const sequence = nextSequenceFromHistory([{ sequence: latest.data }]);
+    let event: AgentActivityEvent;
+    try {
+      event = buildEvent(context, input, sequence);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "invalid activity event";
+      console.warn("[agent-activity] refused to emit an invalid event", reason);
+      return { ok: false, inserted: false, duplicate: false, event: null, reason };
+    }
+
+    const stored = await appendAgentActivityEvent({ event, guard: context.guard });
+    if ("code" in stored) {
+      // Another writer won this sequence. Re-read and rebuild the SAME event at
+      // the new committed sequence; only a bounded number of retries is allowed.
+      if (stored.code === "SEQUENCE_STALE" && attempt + 1 < MAX_SEQUENCE_ATTEMPTS) continue;
+      return unavailable(context, input, event, stored.code);
+    }
+
+    // Structured operator log. No message text, no params, no file body, no lease.
+    emitGenerationEvent("generation.agent_activity", {
       runId: event.runId,
       projectId: event.projectId,
+      conversationId: event.conversationId,
       stage: event.stage,
-      status: stored.code,
+      status: event.status,
+      attempt: event.evidence?.attempt ?? null,
+      // A terminal `stage: completion / status: blocked` line must carry its
+      // reason. Without this the only machine-readable class lived in a separate
+      // event, so operators could not tell which precondition blocked completion.
+      errorClass:
+        typeof event.safeDetails?.errorClass === "string"
+          ? event.safeDetails.errorClass
+          : null,
     });
-    return { ok: false, event, reason: stored.code };
+    return {
+      ok: true,
+      inserted: stored.data.inserted,
+      duplicate: stored.data.duplicate,
+      event,
+    };
   }
 
-  // Structured operator log. No message text, no params, no file body.
-  emitGenerationEvent("generation.agent_activity", {
-    runId: event.runId,
-    projectId: event.projectId,
-    conversationId: event.conversationId,
-    stage: event.stage,
-    status: event.status,
-    attempt: event.evidence?.attempt ?? null,
-    // A terminal `stage: completion / status: blocked` line must carry its
-    // reason. Without this the only machine-readable class lived in a separate
-    // event, so operators could not tell which precondition blocked completion.
-    errorClass:
-      typeof event.safeDetails?.errorClass === "string"
-        ? event.safeDetails.errorClass
-        : null,
-  });
-  return { ok: true, event };
+  return unavailable(context, input, null, "SEQUENCE_STALE");
 }
