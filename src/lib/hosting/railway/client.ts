@@ -983,3 +983,414 @@ export async function deleteProject(
  * never deletes an unrelated variable.
  */
 export const serviceInstanceUpdateSafe = updateServiceInstance;
+
+/**
+ * ═══ DEPLOYMENT OBSERVATION AND CONTROL ═════════════════════════════════════
+ *
+ * The operations below are taken verbatim from Railway's published public-API
+ * cookbook (`/integrations/api/manage-deployments.md`). Nothing here is invented:
+ * a capability Railway does not document is not implemented, and the provider
+ * abstraction reports it as unsupported rather than simulating it.
+ *
+ * ⚠️ LOGS ARE UNTRUSTED TEXT. They are returned as-is by this transport layer and
+ * MUST be redacted and bounded before they reach a database row, a log line or a
+ * browser. `src/lib/deployment/deployment-logs.ts` is the only place allowed to
+ * hand them to a caller.
+ */
+
+export interface RailwayLogEntry {
+  timestamp: string;
+  message: string;
+  severity: string;
+}
+
+/** Railway's documented deployment statuses, plus the values it may add later. */
+export const RAILWAY_DEPLOYMENT_STATUSES = [
+  "BUILDING",
+  "DEPLOYING",
+  "SUCCESS",
+  "FAILED",
+  "CRASHED",
+  "REMOVED",
+  "SLEEPING",
+  "SKIPPED",
+  "WAITING",
+  "QUEUED",
+] as const;
+
+export interface RailwayDeploymentDetail {
+  id: string;
+  status: string;
+  createdAt: string | null;
+  url: string | null;
+  staticUrl: string | null;
+  /** Provider's own answer to "may this be redeployed?" — null when absent. */
+  canRedeploy: boolean | null;
+  /**
+   * Provider's own answer to "may this be rolled back TO?".
+   *
+   * ⚠️ This is the ONLY authority for rollback eligibility. Railway retains a
+   * bounded number of previous images, so an older deployment can exist in
+   * Mavly's history and still be ineligible. Guessing from history is wrong.
+   */
+  canRollback: boolean | null;
+}
+
+/**
+ * One deployment, including the provider's own rollback/redeploy eligibility.
+ *
+ * A separate function from `getDeployment` because the reconciler's hot path only
+ * needs `status`, and asking for four more fields on every tick is a needless
+ * widening of a query that runs constantly.
+ */
+export async function getDeploymentDetail(
+  config: RailwayConfig,
+  deploymentId: string,
+): Promise<RailwayDeploymentDetail> {
+  const data = await post<{
+    deployment: {
+      id: string;
+      status: string;
+      createdAt: string | null;
+      url: string | null;
+      staticUrl: string | null;
+      canRedeploy: boolean | null;
+      canRollback: boolean | null;
+    } | null;
+  }>(
+    config,
+    `query deployment($id: String!) {
+      deployment(id: $id) {
+        id
+        status
+        createdAt
+        url
+        staticUrl
+        canRedeploy
+        canRollback
+      }
+    }`,
+    { id: deploymentId },
+  );
+  if (!data.deployment) {
+    throw new RailwayError("invalid_response", "The Railway deployment was not found.");
+  }
+  return {
+    id: data.deployment.id,
+    status: data.deployment.status,
+    createdAt: data.deployment.createdAt,
+    url: data.deployment.url,
+    staticUrl: data.deployment.staticUrl,
+    canRedeploy: data.deployment.canRedeploy ?? null,
+    canRollback: data.deployment.canRollback ?? null,
+  };
+}
+
+const LOG_LIMIT_MAX = 500;
+
+function boundedLogLimit(limit: number | undefined): number {
+  if (typeof limit !== "number" || !Number.isFinite(limit)) return LOG_LIMIT_MAX;
+  return Math.min(Math.max(Math.trunc(limit), 1), LOG_LIMIT_MAX);
+}
+
+/**
+ * Build-time output for one deployment.
+ *
+ * ⚠️ `buildLogs` is a BUILD log. It is empty for a deployment that never reached
+ * the build stage, and it is not a runtime log — conflating the two is how a
+ * "no logs" screen gets shown for a deployment that is actually crash-looping.
+ */
+export async function getBuildLogs(
+  config: RailwayConfig,
+  input: { deploymentId: string; limit?: number },
+): Promise<RailwayLogEntry[]> {
+  const data = await post<{ buildLogs: RailwayLogEntry[] | null }>(
+    config,
+    `query buildLogs($deploymentId: String!, $limit: Int) {
+      buildLogs(deploymentId: $deploymentId, limit: $limit) {
+        timestamp
+        message
+        severity
+      }
+    }`,
+    { deploymentId: input.deploymentId, limit: boundedLogLimit(input.limit) },
+  );
+  return data.buildLogs ?? [];
+}
+
+/**
+ * Application runtime output for one deployment.
+ *
+ * The optional time window is Railway's own `startDate`/`endDate` (ISO 8601). It is
+ * forwarded only when supplied, so the provider's default window applies otherwise.
+ */
+export async function getRuntimeLogs(
+  config: RailwayConfig,
+  input: {
+    deploymentId: string;
+    limit?: number;
+    filter?: string;
+    startDate?: string;
+    endDate?: string;
+  },
+): Promise<RailwayLogEntry[]> {
+  const data = await post<{ deploymentLogs: RailwayLogEntry[] | null }>(
+    config,
+    `query deploymentLogs(
+      $deploymentId: String!
+      $limit: Int
+      $filter: String
+      $startDate: DateTime
+      $endDate: DateTime
+    ) {
+      deploymentLogs(
+        deploymentId: $deploymentId
+        limit: $limit
+        filter: $filter
+        startDate: $startDate
+        endDate: $endDate
+      ) {
+        timestamp
+        message
+        severity
+      }
+    }`,
+    {
+      deploymentId: input.deploymentId,
+      limit: boundedLogLimit(input.limit),
+      ...(input.filter ? { filter: input.filter } : {}),
+      ...(input.startDate ? { startDate: input.startDate } : {}),
+      ...(input.endDate ? { endDate: input.endDate } : {}),
+    },
+  );
+  return data.deploymentLogs ?? [];
+}
+
+/**
+ * Rebuild and redeploy an existing deployment.
+ *
+ * ⚠️ A REDEPLOY IS NOT A ROLLBACK AND NOT A RESTART. It runs the build again
+ * against the same source, so it can fail where the original succeeded (a
+ * dependency yanked upstream, a base image change). It is never a substitute for
+ * restoring a known-good image.
+ */
+export async function redeployDeployment(
+  config: RailwayConfig,
+  deploymentId: string,
+): Promise<{ id: string; status: string }> {
+  const data = await post<{ deploymentRedeploy: { id: string; status: string } | null }>(
+    config,
+    `mutation deploymentRedeploy($id: String!) {
+      deploymentRedeploy(id: $id) { id status }
+    }`,
+    { id: deploymentId },
+  );
+  if (!data.deploymentRedeploy) {
+    throw new RailwayError("invalid_response", "Railway did not accept the redeploy request.");
+  }
+  return data.deploymentRedeploy;
+}
+
+/**
+ * Restart a running deployment without rebuilding.
+ *
+ * ⚠️ A RESTART IS NOT A REDEPLOY. It reuses the deployed image, so it cannot fix a
+ * build failure — only a crashed or wedged process.
+ */
+export async function restartDeployment(
+  config: RailwayConfig,
+  deploymentId: string,
+): Promise<boolean> {
+  const data = await post<{ deploymentRestart: boolean }>(
+    config,
+    `mutation deploymentRestart($id: String!) { deploymentRestart(id: $id) }`,
+    { id: deploymentId },
+  );
+  return data.deploymentRestart === true;
+}
+
+/**
+ * Stop a running deployment.
+ *
+ * The image and the deployment record survive; the service stops serving. Distinct
+ * from unpublish (which detaches the public hostname) and from remove (which drops
+ * the record from history).
+ */
+export async function stopDeployment(
+  config: RailwayConfig,
+  deploymentId: string,
+): Promise<boolean> {
+  const data = await post<{ deploymentStop: boolean }>(
+    config,
+    `mutation deploymentStop($id: String!) { deploymentStop(id: $id) }`,
+    { id: deploymentId },
+  );
+  return data.deploymentStop === true;
+}
+
+/**
+ * Cancel a deployment that is building or queued.
+ *
+ * ⚠️ Railway only cancels a deployment that has not finished. Cancelling a
+ * `SUCCESS` deployment is not a takedown — it is a provider error, and the caller
+ * turns it into a truthful refusal rather than pretending the site went down.
+ */
+export async function cancelDeployment(
+  config: RailwayConfig,
+  deploymentId: string,
+): Promise<boolean> {
+  const data = await post<{ deploymentCancel: boolean }>(
+    config,
+    `mutation deploymentCancel($id: String!) { deploymentCancel(id: $id) }`,
+    { id: deploymentId },
+  );
+  return data.deploymentCancel === true;
+}
+
+/**
+ * List deployments for a service in an environment, newest first.
+ *
+ * `status.successfulOnly` is Railway's documented filter and is used by the
+ * rollback-target listing so an eligible target is a deployment that actually ran.
+ */
+export async function listDeploymentsForService(
+  config: RailwayConfig,
+  input: {
+    projectId: string;
+    serviceId: string;
+    environmentId: string;
+    limit?: number;
+    successfulOnly?: boolean;
+  },
+): Promise<RailwayDeploymentDetail[]> {
+  const data = await post<{
+    deployments: {
+      edges: Array<{
+        node: {
+          id: string;
+          status: string;
+          createdAt: string | null;
+          url: string | null;
+          staticUrl: string | null;
+        };
+      }>;
+    } | null;
+  }>(
+    config,
+    `query deployments($input: DeploymentListInput!, $first: Int) {
+      deployments(input: $input, first: $first) {
+        edges {
+          node { id status createdAt url staticUrl }
+        }
+      }
+    }`,
+    {
+      input: {
+        projectId: input.projectId,
+        serviceId: input.serviceId,
+        environmentId: input.environmentId,
+        ...(input.successfulOnly ? { status: { successfulOnly: true } } : {}),
+      },
+      first: Math.min(Math.max(input.limit ?? 20, 1), 50),
+    },
+  );
+  return (data.deployments?.edges ?? []).map((edge) => ({
+    id: edge.node.id,
+    status: edge.node.status,
+    createdAt: edge.node.createdAt,
+    url: edge.node.url,
+    staticUrl: edge.node.staticUrl,
+    /**
+     * The list query does not return eligibility. `null` means "not asked", and
+     * the rollback path asks `getDeploymentDetail` for the specific target before
+     * it claims a rollback is possible.
+     */
+    canRedeploy: null,
+    canRollback: null,
+  }));
+}
+
+/**
+ * Create a named environment, optionally cloning another environment's variables.
+ *
+ * `sourceEnvironmentId` is what makes a preview environment actually usable: a
+ * preview cloned from production inherits the variable NAMES and values it needs
+ * to boot, without Mavly copying secrets itself.
+ *
+ * `skipInitialDeploys` is passed so creating an environment does not immediately
+ * start a build the user did not ask for.
+ */
+export async function createEnvironmentFrom(
+  config: RailwayConfig,
+  input: {
+    projectId: string;
+    name: string;
+    sourceEnvironmentId?: string;
+    ephemeral?: boolean;
+    skipInitialDeploys?: boolean;
+  },
+): Promise<{ id: string; name: string }> {
+  const data = await post<{ environmentCreate: { id: string; name: string } | null }>(
+    config,
+    `mutation environmentCreate($input: EnvironmentCreateInput!) {
+      environmentCreate(input: $input) { id name }
+    }`,
+    {
+      input: {
+        projectId: input.projectId,
+        name: input.name,
+        ...(input.sourceEnvironmentId
+          ? { sourceEnvironmentId: input.sourceEnvironmentId }
+          : {}),
+        ...(input.ephemeral !== undefined ? { ephemeral: input.ephemeral } : {}),
+        ...(input.skipInitialDeploys !== undefined
+          ? { skipInitialDeploys: input.skipInitialDeploys }
+          : {}),
+      },
+    },
+  );
+  if (!data.environmentCreate) {
+    throw new RailwayError("invalid_response", "Railway did not create the environment.");
+  }
+  return data.environmentCreate;
+}
+
+/**
+ * Delete an environment.
+ *
+ * ⚠️ DESTRUCTIVE AND CASCADING. Railway deletes the environment AND all of its
+ * deployments. This must never be reachable for a production environment, and the
+ * caller is responsible for that refusal before it gets here.
+ */
+export async function deleteEnvironment(
+  config: RailwayConfig,
+  environmentId: string,
+): Promise<boolean> {
+  const data = await post<{ environmentDelete: boolean }>(
+    config,
+    `mutation environmentDelete($id: String!) { environmentDelete(id: $id) }`,
+    { id: environmentId },
+  );
+  return data.environmentDelete === true;
+}
+
+/** Every environment for a project, excluding ephemeral PR environments. */
+export async function listEnvironments(
+  config: RailwayConfig,
+  projectId: string,
+): Promise<Array<{ id: string; name: string; createdAt: string | null }>> {
+  const data = await post<{
+    environments: {
+      edges: Array<{ node: { id: string; name: string; createdAt: string | null } }>;
+    } | null;
+  }>(
+    config,
+    `query environments($projectId: String!, $isEphemeral: Boolean) {
+      environments(projectId: $projectId, isEphemeral: $isEphemeral) {
+        edges { node { id name createdAt } }
+      }
+    }`,
+    { projectId, isEphemeral: false },
+  );
+  return (data.environments?.edges ?? []).map((edge) => edge.node);
+}
