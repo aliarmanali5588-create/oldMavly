@@ -3432,6 +3432,17 @@ async function execute(
     },
   };
   try {
+    /**
+     * A durable manifest is a plan, not execution. This event is emitted at the
+     * actual engine boundary so a plan that stalls in pre-batch preparation can
+     * never be narrated as "Starting execution" before code generation starts.
+     */
+    await publishActivity(activityContext, {
+      type: "execution_started",
+      stage: "files",
+      status: "started",
+      messageKey: "execution_started",
+    });
     generated = await generateApp(nextGenerationInput, generationOptions);
   } finally {
     stopWatching();
