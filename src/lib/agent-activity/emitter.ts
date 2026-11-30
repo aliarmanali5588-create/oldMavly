@@ -34,6 +34,8 @@ export interface ActivityProducerContext {
   projectId: string | null;
   locale: string;
   target: AgentActivityTarget;
+  /** Originating request correlation id (project_runs.trace_id). */
+  requestId?: string | null;
   /** Passed through to the fenced SQL write; never logged. */
   guard?: ActivityWriteGuard;
 }
@@ -48,6 +50,19 @@ export interface EmitActivityInput {
   evidence?: AgentActivityEvidence;
   stepId?: string | null;
   parentStepId?: string | null;
+
+  // Runtime Console dimensions. Optional so every existing producer keeps
+  // compiling and emits an honest absence instead of a fabricated value.
+  severity?: AgentActivityEvent["severity"];
+  eventName?: string | null;
+  requestId?: string | null;
+  attemptId?: string | null;
+  agent?: string | null;
+  provider?: string | null;
+  model?: string | null;
+  durationMs?: number | null;
+  errorCode?: string | null;
+  metadata?: Record<string, unknown>;
 }
 
 export interface ActivityEmitResult {
@@ -84,6 +99,16 @@ function buildEvent(
     messageParams: input.messageParams,
     safeDetails: input.safeDetails,
     evidence: input.evidence,
+    severity: input.severity,
+    eventName: input.eventName,
+    requestId: input.requestId ?? context.requestId ?? null,
+    attemptId: input.attemptId,
+    agent: input.agent,
+    provider: input.provider,
+    model: input.model,
+    durationMs: input.durationMs,
+    errorCode: input.errorCode,
+    metadata: input.metadata,
   });
 }
 

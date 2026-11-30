@@ -119,6 +119,30 @@ export interface AgentActivityEvent {
   safeDetails?: Record<string, string | number | boolean>;
 
   evidence?: AgentActivityEvidence;
+
+  // ── Runtime Console dimensions (migration 97) ─────────────────────────────
+  // All optional: an existing producer that does not yet know one of these
+  // columns emits an honest absence, never a fabricated value.
+  /** Console log level. The status still wins for failure visibility. */
+  severity?: "debug" | "info" | "warn" | "error";
+  /** Stable dotted label, e.g. `ai.request.completed`. */
+  eventName?: string | null;
+  /** Originating request correlation id (project_runs.trace_id). */
+  requestId?: string | null;
+  /** Provider-attempt or invocation-attempt identity, when one exists. */
+  attemptId?: string | null;
+  /** The role that performed the work, when a real role exists. */
+  agent?: string | null;
+  /** The provider boundary, when a real provider call occurred. */
+  provider?: string | null;
+  /** The model actually used, when known. */
+  model?: string | null;
+  /** Measured duration of the operation this event describes. */
+  durationMs?: number | null;
+  /** Machine-readable failure code, only when this event records a failure. */
+  errorCode?: string | null;
+  /** Bounded, redacted diagnostic metadata. */
+  metadata?: Record<string, unknown>;
 }
 
 /** Validation result for one event. Producers must not emit an invalid event. */
@@ -176,6 +200,31 @@ export function validateAgentActivityEvent(event: AgentActivityEvent): AgentActi
     if (FORBIDDEN_DETAIL_KEY.test(name)) errors.push(`safeDetails.${name} is a forbidden field`);
     if (typeof value === "string" && (value.length > MAX_PARAM_LENGTH || FORBIDDEN_VALUE.test(value))) {
       errors.push(`safeDetails.${name} is unsafe`);
+    }
+  }
+
+  // ── Runtime Console dimensions (migration 97) ─────────────────────────────
+  if (event.severity !== undefined && !["debug", "info", "warn", "error"].includes(event.severity)) {
+    errors.push(`unknown severity: ${String(event.severity)}`);
+  }
+  if (event.durationMs !== undefined && event.durationMs !== null) {
+    if (!Number.isFinite(event.durationMs) || event.durationMs < 0) {
+      errors.push("durationMs must be a non-negative number");
+    }
+  }
+  for (const field of ["eventName", "requestId", "attemptId", "agent", "provider", "model", "errorCode"] as const) {
+    const value = event[field];
+    if (value !== undefined && value !== null) {
+      if (typeof value !== "string" || value.length === 0 || value.length > 200) {
+        errors.push(`${field} must be null or a bounded string`);
+      }
+    }
+  }
+  if (event.metadata !== undefined) {
+    if (typeof event.metadata !== "object" || event.metadata === null || Array.isArray(event.metadata)) {
+      errors.push("metadata must be an object");
+    } else if (JSON.stringify(event.metadata).length > 8_000) {
+      errors.push("metadata exceeds its bound");
     }
   }
 

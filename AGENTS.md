@@ -351,6 +351,18 @@ credit, snapshot, verification, runtime or hosting state, and are **not applied
 by an agent**. Without 90 the review route reports `MIGRATION_REQUIRED` and
 `persisted: false`; without 91 context falls back to the code-authored Layer A
 plus saved source and reports the degraded status.
+Apply `97_generation_runtime_console.sql` after 96 before relying on the Runtime
+Console's enriched execution events: it adds nullable/defaulted console columns
+(`severity`, `event_name`, `request_id`, `attempt_id`, `agent`, `provider`,
+`model`, `duration_ms`, `error_code`, `metadata`) to the existing migration-80
+`agent_activity_events` journal, the inspection indexes, owner `SELECT` grants
+for exactly those columns, a new service-role-only, lease-fenced
+`append_generation_runtime_event` RPC (migration 89's allocator is untouched and
+remains the fallback), and the `runtime_console_schema_version()` marker. It is
+additive and non-destructive and changes no generation, queue, lease, retry,
+credit, image, verification, runtime, hosting or deployment behaviour. Without it
+the console reports `consoleAvailable: false`, keeps showing legacy events and
+history, and never fabricates a rich field.
 
 Customer databases are encrypted with the server-only
 `MAVLY_CUSTOMER_INFRA_ENCRYPTION_KEY` (32 base64-encoded bytes) and key version;

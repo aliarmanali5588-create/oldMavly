@@ -1384,6 +1384,12 @@ async function execute(
     projectId: input.projectId,
     locale: runLocale,
     target: "standard_web",
+    /**
+     * The request correlation id is the run's durable trace id, captured once so
+     * every event of this run can be retrieved by one id. It is a non-secret
+     * 32-hex value and is never derived from a browser value.
+     */
+    requestId: guard.traceId ?? run.trace_id ?? null,
     guard: {
       leaseToken: guard.leaseToken,
       claimedAt: guard.claimedAt,
@@ -2719,6 +2725,14 @@ async function execute(
         checkpoint: checkpoint.data.batch_index + 1,
         filesWritten: writtenPaths.size,
       },
+      // Measured persistence time for exactly this committed checkpoint.
+      eventName: "generation.checkpoint.created",
+      durationMs: elapsedMs(checkpointStartedAt, Date.now()),
+      metadata: {
+        batchIndex: batch.batchIndex,
+        checkpoint: checkpoint.data.batch_index + 1,
+        filesWritten: writtenPaths.size,
+      },
     });
   };
 
@@ -2757,6 +2771,24 @@ async function execute(
         status: "retrying",
         messageKey: "retry_started",
         messageParams: { attempt: guard.jobAttempt ?? 1 },
+        eventName: "generation.retry.started",
+        errorCode:
+          event.type === "retrying"
+            ? event.retryAfterMs !== null
+              ? "PROVIDER_RATE_LIMITED"
+              : "PROVIDER_RETRY"
+            : event.reason === "truncated"
+              ? "GENERATION_TRUNCATED"
+              : event.reason === "timeout"
+                ? "PROVIDER_TIMEOUT"
+                : "GENERATION_COMPACT_RETRY",
+        metadata:
+          event.type === "retrying"
+            ? {
+                retryAfterMs: event.retryAfterMs,
+                attempt: guard.jobAttempt ?? 1,
+              }
+            : { reason: event.reason },
       });
     }
 
@@ -3285,6 +3317,23 @@ async function execute(
           ...(attempt.errorCode ? { reason: attempt.errorCode } : {}),
         },
         evidence: { attempt: attempt.runAttempt, operationId: attempt.providerRequestId ?? undefined },
+        // Console dimensions: only values this real attempt already carries.
+        eventName: attempt.errorCode ? "ai.request.failed" : "ai.request.completed",
+        agent: attempt.role ?? null,
+        provider: "openrouter",
+        model: attempt.model ?? attempt.requestedModel ?? null,
+        attemptId: attempt.providerAttemptId ?? null,
+        durationMs: attempt.latencyMs ?? null,
+        errorCode: attempt.errorCode ?? null,
+        metadata: {
+          phase: attempt.phase ?? null,
+          httpStatus: attempt.status ?? null,
+          finishReason: attempt.finishReason ?? null,
+          retryReason: attempt.retryReason ?? null,
+          ...(attempt.timeoutClassification
+            ? { timeoutClassification: attempt.timeoutClassification }
+            : {}),
+        },
       });
 
       emitGenerationEvent("generation.provider_attempt", {
@@ -4214,6 +4263,7 @@ async function complete(
       locale: completionLocale.ok ? completionLocale.data.locale : "en",
       target: projectType === "android" ? "android_app"
         : generationMode === "3d" ? "immersive_3d_web" : "standard_web",
+      requestId: guard.traceId ?? input.runId,
       guard: {
         leaseToken: guard.leaseToken,
         claimedAt: guard.claimedAt,
@@ -4226,6 +4276,9 @@ async function complete(
       status: "completed",
       messageKey: "execution_completed",
       safeDetails: { filesWritten },
+      eventName: "generation.completed",
+      durationMs: elapsedMs(completionStartedAt, Date.now()),
+      metadata: { filesWritten },
     },
   );
 
@@ -4778,6 +4831,7 @@ async function fail(
         projectId: input.projectId,
         locale: failureLocale.ok ? failureLocale.data.locale : "en",
         target: failureTarget,
+        requestId: guard.traceId ?? current.trace_id ?? null,
         guard: {
           leaseToken: guard.leaseToken,
           claimedAt: guard.claimedAt,
@@ -4794,6 +4848,15 @@ async function fail(
         // reason in safeDetails too, so a `stage: completion / status: blocked`
         // line can be correlated with the exact failure class.
         safeDetails: {
+          errorClass: classification.errorClass,
+          retryable: classification.retryable,
+          attempt: guard.jobAttempt,
+          maxAttempts: guard.maxAttempts,
+        },
+        eventName: exhausted ? "generation.blocked" : "generation.failed",
+        errorCode: failure?.code ?? classification.errorClass,
+        durationMs: elapsedMs(Date.parse(current.started_at), Date.now()),
+        metadata: {
           errorClass: classification.errorClass,
           retryable: classification.retryable,
           attempt: guard.jobAttempt,

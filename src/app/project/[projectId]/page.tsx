@@ -21,7 +21,7 @@ import { LiveRuntimePreview } from "@/components/workspace/LiveRuntimePreview";
 import { useRunProgress } from "@/components/workspace/generation/useRunProgress";
 import { useRunResume } from "@/components/workspace/generation/useRunResume";
 import { isRunOver } from "@/lib/run-progress";
-import { AgentActivityTimeline } from "@/components/conversations/AgentActivityTimeline";
+import { RuntimePanel } from "@/components/runtime-console/RuntimePanel";
 import { workspacePresentation } from "@/lib/workspace/presentation";
 import { WorkspaceMore } from "@/components/workspace/v2/WorkspaceMore";
 import { V2Banner } from "@/components/workspace/v2/V2Banner";
@@ -2135,7 +2135,10 @@ export default function WorkspacePage() {
     reconnecting: observedRun.reconnecting,
     filePanelActivitySlot:
       isV2 && (runProgress?.runId ?? retainedRunId) ? (
-        <AgentActivityTimeline runId={(runProgress?.runId ?? retainedRunId)!} />
+        <RuntimePanel
+          projectId={projectId}
+          runId={(runProgress?.runId ?? retainedRunId)!}
+        />
       ) : null,
     onRestored: handleRestored,
     onClearContext: async () => {

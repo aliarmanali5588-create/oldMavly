@@ -27,13 +27,17 @@ export type RailwayFailureCode =
   | "invalid_response";
 
 export class RailwayError extends Error {
-  constructor(
-    readonly code: RailwayFailureCode,
-    message: string,
-    readonly status = 0,
-  ) {
+  // ⚠️ EXPLICIT FIELDS, NOT CONSTRUCTOR PARAMETER PROPERTIES. Node's strip-only
+  // TypeScript loader (used by `npm test`) rejects parameter properties outright, so
+  // this class was unimportable from any test that reached the Railway client.
+  readonly code: RailwayFailureCode;
+  readonly status: number;
+
+  constructor(code: RailwayFailureCode, message: string, status = 0) {
     super(message);
     this.name = "RailwayError";
+    this.code = code;
+    this.status = status;
   }
 }
 

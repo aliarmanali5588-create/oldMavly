@@ -109,7 +109,7 @@ export async function appendAgentActivityEvent(
     return { ok: false, error: "trusted execution client unavailable", code: "UNAVAILABLE" };
   }
 
-  const { data, error } = await client.rpc("append_agent_activity_event", {
+  const legacyPayload = {
     p_run_id: event.runId,
     p_conversation_id: isUuid(event.conversationId) ? event.conversationId : null,
     p_project_id: event.projectId ?? null,
@@ -129,7 +129,55 @@ export async function appendAgentActivityEvent(
     p_lease_token: isUuid(guard?.leaseToken) ? guard!.leaseToken! : null,
     p_claimed_at: guard?.claimedAt ?? null,
     p_lease_seconds: Number.isInteger(guard?.leaseSeconds) ? guard!.leaseSeconds! : null,
-  });
+  };
+
+  /**
+   * Migration 97 persists the console dimensions. When it is not applied yet,
+   * `42883`/`PGRST202` identifies a missing function (not a failed write), and
+   * the exact same event is written through migration 89's existing allocator.
+   * The console then reports the richer fields as unavailable instead of the
+   * whole activity journal going dark during a rolling deploy.
+   */
+  const richPayload = {
+    ...legacyPayload,
+    p_event_name: event.eventName ?? null,
+    p_severity: event.severity ?? null,
+    p_request_id: event.requestId ?? null,
+    p_attempt_id: event.attemptId ?? null,
+    p_agent: event.agent ?? null,
+    p_provider: event.provider ?? null,
+    p_model: event.model ?? null,
+    p_duration_ms:
+      typeof event.durationMs === "number" && Number.isFinite(event.durationMs)
+        ? Math.max(0, Math.floor(event.durationMs))
+        : null,
+    p_error_code: event.errorCode ?? null,
+    p_metadata: event.metadata ?? {},
+  };
+
+  type RpcResult = { data: unknown; error: { code?: string; message: string } | null };
+  /**
+   * Fall back to migration 89's allocator when the enriched RPC is missing, OR
+   * when the enriched payload was rejected by a data constraint (a producer bug
+   * or an unexpected value). Observability must degrade to the legacy journal
+   * rather than lose the event entirely. Fencing/sequence refusals are NOT in
+   * this list: they are real state, and the emitter must see them.
+   */
+  const LEGACY_FALLBACK_CODES = new Set([
+    "42883", // undefined_function
+    "PGRST202", // PostgREST: function/params not found
+    "22023", // invalid_parameter_value
+    "22P02", // invalid_text_representation
+    "23502", // not_null_violation
+    "23514", // check_violation
+    "42804", // datatype_mismatch
+  ]);
+
+  let result = (await client.rpc("append_generation_runtime_event", richPayload)) as unknown as RpcResult;
+  if (result.error && LEGACY_FALLBACK_CODES.has(result.error.code ?? "")) {
+    result = (await client.rpc("append_agent_activity_event", legacyPayload)) as unknown as RpcResult;
+  }
+  const { data, error } = result;
 
   if (error) {
     // Missing RPC/columns is a deployment prerequisite, not a generation error.

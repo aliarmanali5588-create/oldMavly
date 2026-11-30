@@ -28,13 +28,16 @@ export type CloudflareFailureCode =
   | "route_conflict";
 
 export class CloudflareError extends Error {
-  constructor(
-    readonly code: CloudflareFailureCode,
-    message: string,
-    readonly status = 0,
-  ) {
+  // ⚠️ EXPLICIT FIELDS, NOT CONSTRUCTOR PARAMETER PROPERTIES. Node's strip-only
+  // TypeScript loader (used by `npm test`) rejects parameter properties outright.
+  readonly code: CloudflareFailureCode;
+  readonly status: number;
+
+  constructor(code: CloudflareFailureCode, message: string, status = 0) {
     super(message);
     this.name = "CloudflareError";
+    this.code = code;
+    this.status = status;
   }
 }
 

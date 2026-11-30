@@ -1,8 +1,8 @@
 /**
  * ═══ SECRET WRITE-THROUGH — THE ONLY PLACE PLAINTEXT MEETS A RUNTIME ════════
  *
- * Mavly's project secrets are write-only: the authenticated role cannot SELECT
- * `value_ciphertext`, and there is no "read value" API. That is deliberate, and
+ * Mavly's project secrets are write-only: the authenticated role cannot SELECT the
+ * ciphertext column, and there is no "read value" API. That is deliberate, and
  * Phase 5 does not weaken it with a privileged read path.
  *
  * Instead, a secret is pushed to the hosting provider at the ONE moment its
