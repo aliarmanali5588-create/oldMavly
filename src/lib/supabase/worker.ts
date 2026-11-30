@@ -79,6 +79,7 @@ function createServiceRoleClient(
     | "runtime-cleanup"
     | "customer-hosting-worker"
     | "customer-infrastructure"
+    | "backend-runtime"
 ): SupabaseClient | null {
   if (!isServiceRoleConfigured()) return null;
 
@@ -191,4 +192,21 @@ export function createSupabaseCustomerInfraClient(): SupabaseClient | null {
  */
 export function createSupabaseAccountAdminClient(): SupabaseClient | null {
   return createServiceRoleClient("account-administration");
+}
+
+/**
+ * ═══ GENERATED BACKEND RUNTIME (migration 96) ══════════════════════════════
+ *
+ * Used only by the trusted runtime control-plane service, after the route has
+ * already verified the session and project ownership, and by the public webhook
+ * ingress, which resolves one registered webhook by its unguessable key.
+ *
+ * Its RPCs are service-role-only: the runtime registry projection, webhook
+ * resolution and durable delivery writes. Every RPC re-checks the owning
+ * project, and this client is never exposed to a browser or a generated app.
+ *
+ * ⚠️ NEVER import this from a client component, a page or the browser catalog.
+ */
+export function createSupabaseBackendRuntimeClient(): SupabaseClient | null {
+  return createServiceRoleClient("backend-runtime");
 }
