@@ -141,6 +141,7 @@ import {
 } from "./snapshots";
 import { verifyCheckpointBatches } from "./checkpoints";
 import { verifyRunCompletion } from "./completion-gate";
+import { checkImports } from "@/lib/generation/import-gate";
 import {
   canHandOffVerification,
   classifyFinalizationSource,
@@ -3894,18 +3895,66 @@ async function execute(
    * AUREX run had 15 written files and a 24-file partial snapshot while
    * `app/page.tsx` was still starter content. Path presence alone cannot be the
    * completion rule: a truncated response must never become a usable website.
+   *
+   * ⚠️ AND THE EVIDENCE MUST BE FRESH. `completedPaths` was computed from the
+   * batches that existed BEFORE this invocation generated anything, so a cold
+   * run that wrote and checkpointed every planned file still handed the gate an
+   * empty set and failed `GENERATION_INCOMPLETE`. The gate is now given a set
+   * derived from the batches and file contents as they exist NOW. A path counts
+   * only when its persisted content still matches its checkpoint hash, so this is
+   * verification, not an assumption that anything written was correct.
    */
   const afterCompletionGateFiles = await readCurrentFiles(input.projectId, guard.client);
+  const finalBatches = await listRunBatches(runId, guard.client);
+  let verifiedCompletedPaths = completedPaths;
+  if (isStoreFailure(finalBatches)) {
+    /**
+     * Fail closed. Without the batches there is no checkpoint evidence, and
+     * treating every written path as verified would be a false success.
+     */
+    return fail(input, guard, {
+      message: `Could not verify the saved checkpoints before completion: ${finalBatches.error}`,
+      before,
+      baseline,
+      signals: { code: "GENERATION_PERSIST_FAILED" },
+    });
+  }
+  {
+    const verified = verifyCheckpointBatches(finalBatches.data, afterCompletionGateFiles);
+    verifiedCompletedPaths = verified.completedPaths;
+    if (verified.mismatchedPaths.length > 0) {
+      console.warn(
+        `[mavly] run ${runId}: ${verified.mismatchedPaths.length} checkpointed path(s) no longer match at completion and are not counted as verified`,
+      );
+    }
+  }
   const completionGate = verifyRunCompletion({
     manifest: resumeManifest,
     files: afterCompletionGateFiles,
     mode,
     profile: projectType === "android" ? "android" : expoWeb ? "expo" : "website",
-    completedPaths,
+    completedPaths: verifiedCompletedPaths,
   });
   if (!completionGate.ok) {
     return fail(input, guard, {
       message: `The generated project is incomplete: ${completionGate.reason ?? "planned files were not verified"}`,
+      before,
+      baseline,
+      signals: { code: "GENERATION_INCOMPLETE" },
+    });
+  }
+
+  /**
+   * ⚠️ PRESENCE IS NOT USABILITY. A project can contain every planned file and
+   * still not build, because one of them imports a module the model never wrote.
+   * This runs on the same freshly-read contents, after the checkpoint gate, so a
+   * run that would fail at build time is reported as incomplete here instead of
+   * being delivered as a success the user has to discover is broken.
+   */
+  const importGate = checkImports(afterCompletionGateFiles);
+  if (!importGate.ok) {
+    return fail(input, guard, {
+      message: `The generated project has unresolved imports: ${importGate.reason ?? "a generated file imports a module that does not exist"}`,
       before,
       baseline,
       signals: { code: "GENERATION_INCOMPLETE" },
@@ -4197,6 +4246,33 @@ async function complete(
   );
 
   if (!finished) {
+    /**
+     * ⚠️ THE TERMINAL EVENT CANNOT BE MOVED AFTER THIS WRITE. Migration 89
+     * raises `RUN_FINISHED` for any event appended once `finished_at` is set, so
+     * the completion activity MUST be published while the run is still live.
+     * That ordering is a database invariant, not an oversight.
+     *
+     * What is fixed here is the report: a lost fence must never be described as
+     * a bare "skipped". The authoritative run row decides what actually
+     * happened, so the caller reports that instead of implying success.
+     */
+    const latest = await getRun(input.projectId, input.runId, guard.client);
+    if (!isStoreFailure(latest) && latest.data) {
+      const current = latest.data;
+      if (current.cancellation_requested_at || current.stage === "cancelled") {
+        return { status: "cancelled", runId: input.runId };
+      }
+      if (current.stage === "failed" || current.error_code) {
+        return {
+          status: "failed",
+          runId: input.runId,
+          errorClass: String(current.error_code ?? "GENERATION_FAILED"),
+        };
+      }
+      if (current.finished_at) {
+        return { status: "skipped", runId: input.runId, reason: "already_finished" };
+      }
+    }
     // A cancellation, a recovery, or a newer attempt finalized the run first.
     return { status: "skipped", runId: input.runId, reason: "finish_not_applied" };
   }

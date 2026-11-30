@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { classifyTaskComplexity } from "../src/lib/generation/task-complexity";
-import { estimateFileOutputTokens, planFileOutput } from "../src/lib/generation/file-output-budget";
+import { estimateFileOutputTokens, outputTokensForBytes, planFileOutput } from "../src/lib/generation/file-output-budget";
 
 /** Adaptive task classification: a small change is not a full rebuild. */
 test("class A conversational prompts never plan generation work", () => {
@@ -62,12 +62,19 @@ test("normal files are grouped within the byte and file ceilings", () => {
   assert.deepEqual(plan.groups, [["app/page.tsx", "app/globals.css"]]);
 });
 
-test("file output estimate includes per-file envelope overhead", () => {
+test("file output estimate includes the response envelope exactly once", () => {
+  /**
+   * ⚠️ ONE ENVELOPE PER RESPONSE. A single file IS one response, so its
+   * requirement is the same number the request builder asks for. The old helper
+   * added a 120-token per-file margin on top of a 1,200-token response reserve,
+   * which let a file be feasible by one helper and infeasible by another.
+   */
   const tokens = estimateFileOutputTokens(
     { path: "a.tsx", estimatedBytes: 3_000 },
     { modelMaxOutputTokens: 8_000 },
   );
-  assert.equal(tokens, 1_120);
+  assert.equal(tokens, outputTokensForBytes(3_000));
+  assert.equal(tokens, 2_200);
 });
 
 import { measureContextRepetition } from "../src/lib/generation/context-dedup";

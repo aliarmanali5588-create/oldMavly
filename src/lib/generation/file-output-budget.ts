@@ -140,22 +140,49 @@ export function outputCeilingForBytes(
   return Math.min(usable, Math.max(Math.min(MIN_OUTPUT_TOKENS, usable), needed));
 }
 
-/** Estimate the response tokens needed to emit one file completely. */
+/**
+ * Estimate the response tokens needed to emit one file completely.
+ *
+ * ⚠️ THIS IS THE SAME CONTRACT AS THE REQUEST, NOT A SECOND ONE. It used to add
+ * a 120-token "per-file" margin while `outputTokensForBytes` reserved 1,200 for
+ * the response envelope. Two reserves for one response let a file be declared
+ * feasible by this helper and infeasible by the group helper with identical
+ * input — the 8.1 KB–11.3 KB band that passed preflight and then truncated.
+ *
+ * A single file IS one response, so its requirement is exactly the response
+ * requirement. Callers that sum a group must NOT add these together; they call
+ * `outputTokensForBytes(groupBytes)` so the envelope is paid once.
+ */
 export function estimateFileOutputTokens(
   file: PlannedFile,
   config: OutputBudgetConfig,
 ): number {
-  const bytesPerToken = Math.max(1, Math.floor(config.bytesPerToken ?? DEFAULT_BYTES_PER_TOKEN));
-  const body = Math.ceil(Math.max(0, file.estimatedBytes) / bytesPerToken);
-  // Per-file JSON keys, path and escaping margin.
-  const perFileOverhead = 120;
-  return body + perFileOverhead;
+  return outputTokensForBytes(file.estimatedBytes, config);
 }
+
+/**
+ * ═══ ONE OUTPUT-BUDGET CONTRACT ═════════════════════════════════════════════
+ *
+ * Every decision about whether a file can be generated in one response derives
+ * from the three functions above:
+ *
+ *   usableOutputTokens(modelMax)        → what the model may really spend
+ *   outputTokensForBytes(bytes)         → what one response needs for `bytes`
+ *   outputCeilingForBytes(bytes, model) → what one request should ask for
+ *
+ * The provider adapter clamps the request to `model.maxOutputTokens`, so a
+ * caller must pass the model that will ACTUALLY execute the request. Passing the
+ * engine model for a batch that a different coder model will write is the defect
+ * this contract exists to prevent.
+ */
 
 /**
  * Build a file-aware output plan. Oversized files are never silently sent: they
  * are returned in `decomposePaths` so the existing planner can split them into
  * smaller components or a targeted diff before any provider call.
+ *
+ * `groups` is advisory. Production grouping is `buildLegacyBatches` +
+ * `partitionCoderBatch` in `agent.ts`; this plan's job is the feasibility check.
  */
 export function planFileOutput(
   files: readonly PlannedFile[],

@@ -22,7 +22,6 @@ import {
 } from "@/lib/ai/agent-models";
 import {
   DEFAULT_BYTES_PER_TOKEN,
-  DEFAULT_OVERHEAD_TOKENS,
   estimateFileOutputTokens,
   usableOutputTokens,
 } from "@/lib/generation/file-output-budget";
@@ -212,10 +211,16 @@ function modelCanCarryFile(model: AiModel, entry: PlannedEntry): boolean {
   return needed <= usable;
 }
 
-/** A group ceiling derived from the same output budget the provider call uses. */
+/**
+ * A group ceiling derived from the same output budget the provider call uses.
+ *
+ * ⚠️ `usableOutputTokens` IS ALREADY NET OF THE RESPONSE ENVELOPE. Subtracting
+ * `DEFAULT_OVERHEAD_TOKENS` again here double-charged the envelope and shrank
+ * every coder group below what its own request could carry.
+ */
 export function maxGroupBytesForCoderModel(model: AiModel): number {
   const usable = usableOutputTokens(model.maxOutputTokens);
-  return Math.max(1, Math.floor((usable - DEFAULT_OVERHEAD_TOKENS) * DEFAULT_BYTES_PER_TOKEN));
+  return Math.max(1, Math.floor(usable * DEFAULT_BYTES_PER_TOKEN));
 }
 
 /**

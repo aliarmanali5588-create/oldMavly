@@ -36,9 +36,18 @@ const worker = read("src/lib/generation/worker.ts");
 const stateMachine = read("src/lib/generation/state-machine.ts");
 
 test("preflight uses the real per-call ceiling, not the model maximum", () => {
+  /**
+   * ⚠️ THE PREFLIGHT IS NOW PER FILE AND PER ASSIGNED MODEL. It resolves the
+   * same Coder assignment the dispatch fence uses, so a frontend file can no
+   * longer be validated against the engineering model's larger ceiling.
+   */
   assert.match(
     agent,
-    /planFileOutput\(normalizedFiles, \{[\s\S]{0,400}effectiveOutputTokens: batchOutputTokensFor\(/,
+    /resolveCoderBatchAssignment\(\[entry\], profile\)/,
+  );
+  assert.match(
+    agent,
+    /planFileOutput\(\[entry\], \{[^}]*effectiveOutputTokens: perCallCeiling/,
   );
   const modelMax = 24_000;
   const callCeiling = batchOutputTokensFor(48_000, false, modelMax);

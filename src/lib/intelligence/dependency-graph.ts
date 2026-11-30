@@ -147,6 +147,11 @@ const RESOLVE_SUFFIXES = [
   ".mjs",
   ".cjs",
   ".json",
+  // ⚠️ STYLESHEETS ARE REAL IMPORTS. `app/layout.tsx` imports `./globals.css`;
+  // without these suffixes that edge looked unresolvable and the file looked
+  // missing even though it was present.
+  ".css",
+  ".scss",
   "/index.ts",
   "/index.tsx",
   "/index.js",
@@ -210,6 +215,23 @@ export function isExternalSpecifier(specifier: string): boolean {
   if (specifier.startsWith(".") || specifier.startsWith("/")) return false;
   if (specifier.startsWith("@/")) return false;
   return true;
+}
+
+/**
+ * Resolve one specifier to a project path, or null when it cannot be resolved.
+ *
+ * Exported so the completion-time import gate uses the SAME resolution rules as
+ * the dependency graph. A second resolver would drift, and a gate that disagrees
+ * with the graph is worse than no gate.
+ */
+export function resolveSpecifier(
+  fromPath: string,
+  specifier: string,
+  known: ReadonlySet<string>,
+): string | null {
+  return specifier.startsWith("@/")
+    ? resolveAlias(specifier, known as Set<string>)
+    : resolveRelative(fromPath, specifier, known as Set<string>);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════

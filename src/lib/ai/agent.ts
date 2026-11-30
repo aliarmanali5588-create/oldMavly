@@ -35,6 +35,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   outputCeilingForBytes,
+  outputTokensForBytes,
   planFileOutput,
   usableOutputTokens,
 } from "@/lib/generation/file-output-budget";
@@ -49,6 +50,7 @@ import {
   renderCssAggregator,
   type CssDecompositionPlan,
 } from "@/lib/generation/css-modules";
+import { sourceCompletenessProblem } from "@/lib/generation/source-completeness";
 import {
   chatCompletion,
   isChatCompletionFailure,
@@ -66,6 +68,7 @@ import {
 } from "./models";
 import {
   coderTaskKeyFor,
+  maxGroupBytesForCoderModel,
   partitionCoderBatch,
   resolveCoderBatchAssignment,
   type CoderExecutionAssignment,
@@ -635,6 +638,19 @@ export class AgentGenerationSetupError extends Error {
   }
 }
 
+/**
+ * ⚠️ THE PROVIDER WAS NEVER CALLED. This is thrown only from the window between
+ * a registered dispatch and the actual request, so the attempt row can be closed
+ * as `CANCELLED_BEFORE_DISPATCH` instead of remaining ambiguous. It is distinct
+ * from a provider timeout: nothing was sent, so nothing is billable.
+ */
+export class CancelledBeforeDispatchError extends Error {
+  constructor() {
+    super("The run was cancelled before the provider request was sent.");
+    this.name = "CancelledBeforeDispatchError";
+  }
+}
+
 // ── Project-level limits (unchanged) ────────────────────────────────────────
 export const MAX_FILES = 80;
 export const MAX_FILE_BYTES = 256 * 1024;
@@ -674,14 +690,25 @@ export const DEFAULT_ESTIMATED_FILE_BYTES = 8_000;
 /** Floor ceiling for a short batch, not a cap on a large one. */
 export const BATCH_OUTPUT_TOKENS = 12_000;
 export const MAX_PARTIAL_RESPONSE_BYTES = 128 * 1024;
-/** Highest catalog output cap; the provider adapter clamps this per model. */
-export const MANIFEST_OUTPUT_TOKENS = 32_000;
+/**
+ * Highest configured catalog output cap; the provider adapter clamps this per
+ * model. ⚠️ It must not exceed the largest configured catalog cap (24,000), or
+ * the constant describes a ceiling no approved model can actually return.
+ */
+export const MANIFEST_OUTPUT_TOKENS = 24_000;
 /**
  * The standalone prototype is the largest file the website profile produces and
  * the most likely to hit a provider's output ceiling. It gets its own batch and
  * a deliberate ceiling of its own — high enough for a real prototype, still
- * bounded so a runaway response cannot consume the whole run. The model's own
- * maximum is applied on top at the call site.
+ * bounded so a runaway response cannot consume the whole run.
+ *
+ * ⚠️ IT IS A FLOOR, AND A FLOOR ABOVE THE MODEL'S USABLE OUTPUT IS A LIE. The
+ * frontend Coder's configured cap is 6,000 tokens, so a 16,000 floor was clamped
+ * back down at the call site and described a ceiling no approved model could
+ * return. `batchOutputTokensFor` clamps the floor to the model's usable output,
+ * which is why this number may be larger than one model can spend: it is the
+ * intended floor for a model that CAN spend it, never a promise to one that
+ * cannot.
  */
 export const PREVIEW_OUTPUT_TOKENS = 16_000;
 /**
@@ -1063,7 +1090,20 @@ function plannerSystemPrompt(
       : profile === "expo"
         ? EXPO_PLANNER_PROMPT
         : PLANNER_PROMPT_BASE;
-  const withPlan = planning ? `${base}${PLANNER_PLAN_ADDENDUM}` : base;
+  /**
+   * ⚠️ THE WEBSITE PROMPT NAMES THE SAME FILES ENFORCEMENT REQUIRES. The static
+   * sentence it replaces also demanded `README.md`, which nothing enforced. The
+   * required list is rendered from `REQUIRED_CREATE_PATHS` so the two can never
+   * drift again; the recommended list is stated separately as optional.
+   */
+  const withRequired =
+    profile === "website"
+      ? base.replace(
+          "- A new project must include app/layout.tsx, app/page.tsx, app/globals.css, README.md, preview.html, and at least one app/api/**/route.ts when the product needs data or actions.",
+          `- A new project must include ${REQUIRED_CREATE_PATHS.join(", ")}, and at least one app/api/**/route.ts when the product needs data or actions. ${RECOMMENDED_CREATE_PATHS.join(", ")} is recommended but optional.`,
+        )
+      : base;
+  const withPlan = planning ? `${withRequired}${PLANNER_PLAN_ADDENDUM}` : withRequired;
   return imageAddendum ? `${withPlan}${imageAddendum}` : withPlan;
 }
 
@@ -1275,13 +1315,33 @@ export function sanitizeProjectPath(raw: unknown): string | null {
   return path;
 }
 
-/** File paths the first generated version must contain to be usable. */
+/**
+ * ═══ ONE REQUIRED-PATH POLICY ═══════════════════════════════════════════════
+ *
+ * The planner prompt used to demand `app/globals.css` and `README.md` while
+ * enforcement required neither, so a plan the model was told was complete could
+ * be accepted without a file the prompt had just required. Both sides now read
+ * this one list.
+ *
+ * `app/globals.css` is enforced because `app/layout.tsx` imports it: a project
+ * without it renders unstyled, and the CSS decomposition path already treats it
+ * as the stylesheet entry point. `README.md` is deliberately NOT enforced — it is
+ * documentation, not a runnable requirement, and forcing it into every profile
+ * would spend a batch on prose.
+ */
 export const REQUIRED_CREATE_PATHS = [
   "package.json",
   "app/layout.tsx",
   "app/page.tsx",
+  "app/globals.css",
   PREVIEW_ENTRY_PATH,
 ] as const;
+
+/**
+ * Files the planner is told to include but which are not part of the runnable
+ * contract. They are requested, never enforced.
+ */
+export const RECOMMENDED_CREATE_PATHS = ["README.md"] as const;
 
 /**
  * The first Expo + React Native Web version. There is no preview.html: the live
@@ -1323,6 +1383,16 @@ interface GenerationState {
    * never describe a project state that no longer exists.
    */
   projectSummary: ProjectSummary | null;
+  /**
+   * ⚠️ WHAT THE MODEL ACTUALLY PRODUCED BEFORE TRUNCATION, PER PATH.
+   *
+   * A compact retry used to re-request the file at the ceiling derived from the
+   * PLANNER'S estimate — the same underestimate that caused the truncation. The
+   * retry then reproduced it. The bytes the model did emit before hitting the
+   * limit are a lower bound on the real file size, so they replace the estimate
+   * for that path and the retry is budgeted against evidence instead of a guess.
+   */
+  observedBytes: Map<string, number>;
 }
 
 function contentHash(content: string | null): string | null {
@@ -1442,6 +1512,7 @@ export async function generateApp(
     nextBatchIndex: Math.max(0, Math.floor(input.resume?.nextBatchIndex ?? 0)),
     retries: 0,
     projectSummary: null,
+    observedBytes: new Map<string, number>(),
   };
   const attemptCeiling = providerAttemptCeiling();
   /**
@@ -1541,6 +1612,16 @@ export async function generateApp(
   let manifestSource: "resumed" | "planned" = manifest ? "resumed" : "planned";
 
   if (!manifest) {
+    /**
+     * ═══ A RESUME RETRIES THE PLAN, IT DOES NOT RE-PLAN ═══════════════════════
+     *
+     * `resume.manifest` is set only when a plan was already produced and
+     * persisted, so reaching this branch means the planner never finished. The
+     * planning checkpoint records that the next attempt must be the COMPACT one —
+     * the plan was too large for one response. Ignoring it (the old behaviour)
+     * re-asked for the same oversized plan at the same ceiling, paid for it, and
+     * hit the same output limit: a guaranteed duplicate call on every resume.
+     */
     const planningStartedAt = now();
     const planned = await planManifest(
       input,
@@ -1682,20 +1763,53 @@ export async function generateApp(
    * is a program or document file the server cannot split safely: fail before
    * the provider call with a typed reason instead of paying for `length` and
    * discovering it afterwards.
+   *
+   * ⚠️ THE CHECK RUNS PER FILE AGAINST THE MODEL THAT WILL ACTUALLY WRITE IT.
+   * The previous version evaluated every file against the ENGINEERING model's
+   * 24,000-token ceiling, but `resolveCoderBatchAssignment` sends frontend files
+   * to the frontend coder, whose configured ceiling is 6,000. A 10 KB
+   * `app/page.tsx` therefore passed preflight at ~3,454 tokens and was then
+   * dispatched with a 3,900-token ceiling while its own envelope needed 4,534 —
+   * a paid `finish_reason: length` with no preflight failure. The assignment is
+   * resolved here with the same function the dispatch fence uses, so the two
+   * cannot disagree.
    */
-  const outputPlan = planFileOutput(normalizedFiles, {
-    modelMaxOutputTokens: model.maxOutputTokens,
-    // The file must fit the ceiling the BATCH call actually requests, not the
-    // model's hard maximum. Without this the preflight passes a file that the
-    // request cannot carry, and the run pays for an inevitable `length` failure.
-    effectiveOutputTokens: batchOutputTokensFor(MAX_BATCH_ESTIMATED_BYTES, false, model.maxOutputTokens),
-    maxGroupBytes: MAX_BATCH_ESTIMATED_BYTES,
-    maxGroupFiles: MAX_BATCH_FILES,
-  });
-  if (outputPlan.decomposePaths.length > 0) {
+  const oversizedPaths: string[] = [];
+  for (const entry of normalizedFiles) {
+    const assignment = resolveCoderBatchAssignment([entry], profile);
+    if (assignment.ok === false) {
+      return fail(
+        assignment.reason === "unauthorized_assignment"
+          ? "GENERATION_MODEL_NOT_ALLOWED"
+          : "GENERATION_MALFORMED",
+        assignment.reason === "unauthorized_assignment"
+          ? "No approved Coder model is available for this file. Nothing was changed."
+          : "A planned file could not be assigned to exactly one Coder model. Nothing was changed.",
+      );
+    }
+    const activeModel = assignment.assignment.model;
+    /**
+     * The file must fit the ceiling the BATCH call actually requests for this
+     * model, not the model's hard maximum. A single-file group is its own
+     * response, so its ceiling is the same scaled ceiling the call will ask for.
+     */
+    const perCallCeiling = batchOutputTokensFor(
+      Math.max(1, entry.estimatedBytes),
+      false,
+      activeModel.maxOutputTokens,
+    );
+    const plan = planFileOutput([entry], {
+      modelMaxOutputTokens: activeModel.maxOutputTokens,
+      effectiveOutputTokens: perCallCeiling,
+      maxGroupBytes: MAX_BATCH_ESTIMATED_BYTES,
+      maxGroupFiles: MAX_BATCH_FILES,
+    });
+    if (plan.decomposePaths.length > 0) oversizedPaths.push(entry.path);
+  }
+  if (oversizedPaths.length > 0) {
     return fail(
       "GENERATION_TOO_LARGE",
-      `These planned files exceed the model's usable output and must be split before generation: ${outputPlan.decomposePaths.join(", ")}. Nothing was changed.`,
+      `These planned files exceed the output the assigned model can return and must be split before generation: ${oversizedPaths.join(", ")}. Nothing was changed.`,
     );
   }
 
@@ -1925,6 +2039,21 @@ export async function generateApp(
     const requestedPaths = group.map((entry) => entry.path);
     const compact = compactRetried.has(requestedPaths[0] ?? "");
     /**
+     * ═══ A COMPACT RETRY IS BUDGETED FROM EVIDENCE, NOT FROM THE ESTIMATE ═══
+     *
+     * The first attempt for this path truncated, which proves the planner's
+     * `estimatedBytes` was too low. The bytes the model emitted before it hit the
+     * limit are a lower bound on the real size, so the retry uses the larger of
+     * the two. Without this the retry asked for the same file at the same
+     * ceiling and truncated identically — the reported double failure.
+     */
+    const observedForGroup =
+      group.length === 1 ? state.observedBytes.get(group[0].path) ?? 0 : 0;
+    const effectiveGroup: readonly AgentManifestEntry[] =
+      observedForGroup > group[0].estimatedBytes
+        ? [{ ...group[0], estimatedBytes: observedForGroup }]
+        : group;
+    /**
      * ═══ TRUSTED PER-BATCH MODEL AUTHORITY ═══════════════════════════════════
      *
      * `buildBatches` has already partitioned mixed groups so every group has one
@@ -1954,12 +2083,12 @@ export async function generateApp(
      */
     const previewBatch =
       profile === "website" && requestedPaths.includes(PREVIEW_ENTRY_PATH);
-    const groupBytes = batchGroupBytes(group);
+    const groupBytes = batchGroupBytes(effectiveGroup);
     const batchPolicy = providerCallPolicyFor("batch", {
       previewBatch,
       groupBytes,
       modelMaxTokens: activeModel.maxOutputTokens,
-      minAttemptMs: batchGroupFloorFor(group, profile),
+      minAttemptMs: batchGroupFloorFor(effectiveGroup, profile),
     });
 
     const checkpointedPartial =
@@ -1987,7 +2116,7 @@ export async function generateApp(
       input,
       activeModel,
       manifest,
-      group,
+      effectiveGroup,
       compact,
       state,
       partialResponse,
@@ -2070,6 +2199,18 @@ export async function generateApp(
         }
 
         const singlePath = requestedPaths[0];
+        /**
+         * ⚠️ RECORD WHAT THE MODEL ACTUALLY EMITTED. These bytes were produced
+         * before the ceiling was hit, so the real file is at least this large.
+         * The compact retry below budgets from this number instead of the
+         * planner's estimate that just proved too low.
+         */
+        if (singlePath && call.partialContent) {
+          const observed = Buffer.byteLength(call.partialContent, "utf8");
+          if (observed > (state.observedBytes.get(singlePath) ?? 0)) {
+            state.observedBytes.set(singlePath, observed);
+          }
+        }
         if (
           singlePath &&
           call.partialContent &&
@@ -2310,6 +2451,21 @@ export async function generateApp(
       }
 
       const singlePath = requestedPaths[0];
+      /**
+       * ⚠️ THE RAW RESPONSE IS THE EVIDENCE, NOT `state.generated`. `parseBatch`
+       * failed, so nothing was stored for this path. The whole response body is a
+       * lower bound on what the model needed to emit (it also carries the JSON
+       * envelope), so it is a conservative size for the retry to budget against.
+       */
+      if (singlePath) {
+        const rawBytes = Buffer.byteLength(
+          isChatCompletionFailure(call) ? "" : call.content,
+          "utf8",
+        );
+        if (rawBytes > (state.observedBytes.get(singlePath) ?? 0)) {
+          state.observedBytes.set(singlePath, rawBytes);
+        }
+      }
       if (singlePath && !compactRetried.has(singlePath) && truncationRecoveries < truncationLimit) {
         compactRetried.add(singlePath);
         truncationRecoveries += 1;
@@ -2538,6 +2694,13 @@ async function planManifest(
   attemptCeiling: number = DEFAULT_MAX_PROVIDER_ATTEMPTS_PER_RUN,
 ): Promise<PlanOutcome> {
   const messages = buildManifestMessages(input, model);
+  /**
+   * ⚠️ A RESUME HONOURS THE PERSISTED PLANNING CHECKPOINT. `nextAttempt:
+   * "compact"` means the previous attempt hit its output limit, so the retry must
+   * be the compact request. Re-asking for the identical oversized plan is a paid
+   * duplicate that fails the same way.
+   */
+  const resumeCompact = input.resume?.planningCheckpoint?.nextAttempt === "compact";
   const manifestPolicy = providerCallPolicyFor("manifest", {
     modelMaxTokens: model.maxOutputTokens,
   });
@@ -2561,7 +2724,6 @@ async function planManifest(
       attemptCeiling,
     );
 
-  const resumeCompact = input.resume?.planningCheckpoint?.nextAttempt === "compact";
   let call = resumeCompact
     ? await callManifest(compactManifestMessages(messages, input))
     : await callManifest(messages);
@@ -3168,6 +3330,24 @@ function parseBatch(
           error: `The generated ${PREVIEW_ENTRY_PATH} is not a complete document: ${problem}. It was not saved.`,
         };
       }
+    } else {
+      /**
+       * ⚠️ AND A HALF SOURCE FILE IS NOT A SOURCE FILE. `finish_reason: "length"`
+       * is refused by the transport, but a response that ends cleanly with valid
+       * JSON can still carry truncated `content`. Only the preview had a
+       * structural check, so a cut-off `app/page.tsx` was persisted as completed.
+       * This is a structural completeness check, not a type check: it answers
+       * "did the model stop mid-token?", and dependency/import validation plus
+       * the sandbox build answer the rest.
+       */
+      const completeness = sourceCompletenessProblem(path, recordItem.content);
+      if (!completeness.ok) {
+        return {
+          ok: false,
+          code: "GENERATION_TRUNCATED",
+          error: `The generated ${path} is incomplete: ${completeness.detail ?? completeness.problem}. It was not saved.`,
+        };
+      }
     }
 
     seen.add(path);
@@ -3376,6 +3556,12 @@ async function callModel(
     role?: CoderExecutionRole | null;
     taskKey?: string | null;
     surface?: CoderExecutionSurface | null;
+    /**
+     * The run's cancellation signal. Checked immediately before the provider
+     * send so a Stop that lands after dispatch registration closes the attempt
+     * as `CANCELLED_BEFORE_DISPATCH` instead of leaving it ambiguous.
+     */
+    signal?: AbortSignal;
   },
   state: GenerationState,
   deps: AgentDependencies,
@@ -3454,12 +3640,50 @@ async function callModel(
 
       const startedAtMs = now();
       const remainingBudgetMs = Math.max(0, deadlineAt - startedAtMs);
-      const result = await complete(model, messages, {
-        timeoutMs: plan.timeoutMs,
-        idleTimeoutMs: Math.min(policy.idleTimeoutMs, plan.timeoutMs),
-        maxTokens: policy.maxTokens,
-        diagnosticPhase: phase,
-      });
+      /**
+       * ⚠️ A REGISTERED ATTEMPT MUST ALWAYS GET A TERMINAL OUTCOME. The dispatch
+       * event above is awaited, so a cancellation or a thrown setup error between
+       * it and the provider call used to leave a `dispatching` row with no result
+       * — an attempt that is neither billable nor provably free. Migration 32
+       * already recorded it as `uncertain` before the request, which is the
+       * correct default; this makes the reason explicit instead of leaving it
+       * ambiguous forever.
+       */
+      let result: ChatCompletionResult;
+      try {
+        if (options.signal?.aborted) throw new CancelledBeforeDispatchError();
+        result = await complete(model, messages, {
+          timeoutMs: plan.timeoutMs,
+          idleTimeoutMs: Math.min(policy.idleTimeoutMs, plan.timeoutMs),
+          maxTokens: policy.maxTokens,
+          diagnosticPhase: phase,
+        });
+      } catch (error) {
+        const endedAtMs = now();
+        attemptTiming = {
+          runAttempt,
+          startedAt: new Date(startedAtMs).toISOString(),
+          endedAt: new Date(endedAtMs).toISOString(),
+          latencyMs: Math.max(0, endedAtMs - startedAtMs),
+          remainingBudgetMs,
+          maxTokens: policy.maxTokens,
+          batchIndex: options.batchIndex ?? null,
+        };
+        const cancelled = error instanceof CancelledBeforeDispatchError;
+        const attempt = recordPreDispatchFailure(
+          state,
+          phase,
+          attemptNumber,
+          providerAttemptId,
+          attemptTiming,
+          cancelled ? "CANCELLED_BEFORE_DISPATCH" : "UNKNOWN",
+          options.role ?? null,
+          options.taskKey ?? null,
+          options.surface ?? null,
+        );
+        if (attempt) await deps.onProviderAttempt?.({ type: "result", attempt });
+        throw error;
+      }
       const endedAtMs = now();
       attemptTiming = {
         runAttempt,
@@ -3614,6 +3838,77 @@ function recordAttempt(
     totalTokens: state.usage.totalTokens + (metadata.usage.totalTokens ?? 0),
     reasoningTokens: state.usage.reasoningTokens + (metadata.usage.reasoningTokens ?? 0),
     costUsd: Math.round((state.usage.costUsd + (metadata.usage.costUsd ?? 0)) * 1_000_000) / 1_000_000,
+    attempts: state.usage.attempts + 1,
+    retries: state.retries,
+  };
+  return attempt;
+}
+
+/**
+ * Record an attempt that was registered but never reached the provider.
+ *
+ * ⚠️ IT STILL COUNTS AS AN ATTEMPT. Migration 32 pre-committed an `uncertain`
+ * usage row before the request was sent, so dropping it here would leave the
+ * database and the run's counters disagreeing. `CANCELLED_BEFORE_DISPATCH` says
+ * the request was not sent; `UNKNOWN` says Mavly cannot prove either way. Neither
+ * is ever reported as free.
+ */
+function recordPreDispatchFailure(
+  state: GenerationState,
+  phase: "manifest" | "batch" | "repair",
+  attemptNumber: number,
+  providerAttemptId: string | null,
+  timing: ProviderAttemptTiming,
+  errorCode: "CANCELLED_BEFORE_DISPATCH" | "UNKNOWN",
+  role: CoderExecutionRole | null,
+  taskKey: string | null,
+  surface: CoderExecutionSurface | null,
+): AgentProviderAttempt | null {
+  if (!providerAttemptId) return null;
+  const attempt: AgentProviderAttempt = {
+    providerAttemptId,
+    phase,
+    attempt: attemptNumber,
+    runAttempt: timing.runAttempt,
+    status: null,
+    requestedModel: "",
+    model: null,
+    responseId: null,
+    generationId: null,
+    provider: null,
+    maxTokens: timing.maxTokens,
+    batchIndex: timing.batchIndex,
+    finishReason: null,
+    promptTokens: null,
+    completionTokens: null,
+    totalTokens: null,
+    reasoningTokens: null,
+    cachedReadTokens: null,
+    cachedWriteTokens: null,
+    providerRequestId: null,
+    timeoutClassification: null,
+    failureClass: errorCode === "CANCELLED_BEFORE_DISPATCH" ? "provider_cancelled" : "unknown",
+    retryReason: null,
+    startedAt: timing.startedAt,
+    endedAt: timing.endedAt,
+    latencyMs: timing.latencyMs,
+    remainingBudgetMs: timing.remainingBudgetMs,
+    retryAfterMs: null,
+    errorCode,
+    costUsd: null,
+    role,
+    taskKey,
+    surface,
+    instructionProfile: null,
+    instructionHash: null,
+    instructionChars: null,
+    projectContextChars: null,
+    contextFileCount: null,
+    at: timing.endedAt,
+  };
+  if (state.attempts.length < MAX_ATTEMPTS_RECORDED) state.attempts.push(attempt);
+  state.usage = {
+    ...state.usage,
     attempts: state.usage.attempts + 1,
     retries: state.retries,
   };

@@ -142,6 +142,19 @@ function batchJson(files: ReadonlyArray<[string, string]>): string {
   });
 }
 
+/**
+ * ⚠️ A REAL `package.json` MUST PARSE. The completeness validator now rejects a
+ * JSON file that is not valid JSON, so a stub that returns `complete:package.json`
+ * is not a realistic fixture — it would be rejected in production too. This
+ * returns a genuine minimal manifest for that path and inert text otherwise.
+ */
+function stubContent(path: string, prefix: string): string {
+  if (path === "package.json") {
+    return JSON.stringify({ name: "generated-app", version: "0.1.0", private: true });
+  }
+  return `${prefix}:${path}`;
+}
+
 function messageText(message: ChatMessage | undefined): string {
   if (!message) return "";
   if (typeof message.content === "string") return message.content;
@@ -379,7 +392,7 @@ test("website package.json is generated in its own first batch", async () => {
           path,
           path === "preview.html"
             ? "<!doctype html><html><head><title>Site</title></head><body>Site</body></html>"
-            : `complete:${path}`,
+            : stubContent(path, "complete"),
         ])));
       },
       sleep: noop,
@@ -461,13 +474,13 @@ async function assertPreviewStaysInItsOwnBatch(mode: "create" | "update") {
           assert.match(messageText(messages.at(-1)), /only allowed file paths are/i);
           assert.equal(requested.includes("preview.html"), false);
           return success(
-            batchJson(requested.map((path) => [path, `valid:${path}`] as [string, string])),
+            batchJson(requested.map((path) => [path, stubContent(path, "valid")] as [string, string])),
           );
         }
         if (!requested.includes("preview.html") && !returnedPreviewEarly) {
           returnedPreviewEarly = true;
           return success(batchJson([
-            ...requested.map((path) => [path, `valid:${path}`] as [string, string]),
+            ...requested.map((path) => [path, stubContent(path, "valid")] as [string, string]),
             ["preview.html", "preview from the wrong batch"],
           ]));
         }
@@ -475,7 +488,7 @@ async function assertPreviewStaysInItsOwnBatch(mode: "create" | "update") {
           path,
           path === "preview.html"
             ? "<!doctype html><html><body>preview from its requested batch</body></html>"
-            : `valid:${path}`,
+            : stubContent(path, "valid"),
         ] as [string, string])));
       },
       sleep: noop,
@@ -652,7 +665,7 @@ test("completed checkpoint paths take precedence over a duplicate partial respon
           messages.some((message) => messageText(message).includes("incomplete old response")),
           false,
         );
-        return success(batchJson(paths.map((path) => [path, `complete:${path}`])));
+        return success(batchJson(paths.map((path) => [path, stubContent(path, "complete")])));
       },
       sleep: noop,
     },
