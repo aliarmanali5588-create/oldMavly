@@ -21,16 +21,16 @@
  * ═══ THE ACTIVE ASSIGNMENT (must match `AGENT_MODEL_CATALOG`) ════════════════
  *
  *   planner   → google/gemini-3.8-flash          (chat default)
- *   architect → anthropic/claude-sonnet-5.5
+ *   architect → deepseek/deepseek-v4.1-flash
  *   coder     → deepseek/deepseek-v4.1-flash     (the generation engine's model)
  *   reviewer  → openai/gpt-6-luna
  *   tester    → google/gemini-3.5-flash-lite
  *
  * The frontend/backend Coder split is a SURFACE decision, not a role decision:
  * see `coder-routing.ts` for designation and `generation-coder.ts` for the
- * server-owned per-batch execution assignment inside `generateApp`. The Coder
- * role above remains DeepSeek for intelligence-layer role resolution; it is not
- * a client override of the generation engine's surface-specific calls.
+ * server-owned per-batch execution assignment inside `generateApp`. Both coder
+ * surfaces now resolve to the canonical engineering model; the split remains an
+ * authorization boundary, not a model boundary.
  *
  * ⚠️ NO SILENT FALLBACK. A refused resolution returns `ok: false` with a code,
  * the provider's own status and the decision record. It never returns another

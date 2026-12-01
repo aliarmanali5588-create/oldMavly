@@ -314,23 +314,26 @@ export function partitionCoderBatch<T extends PlannedEntry>(
   return { ok: true, groups };
 }
 
-/** The model that authored a batch, used only for attribution and authorization. */
-export function coderExecutionIdentityForModel(modelId: string):
-  | { role: CoderExecutionRole; taskKey: string }
-  | null {
-  if (modelId === FRONTEND_CODER_MODEL_ID) {
-    return {
-      role: "frontend_coder",
-      taskKey: "generation:frontend:batch",
-    };
-  }
-  if (modelId === BACKEND_CODER_MODEL_ID) {
-    return {
-      role: "backend_coder",
-      taskKey: "generation:backend:batch",
-    };
-  }
-  return null;
+/**
+ * The role that authored a batch, used only for attribution and authorization.
+ *
+ * ⚠️ THE MODEL ID IS NO LONGER A DISCRIMINATOR. Both coder surfaces execute on
+ * the canonical engineering model, so `modelId` alone cannot say which surface
+ * a batch belonged to — inferring it would label every frontend batch a backend
+ * batch. The surface is therefore an explicit argument, and the model id is
+ * validated against that surface's approval rather than used to guess it.
+ */
+export function coderExecutionIdentityForModel(
+  modelId: string,
+  surface: CoderExecutionSurface,
+): { role: CoderExecutionRole; taskKey: string } | null {
+  const role: CoderExecutionRole =
+    surface === "frontend" ? "frontend_coder" : "backend_coder";
+  if (!approveCoderAssignment(role, modelId)) return null;
+  return {
+    role,
+    taskKey: surface === "frontend" ? "generation:frontend:batch" : "generation:backend:batch",
+  };
 }
 
 export const CANONICAL_GENERATION_MODEL = ENGINEERING_MODEL;

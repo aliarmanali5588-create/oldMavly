@@ -110,12 +110,26 @@ test("saved path evidence selects only the approved Coder model", () => {
   assert.equal(coderSurfaceForPath("MainActivity.kt", "android"), "backend");
 
   assert.equal(approveCoderAssignment("frontend_coder", FRONTEND_CODER_MODEL_ID), true);
-  assert.equal(approveCoderAssignment("frontend_coder", BACKEND_CODER_MODEL_ID), false);
   assert.equal(approveCoderAssignment("backend_coder", BACKEND_CODER_MODEL_ID), true);
-  assert.equal(approveCoderAssignment("backend_coder", FRONTEND_CODER_MODEL_ID), false);
+  /**
+   * ⚠️ BOTH SURFACES NOW RESOLVE TO THE SAME MODEL, so a role cannot be told
+   * apart by model id alone. The authorization boundary that still holds is
+   * that ONLY the two coder roles are approved, and only for the canonical
+   * model. A foreign model is refused for every role.
+   */
+  assert.equal(FRONTEND_CODER_MODEL_ID, BACKEND_CODER_MODEL_ID);
   assert.equal(approveCoderAssignment("frontend_coder", "openai/gpt-6-luna"), false);
+  assert.equal(approveCoderAssignment("backend_coder", "openai/gpt-6-luna"), false);
   assert.equal(approveCoderAssignment("reviewer", FRONTEND_CODER_MODEL_ID), false);
+  assert.equal(approveCoderAssignment("architect", FRONTEND_CODER_MODEL_ID), false);
 
+  /**
+   * ⚠️ THE MIXED-BATCH GUARD IS SURFACE-BASED, NOT MODEL-BASED, so it survives
+   * the move to one shared model unchanged: a frontend path and a backend path
+   * in the same group still refuse, because their SURFACES differ even though
+   * their model ids now match. `partitionCoderBatch` splits them into
+   * sequential homogeneous groups before any provider call.
+   */
   const mixed = resolveCoderBatchAssignment(
     [
       { path: "app/page.tsx", estimatedBytes: 400 },
@@ -150,7 +164,7 @@ test("a mixed manifest batch is partitioned into sequential homogeneous groups",
   assert.equal(new Set(all.map((entry) => entry.path)).size, all.length);
 });
 
-test("generateApp dispatches Claude for frontend files and DeepSeek for backend files", async () => {
+test("generateApp dispatches the canonical model for both frontend and backend files", async () => {
   const calls: Array<{ model: string; maxTokens: number | null }> = [];
   const batchAttempts: AgentProviderAttempt[] = [];
   let batchCount = 0;
@@ -230,11 +244,13 @@ test("generateApp dispatches Claude for frontend files and DeepSeek for backend 
   assert.equal(backend!.taskKey, "generation:backend:batch");
   assert.equal(backend!.surface, "backend");
 
-  assert.deepEqual(outcome.result.modelsUsed, [
-    ENGINEERING_MODEL_ID,
-    FRONTEND_CODER_MODEL_ID,
-    BACKEND_CODER_MODEL_ID,
-  ]);
+  /**
+   * First-use order, duplicates removed. The planner and both coder surfaces now
+   * all execute on the canonical model, so the run's durable attempts prove one
+   * model — not three. The per-surface attribution is asserted above via the
+   * batch attempts' role/taskKey/surface fields, which is what proves the split.
+   */
+  assert.deepEqual(outcome.result.modelsUsed, [ENGINEERING_MODEL_ID]);
 });
 
 test("a client-supplied non-engineering model is refused before any provider call", async () => {

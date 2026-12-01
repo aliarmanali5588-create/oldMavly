@@ -29,8 +29,8 @@ migration 86's runtime gate, not only by this router.
 | Agent / responsibility | Exact model id | Verified public listing | Price in / out (USD per token) | Context |
 |---|---|---|---|---|
 | Planner (and Mavly Chat default) | `google/gemini-3.8-flash` | yes | 0.000000825 / 0.000004125 | 1,048,576 |
-| Architect | `anthropic/claude-sonnet-5.5` | yes | 0.000002 / 0.00001 | 1,000,000 |
-| Frontend Coder | `anthropic/claude-sonnet-5.5` | yes | 0.000002 / 0.00001 | 1,000,000 |
+| Architect | `deepseek/deepseek-v4.1-flash` | yes | 0.000000051 / 0.000000567 | 1,048,576 |
+| Frontend Coder | `deepseek/deepseek-v4.1-flash` | yes | 0.000000051 / 0.000000567 | 1,048,576 |
 | Backend Coder | `deepseek/deepseek-v4.1-flash` | yes | 0.000000051 / 0.000000567 | 1,048,576 |
 | Reviewer | `openai/gpt-6-luna` | yes | 0.0000001 / 0.0000005 | 1,050,000 |
 | Tester | `google/gemini-3.5-flash-lite` | yes | 0.0000003 / 0.0000025 | 1,048,576 |
@@ -83,10 +83,18 @@ listing call per `(credential, model)` per 60 s, shared by concurrent callers.
 The Coder role is not one call. `coder-routing.ts` classifies the task
 deterministically before implementation:
 
-- **frontend only** → one subtask, `anthropic/claude-sonnet-5.5`
+- **frontend only** → one subtask, `deepseek/deepseek-v4.1-flash`
 - **backend only** → one subtask, `deepseek/deepseek-v4.1-flash`
-- **full stack** → two subtasks, each with its own designated model. The whole
-  task is **never** sent to both models.
+- **full stack** → two subtasks, one per surface. The whole task is **never**
+  sent to both surfaces as one request.
+
+> **Both coder surfaces now execute on the canonical engineering model.** The
+> frontend/backend split is retained as an authorization and attribution
+> boundary — each subtask still carries its own surface, role and task key, and
+> `approveCoderAssignment` still refuses a role/model pair it did not approve —
+> but it no longer separates two different models. `resolveCoderBatchAssignment`
+> refuses a group that mixes surfaces, and `partitionCoderBatch` splits such a
+> group into sequential homogeneous batches before any provider call.
 - **shared / cross-layer** → two subtasks **and** `architectDefinesContracts: true`,
   so interfaces are fixed before either side implements.
 

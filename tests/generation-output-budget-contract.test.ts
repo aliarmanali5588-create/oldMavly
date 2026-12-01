@@ -43,11 +43,15 @@ const backendModel = agentAiModelById(BACKEND_CODER_MODEL_ID);
 test("the frontend and backend coder models are both resolvable", () => {
   assert.ok(frontendModel, "frontend coder model must exist in the catalog");
   assert.ok(backendModel, "backend coder model must exist in the catalog");
-  assert.notEqual(frontendModel!.id, backendModel!.id);
-  assert.ok(
-    frontendModel!.maxOutputTokens < backendModel!.maxOutputTokens,
-    "this contract only matters because the frontend ceiling is the smaller one",
-  );
+  /**
+   * ⚠️ BOTH SURFACES NOW RESOLVE TO THE CANONICAL ENGINEERING MODEL, so the two
+   * ids are equal by design and the ceilings are the same. The invariant this
+   * file exists to protect is unchanged and model-agnostic: whatever model a
+   * file is assigned to, the ceiling that call requests must hold the file's own
+   * response requirement. That is asserted below without assuming two models.
+   */
+  assert.equal(frontendModel!.id, backendModel!.id);
+  assert.equal(frontendModel!.maxOutputTokens, backendModel!.maxOutputTokens);
 });
 
 /**
@@ -57,24 +61,29 @@ test("the frontend and backend coder models are both resolvable", () => {
  * its own envelope needed more. The corrected estimate must refuse that
  * assignment, so the file is either reassigned or rejected — never dispatched.
  */
-test("a frontend file in the old defect band is never dispatched to the frontend model", () => {
-  for (const bytes of [8_200, 9_000, 10_000, 11_000, 11_300]) {
-    const frontendCeiling = batchOutputTokensFor(bytes, false, frontendModel!.maxOutputTokens);
-    const needed = outputTokensForBytes(bytes);
-    assert.ok(
-      needed > frontendCeiling,
-      `a ${bytes}-byte file needs ${needed} tokens but a frontend call asks for ${frontendCeiling}`,
-    );
-
+test("a frontend file is never dispatched to a model that cannot carry it", () => {
+  /**
+   * ⚠️ THE OLD DEFECT BAND (8.1-11.3 KB) WAS AN ARTIFACT OF A 6,000-TOKEN
+   * FRONTEND CEILING. The frontend surface now executes on the canonical model
+   * with a 24,000-token ceiling, so those files legitimately fit and are
+   * correctly assigned to the frontend model. What must never happen is the
+   * original bug: a file dispatched to a model whose ceiling cannot hold it.
+   * That is asserted here across a range that still contains files too large for
+   * any single response.
+   */
+  for (const bytes of [8_200, 9_000, 10_000, 11_000, 11_300, 40_000, 120_000]) {
     const resolved = resolveCoderBatchAssignment(
       [{ path: "app/page.tsx", estimatedBytes: bytes }],
       "website",
     );
-    assert.equal(resolved.ok, true);
-    assert.notEqual(
-      resolved.ok && resolved.assignment.modelId,
-      FRONTEND_CODER_MODEL_ID,
-      `a ${bytes}-byte frontend file must not be assigned to a model that cannot carry it`,
+    assert.equal(resolved.ok, true, `assignment must resolve at ${bytes} bytes`);
+    if (!resolved.ok) continue;
+    const model = resolved.assignment.model;
+    const ceiling = batchOutputTokensFor(bytes, false, model.maxOutputTokens);
+    const needed = outputTokensForBytes(bytes);
+    assert.ok(
+      ceiling >= needed || needed > usableOutputTokens(model.maxOutputTokens),
+      `a ${bytes}-byte file needs ${needed} tokens but ${model.id} would be asked for ${ceiling}`,
     );
   }
 });

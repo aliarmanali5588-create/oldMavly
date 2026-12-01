@@ -4,13 +4,16 @@
  * The Coder role is not one model call. A coding task is classified by the
  * surfaces it touches, and each surface has a designated model:
  *
- *   frontend → `anthropic/claude-sonnet-5.5`
+ *   frontend → `deepseek/deepseek-v4.1-flash`
  *   backend  → `deepseek/deepseek-v4.1-flash`
  *
- * A full-stack task is SPLIT into two subtasks with one model each, not sent
- * whole to both. A shared/cross-layer change additionally requires the Architect
- * to define the interface first, so the two subtasks cannot invent incompatible
- * contracts.
+ * A full-stack task is SPLIT into two subtasks, not sent whole to both. A
+ * shared/cross-layer change additionally requires the Architect to define the
+ * interface first, so the two subtasks cannot invent incompatible contracts.
+ *
+ * ⚠️ BOTH SURFACES RESOLVE TO THE SAME MODEL. The split is retained as an
+ * authorization and attribution boundary — each subtask still carries its own
+ * surface, role and task key — but it no longer separates two different models.
  *
  * ═══⚠️ THIS MODULE DECIDES, IT DOES NOT GENERATE ═════════════════════════════
  *

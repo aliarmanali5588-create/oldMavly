@@ -119,33 +119,6 @@ export const AGENT_MODEL_CATALOG: readonly AgentModel[] = [
     entitlement: "unverified",
   },
   {
-    id: "anthropic/claude-sonnet-5.5",
-    label: "Claude Sonnet 5.5",
-    provider: "openrouter",
-    active: true,
-    roles: ["architect"],
-    capabilities: [
-      "architecture-analysis",
-      "review",
-      "debugging",
-      "coding",
-      "frontend-coding",
-      "code-editing",
-      "structured-output",
-      "long-context",
-    ],
-    contextWindow: 1_000_000,
-    maxOutputTokens: 6_000,
-    inputUsdPerToken: 0.000002,
-    outputUsdPerToken: 0.00001,
-    structuredOutput: true,
-    toolCalling: true,
-    reasoningDepth: "deep",
-    multilingual: true,
-    availability: "listed_in_public_catalog",
-    entitlement: "unverified",
-  },
-  {
     id: "openai/gpt-6-luna",
     label: "GPT-6 Luna",
     provider: "openrouter",
@@ -197,11 +170,19 @@ export const AGENT_MODEL_CATALOG: readonly AgentModel[] = [
      * ⚠️ The intelligence-layer Coder role remains DeepSeek. The generation engine
      * also uses DeepSeek for backend/shared files and manifest planning; a focused
      * repair uses the exact model of its owning batch.
-     * `src/lib/ai/generation-coder.ts` assigns frontend batches to the Claude id
-     * from this catalog. See `coder-routing.ts` for designation and
-     * `coder-evidence.ts` for attempt-derived execution truth.
+     * `src/lib/ai/generation-coder.ts` assigns frontend batches to
+     * `FRONTEND_CODER_MODEL_ID`, which is now this same canonical id. See
+     * `coder-routing.ts` for designation and `coder-evidence.ts` for
+     * attempt-derived execution truth.
      */
-    roles: ["coder"],
+    /**
+     * ⚠️ ONE ENTRY, TWO ROLES. The Architect and the Coder are both staffed by
+     * the canonical engineering model. They are one catalog entry because the id
+     * is one id: a second entry carrying the same slug would collide in the
+     * `BY_ID` map and make `agentModel(id)` return whichever was declared last.
+     * Role assignment stays data — the router asks which models declare a role.
+     */
+    roles: ["architect", "coder"],
     capabilities: [
       "coding",
       "backend-coding",
@@ -228,8 +209,17 @@ export const AGENT_MODEL_CATALOG: readonly AgentModel[] = [
   },
 ];
 
-/** The frontend Coder's designated model (a surface, not a role). */
-export const FRONTEND_CODER_MODEL_ID = "anthropic/claude-sonnet-5.5";
+/**
+ * The frontend Coder's designated model (a surface, not a role).
+ *
+ * ⚠️ This is the canonical engineering model, deliberately the same id as
+ * `BACKEND_CODER_MODEL_ID`. The frontend/backend split is still a real
+ * authorization boundary — `approveCoderAssignment` refuses a role/model pair it
+ * did not approve — but both surfaces now execute on one model, so a
+ * frontend batch and a backend batch are no longer partitioned apart by model
+ * identity. See `partitionCoderBatch` for the size-based grouping that remains.
+ */
+export const FRONTEND_CODER_MODEL_ID = ENGINEERING_MODEL_ID;
 
 /** The backend Coder's designated model. */
 export const BACKEND_CODER_MODEL_ID = ENGINEERING_MODEL_ID;
