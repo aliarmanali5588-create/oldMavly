@@ -131,7 +131,11 @@ import {
   starterProfileOf,
   type StarterProfile,
 } from "@/lib/project-starter/starter";
-import { classifyProviderFailureClass } from "@/lib/ai/timeout-classification";
+import {
+  classifyProviderFailureClass,
+  identicalRetryAllowed,
+  requiresScopeReduction,
+} from "@/lib/ai/timeout-classification";
 import {
   protectStarterBatchFiles,
   protectStarterDeletions,
@@ -1756,63 +1760,6 @@ export async function generateApp(
     }
   }
 
-  /**
-   * FILE OUTPUT PREFLIGHT. A single planned file whose complete source cannot
-   * fit in the model's usable output is not a retry problem — it is an
-   * impossible request. Stylesheets were decomposed above, so anything left here
-   * is a program or document file the server cannot split safely: fail before
-   * the provider call with a typed reason instead of paying for `length` and
-   * discovering it afterwards.
-   *
-   * ⚠️ THE CHECK RUNS PER FILE AGAINST THE MODEL THAT WILL ACTUALLY WRITE IT.
-   * The previous version evaluated every file against the ENGINEERING model's
-   * 24,000-token ceiling, but `resolveCoderBatchAssignment` sends frontend files
-   * to the frontend coder, whose configured ceiling is 6,000. A 10 KB
-   * `app/page.tsx` therefore passed preflight at ~3,454 tokens and was then
-   * dispatched with a 3,900-token ceiling while its own envelope needed 4,534 —
-   * a paid `finish_reason: length` with no preflight failure. The assignment is
-   * resolved here with the same function the dispatch fence uses, so the two
-   * cannot disagree.
-   */
-  const oversizedPaths: string[] = [];
-  for (const entry of normalizedFiles) {
-    const assignment = resolveCoderBatchAssignment([entry], profile);
-    if (assignment.ok === false) {
-      return fail(
-        assignment.reason === "unauthorized_assignment"
-          ? "GENERATION_MODEL_NOT_ALLOWED"
-          : "GENERATION_MALFORMED",
-        assignment.reason === "unauthorized_assignment"
-          ? "No approved Coder model is available for this file. Nothing was changed."
-          : "A planned file could not be assigned to exactly one Coder model. Nothing was changed.",
-      );
-    }
-    const activeModel = assignment.assignment.model;
-    /**
-     * The file must fit the ceiling the BATCH call actually requests for this
-     * model, not the model's hard maximum. A single-file group is its own
-     * response, so its ceiling is the same scaled ceiling the call will ask for.
-     */
-    const perCallCeiling = batchOutputTokensFor(
-      Math.max(1, entry.estimatedBytes),
-      false,
-      activeModel.maxOutputTokens,
-    );
-    const plan = planFileOutput([entry], {
-      modelMaxOutputTokens: activeModel.maxOutputTokens,
-      effectiveOutputTokens: perCallCeiling,
-      maxGroupBytes: MAX_BATCH_ESTIMATED_BYTES,
-      maxGroupFiles: MAX_BATCH_FILES,
-    });
-    if (plan.decomposePaths.length > 0) oversizedPaths.push(entry.path);
-  }
-  if (oversizedPaths.length > 0) {
-    return fail(
-      "GENERATION_TOO_LARGE",
-      `These planned files exceed the output the assigned model can return and must be split before generation: ${oversizedPaths.join(", ")}. Nothing was changed.`,
-    );
-  }
-
   const normalizedDeleted: string[] = [];
   const deletedInput = Array.isArray(manifest.deletedPaths) ? manifest.deletedPaths : [];
   for (const raw of deletedInput) {
@@ -1950,6 +1897,101 @@ export async function generateApp(
     return fail("GENERATION_NO_FILES", "The model planned no files.");
   }
 
+  /**
+   * ═══ FILE OUTPUT PREFLIGHT — EVALUATED PER DISPATCH GROUP ═════════════════
+   *
+   * A planned file, or a group of them, whose complete source cannot fit one
+   * provider response is not a retry problem — it is an impossible request.
+   * Stylesheets were decomposed above, so anything left here is a program or
+   * document file the server cannot split safely: fail before the provider call
+   * with a typed reason instead of paying for `length` and discovering it
+   * afterwards.
+   *
+   * ⚠️ THE UNIT IS THE DISPATCH GROUP, NOT THE FILE. The previous version asked
+   * `planFileOutput([entry], …)` about each file alone while the dispatcher sends
+   * groups of up to `MAX_BATCH_ESTIMATED_BYTES`. A group of six 8 KB files passed
+   * every per-file check and was then dispatched with a ceiling that could not
+   * hold it — the exact disagreement this preflight exists to prevent.
+   *
+   * ⚠️ AND THE GROUPS COMPUTED HERE ARE THE GROUPS DISPATCHED. `feasibility.groups`
+   * is assigned to `pending` in the batch section and never rebuilt. Validating
+   * one set of groups and sending another is the defect, not a detail.
+   *
+   * ⚠️ IT RUNS BEFORE THE MANIFEST IS PERSISTED, WHERE THE OLD CHECK RAN. A plan
+   * refused here therefore writes no manifest and no file — the same footprint as
+   * before. The CSS aggregator is excluded explicitly because it is server-authored
+   * and checkpointed later; the modules the server split the stylesheet into are
+   * model-generated and stay in.
+   *
+   * ⚠️ THE MODEL IS THE ONE THAT WILL ACTUALLY WRITE THE GROUP.
+   * `resolveCoderBatchAssignment` is the same function the dispatch fence uses,
+   * so the ceiling checked here is the ceiling requested there.
+   */
+  const serverAuthoredPaths = new Set(serverAuthoredFiles.map((file) => file.path));
+  const plannedGroups = buildBatches(
+    manifest.files.filter(
+      (entry) => !state.completedPaths.has(entry.path) && !serverAuthoredPaths.has(entry.path),
+    ),
+    profile,
+  );
+  if (plannedGroups.ok === false) {
+    return fail(
+      plannedGroups.reason === "unauthorized_assignment"
+        ? "GENERATION_MODEL_NOT_ALLOWED"
+        : "GENERATION_MALFORMED",
+      plannedGroups.reason === "unauthorized_assignment"
+        ? "No approved Coder model is available for this batch. Nothing was changed."
+        : "A generated batch spans more than one model assignment. Nothing was changed.",
+    );
+  }
+  const feasibility = planBatchFeasibility(plannedGroups.groups, profile);
+  if (feasibility.assignmentFailure) {
+    return fail(
+      feasibility.assignmentFailure === "unauthorized_assignment"
+        ? "GENERATION_MODEL_NOT_ALLOWED"
+        : "GENERATION_MALFORMED",
+      feasibility.assignmentFailure === "unauthorized_assignment"
+        ? "No approved Coder model is available for this batch. Nothing was changed."
+        : "A generated batch spans more than one model assignment. Nothing was changed.",
+    );
+  }
+  if (feasibility.oversizedPaths.length > 0) {
+    /**
+     * ⚠️ THE MESSAGE IS ACTIONABLE, NOT A RETRY PROMPT. These files were proven
+     * impossible by the same arithmetic the request uses, so no compact retry
+     * can rescue them; the run names the path and the part count the plan would
+     * need and stops before spending a provider call on any of them.
+     */
+    const details = feasibility.oversizedPaths.map((path) => {
+      const entry = manifest.files.find((candidate) => candidate.path === path);
+      const bytes = Math.max(1, entry?.estimatedBytes ?? 0);
+      const assignment = resolveCoderBatchAssignment([{ path, estimatedBytes: bytes }], profile);
+      if (assignment.ok === false) return `${path} (~${bytes} bytes)`;
+      const model = assignment.assignment.model;
+      /**
+       * ⚠️ THE PART COUNT COMES FROM THE EXISTING CONTRACT, NOT A SECOND ONE.
+       * `planFileOutput` already answers "how many parts would this need" via
+       * `suggestedParts`; it was computed and never read. It is read here, at the
+       * only place it can change an outcome: the refusal message.
+       */
+      const ceiling = batchOutputTokensFor(bytes, false, model.maxOutputTokens);
+      const plan = planFileOutput([{ path, estimatedBytes: bytes }], {
+        modelMaxOutputTokens: model.maxOutputTokens,
+        effectiveOutputTokens: ceiling,
+        maxGroupBytes: MAX_BATCH_ESTIMATED_BYTES,
+        maxGroupFiles: MAX_BATCH_FILES,
+      });
+      const parts = plan.estimates[0]?.suggestedParts ?? 1;
+      return parts > 1
+        ? `${path} (~${bytes} bytes, needs about ${parts} parts)`
+        : `${path} (~${bytes} bytes)`;
+    });
+    return fail(
+      "GENERATION_TOO_LARGE",
+      `These planned files cannot fit a single model response and must be split before generation: ${details.join(", ")}. Nothing was changed.`,
+    );
+  }
+
   if (manifestSource === "planned") {
     try {
       await input.onManifest?.(manifest);
@@ -1987,21 +2029,14 @@ export async function generateApp(
   const projectContextFiles = (input.contextFiles ?? input.existingFiles ?? []).filter(
     (file) => !isAgentControlPath(file.path),
   );
-  const batching = buildBatches(
-    manifest.files.filter((entry) => !state.completedPaths.has(entry.path)),
-    profile,
-  );
-  if (batching.ok === false) {
-    return fail(
-      batching.reason === "unauthorized_assignment"
-        ? "GENERATION_MODEL_NOT_ALLOWED"
-        : "GENERATION_MALFORMED",
-      batching.reason === "unauthorized_assignment"
-        ? "No approved Coder model is available for this batch. Nothing further was generated."
-        : "A generated batch spans more than one model assignment. Nothing further was generated.",
-    );
-  }
-  let pending = batching.groups;
+  /**
+   * ⚠️ THE GROUPS DISPATCHED ARE THE GROUPS PREFLIGHT VALIDATED. `feasibility`
+   * was computed before the manifest was persisted, from the same
+   * `manifest.files` list this point in the run still holds, and it is assigned
+   * here unchanged. Rebuilding the groups would reintroduce the very
+   * disagreement the preflight removes.
+   */
+  let pending = feasibility.groups;
   const missingCounts = new Map<string, number>();
   const compactRetried = new Set<string>(resumedPartial ? [resumedPartial.path] : []);
   // Every split halves a group and every single file gets one compact retry, so
@@ -3133,6 +3168,108 @@ function buildBatches(
   return { ok: true, groups };
 }
 
+/**
+ * ═══ GROUP-LEVEL FEASIBILITY PREFLIGHT ══════════════════════════════════════
+ *
+ * The preflight and the dispatcher must evaluate the SAME unit of work. The old
+ * check asked `planFileOutput([entry], …)` about ONE file at a time while
+ * `buildLegacyBatches` dispatched groups of up to `MAX_BATCH_ESTIMATED_BYTES`, so
+ * a group of six 8 KB files passed every per-file check and was then sent with a
+ * ceiling that could not hold it. The only thing that reconciled the two numbers
+ * was a paid `finish_reason: "length"` followed by a compact retry.
+ *
+ * This evaluates the groups the dispatcher will actually send, using the same
+ * three functions the request itself uses:
+ *
+ *   groupBytes → `batchGroupBytes(group)`            the group's own estimate
+ *   ceiling    → `batchOutputTokensFor(…)`           the `max_tokens` it will ask for
+ *   needed     → `outputTokensForBytes(groupBytes)`  what that response needs
+ *
+ * A group that cannot fit is halved until it does, or until a single file is
+ * left — the one case a split cannot fix, reported as `oversizedPaths` so the
+ * caller refuses before the provider is paid.
+ *
+ * ⚠️ ORDER IS PRESERVED. `splitGroup` slices in place and the children replace
+ * their parent at the same queue position, so manifest order, `package.json`
+ * first, `preview.html` isolation and CSS-module isolation all survive.
+ *
+ * ⚠️ TERMINATION IS STRUCTURAL. Every split halves the group, so a group of
+ * `MAX_BATCH_FILES` (8) reaches a single file in at most three splits and is
+ * then either dispatched or reported. No counter is needed.
+ *
+ * Pure: no provider call, no clock, no I/O.
+ */
+export interface BatchFeasibilityPlan {
+  ok: boolean;
+  /** The exact groups to dispatch. The batch loop must use these, not rebuild. */
+  groups: AgentManifestEntry[][];
+  /** Single files that cannot fit any response, in manifest order. */
+  oversizedPaths: string[];
+  /** Set when a group could not be assigned to exactly one Coder model. */
+  assignmentFailure: "unauthorized_assignment" | "mixed_surface" | null;
+  /** Groups that were split, for diagnostics and tests. */
+  splitGroups: number;
+}
+
+export function planBatchFeasibility(
+  groups: readonly (readonly AgentManifestEntry[])[],
+  profile: AgentGenerationProfile,
+): BatchFeasibilityPlan {
+  const out: AgentManifestEntry[][] = [];
+  const oversizedPaths: string[] = [];
+  let splitGroups = 0;
+  const queue: AgentManifestEntry[][] = groups
+    .filter((group) => group.length > 0)
+    .map((group) => [...group]);
+
+  while (queue.length > 0) {
+    const group = queue.shift()!;
+    /**
+     * The dispatch fence owns this decision and re-checks it with the same
+     * function before every provider call. Reporting it here only means the run
+     * fails before paying for the first batch instead of after several.
+     */
+    const assignment = resolveCoderBatchAssignment(group, profile);
+    if (assignment.ok === false) {
+      return {
+        ok: false,
+        groups: [],
+        oversizedPaths: [],
+        assignmentFailure:
+          assignment.reason === "unauthorized_assignment"
+            ? "unauthorized_assignment"
+            : "mixed_surface",
+        splitGroups,
+      };
+    }
+    const model = assignment.assignment.model;
+    const previewBatch =
+      profile === "website" && group.some((entry) => entry.path === PREVIEW_ENTRY_PATH);
+    const groupBytes = batchGroupBytes(group);
+    const ceiling = batchOutputTokensFor(groupBytes, previewBatch, model.maxOutputTokens);
+    const needed = outputTokensForBytes(groupBytes);
+
+    if (needed <= ceiling) {
+      out.push(group);
+      continue;
+    }
+    if (group.length === 1) {
+      oversizedPaths.push(group[0].path);
+      continue;
+    }
+    splitGroups += 1;
+    queue.unshift(...splitGroup(group, Math.max(1, Math.floor(group.length / 2))));
+  }
+
+  return {
+    ok: oversizedPaths.length === 0,
+    groups: out,
+    oversizedPaths,
+    assignmentFailure: null,
+    splitGroups,
+  };
+}
+
 function buildLegacyBatches(
   entries: readonly AgentManifestEntry[],
   profile: AgentGenerationProfile,
@@ -3719,16 +3856,43 @@ async function callModel(
         timeoutClassification: result.timeoutClassification ?? null,
       });
       /**
-       * A timeout is only retried identically when the call class explicitly
-       * opts in; every other class that can benefit from an identical retry
-       * goes through the same bounded taxonomy. Scope-reducing failures are
-       * handled by the batch loop, never by paying for the same request again.
+       * ═══ ONE RETRY POLICY, NOT TWO ═════════════════════════════════════════
+       *
+       * The adapter's own `retryable` flag and the taxonomy must not disagree.
+       * Two rules are now read from the taxonomy instead of restated here:
+       *
+       *   · `identicalRetryAllowed` — the classes that may be repeated as-is.
+       *   · `requiresScopeReduction` — the classes that need less work instead.
+       *
+       * ⚠️ THE IDLE-TIMEOUT OPT-IN IS THE ONE EXCEPTION, AND IT IS NARROW.
+       * `requiresScopeReduction` lists `provider_timeout_idle` alongside the
+       * classes that must be reduced, but production deliberately allows an
+       * identical retry of an idle stall when the call class opts in
+       * (`policy.retryTimeoutAsIs`) — a stall is not an oversized request. Applying
+       * the taxonomy literally would silently remove that opt-in, so the exception
+       * is stated once, here, and the scope rule is applied to everything else.
+       *
+       * ⚠️ THE TAXONOMY CAN ONLY REFUSE, NEVER ADD. It omits `provider_error` and
+       * `unknown`, which the adapter marks retryable for an unclassified 5xx. A
+       * blanket conjunction would stop retrying those — a behavior change this
+       * fix must not make. `identicalRetryAllowed` is therefore consulted only
+       * for the classes it actually names, where it agrees with the adapter.
+       *
+       * Net effect: every class keeps the decision it had, and the two helpers
+       * are now the single place those decisions are written down.
        */
+      const idleRetryOptIn =
+        failureClass === "provider_timeout_idle" && policy.retryTimeoutAsIs;
+      const taxonomyRefuses =
+        failureClass === "provider_connection" || failureClass === "rate_limited"
+          ? !identicalRetryAllowed(failureClass)
+          : false;
+      const scopeReductionRefuses = requiresScopeReduction(failureClass) && !idleRetryOptIn;
       const retryable =
         result.retryable &&
-        (result.code !== "TIMEOUT"
-          ? true
-          : failureClass === "provider_timeout_idle" && policy.retryTimeoutAsIs);
+        !scopeReductionRefuses &&
+        !taxonomyRefuses &&
+        (result.code !== "TIMEOUT" ? true : idleRetryOptIn);
       return { retryable, retryAfterMs: result.retryAfterMs };
     },
     {
