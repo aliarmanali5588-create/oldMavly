@@ -314,6 +314,16 @@ export async function persistProviderRequestUsage(
       p_latency_ms: nonNegativeInt(attempt.latencyMs),
       p_retry_after_ms: nonNegativeInt(attempt.retryAfterMs),
       p_uncertain: uncertain,
+      /**
+       * ⚠️ THE EVIDENCE, NOT A DERIVED VALUE. Migration 99 stores these verbatim
+       * instead of the literal 'completed' that migration 86 hardcoded, which was
+       * migration 32's lifecycle value and silently disarmed its idempotency
+       * guard. `dispatchState` says whether the request was sent; `usageState`
+       * says whether evidence came back. They are separate facts and stay
+       * separate keys.
+       */
+      p_dispatch_state: providerRequestDispatchState(attempt),
+      p_usage_state: providerRequestUsageState(attempt),
     });
 
     if (error) {
