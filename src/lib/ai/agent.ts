@@ -479,6 +479,17 @@ export interface AgentUsageTotals {
   retries: number;
 }
 
+/**
+ * Whether a provider request actually left Mavly.
+ *
+ * ⚠️ THREE STATES, NOT A BOOLEAN. "Not dispatched" is a positive fact our own
+ * pre-send guard can prove; "unknown" is the honest answer for a request whose
+ * transmission cannot be established. Collapsing the two would let a refused
+ * attempt be counted as a real provider call, or a real one be written off as
+ * never having happened.
+ */
+export type ProviderRequestDispatchState = "dispatched" | "not_dispatched" | "unknown";
+
 export interface AgentProviderAttempt {
   /** Stable database identity created before the provider request is sent. */
   providerAttemptId: string | null;
@@ -507,6 +518,23 @@ export interface AgentProviderAttempt {
   cachedWriteTokens: number | null;
   providerRequestId: string | null;
   timeoutClassification: "idle" | "absolute" | "external" | null;
+  /**
+   * Whether the transport proved this request actually left Mavly.
+   *
+   * ⚠️ IT IS NOT DERIVED FROM THE RESPONSE. A provider timeout that never
+   * returned headers has no status, no request id and no usage, yet the request
+   * WAS sent — so "no response evidence" can never mean "not dispatched". Only
+   * the two construction sites know, and each states it:
+   *
+   *   · `attemptFromMetadata` — a provider result object exists, so `dispatched`;
+   *   · `recordPreDispatchFailure` — our own pre-send guard refused, so
+   *     `not_dispatched`; a thrown setup error is `unknown`, because whether
+   *     bytes left the process cannot be established from here.
+   *
+   * Absent on rows persisted before this field existed, which must be read as
+   * `unknown` rather than assumed either way.
+   */
+  dispatchState?: ProviderRequestDispatchState | null;
   /** Precise failure class derived from the existing transport fields. */
   failureClass?: ReturnType<typeof classifyProviderFailureClass> | null;
   retryReason: string | null;
@@ -4091,6 +4119,12 @@ function recordPreDispatchFailure(
     cachedWriteTokens: null,
     providerRequestId: null,
     timeoutClassification: null,
+    /**
+     * ⚠️ OUR OWN PRE-SEND GUARD REFUSED, SO NO PROVIDER REQUEST OCCURRED. A
+     * cancellation is `not_dispatched`; a thrown setup error is `unknown`,
+     * because this frame cannot prove whether bytes left the process.
+     */
+    dispatchState: errorCode === "CANCELLED_BEFORE_DISPATCH" ? "not_dispatched" : "unknown",
     failureClass: errorCode === "CANCELLED_BEFORE_DISPATCH" ? "provider_cancelled" : "unknown",
     retryReason: null,
     startedAt: timing.startedAt,
@@ -4163,6 +4197,13 @@ function attemptFromMetadata(
     cachedWriteTokens: metadata.usage.cachedWriteTokens,
     providerRequestId: metadata.providerRequestId,
     timeoutClassification,
+    /**
+     * ⚠️ A RESULT OBJECT EXISTS, SO THE REQUEST WAS SENT. This is the one frame
+     * that knows: the transport returned a classified outcome. It holds even
+     * when nothing came back — a timeout with no status, no request id and no
+     * usage was still dispatched, and must never be recorded as if it were not.
+     */
+    dispatchState: "dispatched",
     failureClass: classifyProviderFailureClass({
       errorCode: metadata.errorCode,
       timeoutClassification,

@@ -434,6 +434,14 @@ const ALLOWED_FIELDS = new Set([
   "reasoningTokens",
   "costUsd",
   "costKnown",
+  /**
+   * Whether the provider request actually left Mavly, and what the evidence says
+   * about its usage. Separate from `costKnown`, which only says whether a cost
+   * was reported: a refused attempt has no usage at all, while a dispatched one
+   * may have tokens but no cost.
+   */
+  "dispatchState",
+  "usageState",
   /** INR evidence derived from the exact provider amount, never a charge. */
   "inrPaise",
   "inrCredits",

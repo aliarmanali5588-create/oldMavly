@@ -26,7 +26,10 @@
  * re-checks both against `projects` and `project_runs`.
  */
 
-import type { AgentProviderAttempt } from "@/lib/ai/agent";
+import type {
+  AgentProviderAttempt,
+  ProviderRequestDispatchState,
+} from "@/lib/ai/agent";
 import { emitGenerationEvent } from "@/lib/observability/events";
 import { createSupabaseProviderUsageClient } from "@/lib/supabase/worker";
 
@@ -39,7 +42,7 @@ export type ProviderRequestUsageFailureReason =
 
 export type ProviderRequestUsageOutcome =
   | { status: "recorded" | "updated"; costKnown: boolean }
-  | { status: "skipped"; reason: "no_attempt_id" }
+  | { status: "skipped"; reason: "no_attempt_id" | "not_dispatched" }
   | { status: "unavailable"; reason: "service_role_unavailable" }
   | { status: "failed"; reason: ProviderRequestUsageFailureReason };
 
@@ -76,20 +79,94 @@ export function providerRequestReportedCost(attempt: AgentProviderAttempt): numb
 }
 
 /**
- * `uncertain` describes a call whose billing outcome Mavly cannot know, not a
- * call whose cost happened to be absent from a successful response.
+ * ═══ WHAT MAVLY KNOWS ABOUT ONE CALL'S USAGE ════════════════════════════════
+ *
+ * These were one boolean, and one boolean could not hold them. `uncertain` meant
+ * "the billing outcome is unknown", but it was also being set for calls that
+ * never happened, and it could not express "the provider reported tokens and we
+ * simply have no cost". The four states below are disjoint and each one is
+ * decided by evidence, never by inference from a missing field:
+ *
+ *   · `not_dispatched` — our own pre-send guard refused. No provider request
+ *     occurred, so there is no usage and no cost to be uncertain about. This is
+ *     a positive fact, not an absence.
+ *   · `usage_reported` — the provider reported at least one token count. That
+ *     evidence is kept even when the call failed, and even when no cost came
+ *     with it (`costKnown` stays false; the tokens are still real).
+ *   · `usage_unknown` — the request was dispatched and the provider reported no
+ *     token counts. Mavly does not know the usage and does not claim it was
+ *     zero.
+ *   · `failed_without_usage` — the request was dispatched and failed with no
+ *     usage reported. Same accounting as `usage_unknown`, kept separate because
+ *     the failure is the reason the usage is missing.
+ */
+export type ProviderUsageState =
+  | "not_dispatched"
+  | "usage_reported"
+  | "usage_unknown"
+  | "failed_without_usage";
+
+/**
+ * The dispatch state of rows persisted before `dispatchState` existed.
+ *
+ * ⚠️ ABSENT IS NOT `not_dispatched`. An older row carries no proof either way,
+ * so it is read as `unknown` and keeps the uncertainty it already had.
+ */
+export function providerRequestDispatchState(
+  attempt: Pick<AgentProviderAttempt, "dispatchState">,
+): ProviderRequestDispatchState {
+  return attempt.dispatchState ?? "unknown";
+}
+
+/** Whether the provider reported any token count for this call. */
+export function providerRequestHasReportedUsage(
+  attempt: Pick<
+    AgentProviderAttempt,
+    "promptTokens" | "completionTokens" | "totalTokens"
+  >,
+): boolean {
+  return (
+    nonNegativeInt(attempt.promptTokens) !== null ||
+    nonNegativeInt(attempt.completionTokens) !== null ||
+    nonNegativeInt(attempt.totalTokens) !== null
+  );
+}
+
+/**
+ * Classify one attempt's usage from evidence only.
+ *
+ * ⚠️ ORDER MATTERS. Dispatch is decided first: a refused call is never
+ * `usage_unknown`, because there is nothing unknown about a request that was
+ * never sent — and calling it uncertain is what made a locally refused deadline
+ * look like a provider event.
+ */
+export function providerRequestUsageState(
+  attempt: AgentProviderAttempt,
+): ProviderUsageState {
+  if (providerRequestDispatchState(attempt) === "not_dispatched") return "not_dispatched";
+  if (providerRequestHasReportedUsage(attempt)) return "usage_reported";
+  if (attempt.errorCode !== null) return "failed_without_usage";
+  return "usage_unknown";
+}
+
+/**
+ * `uncertain` describes a call whose billing outcome Mavly cannot know.
+ *
+ * ⚠️ IT IS NOT "NO COST". A successful response that reports tokens but no cost
+ * is not uncertain — the tokens are evidence, and the missing cost is a separate
+ * fact carried by `costKnown`. A call that was never dispatched is not uncertain
+ * either: nothing was billed, and that is known.
  */
 export function providerRequestUsageIsUncertain(attempt: AgentProviderAttempt): boolean {
-  if (attempt.status === null) return true;
-  const code = (attempt.errorCode ?? "").toUpperCase();
-  if (["TIMEOUT", "NETWORK", "UNKNOWN"].includes(code)) return true;
-  return (
-    attempt.failureClass === "provider_timeout_idle" ||
-    attempt.failureClass === "provider_timeout_absolute" ||
-    attempt.failureClass === "provider_cancelled" ||
-    attempt.failureClass === "worker_deadline" ||
-    attempt.failureClass === "provider_connection"
-  );
+  const state = providerRequestUsageState(attempt);
+  if (state === "not_dispatched") return false;
+  if (state === "usage_reported") return false;
+  /**
+   * No reported usage. A request that never returned a response status may still
+   * have been billed by the provider, so it stays uncertain; a failure that came
+   * back with a status and no usage is recorded as failed without usage.
+   */
+  return attempt.status === null;
 }
 
 /**
@@ -131,6 +208,13 @@ function emitOutcome(input: ProviderRequestUsageInput, outcome: ProviderRequestU
     errorClass: providerRequestErrorClass(attempt) ?? undefined,
     costUsd: attempt.costUsd,
     costKnown: "costKnown" in outcome ? outcome.costKnown : attempt.costUsd !== null,
+    /**
+     * The evidence state behind this call, so an operator can tell a refused
+     * attempt from a dispatched one whose usage never came back. `uncertain`
+     * alone could not express that difference.
+     */
+    dispatchState: providerRequestDispatchState(attempt),
+    usageState: providerRequestUsageState(attempt),
     // The same INR evidence travels in the bounded run attempt. These scalar
     // fields let an operator reconcile spend without reading a source row.
     inrPaise: attempt.costEvidence?.inrPaise ?? undefined,
@@ -159,6 +243,25 @@ export async function persistProviderRequestUsage(
   const attempt = input.attempt;
   if (!attempt.providerAttemptId) {
     const outcome: ProviderRequestUsageOutcome = { status: "skipped", reason: "no_attempt_id" };
+    emitOutcome(input, outcome);
+    return outcome;
+  }
+
+  /**
+   * ⚠️ A REQUEST THAT NEVER LEFT MAVLY IS NOT A PROVIDER USAGE EVENT. Our own
+   * pre-send guard refused it, so there is no provider request, no token usage
+   * and no provider cost — and writing a row would assert all three. The attempt
+   * still travels in the run's bounded JSON, which is where a refusal belongs.
+   *
+   * ⚠️ `unknown` IS NOT SKIPPED. A thrown setup error cannot prove whether bytes
+   * left the process, so it keeps its row and its uncertainty rather than being
+   * written off as free.
+   */
+  if (providerRequestDispatchState(attempt) === "not_dispatched") {
+    const outcome: ProviderRequestUsageOutcome = {
+      status: "skipped",
+      reason: "not_dispatched",
+    };
     emitOutcome(input, outcome);
     return outcome;
   }

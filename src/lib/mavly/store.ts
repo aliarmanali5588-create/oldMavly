@@ -559,6 +559,7 @@ function boundedAttempts(attempts: readonly unknown[]): unknown[] {
       "cachedWriteTokens",
       "providerRequestId",
       "timeoutClassification",
+      "dispatchState",
       "failureClass",
       "retryReason",
       "runAttempt",
