@@ -134,7 +134,6 @@ import {
 import {
   classifyProviderFailureClass,
   identicalRetryAllowed,
-  requiresScopeReduction,
 } from "@/lib/ai/timeout-classification";
 import {
   protectStarterBatchFiles,
@@ -3856,43 +3855,34 @@ async function callModel(
         timeoutClassification: result.timeoutClassification ?? null,
       });
       /**
-       * ═══ ONE RETRY POLICY, NOT TWO ═════════════════════════════════════════
+       * ═══ ONE RETRY POLICY, ONE SOURCE ══════════════════════════════════════
        *
-       * The adapter's own `retryable` flag and the taxonomy must not disagree.
-       * Two rules are now read from the taxonomy instead of restated here:
+       * `identicalRetryAllowed` is now the whole decision. It takes the failure
+       * class AND the two facts that live outside it — the adapter's `retryable`
+       * verdict and this call class's `retryTimeoutAsIs` opt-in — so the caller
+       * no longer restates any part of the policy.
        *
-       *   · `identicalRetryAllowed` — the classes that may be repeated as-is.
-       *   · `requiresScopeReduction` — the classes that need less work instead.
+       * ⚠️ WHAT USED TO BE PATCHED HERE IS NOW IN THE MODULE. The previous
+       * version applied the helpers only to the classes they happened to name,
+       * because `requiresScopeReduction` listed `provider_timeout_idle` (which
+       * would have removed the idle opt-in) and `identicalRetryAllowed` omitted
+       * `provider_error` (which would have stopped retrying transient 5xx). Both
+       * are corrected at the source, so the conjunction below is now safe:
        *
-       * ⚠️ THE IDLE-TIMEOUT OPT-IN IS THE ONE EXCEPTION, AND IT IS NARROW.
-       * `requiresScopeReduction` lists `provider_timeout_idle` alongside the
-       * classes that must be reduced, but production deliberately allows an
-       * identical retry of an idle stall when the call class opts in
-       * (`policy.retryTimeoutAsIs`) — a stall is not an oversized request. Applying
-       * the taxonomy literally would silently remove that opt-in, so the exception
-       * is stated once, here, and the scope rule is applied to everything else.
+       *   · a non-retryable failure is never retried;
+       *   · a class needing less work is never repeated identically;
+       *   · an idle timeout is repeated only when this call class opted in;
+       *   · an absolute timeout is never repeated identically;
+       *   · a transient 5xx keeps the adapter's retryability.
        *
-       * ⚠️ THE TAXONOMY CAN ONLY REFUSE, NEVER ADD. It omits `provider_error` and
-       * `unknown`, which the adapter marks retryable for an unclassified 5xx. A
-       * blanket conjunction would stop retrying those — a behavior change this
-       * fix must not make. `identicalRetryAllowed` is therefore consulted only
-       * for the classes it actually names, where it agrees with the adapter.
-       *
-       * Net effect: every class keeps the decision it had, and the two helpers
-       * are now the single place those decisions are written down.
+       * The attempt ceiling, remaining-budget floor, cancellation and lease
+       * checks all still run around this decision — it only answers "may this
+       * exact request be sent again".
        */
-      const idleRetryOptIn =
-        failureClass === "provider_timeout_idle" && policy.retryTimeoutAsIs;
-      const taxonomyRefuses =
-        failureClass === "provider_connection" || failureClass === "rate_limited"
-          ? !identicalRetryAllowed(failureClass)
-          : false;
-      const scopeReductionRefuses = requiresScopeReduction(failureClass) && !idleRetryOptIn;
-      const retryable =
-        result.retryable &&
-        !scopeReductionRefuses &&
-        !taxonomyRefuses &&
-        (result.code !== "TIMEOUT" ? true : idleRetryOptIn);
+      const retryable = identicalRetryAllowed(failureClass, {
+        retryable: result.retryable,
+        retryTimeoutAsIs: policy.retryTimeoutAsIs,
+      });
       return { retryable, retryAfterMs: result.retryAfterMs };
     },
     {

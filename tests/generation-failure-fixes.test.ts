@@ -63,9 +63,24 @@ test("timeout classes are distinct and scope-reducing failures never retry ident
   );
   assert.equal(classifyProviderFailureClass({ finishReason: "length" }), "output_limit");
   assert.equal(classifyProviderFailureClass({ errorCode: "NETWORK" }), "provider_connection");
-  assert.equal(identicalRetryAllowed("provider_timeout_idle"), false);
+  /**
+   * ⚠️ THE HELPERS TAKE THE RETRY CONTEXT. An idle stall is repeated only when
+   * the call class opted in; a connection drop is repeated whenever the adapter
+   * says it is retryable.
+   */
+  assert.equal(
+    identicalRetryAllowed("provider_timeout_idle", { retryable: true, retryTimeoutAsIs: false }),
+    false,
+  );
+  assert.equal(
+    identicalRetryAllowed("provider_timeout_idle", { retryable: true, retryTimeoutAsIs: true }),
+    true,
+  );
   assert.equal(requiresScopeReduction("output_limit"), true);
-  assert.equal(identicalRetryAllowed("provider_connection"), true);
+  assert.equal(
+    identicalRetryAllowed("provider_connection", { retryable: true, retryTimeoutAsIs: false }),
+    true,
+  );
 });
 
 test("the batch ceiling can actually hold the group it describes", () => {

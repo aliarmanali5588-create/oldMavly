@@ -93,22 +93,30 @@ test("timeout and output-limit recovery are classified independently", () => {
     "provider_timeout_absolute",
   );
   assert.equal(classifyProviderFailureClass({ finishReason: "length" }), "output_limit");
-  assert.equal(identicalRetryAllowed("provider_connection"), true);
-  assert.equal(identicalRetryAllowed("output_limit"), false);
+  /**
+   * ⚠️ THE HELPERS NOW TAKE THE RETRY CONTEXT. A class alone cannot answer
+   * "may this be repeated identically?" — the adapter's verdict and the call
+   * class's idle opt-in are both part of the policy.
+   */
+  assert.equal(identicalRetryAllowed("provider_connection", { retryable: true, retryTimeoutAsIs: false }), true);
+  assert.equal(identicalRetryAllowed("output_limit", { retryable: true, retryTimeoutAsIs: true }), false);
   assert.equal(requiresScopeReduction("output_limit"), true);
   assert.equal(requiresScopeReduction("provider_timeout_absolute"), true);
+  /** An idle stall is not a scope problem: the call class decides. */
+  assert.equal(requiresScopeReduction("provider_timeout_idle"), false);
 });
 
 test("an unchanged output-limit request is never retried identically", () => {
   /**
-   * ⚠️ THE RETRY DECISION NOW CONSULTS THE TAXONOMY INSTEAD OF RESTATING IT.
-   * `requiresScopeReduction` refuses an identical retry for every class that
-   * needs less work, and `identicalRetryAllowed` is honored for the two classes
-   * the taxonomy names. The timeout opt-in is unchanged.
+   * ⚠️ THE RETRY DECISION IS NOW ONE CALL, NOT A PATCHED CONJUNCTION. The
+   * caller passes the class plus the adapter verdict and the call class's
+   * opt-in; the module owns the policy.
    */
-  assert.match(agent, /requiresScopeReduction\(failureClass\)/);
-  assert.match(agent, /identicalRetryAllowed\(failureClass\)/);
-  assert.match(agent, /failureClass === "provider_timeout_idle" && policy\.retryTimeoutAsIs/);
+  assert.match(
+    agent,
+    /const retryable = identicalRetryAllowed\(failureClass, \{/,
+  );
+  assert.match(agent, /retryTimeoutAsIs: policy\.retryTimeoutAsIs/);
   assert.match(agent, /maxAttempts: 2/);
   // The ceiling is checked before each wire call, and refusal sends nothing.
   assert.match(agent, /cumulativeProviderAttempts\(state\) >= attemptCeiling/);
@@ -119,24 +127,16 @@ test("the retry decision and the taxonomy agree for every failure class", () => 
   /**
    * ═══ ONE POLICY SOURCE, ASSERTED EXHAUSTIVELY ═════════════════════════════
    *
-   * The production decision is:
+   * The production decision is now exactly:
    *
-   *   idleOptIn  = class === idle && retryTimeoutAsIs
-   *   retryable  = result.retryable
-   *     && !(requiresScopeReduction(class) && !idleOptIn)
-   *     && !taxonomyRefuses(class)
-   *     && (code !== "TIMEOUT" || idleOptIn)
+   *   retryable = identicalRetryAllowed(failureClass, {
+   *     retryable: result.retryable,
+   *     retryTimeoutAsIs: policy.retryTimeoutAsIs,
+   *   })
    *
-   * ⚠️ THE IDLE OPT-IN IS THE ONE NARROW EXCEPTION. `requiresScopeReduction`
-   * lists `provider_timeout_idle`, but production deliberately allows an
-   * identical retry of an idle stall when the call class opts in — a stall is not
-   * an oversized request. Applying the taxonomy literally would remove that
-   * opt-in, which is why the exception is stated once in `agent.ts` and pinned
-   * here.
-   *
-   * ⚠️ THE TAXONOMY CAN ONLY REFUSE. It omits `provider_error` and `unknown`,
-   * which the adapter marks retryable for an unclassified 5xx, so
-   * `identicalRetryAllowed` is consulted only for the classes it names.
+   * There is no local exception left to model here. The full per-class matrix
+   * lives in `tests/retry-policy-matrix.test.ts`; this asserts the specific
+   * behaviors that must survive the correction.
    */
   const CLASSES = [
     "provider_timeout_idle",
@@ -151,61 +151,39 @@ test("the retry decision and the taxonomy agree for every failure class", () => 
     "unknown",
   ] as const;
 
-  /** Mirror of the production decision, kept in one place for the table. */
   const decide = (
     failureClass: (typeof CLASSES)[number],
     resultRetryable: boolean,
-    code: string,
     retryTimeoutAsIs: boolean,
-  ): boolean => {
-    const idleOptIn = failureClass === "provider_timeout_idle" && retryTimeoutAsIs;
-    const taxonomyRefuses =
-      failureClass === "provider_connection" || failureClass === "rate_limited"
-        ? !identicalRetryAllowed(failureClass)
-        : false;
-    const scopeReductionRefuses = requiresScopeReduction(failureClass) && !idleOptIn;
-    return (
-      resultRetryable &&
-      !scopeReductionRefuses &&
-      !taxonomyRefuses &&
-      (code !== "TIMEOUT" || idleOptIn)
-    );
-  };
+  ): boolean => identicalRetryAllowed(failureClass, { retryable: resultRetryable, retryTimeoutAsIs });
 
+  /** A class needing a reduced scope is never an identical retry. */
   for (const failureClass of CLASSES) {
-    /** A retry that needs a scope reduction is never an identical retry. */
-    if (requiresScopeReduction(failureClass) && failureClass !== "provider_timeout_idle") {
+    if (requiresScopeReduction(failureClass)) {
       assert.equal(
-        decide(failureClass, true, "TRANSIENT", true),
+        decide(failureClass, true, true),
         false,
         `${failureClass} requires scope reduction and must not be retried identically`,
       );
     }
-    /** The taxonomy's own answer is honored wherever it speaks. */
-    if (failureClass === "provider_connection" || failureClass === "rate_limited") {
-      assert.equal(
-        decide(failureClass, true, "TRANSIENT", true),
-        identicalRetryAllowed(failureClass),
-        `${failureClass} must follow identicalRetryAllowed`,
-      );
-    }
   }
 
-  /** The specific behaviors the table must preserve. */
-  assert.equal(decide("provider_timeout_idle", true, "TIMEOUT", true), true);
-  assert.equal(decide("provider_timeout_idle", true, "TIMEOUT", false), false);
-  assert.equal(decide("provider_timeout_absolute", true, "TIMEOUT", true), false);
-  assert.equal(decide("output_limit", true, "OUTPUT_LIMIT", true), false);
-  assert.equal(decide("provider_connection", true, "TRANSIENT", true), true);
-  assert.equal(decide("rate_limited", true, "RATE_LIMITED", true), true);
+  /** The specific behaviors the correction must preserve. */
+  assert.equal(decide("provider_timeout_idle", true, true), true);
+  assert.equal(decide("provider_timeout_idle", true, false), false);
+  assert.equal(decide("provider_timeout_absolute", true, true), false);
+  assert.equal(decide("output_limit", true, true), false);
+  assert.equal(decide("provider_connection", true, true), true);
+  assert.equal(decide("rate_limited", true, true), true);
   /** An unclassified 5xx keeps the adapter's retryability — no regression. */
-  assert.equal(decide("provider_error", true, "PROVIDER_ERROR", true), true);
-  assert.equal(decide("unknown", true, "TRANSIENT", true), true);
+  assert.equal(decide("provider_error", true, true), true);
+  assert.equal(decide("unknown", true, true), true);
   /** A non-retryable failure never becomes retryable. */
-  assert.equal(decide("provider_connection", false, "TRANSIENT", true), false);
-  assert.equal(decide("malformed_response", true, "GENERATION_MALFORMED", true), false);
-  assert.equal(decide("provider_cancelled", true, "TIMEOUT", true), false);
-  assert.equal(decide("worker_deadline", true, "TRANSIENT", true), false);
+  assert.equal(decide("provider_connection", false, true), false);
+  assert.equal(decide("provider_error", false, true), false);
+  assert.equal(decide("malformed_response", true, true), false);
+  assert.equal(decide("provider_cancelled", true, true), false);
+  assert.equal(decide("worker_deadline", true, true), false);
 });
 
 test("provider request budget remains bounded and is not merely raised", () => {
