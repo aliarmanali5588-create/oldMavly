@@ -939,6 +939,13 @@ export interface GenerationEventFields {
   reasoningTokens?: number | null;
   costUsd?: number | null;
   costKnown?: boolean | null;
+  /**
+   * Whether the provider request actually left Mavly, and what the evidence says
+   * about its usage. Separate from `costKnown`, which only says whether a cost
+   * was reported.
+   */
+  dispatchState?: string | null;
+  usageState?: string | null;
   /** INR evidence derived from the exact provider amount, never a charge. */
   inrPaise?: string | null;
   inrCredits?: string | null;
