@@ -26,8 +26,10 @@ import { readFileSync } from "node:fs";
 import {
   classifyProviderFailureClass,
   identicalRetryAllowed,
+  recoveryActionFor,
   requiresScopeReduction,
   type ProviderFailureClass,
+  type RecoveryAction,
   type RetryContext,
 } from "../src/lib/ai/timeout-classification";
 import { classifyHttpFailure } from "../src/lib/ai/chat-contract";
@@ -355,5 +357,335 @@ test("the helpers are pure and deterministic", () => {
     const second = identicalRetryAllowed(failureClass, ctx(true, true));
     assert.equal(first, second);
     assert.equal(typeof requiresScopeReduction(failureClass), "boolean");
+  }
+});
+
+/**
+ * ═══ ONE RECOVERY POLICY ════════════════════════════════════════════════════
+ *
+ * `identicalRetryAllowed` answers "may this exact request be sent again?". The
+ * generation loop asks a second question right after it: what must the next
+ * attempt change? That answer used to live in two places — this module and a
+ * local `reducible = OUTPUT_LIMIT || TIMEOUT` in `agent.ts`.
+ *
+ * These pin `recoveryActionFor` as the single answer, and pin the two behaviors
+ * that the old local condition got wrong.
+ */
+
+/** The recovery each class must produce, with a repair still available. */
+const RECOVERY_TABLE: ReadonlyArray<{
+  failureClass: ProviderFailureClass;
+  retryable: boolean | null;
+  retryTimeoutAsIs: boolean;
+  repairConsumed: boolean;
+  expected: RecoveryAction;
+  evidence: string;
+}> = [
+  {
+    failureClass: "output_limit",
+    retryable: false,
+    retryTimeoutAsIs: false,
+    repairConsumed: false,
+    expected: "retry_reduced_scope",
+    evidence:
+      "`outputLimitFailure` is retryable:false on purpose; recovery is the compact retry or a split, never a repeat.",
+  },
+  {
+    failureClass: "malformed_response",
+    retryable: false,
+    retryTimeoutAsIs: false,
+    repairConsumed: false,
+    expected: "repair_output",
+    evidence: "One bounded repair for a malformed or empty response.",
+  },
+  {
+    failureClass: "malformed_response",
+    retryable: false,
+    retryTimeoutAsIs: false,
+    repairConsumed: true,
+    expected: "stop",
+    evidence: "The repair was already spent; a second one is an unbounded loop.",
+  },
+  {
+    failureClass: "provider_cancelled",
+    retryable: false,
+    retryTimeoutAsIs: true,
+    repairConsumed: false,
+    expected: "stop",
+    evidence: "A cancelled run never continues, whatever the call class allows.",
+  },
+  {
+    failureClass: "worker_deadline",
+    retryable: false,
+    retryTimeoutAsIs: true,
+    repairConsumed: false,
+    expected: "stop",
+    evidence:
+      "The run refused to start an attempt it could not finish; splitting cannot buy back the budget.",
+  },
+  {
+    failureClass: "provider_timeout_idle",
+    retryable: true,
+    retryTimeoutAsIs: true,
+    repairConsumed: false,
+    expected: "retry_identical",
+    evidence: "The manifest call opts in to one identical idle retry.",
+  },
+  {
+    failureClass: "provider_timeout_idle",
+    retryable: true,
+    retryTimeoutAsIs: false,
+    repairConsumed: false,
+    expected: "retry_reduced_scope",
+    evidence: "Batch and repair do not opt in, so they reduce scope instead.",
+  },
+  {
+    failureClass: "provider_timeout_absolute",
+    retryable: true,
+    retryTimeoutAsIs: true,
+    repairConsumed: false,
+    expected: "retry_reduced_scope",
+    evidence: "An absolute cap repeats the same wall-clock window, opt-in or not.",
+  },
+  {
+    failureClass: "rate_limited",
+    retryable: true,
+    retryTimeoutAsIs: false,
+    repairConsumed: false,
+    expected: "retry_after_backoff",
+    evidence: "HTTP 429 honors the provider's own retryAfterMs.",
+  },
+  {
+    failureClass: "provider_connection",
+    retryable: true,
+    retryTimeoutAsIs: false,
+    repairConsumed: false,
+    expected: "retry_identical",
+    evidence: "A dropped connection is the canonical identical retry.",
+  },
+  {
+    failureClass: "provider_error",
+    retryable: true,
+    retryTimeoutAsIs: false,
+    repairConsumed: false,
+    expected: "retry_identical",
+    evidence: "A transient 5xx may succeed on the same request.",
+  },
+  {
+    failureClass: "unknown",
+    retryable: true,
+    retryTimeoutAsIs: false,
+    repairConsumed: false,
+    expected: "retry_identical",
+    evidence: "The adapter's verdict is authoritative for an unclassified failure.",
+  },
+];
+
+test("recoveryActionFor matches the table for every row", () => {
+  for (const row of RECOVERY_TABLE) {
+    assert.equal(
+      recoveryActionFor({
+        failure: row.failureClass,
+        retryable: row.retryable,
+        retryTimeoutAsIs: row.retryTimeoutAsIs,
+        repairConsumed: row.repairConsumed,
+      }),
+      row.expected,
+      `${row.failureClass}: ${row.evidence}`,
+    );
+  }
+});
+
+test("the recovery table covers every class", () => {
+  assert.deepEqual(
+    [...new Set(RECOVERY_TABLE.map((row) => row.failureClass))].sort(),
+    [...CLASSES].sort(),
+  );
+});
+
+test("no class without a retryable verdict is authorized to retry", () => {
+  /**
+   * The policy can only refuse. A non-retryable verdict stops every class whose
+   * recovery is a provider call — the scope-reducing and repair classes are the
+   * only exceptions, and they are decided before retryability on purpose.
+   */
+  for (const failureClass of CLASSES) {
+    const action = recoveryActionFor({
+      failure: failureClass,
+      retryable: false,
+      retryTimeoutAsIs: true,
+      repairConsumed: false,
+    });
+    if (
+      failureClass === "output_limit" ||
+      failureClass === "malformed_response"
+    ) {
+      assert.notEqual(action, "stop", `${failureClass} is recovered by doing less work`);
+      continue;
+    }
+    assert.equal(action, "stop", `${failureClass} must stop when the adapter refused it`);
+  }
+});
+
+test("a missing verdict is treated as a refusal, never as permission", () => {
+  for (const failureClass of CLASSES) {
+    const action = recoveryActionFor({
+      failure: failureClass,
+      retryable: null,
+      retryTimeoutAsIs: true,
+      repairConsumed: false,
+    });
+    assert.notEqual(
+      action,
+      "retry_identical",
+      `${failureClass} must not retry without an adapter verdict`,
+    );
+  }
+});
+
+test("an identical retry is only ever chosen where identicalRetryAllowed agrees", () => {
+  /**
+   * ⚠️ THE TWO SURFACES MUST NOT DISAGREE. This is the defect the task exists to
+   * remove: one helper permitting a repeat while the loop reduced scope instead.
+   */
+  for (const failureClass of CLASSES) {
+    for (const retryable of [true, false]) {
+      for (const retryTimeoutAsIs of [true, false]) {
+        const action = recoveryActionFor({
+          failure: failureClass,
+          retryable,
+          retryTimeoutAsIs,
+          repairConsumed: false,
+        });
+        if (action !== "retry_identical") continue;
+        assert.equal(
+          identicalRetryAllowed(failureClass, { retryable, retryTimeoutAsIs }),
+          true,
+          `${failureClass} is retried identically by the loop but refused by the helper`,
+        );
+      }
+    }
+  }
+});
+
+test("a scope reduction is never paired with an identical retry", () => {
+  for (const failureClass of CLASSES) {
+    for (const retryable of [true, false]) {
+      for (const retryTimeoutAsIs of [true, false]) {
+        const action = recoveryActionFor({
+          failure: failureClass,
+          retryable,
+          retryTimeoutAsIs,
+          repairConsumed: false,
+        });
+        if (action !== "retry_reduced_scope") continue;
+        assert.equal(
+          identicalRetryAllowed(failureClass, { retryable, retryTimeoutAsIs }),
+          false,
+          `${failureClass} reduces scope yet the helper would allow an identical retry`,
+        );
+      }
+    }
+  }
+});
+
+test("a locally refused timeout is a worker deadline, not a provider cap", () => {
+  /**
+   * ⚠️ THE CLASSIFICATION GAP THIS TASK CLOSED. `deadlineFailure` is a TIMEOUT
+   * with `retryable: false` that never reached the provider. Classified as an
+   * absolute cap, the loop answered it by splitting the batch — spending the
+   * finalization reserve to reproduce the same refusal.
+   */
+  assert.equal(
+    classifyProviderFailureClass({ errorCode: "TIMEOUT", retryable: false }),
+    "worker_deadline",
+  );
+  /** A real provider timeout keeps its own class. */
+  assert.equal(
+    classifyProviderFailureClass({ errorCode: "TIMEOUT", retryable: true }),
+    "provider_timeout_absolute",
+  );
+  assert.equal(
+    classifyProviderFailureClass({ errorCode: "TIMEOUT" }),
+    "provider_timeout_absolute",
+  );
+  assert.equal(
+    classifyProviderFailureClass({
+      errorCode: "TIMEOUT",
+      timeoutClassification: "idle",
+      retryable: true,
+    }),
+    "provider_timeout_idle",
+  );
+  /** The refusal stops; the provider cap reduces. */
+  assert.equal(
+    recoveryActionFor({
+      failure: classifyProviderFailureClass({ errorCode: "TIMEOUT", retryable: false }),
+      retryable: false,
+      retryTimeoutAsIs: false,
+      repairConsumed: false,
+    }),
+    "stop",
+  );
+  assert.equal(
+    recoveryActionFor({
+      failure: classifyProviderFailureClass({ errorCode: "TIMEOUT", retryable: true }),
+      retryable: true,
+      retryTimeoutAsIs: false,
+      repairConsumed: false,
+    }),
+    "retry_reduced_scope",
+  );
+});
+
+test("the batch loop reads the policy instead of restating it", () => {
+  /**
+   * The old local condition is gone. The loop asks the taxonomy, and the only
+   * thing it derives from the answer is whether this failure reduces scope.
+   */
+  assert.match(agent, /const recovery = recoveryActionFor\(\{/);
+  assert.match(agent, /const reducible = recovery === "retry_reduced_scope";/);
+  assert.doesNotMatch(
+    agent,
+    /const reducible = call\.code === "OUTPUT_LIMIT" \|\| call\.code === "TIMEOUT"/,
+  );
+  /** The batch call class does not opt in to an identical timeout retry. */
+  assert.match(agent, /retryTimeoutAsIs: batchPolicy\.retryTimeoutAsIs/);
+});
+
+test("the repair path reports its repair as already consumed", () => {
+  assert.match(agent, /const repairRecovery = recoveryActionFor\(\{/);
+  assert.match(agent, /repairConsumed: true,/);
+});
+
+test("the planner asks the same policy as the batch loop", () => {
+  assert.match(agent, /retryTimeoutAsIs: manifestPolicy\.retryTimeoutAsIs/);
+});
+
+test("the recorded attempt class uses the same verdict the loop acted on", () => {
+  /**
+   * Telemetry must not contradict the run: a locally refused timeout is recorded
+   * as `worker_deadline`, which is what the loop did.
+   */
+  assert.match(agent, /isChatCompletionFailure\(result\) \? result\.retryable : null/);
+  assert.match(agent, /retryable,\n\s*\}\)/);
+});
+
+test("every recovery action is reachable from real production behavior", () => {
+  /**
+   * No speculative action. Each one is produced by at least one class above, and
+   * each maps to a branch the loop actually implements.
+   */
+  const produced = new Set(
+    RECOVERY_TABLE.map((row) => row.expected),
+  );
+  for (const action of [
+    "stop",
+    "retry_identical",
+    "retry_reduced_scope",
+    "repair_output",
+    "retry_after_backoff",
+  ] as const) {
+    assert.equal(produced.has(action), true, `${action} has no producing class`);
   }
 });

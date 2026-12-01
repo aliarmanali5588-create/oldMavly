@@ -134,6 +134,7 @@ import {
 import {
   classifyProviderFailureClass,
   identicalRetryAllowed,
+  recoveryActionFor,
 } from "@/lib/ai/timeout-classification";
 import {
   protectStarterBatchFiles,
@@ -2202,8 +2203,24 @@ export async function generateApp(
        * Repeating it identically reproduces the failure and pays for it again,
        * so `providerCallPolicyFor("batch")` also refuses to retry a timeout
        * as-is — the reduction below is the only bounded retry it gets.
+       *
+       * ⚠️ WHICH FAILURES GET THAT RECOVERY IS NOW THE TAXONOMY'S DECISION, NOT
+       * A LOCAL `OUTPUT_LIMIT || TIMEOUT`. The old condition also caught
+       * `deadlineFailure` — the run refusing to start an attempt it could not
+       * finish — and answered an exhausted budget by splitting the batch, which
+       * cannot buy back time. `worker_deadline` now stops instead.
        */
-      const reducible = call.code === "OUTPUT_LIMIT" || call.code === "TIMEOUT";
+      const recovery = recoveryActionFor({
+        failure: classifyProviderFailureClass({
+          errorCode: call.code,
+          timeoutClassification: call.timeoutClassification ?? null,
+          retryable: call.retryable,
+        }),
+        retryable: call.retryable,
+        retryTimeoutAsIs: batchPolicy.retryTimeoutAsIs,
+        repairConsumed: false,
+      });
+      const reducible = recovery === "retry_reduced_scope";
       if (reducible) {
         const truncated = call.code === "OUTPUT_LIMIT";
         const terminalCode = truncated ? "GENERATION_TRUNCATED" : "GENERATION_TIMEOUT";
@@ -2263,9 +2280,9 @@ export async function generateApp(
              * worth resuming after a truncation, a timeout or a transient
              * failure — a CONFIGURATION or CONTENT_FILTER failure would fail
              * identically on resume. This branch is already gated on
-             * `reducible` (OUTPUT_LIMIT | TIMEOUT); TRANSIENT is the one other
-             * code that can reach here, so anything else is recorded as
-             * TRANSIENT rather than claiming a precision we do not have.
+             * `reducible` (a `retry_reduced_scope` recovery); TRANSIENT is the
+             * one other code that can reach here, so anything else is recorded
+             * as TRANSIENT rather than claiming a precision we do not have.
              */
             failureCode:
               call.code === "OUTPUT_LIMIT" || call.code === "TIMEOUT"
@@ -2448,7 +2465,23 @@ export async function generateApp(
       );
       if (isChatCompletionFailure(repaired)) {
         const mapped = classifyProviderFailure(repaired);
-        if (repaired.code === "OUTPUT_LIMIT") {
+        /**
+         * ⚠️ THE REPAIR HAS ALREADY BEEN SPENT, SO THE POLICY MUST SAY SO. With
+         * `repairConsumed: true` a malformed response stops instead of looping,
+         * and an output limit is still reported as a truncation rather than a
+         * generic provider failure.
+         */
+        const repairRecovery = recoveryActionFor({
+          failure: classifyProviderFailureClass({
+            errorCode: repaired.code,
+            timeoutClassification: repaired.timeoutClassification ?? null,
+            retryable: repaired.retryable,
+          }),
+          retryable: repaired.retryable,
+          retryTimeoutAsIs: repairPolicy.retryTimeoutAsIs,
+          repairConsumed: true,
+        });
+        if (repairRecovery === "retry_reduced_scope") {
           return fail(
             "GENERATION_TRUNCATED",
             "The model hit its output limit while repairing a batch. Completed batches were saved; the project is incomplete.",
@@ -2791,7 +2824,23 @@ async function planManifest(
 
   if (isChatCompletionFailure(call) && call.code !== "EMPTY_COMPLETION") {
     const mapped = classifyProviderFailure(call);
-    if (call.code === "OUTPUT_LIMIT") {
+    /**
+     * ⚠️ THE PLANNER ASKS THE SAME POLICY AS THE BATCH LOOP. Its own recovery is
+     * a single compact re-ask, so only the classes whose recovery IS "ask for
+     * less" may reach it. An exhausted budget (`worker_deadline`) or a cancelled
+     * run must not spend a second planning call.
+     */
+    const recovery = recoveryActionFor({
+      failure: classifyProviderFailureClass({
+        errorCode: call.code,
+        timeoutClassification: call.timeoutClassification ?? null,
+        retryable: call.retryable,
+      }),
+      retryable: call.retryable,
+      retryTimeoutAsIs: manifestPolicy.retryTimeoutAsIs,
+      repairConsumed: false,
+    });
+    if (recovery === "retry_reduced_scope" && call.code === "OUTPUT_LIMIT") {
       return {
         ok: false,
         code: "GENERATION_TRUNCATED",
@@ -3975,6 +4024,7 @@ function recordAttempt(
     providerAttemptId,
     timing,
     isChatCompletionFailure(result) ? result.timeoutClassification ?? null : null,
+    isChatCompletionFailure(result) ? result.retryable : null,
     contextMetrics,
     role,
     taskKey,
@@ -4076,6 +4126,15 @@ function attemptFromMetadata(
   providerAttemptId: string,
   timing: ProviderAttemptTiming,
   timeoutClassification: "idle" | "absolute" | "external" | null,
+  /**
+   * The adapter's retryability verdict for this attempt, when it has one.
+   *
+   * ⚠️ THE RECORDED CLASS MUST MATCH THE CLASS THE RECOVERY LOOP ACTED ON. A
+   * locally refused timeout (`deadlineFailure`) is `retryable: false` and is a
+   * `worker_deadline`; without this the same attempt is recorded as a provider
+   * cap the provider never sent, and the console contradicts the run.
+   */
+  retryable: boolean | null = null,
   contextMetrics?: InstructionContextMetrics,
   role: CoderExecutionRole | null = null,
   taskKey: string | null = null,
@@ -4108,6 +4167,7 @@ function attemptFromMetadata(
       errorCode: metadata.errorCode,
       timeoutClassification,
       finishReason: metadata.finishReason,
+      retryable,
     }),
     retryReason:
       code === "TIMEOUT"
