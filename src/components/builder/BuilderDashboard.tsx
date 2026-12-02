@@ -534,7 +534,8 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
   useEffect(() => {
     try {
       const stored = localStorage.getItem(PROJECT_TYPE_MODE_KEY);
-      if (stored === "website" || stored === "android") setPromptMode(stored);
+      // With the mode switcher hidden, the builder always defaults to websites.
+      if (stored === "website") setPromptMode(stored);
     } catch {
       // The dashboard remains usable when browser storage is unavailable.
     } finally {
@@ -891,7 +892,13 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
               </h1>
               <p className="text-muted-foreground max-w-md mx-auto mt-3 text-sm">Describe your app and AI will build it in minutes.</p>
             </div>
-            <div className="mb-3 px-4 sm:px-5">
+            {/*
+              ⭐ The Websites / Android Apps switcher is intentionally hidden, not
+              deleted. The Android generation path, its state and its handlers stay
+              intact for a future entry point; the builder always starts on the
+              website flow, so there is no unreachable mode to switch into.
+            */}
+            <div hidden className="mb-3 px-4 sm:px-5">
               <div role="group" aria-label="Project type" className="inline-flex max-w-full gap-1 rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] p-1 shadow-[var(--clay-well-2)]">
                 <button
                   type="button"
@@ -923,7 +930,7 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
                 </button>
               </div>
             </div>
-            <div className="relative bg-card rounded-2xl sm:rounded-3xl shadow-[var(--clay-elev-3)] border border-[var(--clay-line)] overflow-hidden transition-[box-shadow,border-color] duration-200 focus-within:shadow-[var(--clay-elev-4)] focus-within:border-[var(--clay-line-strong)]">
+            <div className="relative mx-auto w-full bg-card rounded-2xl sm:rounded-3xl shadow-[var(--clay-elev-3)] border border-[var(--clay-line)] overflow-hidden transition-[box-shadow,border-color] duration-200 focus-within:shadow-[var(--clay-elev-4)] focus-within:border-[var(--clay-line-strong)]">
               <div className="relative">
                 <textarea
                   ref={heroTextareaRef}
