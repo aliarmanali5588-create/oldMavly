@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Loader2, AlertCircle, Sparkles, Trash2 } from "lucide-react";
@@ -19,6 +19,8 @@ const HERO_KEYWORDS = [
   "Animated",
   "Creative",
   "Business-Ready",
+  "Storytelling",
+  "3D",
 ] as const;
 
 const HERO_PROMPTS = [
@@ -96,9 +98,13 @@ export function HeroSection() {
   const [focused, setFocused] = useState(false);
   const [threeDMode, setThreeDMode] = useState(false);
   const [keywordIndex, setKeywordIndex] = useState(0);
+  const [isKeywordExiting, setIsKeywordExiting] = useState(false);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const keywordSlotRef = useRef<HTMLSpanElement>(null);
+  const activeKeywordRef = useRef<HTMLSpanElement>(null);
+  const keywordIndexRef = useRef(0);
   const addMenuRef = useRef<HTMLDivElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -124,12 +130,40 @@ export function HeroSection() {
     if (typeof window === "undefined") return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
+    let switchTimer: number | undefined;
     const interval = window.setInterval(() => {
-      setKeywordIndex((current) => (current + 1) % HERO_KEYWORDS.length);
+      setIsKeywordExiting(true);
+      switchTimer = window.setTimeout(() => {
+        const nextIndex = (keywordIndexRef.current + 1) % HERO_KEYWORDS.length;
+        keywordIndexRef.current = nextIndex;
+        setKeywordIndex(nextIndex);
+        setIsKeywordExiting(false);
+      }, 420);
     }, 2800);
 
-    return () => window.clearInterval(interval);
+    return () => {
+      window.clearInterval(interval);
+      if (switchTimer !== undefined) window.clearTimeout(switchTimer);
+    };
   }, []);
+
+  useLayoutEffect(() => {
+    const slot = keywordSlotRef.current;
+    const active = activeKeywordRef.current;
+    if (!slot || !active) return;
+
+    const measure = () => {
+      slot.style.width = `${active.getBoundingClientRect().width}px`;
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(active);
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [keywordIndex]);
 
   // Never leave the microphone open after navigating away.
   useEffect(() => {
@@ -339,7 +373,7 @@ export function HeroSection() {
   const canSubmit = prompt.trim().length > 0 && !submitting;
 
   return (
-    <section className="relative isolate overflow-hidden">
+    <section data-home-hero className="relative isolate overflow-hidden">
       {/* Scenic Sky & Landscape Backdrop */}
       <div className="absolute inset-0 -z-10">
         <Image
@@ -357,33 +391,32 @@ export function HeroSection() {
         {/*
           A stable headline region.
 
-          Every keyword is rendered in the SAME inline-grid cell: the active one
-          is visible, the others are `invisible` layout sizers. The cell is
-          therefore always as wide as the longest keyword, so swapping keywords
-          can never change the heading's line wrapping. The heading and composer
-          are positioned independently so neither can move when the text changes.
+          The measured keyword slot animates to each word's width. The surrounding
+          words stay in the same centered inline composition and move apart or
+          together symmetrically as the slot expands and contracts.
         */}
         <div className="absolute inset-x-4 top-16 flex min-h-[13.5rem] flex-col items-center justify-center sm:inset-x-6 sm:top-20 sm:min-h-[12rem] md:top-24 md:min-h-[13rem] lg:min-h-[14rem]">
-          <h1 className="flex max-w-4xl flex-col items-center text-[clamp(1.5rem,7.2vw,3rem)] font-extrabold leading-[1.08] tracking-[-0.03em] text-white sm:text-5xl md:text-6xl lg:text-[4.25rem]">
-            <span className="flex items-baseline justify-center whitespace-nowrap">
-              <span>Build</span>
-              <span className="inline-grid items-baseline justify-items-center align-baseline">
-                {HERO_KEYWORDS.map((keyword) => (
-                  <span
-                    key={keyword}
-                    aria-hidden={keyword === activeKeyword ? undefined : true}
-                    className={`col-start-1 row-start-1 whitespace-nowrap rounded-xl px-1.5 py-0.5 ring-1 ring-white/30 sm:px-3 ${
-                      keyword === activeKeyword
-                        ? "mavly-keyword-enter bg-white/15 backdrop-blur-md"
-                        : "invisible bg-white/15"
-                    }`}
-                  >
-                    <span className="mavly-heading-highlight-light">{keyword}</span>
-                  </span>
-                ))}
+          <h1 className="mx-auto flex w-full max-w-[72rem] flex-col items-center text-[clamp(1rem,5vw,2rem)] font-extrabold leading-[1.08] tracking-[-0.03em] text-white sm:text-[clamp(2rem,5.2vw,3.75rem)] md:text-[clamp(2.5rem,5.5vw,3.75rem)] lg:text-[clamp(3rem,4.2vw,3.75rem)]">
+            <span className="relative inline-flex items-baseline justify-center whitespace-nowrap">
+              <span className="shrink-0 whitespace-nowrap pr-[0.2em]">Build</span>
+              <span
+                ref={keywordSlotRef}
+                className="relative inline-grid h-[1.4em] shrink-0 grid-cols-1 items-center justify-items-center overflow-hidden align-baseline transition-[width] duration-[420ms] ease-[var(--ease-out-quart)]"
+              >
+                <span
+                  key={activeKeyword}
+                  ref={activeKeywordRef}
+                  className={`col-start-1 row-start-1 w-max justify-self-center whitespace-nowrap rounded-xl px-[0.12em] py-[0.08em] ring-1 ring-white/30 ${
+                    isKeywordExiting
+                      ? "mavly-keyword-exit bg-white/15 backdrop-blur-md"
+                      : "mavly-keyword-enter bg-white/15 backdrop-blur-md"
+                  }`}
+                >
+                  <span className="mavly-heading-highlight-light">{activeKeyword}</span>
+                </span>
               </span>
+              <span className="shrink-0 whitespace-nowrap pl-[0.2em]">Websites</span>
             </span>
-            <span>Websites</span>
           </h1>
 
           <p className="mt-5 max-w-xl text-base leading-relaxed text-white/90 sm:text-lg">
@@ -419,7 +452,7 @@ export function HeroSection() {
                   placeholder="Describe the website you want to build..."
                   aria-label="Describe the website you want to build"
                   style={showAnimatedPlaceholder ? { caretColor: "transparent" } : undefined}
-                  className="block min-h-[108px] w-full resize-none bg-transparent px-5 pb-2 pt-5 text-left text-[15px] leading-relaxed text-black outline-none placeholder:text-muted-foreground disabled:opacity-60 sm:min-h-[120px] sm:text-base"
+                  className="block min-h-[108px] w-full resize-none bg-transparent px-5 pb-2 pt-5 text-left text-[15px] leading-relaxed text-black outline-none focus-visible:outline-none placeholder:text-muted-foreground disabled:opacity-60 sm:min-h-[120px] sm:text-base"
                   onKeyDown={(event) => {
                     if (shouldSubmitPrompt(event.key, event.shiftKey)) {
                       event.preventDefault();

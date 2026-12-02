@@ -52,19 +52,32 @@ const PRICING_ANCHOR = "pricing";
 export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
   const pathname = usePathname();
   const isHeroRoute = variant ? variant === "hero" : pathname === "/";
-  const [scrolled, setScrolled] = useState(false);
+  const [heroBackdropVisible, setHeroBackdropVisible] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const navRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const onScroll = () => {
-      setScrolled(window.scrollY > 24);
+    const updateForeground = () => {
+      const hero = document.querySelector<HTMLElement>("[data-home-hero]");
+      const header = navRef.current?.parentElement;
+      setHeroBackdropVisible(
+        Boolean(
+          isHeroRoute &&
+            hero &&
+            header &&
+            hero.getBoundingClientRect().bottom > header.getBoundingClientRect().bottom,
+        ),
+      );
     };
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+    updateForeground();
+    window.addEventListener("scroll", updateForeground, { passive: true });
+    window.addEventListener("resize", updateForeground);
+    return () => {
+      window.removeEventListener("scroll", updateForeground);
+      window.removeEventListener("resize", updateForeground);
+    };
+  }, [isHeroRoute]);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -112,13 +125,13 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
     [pathname],
   );
 
-  const transparentMode = isHeroRoute && !scrolled;
+  const heroTopMode = isHeroRoute && heroBackdropVisible;
 
   return (
     <header
-      className={`fixed top-0 left-0 right-0 z-50 transition-[background-color,border-color,box-shadow,backdrop-filter] duration-300 ${
-        transparentMode
-          ? "bg-transparent border-b border-transparent"
+      className={`fixed top-0 left-0 right-0 z-50 ${
+        isHeroRoute
+          ? "border-b border-transparent bg-transparent shadow-none backdrop-blur-none"
           : "bg-white/88 backdrop-blur-xl border-b border-black/[0.07] shadow-[0_4px_24px_-8px_rgba(0,8,18,0.08)]"
       }`}
     >
@@ -143,7 +156,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
           </div>
           <span
             className={`text-lg font-bold tracking-tight leading-none transition-colors duration-200 ${
-              transparentMode ? "text-white drop-shadow-xs" : "text-foreground"
+              heroTopMode ? "text-white drop-shadow-xs" : "text-foreground"
             }`}
           >
             Mavly
@@ -162,7 +175,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                   aria-haspopup="menu"
                   onClick={() => setOpenMenu(isOpen ? null : menu.label)}
                   className={`inline-flex items-center gap-1 rounded-full px-3.5 py-2 text-sm font-medium transition-colors duration-150 ${
-                    transparentMode
+                    heroTopMode
                       ? isOpen
                         ? "bg-white/20 text-white"
                         : "text-white/90 hover:bg-white/15 hover:text-white"
@@ -210,7 +223,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
             href={`/#${PRICING_ANCHOR}`}
             onClick={scrollToPricing}
             className={`inline-flex items-center rounded-full px-3.5 py-2 text-sm font-medium transition-colors duration-150 ${
-              transparentMode
+              heroTopMode
                 ? "text-white/90 hover:bg-white/15 hover:text-white"
                 : "text-[#575757] hover:bg-muted hover:text-foreground"
             }`}
@@ -224,7 +237,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
           <Link
             href="/login"
             className={`hidden items-center rounded-full px-4 py-2 text-sm font-medium transition-colors duration-150 sm:inline-flex ${
-              transparentMode
+              heroTopMode
                 ? "text-white/95 hover:bg-white/15 hover:text-white"
                 : "text-foreground hover:bg-muted"
             }`}
@@ -247,9 +260,11 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                 type="button"
                 aria-label="Open navigation menu"
                 className={`grid size-9 place-items-center rounded-full border transition-colors duration-150 md:hidden ${
-                  transparentMode
+                  heroTopMode
                     ? "border-white/30 bg-white/15 text-white backdrop-blur-md hover:bg-white/25"
-                    : "border-border bg-white text-foreground hover:bg-muted"
+                    : isHeroRoute
+                      ? "border-black/20 bg-transparent text-foreground hover:bg-black/5"
+                      : "border-border bg-white text-foreground hover:bg-muted"
                 }`}
               >
                 <Menu className="size-4" aria-hidden="true" />

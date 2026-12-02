@@ -309,13 +309,13 @@
   *::selection {
     background-color: #3385f9 !important;
     color: #ffffff !important;
-    text-shadow: none;
+    text-shadow: 0 0 4px rgba(255, 255, 255, 0.5);
   }
   ::-moz-selection,
   *::-moz-selection {
     background-color: #3385f9 !important;
     color: #ffffff !important;
-    text-shadow: none;
+    text-shadow: 0 0 4px rgba(255, 255, 255, 0.5);
   }
 
   [data-tabular] {
@@ -561,9 +561,25 @@ img {
   }
 }
 
+@keyframes mavly-keyword-exit {
+  0% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px);
+    filter: blur(4px);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .mavly-keyword-enter {
     animation: mavly-keyword-enter 420ms var(--ease-out-quart) both;
+  }
+  .mavly-keyword-exit {
+    animation: mavly-keyword-exit 420ms var(--ease-out-quart) both;
   }
 }
 
