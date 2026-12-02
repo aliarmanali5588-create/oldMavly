@@ -9,6 +9,7 @@ import {
   Search,
 } from "lucide-react";
 import { MarketingPageShell } from "@/components/common/MarketingPageShell";
+import { PRICING_PLANS, YEARLY_DISCOUNT_PERCENT, formatINR } from "@/lib/pricing-config";
 
 interface FaqItem {
   id: string;
@@ -17,6 +18,11 @@ interface FaqItem {
   answer: string;
   relatedLink?: { label: string; href: string };
 }
+
+// Plan names, prices and credits come from the shared pricing config.
+const PLAN_SUMMARY = PRICING_PLANS.map(
+  (plan) => `${plan.name} (${formatINR(plan.monthlyPrice)}/mo, ${plan.creditsPerMonth} credits)`,
+).join(", ");
 
 const FAQS: FaqItem[] = [
   // Getting started
@@ -125,7 +131,7 @@ const FAQS: FaqItem[] = [
     id: "faq-16",
     category: "Plans & Credits",
     question: "Where can I see plans and prices?",
-    answer: "Visit our dedicated Pricing page to compare Free, Starter (₹399/mo), Creator (₹599/mo), Pro (₹1,999/mo), and Agency tiers.",
+    answer: `Visit our dedicated Pricing page to compare ${PLAN_SUMMARY}. Yearly billing is ${YEARLY_DISCOUNT_PERCENT}% off.`,
     relatedLink: { label: "View Pricing Plans", href: "/pricing" },
   },
   {

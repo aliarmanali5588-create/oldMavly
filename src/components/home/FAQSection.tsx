@@ -2,6 +2,11 @@
 
 import React, { useState } from "react";
 import { Plus, Minus } from "lucide-react";
+import {
+  PRICING_PLANS,
+  YEARLY_DISCOUNT_PERCENT,
+  formatINR,
+} from "@/lib/pricing-config";
 
 interface FAQItem {
   q: string;
@@ -40,10 +45,14 @@ export function FAQSection() {
       q: "How does Mavly pricing work?",
       a: (
         <span>
-          Mavly offers four primary tiers: a Free plan (₹0) to explore and build with starter
-          credits, Starter (₹399/month), Creator (₹599/month), and Pro (₹1,999/month) for demanding
-          projects, along with Agency and Custom solutions. Annual billing includes a 20% discount.
-          View our{" "}
+          Mavly offers three plans:{" "}
+          {PRICING_PLANS.map((plan, index) => (
+            <React.Fragment key={plan.id}>
+              {index > 0 ? (index === PRICING_PLANS.length - 1 ? " and " : ", ") : ""}
+              {plan.name} ({formatINR(plan.monthlyPrice)}/month, {plan.creditsPerMonth} credits)
+            </React.Fragment>
+          ))}
+          . Yearly billing includes {YEARLY_DISCOUNT_PERCENT}% off. View our{" "}
           <a
             href="#pricing"
             onClick={(e) => e.stopPropagation()}

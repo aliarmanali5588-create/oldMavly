@@ -85,7 +85,7 @@ export default function TermsPage() {
           <section id="billing" className="space-y-2">
             <h2 className="text-base font-bold text-foreground">7. Plans, Billing, and Credits</h2>
             <p>
-              Mavly provides both complimentary starter tiers and paid subscription plans (Starter, Creator, Pro, Agency). Prices are quoted in INR or local currency where applicable. Credits are consumed upon initiating AI prompt operations. Additional credits may be purchased through top-up packs. Subscription fees are billed on recurring monthly or annual billing cycles.
+              Mavly provides a complimentary entry tier and paid subscription plans (Starter, Pro, Business). Prices are quoted in INR or local currency where applicable. Credits are consumed upon initiating AI prompt operations. Additional credits may be purchased through top-up packs. Subscription fees are billed on recurring monthly or annual billing cycles.
             </p>
           </section>
 

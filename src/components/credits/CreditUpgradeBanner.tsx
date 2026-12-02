@@ -13,9 +13,9 @@ import { Lock, ArrowRight, Sparkles } from "lucide-react";
  * `GET /api/vcaas/credits`, and this banner is the truthful explanation of the
  * refusal, not the mechanism.
  *
- * Starter and Pro are the plans named by the credits brief. Agency keeps its
- * existing approved entitlement and Creator is deliberately not offered here until
- * the owner approves it — see `src/lib/credits/entitlement.ts`.
+ * Starter, Pro and Business are the plans defined in the shared pricing config
+ * (`src/lib/pricing-config.ts`); the buttons below point at two of them for a
+ * short path into the comparison page.
  */
 export function CreditUpgradeBanner() {
   return (
@@ -38,8 +38,8 @@ export function CreditUpgradeBanner() {
           </h2>
 
           <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
-            Upgrade to Starter or Pro to unlock your AI credit balance, recharge credits and
-            access credit-powered generation.
+            Upgrade to Starter, Pro or Business to unlock your AI credit balance, recharge
+            credits and access credit-powered generation.
           </p>
 
           <p className="mt-2 text-xs text-muted-foreground leading-relaxed">

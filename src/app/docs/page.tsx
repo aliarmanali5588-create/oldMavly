@@ -9,6 +9,7 @@ import {
   Code2,
 } from "lucide-react";
 import { MarketingPageShell } from "@/components/common/MarketingPageShell";
+import { PRICING_PLANS, YEARLY_DISCOUNT_PERCENT, formatINR } from "@/lib/pricing-config";
 
 export const metadata: Metadata = {
   title: "Documentation — Mavly AI Website Builder",
@@ -230,19 +231,22 @@ export default function DocsPage() {
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-                  <div className="p-3.5 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] shadow-[var(--clay-well-1)]">
-                    <span className="font-bold text-foreground block">Starter Tier</span>
-                    <span className="text-muted-foreground text-[11px]">₹399/mo · Priority generation</span>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] shadow-[var(--clay-well-1)]">
-                    <span className="font-bold text-foreground block">Creator Tier</span>
-                    <span className="text-muted-foreground text-[11px]">₹599/mo · GitHub sync &amp; restore</span>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] shadow-[var(--clay-well-1)]">
-                    <span className="font-bold text-foreground block">Pro Tier</span>
-                    <span className="text-muted-foreground text-[11px]">₹899/mo · Unlimited custom domains</span>
-                  </div>
+                  {PRICING_PLANS.map((plan) => (
+                    <div
+                      key={plan.id}
+                      className="p-3.5 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] shadow-[var(--clay-well-1)]"
+                    >
+                      <span className="font-bold text-foreground block">{plan.name}</span>
+                      <span className="text-muted-foreground text-[11px]">
+                        {formatINR(plan.monthlyPrice)}/mo · {plan.creditsPerMonth} credits/mo
+                      </span>
+                    </div>
+                  ))}
                 </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Yearly billing is {YEARLY_DISCOUNT_PERCENT}% off the monthly price. Extra
+                  one-time credit packs are available on the pricing page.
+                </p>
 
                 <div className="flex flex-wrap items-center gap-3 pt-2">
                   <Link href="/pricing" className="mavly-btn-primary px-3.5 py-1.5 text-xs font-semibold">

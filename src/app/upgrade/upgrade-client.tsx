@@ -84,10 +84,6 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
         {/* Reused Pricing Section */}
         <PricingSection
           id="upgrade-plans"
-          badge="Upgrade"
-          title="Choose your Mavly plan"
-          description="Choose the plan that fits your workflow. Upgrade whenever you need more capacity and features."
-          showEnterprise={true}
           isUpgradePage={true}
           userEmail={userEmail}
           onSelectPlan={handleSelectPlan}

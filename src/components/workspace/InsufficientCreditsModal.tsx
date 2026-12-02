@@ -89,7 +89,7 @@ export function InsufficientCreditsModal() {
             description={
                 canRecharge
                     ? "Your available credits are insufficient to complete this AI operation. Recharge your credits to continue — nothing you have built is lost."
-                    : "Your available credits are insufficient to complete this AI operation. Upgrade to Starter or Pro to unlock your credit balance and continue — nothing you have built is lost."
+                    : "Your available credits are insufficient to complete this AI operation. Upgrade to a paid plan to unlock your credit balance and continue — nothing you have built is lost."
             }
             footer={
                 <>

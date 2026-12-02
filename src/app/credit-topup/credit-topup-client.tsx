@@ -217,7 +217,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
               </div>
               <p className="text-xs text-muted-foreground">
                 {balanceState.status === "plan_locked" ? (
-                  <>Credit balance is available on Starter and Pro plans.</>
+                  <>Credit balance is available on paid plans.</>
                 ) : balanceState.status === "anonymous" ? (
                   <>Sign in to see your credit balance.</>
                 ) : (

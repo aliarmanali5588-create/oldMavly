@@ -1,15 +1,24 @@
 import type { Metadata } from "next";
 import { MarketingPageShell } from "@/components/common/MarketingPageShell";
 import { PricingSection } from "@/components/home/PricingSection";
+import { CreditsPacksSection } from "@/components/pricing/CreditsPacksSection";
+import {
+  PRICING_PLANS,
+  YEARLY_DISCOUNT_PERCENT,
+  formatINR,
+} from "@/lib/pricing-config";
+
+/** Derived from the shared config so the metadata cannot drift from the page. */
+const PRICING_DESCRIPTION = `${PRICING_PLANS.map(
+  (plan) => `${plan.name} ${formatINR(plan.monthlyPrice)}`,
+).join(", ")} per month — monthly or yearly with ${YEARLY_DISCOUNT_PERCENT}% off. Compare credits, features and one-time credit packs.`;
 
 export const metadata: Metadata = {
   title: "Pricing Plans — Mavly AI Website Builder",
-  description:
-    "Explore transparent plans for individual creators, studios, and agencies. Base tier in INR with full source code export and custom domains.",
+  description: PRICING_DESCRIPTION,
   openGraph: {
     title: "Pricing Plans — Mavly AI Website Builder",
-    description:
-      "Explore transparent plans for individual creators, studios, and agencies. Base tier in INR with full source code export and custom domains.",
+    description: PRICING_DESCRIPTION,
     images: ["/applogo/applogo.png"],
   },
 };
@@ -17,9 +26,8 @@ export const metadata: Metadata = {
 export default function PricingPage() {
   return (
     <MarketingPageShell>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <PricingSection />
-      </div>
+      <PricingSection />
+      <CreditsPacksSection />
     </MarketingPageShell>
   );
 }

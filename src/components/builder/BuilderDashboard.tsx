@@ -893,9 +893,26 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
       </header>
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
-        {/* Hero prompt */}
-        <div className="mb-10">
-          <div className="w-full max-w-3xl mx-auto">
+        {/*
+          ⭐ THE BANNER BEHIND THE PROMPT AREA.
+
+          It has to be a sibling that paints BELOW the content — the old page had
+          no background layer here, and a solid surface on any ancestor hides it.
+          `pointer-events-none` keeps every control in the prompt card usable, and
+          the white wash keeps the heading and input text readable while the image
+          stays clearly visible around them.
+        */}
+        <div className="relative mb-10 overflow-hidden rounded-3xl border border-[var(--clay-line)]/60 shadow-[var(--clay-elev-1)]">
+          <div aria-hidden className="pointer-events-none absolute inset-0 z-0">
+            <img
+              src="/homebanner.avif"
+              alt=""
+              className="h-full w-full object-cover object-center"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-white/60 via-white/35 to-[#fffcfb]/85" />
+          </div>
+
+          <div className="relative z-10 mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 sm:py-10">
             <div className="text-center mb-5">
               <h1 className="break-words text-center text-[2rem] font-bold leading-[1.12] tracking-tight text-foreground sm:text-[2.5rem] lg:text-[3.25rem]">
                 What do you want to build{headingName ? `, ${headingName}` : ""}?
