@@ -40,7 +40,7 @@ export function HowItWorksSection() {
           {STEPS.map((step) => (
             <div
               key={step.title}
-              className="overflow-hidden rounded-2xl border border-black/[0.07] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.05)]"
+              className="overflow-hidden rounded-2xl border border-border bg-white shadow-[0_1px_3px_rgba(0,0,0,0.05)]"
             >
               {/* Image frame — empty until the real screenshots land. */}
               <div className="aspect-[16/10] w-full bg-[var(--clay-sunken)]" aria-hidden="true" />

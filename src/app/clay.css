@@ -38,18 +38,31 @@
   --clay-ink-soft: rgba(0, 0, 0, 0.62);
   --clay-ink-faint: rgba(0, 0, 0, 0.42);
 
-  /* ── INTERACTION FAMILY (black, per the Mavly identity) ─────────── */
-  --clay-brand: #000000;
-  --clay-brand-hover: #1f1f1f;
-  --clay-brand-active: #000000;
-  --clay-brand-soft: #f2f2f2;
-  --clay-white: #ffffff;
-  --clay-black: #000000;
+  /* ── INTERACTION FAMILY (blue, per the canonical palette) ─────────
+     Blue is the primary accent. These read straight from the palette in
+     globals.css, so there is one place to change a brand colour. */
+  --clay-brand: var(--brand-blue);
+  --clay-brand-hover: var(--brand-blue-hover);
+  --clay-brand-active: var(--brand-blue-active);
+  --clay-brand-soft: var(--brand-pale-blue);
+  --clay-white: var(--brand-white);
+  --clay-black: var(--brand-black);
 
-  /* ── SEMANTIC (preserved) ───────────────────────────────────────── */
-  --clay-ember: #ed3500;
-  --clay-peach: #ffd8d8;
-  --clay-peach-soft: #fff0f0;
+  /* ⚠️ `--clay-accent` was referenced in globals.css (the generation
+     aurora and the orb glow) but NEVER DEFINED — every `color-mix` that
+     read it resolved to nothing, so those decorative layers were
+     invisible. It is now the blue accent, which is what the palette
+     designates for exactly this role. */
+  --clay-accent: var(--brand-blue);
+  --clay-subtle: var(--brand-pale-blue);
+
+  /* ── SECONDARY ACCENT (pink) ────────────────────────────────────────
+     `--clay-ember` / `--clay-peach` were the old orange-red family. They
+     are now the pink accent, which is what the palette designates for a
+     secondary highlight. The names are kept because the CSS speaks them. */
+  --clay-ember: var(--brand-pink);
+  --clay-peach: var(--brand-pink-soft);
+  --clay-peach-soft: var(--brand-pink-soft);
 
   /* ── SHADOW MATERIAL ────────────────────────────────────────────── */
   --clay-shade: 0 0 0;
@@ -175,10 +188,11 @@
   --clay-ink-soft: rgba(255, 255, 255, 0.62);
   --clay-ink-faint: rgba(255, 255, 255, 0.42);
 
-  --clay-brand: #ffffff;
-  --clay-brand-hover: #e6e6e6;
-  --clay-brand-active: #ffffff;
-  --clay-brand-soft: #1c1c1c;
+  /* Blue stays the action colour on dark; it reads on Dark Navy. */
+  --clay-brand: var(--brand-blue);
+  --clay-brand-hover: var(--brand-blue-hover);
+  --clay-brand-active: var(--brand-blue-active);
+  --clay-brand-soft: rgba(51, 133, 249, 0.16);
 
   --clay-shade: 0 0 0;
   --clay-glow: 255 255 255;
@@ -282,13 +296,16 @@
     color: var(--clay-ink);
   }
 
+  /* Selection is the blue accent. This is the base declaration; the
+     visual-system block at the end of globals.css is the authoritative
+     one and wins by source order. */
   ::selection {
-    background-color: var(--clay-ink) !important;
-    color: var(--clay-surface) !important;
+    background-color: var(--clay-brand) !important;
+    color: var(--clay-white) !important;
   }
   *::selection {
-    background-color: var(--clay-ink) !important;
-    color: var(--clay-surface) !important;
+    background-color: var(--clay-brand) !important;
+    color: var(--clay-white) !important;
   }
 
   :focus-visible {

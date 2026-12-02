@@ -30,18 +30,18 @@ export function TemplatePreviewSection() {
           {Array.from({ length: PLACEHOLDER_COUNT }, (_, index) => (
             <div
               key={index}
-              className="overflow-hidden rounded-xl border border-black/[0.07] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.05)]"
+              className="overflow-hidden rounded-xl border border-border bg-white shadow-[0_1px_3px_rgba(0,0,0,0.05)]"
             >
               {/* The preview frame. Empty on purpose — no image, no data. */}
               <div className="relative aspect-[4/3] w-full bg-[var(--clay-sunken)]">
                 <div className="absolute inset-0 flex flex-col gap-1.5 p-3">
-                  <div className="h-2 w-1/3 rounded-full bg-black/[0.07]" />
-                  <div className="h-1.5 w-2/3 rounded-full bg-black/[0.05]" />
-                  <div className="mt-auto h-1.5 w-1/2 rounded-full bg-black/[0.05]" />
+                  <div className="h-2 w-1/3 rounded-full bg-muted" />
+                  <div className="h-1.5 w-2/3 rounded-full bg-muted" />
+                  <div className="mt-auto h-1.5 w-1/2 rounded-full bg-muted" />
                 </div>
               </div>
-              <div className="border-t border-black/[0.06] px-3 py-2.5">
-                <div className="h-2 w-2/3 rounded-full bg-black/[0.07]" />
+              <div className="border-t border-border px-3 py-2.5">
+                <div className="h-2 w-2/3 rounded-full bg-muted" />
               </div>
             </div>
           ))}
@@ -50,7 +50,7 @@ export function TemplatePreviewSection() {
         <div className="mt-10 flex justify-center">
           <Link
             href="/templates"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-black/[0.09] bg-white px-4 py-2.5 text-sm font-semibold text-foreground transition-colors duration-150 hover:bg-black/[0.03]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-white px-4 py-2.5 text-sm font-semibold text-foreground transition-colors duration-150 hover:bg-muted"
           >
             <span>Explore more templates</span>
             <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />

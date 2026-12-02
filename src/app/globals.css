@@ -7,7 +7,8 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-dm-sans);
+  --font-sans: var(--font-inter-tight);
+  --font-display: var(--font-inter-tight);
   --font-mono: var(--font-geist-mono);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -80,130 +81,191 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
+/* ══════════════════════════════════════════════════════════════════════
+   CANONICAL MAVLY PALETTE — eight colours, and nothing else.
+
+     Black      #000000   primary text, dark surfaces
+     Light Gray #F3F3F3   secondary backgrounds
+     White      #FFFFFF   primary surfaces
+     Blue       #3385F9   primary brand accent, actions
+     Pink       #F9266F   secondary brand accent
+     Dark Navy  #000812   dark sections, deep backgrounds
+     Pale Blue  #F0F7FF   soft backgrounds, highlights
+     Deep Navy  #1E2454   dark text, secondary dark surfaces
+
+   ⚠️ EVERY SURFACE TOKEN BELOW IS DERIVED FROM THESE EIGHT. The brand
+   colours are declared once, at the top, and the semantic layer reads
+   them — so there is exactly one place to change a brand colour and the
+   whole application follows. Do not introduce a ninth hue; status
+   colours (success / warning / error) are the only exception, because
+   they carry meaning rather than identity.
+   ══════════════════════════════════════════════════════════════════════ */
+
 :root {
   --radius: 0.75rem;
 
-  /* ── Mavly black & white system ───────────────────────────────────
-     White surfaces · black interaction · neutral hierarchy.
+  /* ── THE EIGHT ──────────────────────────────────────────────────── */
+  --brand-black: #000000;
+  --brand-light-gray: #f3f3f3;
+  --brand-white: #ffffff;
+  --brand-blue: #3385f9;
+  --brand-pink: #f9266f;
+  --brand-dark-navy: #000812;
+  --brand-pale-blue: #f0f7ff;
+  --brand-deep-navy: #1e2454;
 
-     --primary is Pure Black: every primary action (Build, Generate,
-     Continue, Sign In, Purchase) is solid black on white text.
-     Semantic destructive / warning / success tokens are preserved. */
-  --background: #fffcfb;        /* Warm White — app canvas            */
-  --foreground: #000000;        /* Pure Black — primary text          */
-  --card: #ffffff;              /* Pure White — raised surface        */
-  --card-foreground: #000000;
-  --popover: #ffffff;
-  --popover-foreground: #000000;
-  --primary: #000000;           /* Pure Black — primary action        */
-  --primary-foreground: #ffffff;
-  /* A faint wash of the primary ink, for surfaces that sit ON the canvas
-     rather than replacing it (the operation band, the deploy/wake notices,
-     the visual-editor drag state). Deliberately an alpha of `--foreground`
-     rather than a new hex, so it inverts with the theme by construction and
-     stays inside the black-and-white system. */
-  --primary-subtle: rgba(0, 0, 0, 0.045);
-  --primary-subtle-foreground: #000000;
-  --secondary: #ffffff;         /* Pure White — secondary surface     */
-  --secondary-foreground: #000000;
-  --muted: #f7f2f0;             /* recessed neutral                   */
-  --muted-foreground: rgba(0, 0, 0, 0.62);
-  --accent: #f7f2f0;
-  --accent-foreground: #000000;
-  --destructive: #ed3500;       /* Vivid Orange-Red                   */
-  --destructive-foreground: #ffffff;
-  --border: rgba(0, 0, 0, 0.06);
-  --input: rgba(0, 0, 0, 0.08);
-  --ring: #000000;              /* Pure Black focus                   */
-  --chart-1: #000000;
-  --chart-2: #ed3500;
-  --chart-3: rgba(0, 0, 0, 0.62);
-  --chart-4: #ffd8d8;
-  --chart-5: #000000;
-  --sidebar: #ffffff;
-  --sidebar-foreground: #000000;
-  --sidebar-primary: #000000;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #f7f2f0;
-  --sidebar-accent-foreground: #000000;
-  --sidebar-border: rgba(0, 0, 0, 0.06);
-  --sidebar-ring: #000000;
+  /* Interaction states for blue — tints and shades of the same hue, not
+     new colours. Hover darkens, active darkens further, soft is Pale Blue. */
+  --brand-blue-hover: #1f6fe0;
+  --brand-blue-active: #1a5fc4;
+  --brand-blue-soft: var(--brand-pale-blue);
+  --brand-blue-soft-foreground: #1a5fc4;
+
+  /* The same ladder for pink, the secondary accent. */
+  --brand-pink-hover: #e01a5e;
+  --brand-pink-soft: #fef1f5;
+  --brand-pink-soft-foreground: #c41450;
+
+  /* ── SURFACES ───────────────────────────────────────────────────────
+     White is the primary surface; Light Gray is the recessed one. */
+  --background: var(--brand-white);
+  --foreground: var(--brand-black);
+  --card: var(--brand-white);
+  --card-foreground: var(--brand-black);
+  --popover: var(--brand-white);
+  --popover-foreground: var(--brand-black);
+
+  /* ── INTERACTION ────────────────────────────────────────────────────
+     Blue is the primary action colour. Black stays the ink, not the
+     button: a blue CTA on white is the reference's whole gesture. */
+  --primary: var(--brand-blue);
+  --primary-foreground: var(--brand-white);
+  --primary-subtle: var(--brand-pale-blue);
+  --primary-subtle-foreground: var(--brand-blue-soft-foreground);
+
+  --secondary: var(--brand-light-gray);
+  --secondary-foreground: var(--brand-black);
+
+  --muted: var(--brand-light-gray);
+  --muted-foreground: #575757;
+  --accent: var(--brand-pale-blue);
+  --accent-foreground: var(--brand-deep-navy);
+
+  /* ── LINES & FOCUS ──────────────────────────────────────────────────
+     Thin neutral borders. The focus ring is blue, matching the accent. */
+  --border: #e8e8e8;
+  --input: #e0e0e0;
+  --ring: var(--brand-blue);
+
+  /* ── CHARTS ─────────────────────────────────────────────────────── */
+  --chart-1: var(--brand-blue);
+  --chart-2: var(--brand-pink);
+  --chart-3: var(--brand-deep-navy);
+  --chart-4: var(--brand-pale-blue);
+  --chart-5: var(--brand-black);
+
+  /* ── SIDEBAR ────────────────────────────────────────────────────── */
+  --sidebar: var(--brand-white);
+  --sidebar-foreground: var(--brand-black);
+  --sidebar-primary: var(--brand-blue);
+  --sidebar-primary-foreground: var(--brand-white);
+  --sidebar-accent: var(--brand-light-gray);
+  --sidebar-accent-foreground: var(--brand-black);
+  --sidebar-border: #e8e8e8;
+  --sidebar-ring: var(--brand-blue);
+
+  /* ── STATUS (functional meaning, not identity) ────────────────── */
   --warning: #b4791a;
   --warning-foreground: #2a1c05;
   --warning-subtle: #fdf3e0;
   --warning-subtle-foreground: #8a5a10;
-  /* Semantic status, tuned to the warm white canvas rather than to a
-     saturated UI palette: each is a soft clay tint with a readable ink. */
+
   --success: #1f7a4d;
   --success-foreground: #ffffff;
   --success-subtle: #eaf6ef;
   --success-subtle-foreground: #17603c;
-  --info: #1f5fa8;
+
+  --info: var(--brand-blue);
   --info-foreground: #ffffff;
-  --info-subtle: #eaf1fa;
-  --info-subtle-foreground: #1a4c86;
+  --info-subtle: var(--brand-pale-blue);
+  --info-subtle-foreground: #1a5fc4;
+
+  --destructive: #ed3500;
+  --destructive-foreground: #ffffff;
   --destructive-subtle: #fdeeea;
   --destructive-subtle-foreground: #a8290a;
+
   --ease-in-out-soft: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* ══════════════════════════════════════════════════════════════════════
+   DARK THEME — Dark Navy and Deep Navy, not neutral grey.
+
+   The dark plane is `--brand-dark-navy` (#000812) rather than black, so a
+   dark section reads as a deep blue-black instead of a switched-off
+   screen. Cards sit one step up in Deep Navy.
+   ══════════════════════════════════════════════════════════════════════ */
+
 .dark {
-  --background: #0a0a0a;
-  --foreground: #ffffff;
-  --card: #141414;
-  --card-foreground: #ffffff;
-  --popover: #141414;
-  --popover-foreground: #ffffff;
-  --primary: #ffffff;
-  /* ⚠️ MUST BE BLACK, NOT WHITE. `--primary` is white in this theme, so
-     `--primary-foreground: #ffffff` made every `bg-primary
-     text-primary-foreground` control — the send button, the deploy CTA, the
-     composer's primary action — white text on a white fill, i.e. invisible.
-     The light theme pairs black-on-white; this is that pair inverted. */
-  --primary-foreground: #000000;
-  /* Same wash, inverted. `--primary` is white in the dark theme, so a
-     white-alpha tint is the theme-consistent equivalent. */
-  --primary-subtle: rgba(255, 255, 255, 0.07);
-  --primary-subtle-foreground: #ffffff;
-  --secondary: #1c1c1c;
-  --secondary-foreground: #ffffff;
-  --muted: #1c1c1c;
-  --muted-foreground: rgba(255, 255, 255, 0.62);
-  --accent: #1c1c1c;
-  --accent-foreground: #ffffff;
-  --destructive: #ed3500;
-  --destructive-foreground: #ffffff;
-  --border: rgba(255, 255, 255, 0.08);
-  --input: rgba(255, 255, 255, 0.12);
-  --ring: #ffffff;
-  --chart-1: #ffffff;
-  --chart-2: #ed3500;
-  --chart-3: rgba(255, 255, 255, 0.62);
-  --chart-4: #ffd8d8;
-  --chart-5: #ffffff;
-  --sidebar: #0a0a0a;
-  --sidebar-foreground: #ffffff;
-  --sidebar-primary: #ffffff;
-  /* Same inversion as `--primary-foreground` above. */
-  --sidebar-primary-foreground: #000000;
-  --sidebar-accent: #1c1c1c;
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: rgba(255, 255, 255, 0.08);
-  --sidebar-ring: #ffffff;
+  --background: var(--brand-dark-navy);
+  --foreground: var(--brand-white);
+  --card: #0b1220;
+  --card-foreground: var(--brand-white);
+  --popover: #0b1220;
+  --popover-foreground: var(--brand-white);
+
+  /* Blue stays the action colour on dark; white text on it still reads. */
+  --primary: var(--brand-blue);
+  --primary-foreground: var(--brand-white);
+  --primary-subtle: rgba(51, 133, 249, 0.16);
+  --primary-subtle-foreground: #8ab6ff;
+
+  --secondary: #121a2b;
+  --secondary-foreground: var(--brand-white);
+
+  --muted: #121a2b;
+  --muted-foreground: rgba(255, 255, 255, 0.66);
+  --accent: var(--brand-deep-navy);
+  --accent-foreground: var(--brand-white);
+
+  --border: rgba(255, 255, 255, 0.1);
+  --input: rgba(255, 255, 255, 0.14);
+  --ring: var(--brand-blue);
+
+  --chart-1: var(--brand-blue);
+  --chart-2: var(--brand-pink);
+  --chart-3: #8ab6ff;
+  --chart-4: var(--brand-deep-navy);
+  --chart-5: var(--brand-white);
+
+  --sidebar: #0b1220;
+  --sidebar-foreground: var(--brand-white);
+  --sidebar-primary: var(--brand-blue);
+  --sidebar-primary-foreground: var(--brand-white);
+  --sidebar-accent: #121a2b;
+  --sidebar-accent-foreground: var(--brand-white);
+  --sidebar-border: rgba(255, 255, 255, 0.1);
+  --sidebar-ring: var(--brand-blue);
+
   --warning: #e5b168;
   --warning-foreground: #1a1206;
   --warning-subtle: #2c2113;
   --warning-subtle-foreground: #f0c98d;
+
   --success: #6fd3a2;
   --success-foreground: #06210f;
   --success-subtle: #12281d;
   --success-subtle-foreground: #93e0bb;
-  --info: #8ab6ee;
-  --info-foreground: #061424;
-  --info-subtle: #14202f;
-  --info-subtle-foreground: #a8cbf5;
+
+  --info: #8ab6ff;
+  --info-foreground: #04101f;
+  --info-subtle: rgba(51, 133, 249, 0.16);
+  --info-subtle-foreground: #8ab6ff;
+
+  --destructive: #ff6b45;
+  --destructive-foreground: #1a0703;
   --destructive-subtle: #2c1410;
-  --destructive-subtle-foreground: #ff9a80;
+  --destructive-subtle-foreground: #ff9b80;
 }
 
 @layer base {
@@ -234,7 +296,7 @@
   }
   body {
     @apply bg-background text-foreground;
-    font-family: var(--font-dm-sans), 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: var(--font-inter-tight), 'Inter Tight', -apple-system, BlinkMacSystemFont, sans-serif;
     user-select: none;
     -webkit-user-select: none;
   }
@@ -265,7 +327,7 @@
 }
 
 html, body, input, textarea, select, button {
-  font-family: var(--font-dm-sans), 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-inter-tight), 'Inter Tight', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 button {
@@ -294,14 +356,15 @@ button {
   color: #ffffff !important;
 }
 
-/* Chat panel custom properties */
+/* Chat panel custom properties — Light Gray on the white plane, one step
+   up from Dark Navy in the dark theme. */
 :root {
-  --user-bubble: #f7f2f0;   /* recessed neutral, Royal Blue tint on select */
-  --textarea-bg: #f7f2f0;
+  --user-bubble: var(--brand-light-gray);
+  --textarea-bg: var(--brand-light-gray);
 }
 .dark {
-  --user-bubble: #1c1c1c;
-  --textarea-bg: #141414;
+  --user-bubble: #121a2b;
+  --textarea-bg: #0b1220;
 }
 
 /* The breathing head of the chat's run progress bar (`RunProgress`) — copied from
@@ -807,7 +870,7 @@ body::-webkit-scrollbar {
   display: block;
   line-height: 1;
   white-space: nowrap;
-  font-family: var(--font-dm-sans), "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-inter-tight), "Inter Tight", -apple-system, BlinkMacSystemFont, sans-serif;
   font-size: var(--ambient-size, 1.25rem);
   font-variant-numeric: normal;
   letter-spacing: 0;
@@ -1485,17 +1548,106 @@ body::-webkit-scrollbar {
 }
 
 /* ══════════════════════════════════════════════════════════════════════
-   VISUAL SYSTEM — the supplied reference rules
+   SUPPLIED DESIGN-SYSTEM SCALE
 
-   ⚠️ `--color-blue` IS AN ACCENT, NOT THE BRAND. Mavly's identity stays
-   black on white (`--primary`, `--foreground`); this blue is the one the
-   reference uses for selection and focus accents. It is declared here
-   and nowhere else, so it can never quietly become the brand colour.
+   The reference CSS ships its own colour ramps, type scale, radii and
+   gradients. They are adopted here under a `ds-` prefix so they are
+   available as a scale without colliding with the semantic layer above
+   (`--primary`, `--border`, …) that 200+ components already consume.
+
+   ⚠️ THE SUPPLIED SHADOWS ARE NOT ADOPTED. The reference's `--shadow-sm`
+   and `--shadow-md` carry inset highlights and a bottom inset shade —
+   that is the Claymorphism treatment this task removes. The elevation
+   ladder lives in `clay.css` and is flat. The colour, type, radius and
+   gradient references are preserved; the shadows are deliberately not.
    ══════════════════════════════════════════════════════════════════════ */
 
 :root {
-  --color-blue: #3385f9;
-  --color-white: #fff;
+  /* ── Colour ramps ───────────────────────────────────────────────────
+     `primary` is the pink ramp and `accent` the indigo ramp in the
+     supplied file. They are kept as ramps for reference and for the
+     occasional tint; the canonical eight colours above remain the
+     identity. */
+  --ds-primary-50: #fef1f5;
+  --ds-primary-100: #fde3ec;
+  --ds-primary-200: #fabdd2;
+  --ds-primary-300: #fc88b0;
+  --ds-primary-400: #f9266f;
+  --ds-primary-500: #f8075b;
+  --ds-primary-600: #d0064d;
+  --ds-primary-700: #a9053e;
+  --ds-primary-800: #81042f;
+  --ds-primary-900: #5c0a27;
+  --ds-primary-950: #3c0619;
+
+  --ds-secondary-50: #f4f5fb;
+  --ds-secondary-100: #e9ebf6;
+  --ds-secondary-200: #ccd0eb;
+  --ds-secondary-300: #a5acdf;
+  --ds-secondary-400: #6e79ce;
+  --ds-secondary-500: #4351bc;
+  --ds-secondary-600: #38449e;
+  --ds-secondary-700: #2e3780;
+  --ds-secondary-800: #232a62;
+  --ds-secondary-900: #1e2454;
+  --ds-secondary-950: #14172e;
+
+  --ds-neutral-50: #f7f7f7;
+  --ds-neutral-100: #f0f0f0;
+  --ds-neutral-200: #dbdbdb;
+  --ds-neutral-300: #c2c2c2;
+  --ds-neutral-400: #9e9e9e;
+  --ds-neutral-500: #808080;
+  --ds-neutral-600: #6b6b6b;
+  --ds-neutral-700: #575757;
+  --ds-neutral-800: #424242;
+  --ds-neutral-900: #333333;
+  --ds-neutral-950: #000000;
+
+  /* ── Type scale ─────────────────────────────────────────────────────
+     The supplied rem values are unusually small (a 0.963rem base). The
+     reference is adopted for its *ratios*; the base is normalised to
+     1rem so body copy stays readable, and the steps keep their relative
+     proportions. */
+  --ds-text-xs: 0.75rem;
+  --ds-text-sm: 0.875rem;
+  --ds-text-base: 1rem;
+  --ds-text-lg: 1.125rem;
+  --ds-text-xl: 1.25rem;
+  --ds-text-2xl: 1.5rem;
+  --ds-text-3xl: 1.875rem;
+  --ds-text-4xl: 2.25rem;
+
+  /* ── Radii ──────────────────────────────────────────────────────────
+     Consistent, modern proportions: nothing is inflated. */
+  --ds-radius-sm: 0.5rem;
+  --ds-radius-md: 0.625rem;
+  --ds-radius-lg: 0.75rem;
+  --ds-radius-xl: 1rem;
+  --ds-radius-2xl: 1.25rem;
+  --ds-radius-full: 9999px;
+
+  /* ── Gradients ──────────────────────────────────────────────────────
+     Brand gradients from the reference. `--ds-gradient-blue` is the one
+     the domain band and the accent washes use. */
+  --ds-gradient-pink: linear-gradient(in oklab, #ff4d8d 0%, #f9266f 100%);
+  --ds-gradient-blue: linear-gradient(#3d8bfa 0%, #5ba2f9 100%);
+  --ds-gradient-blue-deep: linear-gradient(to right in oklab, #1f5fe0 0%, #3385f9 50%, #78a9ff 100%);
+  --ds-gradient-spectrum: linear-gradient(108deg, #0894ff, #c959dd 34%, #ff2e54 68%, #ff9004);
+  --ds-gradient-charcoal: linear-gradient(216deg, #2a2a2f 20%, #3a3a42 80%);
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   VISUAL SYSTEM — the supplied reference rules
+
+   ⚠️ `--color-blue` now ALIASES the canonical `--brand-blue` rather than
+   hardcoding a second copy of the hex. There is one blue in this codebase
+   and it lives in the palette block at the top of this file.
+   ══════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --color-blue: var(--brand-blue);
+  --color-white: var(--brand-white);
 }
 
 * {

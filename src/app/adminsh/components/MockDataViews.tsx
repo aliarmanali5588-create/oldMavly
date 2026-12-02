@@ -72,7 +72,7 @@ export function MockDataViews({ section }: MockDataViewProps) {
           <button
             type="button"
             onClick={() => toast.success("Settings saved (Demo)")}
-            className="px-4 py-2 bg-black text-white text-xs font-semibold rounded-xl flex items-center gap-2 shadow-[var(--clay-elev-1)] cursor-pointer"
+            className="px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold rounded-xl flex items-center gap-2 shadow-[var(--clay-elev-1)] cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" />
             <span>Save Changes</span>

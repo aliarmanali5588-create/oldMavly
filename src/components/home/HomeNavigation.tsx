@@ -128,7 +128,7 @@ export function HomeNavigation() {
   );
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 bg-white/85 backdrop-blur-md border-b border-black/[0.06]">
+    <header className="fixed top-0 left-0 right-0 z-50 bg-white/85 backdrop-blur-md border-b border-border">
       <AnnouncementBanner />
       <div
         ref={navRef}
@@ -165,8 +165,8 @@ export function HomeNavigation() {
                   onClick={() => setOpenMenu(isOpen ? null : menu.label)}
                   className={`inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 ${
                     isOpen
-                      ? "text-foreground bg-black/[0.04]"
-                      : "text-muted-foreground hover:text-foreground hover:bg-black/[0.03]"
+                      ? "text-foreground bg-muted"
+                      : "text-muted-foreground hover:text-foreground hover:bg-muted"
                   }`}
                 >
                   {menu.label}
@@ -182,7 +182,7 @@ export function HomeNavigation() {
                   <div
                     role="menu"
                     aria-label={menu.label}
-                    className="absolute left-0 top-[calc(100%+0.5rem)] min-w-[13rem] rounded-xl border border-black/[0.07] bg-white p-1.5 shadow-[0_12px_28px_-8px_rgba(0,0,0,0.14),0_4px_10px_-4px_rgba(0,0,0,0.06)]"
+                    className="absolute left-0 top-[calc(100%+0.5rem)] min-w-[13rem] rounded-xl border border-border bg-white p-1.5 shadow-[0_12px_28px_-8px_rgba(0,0,0,0.14),0_4px_10px_-4px_rgba(0,0,0,0.06)]"
                   >
                     {menu.items.map((item) =>
                       item.href ? (
@@ -191,7 +191,7 @@ export function HomeNavigation() {
                           href={item.href}
                           role="menuitem"
                           onClick={() => setOpenMenu(null)}
-                          className="flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-black/[0.04]"
+                          className="flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted"
                         >
                           {item.label}
                         </Link>
@@ -219,7 +219,7 @@ export function HomeNavigation() {
           <a
             href={`/#${PRICING_ANCHOR}`}
             onClick={scrollToPricing}
-            className="inline-flex items-center rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground hover:bg-black/[0.03]"
+            className="inline-flex items-center rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground hover:bg-muted"
           >
             Pricing
           </a>
@@ -229,7 +229,7 @@ export function HomeNavigation() {
         <div className="flex items-center gap-2">
           <Link
             href="/login"
-            className="hidden sm:inline-flex items-center rounded-lg px-3.5 py-2 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground hover:bg-black/[0.03]"
+            className="hidden sm:inline-flex items-center rounded-lg px-3.5 py-2 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground hover:bg-muted"
           >
             Log in
           </Link>
@@ -248,14 +248,14 @@ export function HomeNavigation() {
               <button
                 type="button"
                 aria-label="Open navigation menu"
-                className="md:hidden grid size-9 place-items-center rounded-lg border border-black/[0.08] bg-white text-foreground transition-colors duration-150 hover:bg-black/[0.03]"
+                className="md:hidden grid size-9 place-items-center rounded-lg border border-border bg-white text-foreground transition-colors duration-150 hover:bg-muted"
               >
                 <Menu className="size-4" aria-hidden="true" />
               </button>
             </SheetTrigger>
 
             <SheetContent side="right" className="w-[min(20rem,85vw)] gap-0 bg-white p-0">
-              <SheetHeader className="border-b border-black/[0.07] py-4 pl-5 pr-14">
+              <SheetHeader className="border-b border-border py-4 pl-5 pr-14">
                 <SheetTitle className="text-base font-semibold">Menu</SheetTitle>
               </SheetHeader>
 
@@ -270,7 +270,7 @@ export function HomeNavigation() {
                         <SheetClose asChild key={item.label}>
                           <Link
                             href={item.href}
-                            className="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-black/[0.04]"
+                            className="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted"
                           >
                             {item.label}
                             <ArrowRight className="size-3.5 shrink-0 opacity-40" aria-hidden="true" />
@@ -292,12 +292,12 @@ export function HomeNavigation() {
                   </div>
                 ))}
 
-                <div className="py-1 border-t border-black/[0.07] mt-1">
+                <div className="py-1 border-t border-border mt-1">
                   <SheetClose asChild>
                     <a
                       href={`/#${PRICING_ANCHOR}`}
                       onClick={scrollToPricing}
-                      className="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-black/[0.04]"
+                      className="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted"
                     >
                       Pricing
                       <ArrowRight className="size-3.5 shrink-0 opacity-40" aria-hidden="true" />
@@ -306,7 +306,7 @@ export function HomeNavigation() {
                   <SheetClose asChild>
                     <Link
                       href="/login"
-                      className="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-black/[0.04]"
+                      className="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted"
                     >
                       Log in
                       <ArrowRight className="size-3.5 shrink-0 opacity-40" aria-hidden="true" />

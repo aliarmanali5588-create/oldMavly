@@ -270,7 +270,7 @@ export function GenerationsTable() {
             type="button"
             onClick={() => setPage((current) => Math.max(0, current - 1))}
             disabled={page === 0 || loading}
-            className="h-7 px-2.5 rounded-lg border border-[var(--clay-line)] font-semibold text-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-40 disabled:cursor-not-allowed shadow-[var(--clay-well-1)] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
+            className="h-7 px-2.5 rounded-lg border border-[var(--clay-line)] font-semibold text-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-40 disabled:cursor-not-allowed shadow-[var(--clay-well-1)] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
           >
             Previous
           </button>
@@ -278,7 +278,7 @@ export function GenerationsTable() {
             type="button"
             onClick={() => setPage((current) => current + 1)}
             disabled={loading || end >= total}
-            className="h-7 px-2.5 rounded-lg border border-[var(--clay-line)] font-semibold text-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-40 disabled:cursor-not-allowed shadow-[var(--clay-well-1)] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
+            className="h-7 px-2.5 rounded-lg border border-[var(--clay-line)] font-semibold text-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-40 disabled:cursor-not-allowed shadow-[var(--clay-well-1)] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
           >
             Next
           </button>

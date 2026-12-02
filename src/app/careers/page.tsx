@@ -148,7 +148,7 @@ export default function CareersPage() {
         </div>
 
         {/* Section D: Get In Touch */}
-        <div className="p-8 sm:p-12 rounded-3xl bg-black text-white max-w-3xl mx-auto text-center space-y-6 shadow-[var(--clay-elev-ink-1)]">
+        <div className="p-8 sm:p-12 rounded-3xl bg-[var(--brand-dark-navy)] text-white max-w-3xl mx-auto text-center space-y-6 shadow-[var(--clay-elev-ink-1)]">
           <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-balance">
             Interested in what we are doing?
           </h2>

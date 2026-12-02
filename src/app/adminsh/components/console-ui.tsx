@@ -254,7 +254,7 @@ export function SearchField({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
-        className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground placeholder:text-muted-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black shadow-[var(--clay-well-1)]"
+        className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground placeholder:text-muted-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary shadow-[var(--clay-well-1)]"
       />
     </div>
   );
@@ -277,7 +277,7 @@ export function SegmentedFilter<T extends string>({
           type="button"
           onClick={() => onChange(option.id)}
           aria-pressed={value === option.id}
-          className={`px-3 py-1 rounded-md text-xs transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black ${
+          className={`px-3 py-1 rounded-md text-xs transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary ${
             value === option.id
               ? "bg-card text-foreground shadow-[var(--clay-elev-1)] font-semibold"
               : "text-muted-foreground hover:text-foreground font-medium"
@@ -313,7 +313,7 @@ export function PrimaryButton({
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-primary hover:bg-[var(--clay-brand-hover)] rounded-lg transition-colors shadow-[var(--clay-elev-ink-1)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
+      className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-primary hover:bg-[var(--clay-brand-hover)] rounded-lg transition-colors shadow-[var(--clay-elev-ink-1)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
     >
       {icon}
       {children}
@@ -340,7 +340,7 @@ export function SecondaryButton({
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-medium text-foreground bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken-deep)] border border-[var(--clay-line)] rounded-lg transition-colors shadow-[var(--clay-well-1)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
+      className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-medium text-foreground bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken-deep)] border border-[var(--clay-line)] rounded-lg transition-colors shadow-[var(--clay-well-1)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
     >
       {icon}
       {children}
@@ -376,7 +376,7 @@ export function Pagination({
           onClick={() => onPageChange(Math.max(0, page - 1))}
           disabled={page <= 0 || loading}
           aria-label="Previous page"
-          className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-[var(--clay-sunken)] border border-[var(--clay-line)] hover:bg-[var(--clay-sunken-deep)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
+          className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-[var(--clay-sunken)] border border-[var(--clay-line)] hover:bg-[var(--clay-sunken-deep)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
         >
           <ChevronLeft className="w-3 h-3" />
           Prev
@@ -389,7 +389,7 @@ export function Pagination({
           onClick={() => onPageChange(page + 1)}
           disabled={page + 1 >= pageCount || loading}
           aria-label="Next page"
-          className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-[var(--clay-sunken)] border border-[var(--clay-line)] hover:bg-[var(--clay-sunken-deep)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black"
+          className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-[var(--clay-sunken)] border border-[var(--clay-line)] hover:bg-[var(--clay-sunken-deep)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
         >
           Next
           <ChevronRight className="w-3 h-3" />

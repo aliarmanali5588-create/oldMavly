@@ -25,7 +25,7 @@ export function BuildInMinutesSection() {
 
         {/* The video frame. Empty, and labelled as such for assistive tech. */}
         <div
-          className="relative aspect-video w-full overflow-hidden rounded-2xl border border-black/[0.07] bg-[var(--clay-sunken)] shadow-[0_1px_3px_rgba(0,0,0,0.05)]"
+          className="relative aspect-video w-full overflow-hidden rounded-2xl border border-border bg-[var(--clay-sunken)] shadow-[0_1px_3px_rgba(0,0,0,0.05)]"
           role="img"
           aria-label="Product demo video placeholder"
         >

@@ -141,7 +141,7 @@ export default function AboutPage() {
         </div>
 
         {/* Final CTA */}
-        <div className="p-8 sm:p-14 rounded-3xl bg-black text-white text-center space-y-6 max-w-5xl mx-auto shadow-[var(--clay-elev-ink-1)]">
+        <div className="p-8 sm:p-14 rounded-3xl bg-[var(--brand-dark-navy)] text-white text-center space-y-6 max-w-5xl mx-auto shadow-[var(--clay-elev-ink-1)]">
           <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-balance">
             Have an idea? Start building with Mavly.
           </h2>

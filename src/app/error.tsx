@@ -80,7 +80,7 @@ export default function Error({
             </div>
             <button
               onClick={handleCopy}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md bg-black p-2 text-white transition-all hover:bg-foreground clay-press dark:bg-card dark:text-black dark:hover:bg-[var(--clay-sunken-deep)] shadow-[var(--clay-elev-ink-1)]"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md bg-primary p-2 text-primary-foreground transition-all hover:bg-[var(--clay-brand-hover)] clay-press shadow-[var(--clay-elev-ink-1)]"
               title="Copy to clipboard"
             >
               {copied ? (
@@ -123,12 +123,12 @@ export default function Error({
         </div>
 
         {showDetails && (
-          <div className="mt-4 rounded-md bg-black p-3">
-            <pre className="max-h-48 overflow-auto text-xs text-muted-foreground">
+          <div className="mt-4 rounded-md bg-[var(--brand-dark-navy)] p-3">
+            <pre className="max-h-48 overflow-auto text-xs text-white/70">
               {error.stack || "No stack trace available"}
             </pre>
             {error.digest && (
-              <p data-selectable="true" className="mt-2 text-xs text-muted-foreground">
+              <p data-selectable="true" className="mt-2 text-xs text-white/70">
                 Digest: {error.digest}
               </p>
             )}

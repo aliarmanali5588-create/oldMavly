@@ -183,7 +183,7 @@ function FormattedText({ text }: { text: string }) {
       {parts.map((part, i) => {
         if (part.startsWith("```") && part.endsWith("```")) {
           const code = part.slice(3, -3).replace(/^\w+\n/, "");
-          return <pre key={i} className="bg-black text-white/80 rounded-lg p-3 text-xs font-mono overflow-x-auto my-2 shadow-[var(--clay-elev-ink-1)]">{code}</pre>;
+          return <pre key={i} className="bg-[var(--brand-dark-navy)] text-white/80 rounded-lg p-3 text-xs font-mono overflow-x-auto my-2 shadow-[var(--clay-elev-ink-1)]">{code}</pre>;
         }
         return part.split("\n").map((line, li) => {
           const lineKey = `${i}-${li}`;

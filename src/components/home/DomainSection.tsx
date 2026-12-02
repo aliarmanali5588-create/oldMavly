@@ -18,7 +18,7 @@
 
 export function DomainSection() {
   return (
-    <section className="relative isolate overflow-hidden bg-[#05070d] py-20 sm:py-24 md:py-32">
+    <section className="relative isolate overflow-hidden bg-[var(--brand-dark-navy)] py-20 sm:py-24 md:py-32">
       {/* ── BACKGROUND: the blue glow ────────────────────────────────────
           Three soft radial washes: a wide blue bloom behind the heading, a
           tighter highlight under it, and a white fade at the bottom edge so
@@ -30,7 +30,7 @@ export function DomainSection() {
       </div>
 
       <div className="mx-auto max-w-3xl px-4 text-center sm:px-6">
-        <p className="text-xs font-semibold uppercase tracking-widest text-[#8ab6fb]">
+        <p className="text-xs font-semibold uppercase tracking-widest text-[var(--brand-pale-blue)]/75">
           Find the perfect domain
         </p>
         <h2 className="mt-4 text-3xl font-bold leading-tight tracking-tight text-white sm:text-4xl md:text-5xl">
@@ -49,7 +49,7 @@ export function DomainSection() {
               <span className="text-sm text-white/40 select-none">yourbusiness</span>
               <span className="text-sm font-medium text-white/70 select-none">.com</span>
             </div>
-            <span className="inline-flex shrink-0 items-center rounded-lg bg-white px-4 py-2 text-sm font-semibold text-[#05070d] select-none">
+            <span className="inline-flex shrink-0 items-center rounded-lg bg-[var(--brand-blue)] px-4 py-2 text-sm font-semibold text-white select-none">
               Search
             </span>
           </div>

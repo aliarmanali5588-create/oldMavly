@@ -140,7 +140,7 @@ export function KpiCards({ data, loading, error, onRetry, periodLabel }: KpiCard
             <div>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-muted-foreground tracking-wide">{card.title}</span>
-                <div className="p-2 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground group-hover:bg-black group-hover:text-white transition-colors duration-200 shrink-0 shadow-[var(--clay-elev-ink-1)]">
+                <div className="p-2 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground group-hover:bg-primary group-hover:text-primary-foreground transition-colors duration-200 shrink-0 shadow-[var(--clay-elev-ink-1)]">
                   <Icon className="w-4 h-4" />
                 </div>
               </div>

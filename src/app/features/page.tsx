@@ -294,7 +294,7 @@ export default function FeaturesPage() {
         </section>
 
         {/* 6. Final CTA */}
-        <div className="p-8 sm:p-14 rounded-3xl bg-black text-white text-center space-y-6 shadow-[var(--clay-elev-ink-1)]">
+        <div className="p-8 sm:p-14 rounded-3xl bg-[var(--brand-dark-navy)] text-white text-center space-y-6 shadow-[var(--clay-elev-ink-1)]">
           <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-balance">
             Your next website starts with an idea.
           </h2>

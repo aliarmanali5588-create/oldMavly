@@ -206,9 +206,9 @@ export default function TutorialsPage() {
               /* Transparent border on the selected chip keeps its box identical
                  to its bordered neighbours — without it the active filter was
                  2px shorter and the row jumped on every click. */
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl border transition-[box-shadow,background-color,color] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 ${
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl border transition-[box-shadow,background-color,color] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
                 activeCategory === cat
-                  ? "bg-black text-white border-transparent shadow-[var(--clay-elev-1)]"
+                  ? "bg-primary text-primary-foreground border-transparent shadow-[var(--clay-elev-1)]"
                   : "bg-card text-muted-foreground hover:text-foreground border-[var(--clay-line)] hover:border-[var(--clay-line-strong)]"
               }`}
             >
@@ -247,7 +247,7 @@ export default function TutorialsPage() {
                     /* The hover wash used to cover the whole header including the
                        sunken chevron tile, so the tile's own well disappeared on
                        hover. `group` lets the chevron react on its own. */
-                    className="group w-full p-6 text-left flex items-start justify-between gap-4 cursor-pointer hover:bg-[var(--clay-sunken)]/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2"
+                    className="group w-full p-6 text-left flex items-start justify-between gap-4 cursor-pointer hover:bg-[var(--clay-sunken)]/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                   >
                     <div className="space-y-1.5 flex-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground font-medium">

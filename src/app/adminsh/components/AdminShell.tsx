@@ -135,7 +135,7 @@ export function AdminShell({
               <div className="flex items-center gap-2 shrink-0">
                 <span
                   className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider uppercase ${
-                    live ? "bg-success text-success-foreground" : "bg-black text-white"
+                    live ? "bg-success text-success-foreground" : "bg-primary text-primary-foreground"
                   }`}
                 >
                   {live ? "LIVE DATA" : "DATABASE-BACKED"}

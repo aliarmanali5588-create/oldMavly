@@ -128,7 +128,7 @@ export function AdminSidebar({
       <div className="p-4 border-b border-[var(--clay-line)] flex items-center justify-between">
         <Link
           href="/adminsh/dashboard"
-          className="flex items-center gap-3 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black rounded-xl p-1 -m-1"
+          className="flex items-center gap-3 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-xl p-1 -m-1"
         >
           <div className="w-8 h-8 rounded-xl overflow-hidden bg-card shadow-[var(--clay-elev-1)] p-0.5 border border-[var(--clay-line)] flex items-center justify-center shrink-0 transition-transform duration-200">
             <Image

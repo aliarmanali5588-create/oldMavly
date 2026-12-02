@@ -148,7 +148,7 @@ export function HeroSection() {
 
         {/* ── THE ONE CHAT PANEL ─────────────────────────────────────── */}
         <div className="mt-8 w-full sm:mt-10">
-          <div className="relative rounded-2xl border border-black/[0.06] bg-white shadow-[0_20px_50px_-12px_rgba(0,0,0,0.35)] transition-shadow duration-150 focus-within:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.4)]">
+          <div className="relative rounded-2xl border border-border bg-white shadow-[0_20px_50px_-12px_rgba(0,0,0,0.35)] transition-shadow duration-150 focus-within:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.4)]">
             <div className="relative">
               <textarea
                 value={prompt}
@@ -179,7 +179,7 @@ export function HeroSection() {
                 files because it has a project to upload them to; this box has
                 none until the conversation exists, so an attach button would be
                 a control that does nothing. It is omitted rather than faked. */}
-            <div className="flex items-center justify-end gap-2 border-t border-black/[0.06] px-3 py-2.5">
+            <div className="flex items-center justify-end gap-2 border-t border-border px-3 py-2.5">
               <button
                 type="button"
                 onClick={() => void submit()}

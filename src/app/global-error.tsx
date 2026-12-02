@@ -22,7 +22,7 @@ export default function GlobalError({
         userSelect: "none",
         WebkitUserSelect: "none",
         fontFamily: 'system-ui, -apple-system, sans-serif',
-        background: 'linear-gradient(to bottom right, #fffcfb, #f7f2f0)',
+        background: 'linear-gradient(to bottom right, #ffffff, #f3f3f3)',
         minHeight: '100vh',
         display: 'flex',
         alignItems: 'center',
@@ -72,7 +72,7 @@ export default function GlobalError({
           <button
             onClick={() => window.location.reload()}
             style={{
-              background: '#000000',
+              background: '#3385f9',
               color: 'white',
               padding: '12px 24px',
               borderRadius: '8px',
@@ -83,8 +83,8 @@ export default function GlobalError({
               transition: 'background 0.2s',
               width: '100%'
             }}
-            onMouseOver={(e) => (e.currentTarget.style.background = '#1f1f1f')}
-            onMouseOut={(e) => (e.currentTarget.style.background = '#000000')}
+            onMouseOver={(e) => (e.currentTarget.style.background = '#1f6fe0')}
+            onMouseOut={(e) => (e.currentTarget.style.background = '#3385f9')}
           >
             Refresh Page
           </button>

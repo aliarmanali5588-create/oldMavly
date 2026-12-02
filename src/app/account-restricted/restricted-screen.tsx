@@ -145,7 +145,7 @@ export function RestrictedScreen({
         <div className="flex flex-col gap-2 pt-1">
           <a
             href={supportMailto(email)}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-black text-white text-sm font-semibold shadow-[var(--clay-elev-ink-1)] hover:bg-black/90 active:shadow-[var(--clay-press-ink)] transition-[box-shadow,background-color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--clay-base)]"
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-primary text-primary-foreground text-sm font-semibold shadow-[var(--clay-elev-ink-1)] hover:bg-[var(--clay-brand-hover)] active:shadow-[var(--clay-press-ink)] transition-[box-shadow,background-color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--clay-base)]"
           >
             <Mail className="w-4 h-4" aria-hidden="true" />
             Contact Customer Support

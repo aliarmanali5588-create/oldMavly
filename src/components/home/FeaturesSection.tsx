@@ -109,7 +109,7 @@ export function FeaturesSection() {
         </div>
 
         {/* Bottom Callout Banner */}
-        <div className="mt-16 p-8 sm:p-12 rounded-3xl bg-black text-white text-center flex flex-col items-center justify-center shadow-[var(--clay-float)]">
+        <div className="mt-16 p-8 sm:p-12 rounded-3xl bg-[var(--brand-dark-navy)] text-white text-center flex flex-col items-center justify-center shadow-[var(--clay-float)]">
           <h3 className="text-2xl sm:text-3xl font-bold tracking-tight">
             Ready to bring your ideas to life?
           </h3>

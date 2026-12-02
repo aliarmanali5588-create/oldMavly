@@ -77,7 +77,7 @@ export default function LoginScreen({
           {/* Left Side: Back to Mavly */}
           <Link
             href="/"
-            className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors py-2 px-2.5 rounded-xl hover:bg-[var(--clay-sunken)] clay-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2"
+            className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors py-2 px-2.5 rounded-xl hover:bg-[var(--clay-sunken)] clay-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
           >
             <ArrowLeft className="w-4 h-4 text-muted-foreground group-hover:text-foreground transition-colors" />
             <span>Back to Mavly</span>
@@ -86,7 +86,7 @@ export default function LoginScreen({
           {/* Right Side: Official Mavly Logo */}
           <Link
             href="/"
-            className="flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 p-1 group select-none"
+            className="flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 p-1 group select-none"
             aria-label="Mavly Home"
           >
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl overflow-hidden bg-card shadow-[var(--clay-elev-1)] p-0.5 border border-[var(--clay-line)] flex items-center justify-center transition-transform clay-press shrink-0">
@@ -154,7 +154,7 @@ export default function LoginScreen({
               type="button"
               disabled={!!loadingProvider}
               onClick={() => void beginOAuth("google")}
-              className="w-full h-12 px-4 rounded-xl bg-primary hover:bg-[var(--clay-brand-hover)] text-white font-medium text-sm flex items-center justify-center gap-3 shadow-[var(--clay-elev-ink-2)] clay-press active:shadow-[var(--clay-press-ink)] transition-all duration-200 disabled:opacity-70 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 cursor-pointer select-none"
+              className="w-full h-12 px-4 rounded-xl bg-primary hover:bg-[var(--clay-brand-hover)] text-white font-medium text-sm flex items-center justify-center gap-3 shadow-[var(--clay-elev-ink-2)] clay-press active:shadow-[var(--clay-press-ink)] transition-all duration-200 disabled:opacity-70 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 cursor-pointer select-none"
             >
               {loadingProvider === "google" ? (
                 <Loader2 className="w-4 h-4 animate-spin text-white" />
@@ -186,7 +186,7 @@ export default function LoginScreen({
               type="button"
               disabled={!!loadingProvider}
               onClick={() => void beginOAuth("github")}
-              className="w-full h-12 px-4 rounded-xl bg-card hover:bg-[var(--clay-sunken)] text-foreground border border-[var(--clay-line)] hover:border-[var(--clay-line-strong)] font-medium text-sm flex items-center justify-center gap-3 shadow-[var(--clay-elev-1)] clay-press active:shadow-[var(--clay-well-1)] transition-all duration-200 disabled:opacity-70 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 cursor-pointer select-none"
+              className="w-full h-12 px-4 rounded-xl bg-card hover:bg-[var(--clay-sunken)] text-foreground border border-[var(--clay-line)] hover:border-[var(--clay-line-strong)] font-medium text-sm flex items-center justify-center gap-3 shadow-[var(--clay-elev-1)] clay-press active:shadow-[var(--clay-well-1)] transition-all duration-200 disabled:opacity-70 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 cursor-pointer select-none"
             >
               {loadingProvider === "github" ? (
                 <Loader2 className="w-4 h-4 animate-spin text-foreground" />

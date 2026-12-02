@@ -139,9 +139,9 @@ export default function BlogPage() {
               /* The selected chip carries a transparent border so it keeps the
                  same box as its bordered neighbours; without it the active
                  filter was 2px shorter and jumped on every click. */
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl border transition-[box-shadow,background-color,color] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 ${
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl border transition-[box-shadow,background-color,color] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
                 selectedCategory === cat
-                  ? "bg-black text-white border-transparent shadow-[var(--clay-elev-1)]"
+                  ? "bg-primary text-primary-foreground border-transparent shadow-[var(--clay-elev-1)]"
                   : "bg-card text-muted-foreground hover:text-foreground border-[var(--clay-line)] hover:border-[var(--clay-line-strong)]"
               }`}
             >
@@ -214,7 +214,7 @@ export default function BlogPage() {
               <button
                 type="button"
                 onClick={() => setReadingPost(null)}
-                className="absolute top-5 right-5 grid size-9 place-items-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-[var(--clay-sunken)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2"
+                className="absolute top-5 right-5 grid size-9 place-items-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-[var(--clay-sunken)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 aria-label="Close article"
               >
                 <X className="w-5 h-5" aria-hidden="true" />

@@ -199,7 +199,7 @@ export default function AnnouncementsPage() {
                   setKind(event.target.value);
                   setPage(0);
                 }}
-                className="h-8 px-2.5 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black shadow-[var(--clay-well-1)]"
+                className="h-8 px-2.5 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary shadow-[var(--clay-well-1)]"
               >
                 <option value="all">All types</option>
                 {ANNOUNCEMENT_KINDS.map((entry) => (

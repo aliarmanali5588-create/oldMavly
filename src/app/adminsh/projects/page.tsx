@@ -242,7 +242,7 @@ export default function ProjectsAdminPage() {
                   setSearchQuery(event.target.value);
                   setCurrentPage(1);
                 }}
-                className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground placeholder:text-muted-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black shadow-[var(--clay-well-1)]"
+                className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground placeholder:text-muted-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary shadow-[var(--clay-well-1)]"
               />
             </div>
 
@@ -254,7 +254,7 @@ export default function ProjectsAdminPage() {
                   setVisibilityFilter(event.target.value);
                   setCurrentPage(1);
                 }}
-                className="h-8 appearance-none pl-2.5 pr-7 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black cursor-pointer shadow-[var(--clay-well-1)]"
+                className="h-8 appearance-none pl-2.5 pr-7 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary cursor-pointer shadow-[var(--clay-well-1)]"
               >
                 <option value="all">All Visibility</option>
                 <option value="custom_domain">Verified Mavly Domain</option>
@@ -487,7 +487,7 @@ export default function ProjectsAdminPage() {
               <button
                 type="button"
                 onClick={() => setSelectedProject(null)}
-                className="px-4 py-1.5 bg-black text-white text-xs font-semibold rounded-lg shadow-[var(--clay-elev-ink-1)]"
+                className="px-4 py-1.5 bg-primary text-primary-foreground text-xs font-semibold rounded-lg shadow-[var(--clay-elev-ink-1)]"
               >
                 Close
               </button>
