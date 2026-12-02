@@ -198,7 +198,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
           <span className="text-xs font-bold tracking-widest uppercase text-muted-foreground mb-3 block">
             Credits
           </span>
-          <h1 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tight text-foreground leading-tight">
+          <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-foreground leading-tight">
             Top up your AI credits
           </h1>
           <p className="mt-4 text-sm sm:text-base text-muted-foreground leading-relaxed font-normal">
@@ -383,7 +383,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
               <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
                 Current Package Selection
               </span>
-              <h3 className="text-2xl font-black text-foreground tracking-tight flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h3 className="text-2xl font-extrabold text-foreground tracking-tight flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span>{selectedPackage.name}</span>
                 <span className="text-base font-normal text-muted-foreground">·</span>
                 <span className="inline-flex items-baseline gap-1.5 text-xl font-bold text-foreground">
@@ -408,7 +408,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
               <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
                 Provisional Amount
               </span>
-              <span className="block text-3xl font-black text-foreground tracking-tight leading-none">
+              <span className="block text-3xl font-extrabold text-foreground tracking-tight leading-none">
                 {formatINR(selectedPackage.priceINR)}
               </span>
               <span className="text-[11px] text-muted-foreground block mt-0.5">

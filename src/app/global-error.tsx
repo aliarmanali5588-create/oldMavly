@@ -15,13 +15,35 @@ export default function GlobalError({
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>Error - Application</title>
+        {/*
+          The isolated global-error document does not render the root layout,
+          so it carries its own copy of the official variable face. This is the
+          only place the face is declared a second time, and only because this
+          document is rendered outside the normal application shell.
+        */}
+        <style>{`
+          @font-face {
+            font-family: "Wix Madefor Text";
+            src: url("/fonts/WixMadeforText-VariableFont_wght.ttf") format("truetype");
+            font-style: normal;
+            font-weight: 400 800;
+            font-display: swap;
+          }
+          @font-face {
+            font-family: "Wix Madefor Text";
+            src: url("/fonts/WixMadeforText-Italic-VariableFont_wght.ttf") format("truetype");
+            font-style: italic;
+            font-weight: 400 800;
+            font-display: swap;
+          }
+        `}</style>
       </head>
       <body style={{
         margin: 0,
         padding: 0,
         userSelect: "none",
         WebkitUserSelect: "none",
-        fontFamily: 'system-ui, -apple-system, sans-serif',
+        fontFamily: '"Wix Madefor Text", sans-serif',
         background: 'linear-gradient(to bottom right, #ffffff, #f3f3f3)',
         minHeight: '100vh',
         display: 'flex',

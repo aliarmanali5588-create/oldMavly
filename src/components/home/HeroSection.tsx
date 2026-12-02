@@ -353,36 +353,37 @@ export function HeroSection() {
         <div className="absolute inset-0 bg-gradient-to-b from-[#000812]/35 via-[#000812]/15 to-[#000812]/42" />
       </div>
 
-      <div className="mx-auto flex min-h-[40rem] w-full max-w-5xl flex-col items-center justify-center px-4 pb-24 pt-36 text-center sm:min-h-[45rem] sm:px-6 sm:pt-44 md:min-h-[49rem] md:pb-32">
+      <div className="relative mx-auto min-h-[52rem] w-full max-w-5xl px-4 text-center sm:min-h-[50rem] sm:px-6 md:min-h-[52rem] lg:min-h-[55rem]">
         {/*
-          ⭐ A STABLE HEADLINE REGION.
+          A stable headline region.
 
           Every keyword is rendered in the SAME inline-grid cell: the active one
           is visible, the others are `invisible` layout sizers. The cell is
           therefore always as wide as the longest keyword, so swapping keywords
-          can never change the heading's line wrapping — and the composer below
-          it cannot move. The reserved min-height keeps the paragraph and the
-          composer anchored even before the fonts settle.
+          can never change the heading's line wrapping. The heading and composer
+          are positioned independently so neither can move when the text changes.
         */}
-        <div className="flex min-h-[13.5rem] w-full flex-col items-center justify-center sm:min-h-[12rem] md:min-h-[13rem] lg:min-h-[14rem]">
-          <h1 className="max-w-4xl text-4xl font-bold leading-[1.08] tracking-[-0.03em] text-white sm:text-5xl md:text-6xl lg:text-[4.25rem]">
-            <span>Build </span>
-            <span className="inline-grid items-baseline justify-items-center align-baseline">
-              {HERO_KEYWORDS.map((keyword) => (
-                <span
-                  key={keyword}
-                  aria-hidden={keyword === activeKeyword ? undefined : true}
-                  className={`col-start-1 row-start-1 whitespace-nowrap rounded-xl px-1.5 py-0.5 ring-1 ring-white/30 sm:px-3 ${
-                    keyword === activeKeyword
-                      ? "mavly-keyword-enter bg-white/15 backdrop-blur-md"
-                      : "invisible bg-white/15"
-                  }`}
-                >
-                  <span className="mavly-heading-highlight-light">{keyword}</span>
-                </span>
-              ))}
+        <div className="absolute inset-x-4 top-16 flex min-h-[13.5rem] flex-col items-center justify-center sm:inset-x-6 sm:top-20 sm:min-h-[12rem] md:top-24 md:min-h-[13rem] lg:min-h-[14rem]">
+          <h1 className="flex max-w-4xl flex-col items-center text-[clamp(1.5rem,7.2vw,3rem)] font-extrabold leading-[1.08] tracking-[-0.03em] text-white sm:text-5xl md:text-6xl lg:text-[4.25rem]">
+            <span className="flex items-baseline justify-center whitespace-nowrap">
+              <span>Build</span>
+              <span className="inline-grid items-baseline justify-items-center align-baseline">
+                {HERO_KEYWORDS.map((keyword) => (
+                  <span
+                    key={keyword}
+                    aria-hidden={keyword === activeKeyword ? undefined : true}
+                    className={`col-start-1 row-start-1 whitespace-nowrap rounded-xl px-1.5 py-0.5 ring-1 ring-white/30 sm:px-3 ${
+                      keyword === activeKeyword
+                        ? "mavly-keyword-enter bg-white/15 backdrop-blur-md"
+                        : "invisible bg-white/15"
+                    }`}
+                  >
+                    <span className="mavly-heading-highlight-light">{keyword}</span>
+                  </span>
+                ))}
+              </span>
             </span>
-            <span className="block sm:inline"> Websites</span>
+            <span>Websites</span>
           </h1>
 
           <p className="mt-5 max-w-xl text-base leading-relaxed text-white/90 sm:text-lg">
@@ -392,13 +393,13 @@ export function HeroSection() {
         </div>
 
         {/* ── THE PREMIUM AI PROMPT COMPOSER ── */}
-        <div className="mt-9 w-full max-w-3xl sm:mt-11">
+        <div className="absolute left-1/2 top-1/2 w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2">
           <div className="mavly-glass-frame rounded-[30px] p-2 transition-all duration-200 sm:p-2.5">
             <div
               className={`relative rounded-[22px] border bg-white text-left transition-[border-color,box-shadow] duration-200 ${
                 error
                   ? "border-destructive/45 ring-4 ring-destructive/10"
-                  : "border-black/[0.07] hover:border-black/[0.14] focus-within:border-[var(--brand-blue)]/55 focus-within:ring-4 focus-within:ring-[var(--brand-blue)]/10"
+                  : "border-black/[0.07] hover:border-black/[0.14] focus-within:border-black/[0.1] focus-within:shadow-[0_0_0_3px_rgba(0,8,18,0.07)]"
               }`}
             >
               <div className="relative">
@@ -455,7 +456,7 @@ export function HeroSection() {
                           aria-label="Add to prompt"
                           aria-haspopup="menu"
                           aria-expanded={addMenuOpen}
-                          className="inline-flex size-9 items-center justify-center rounded-full bg-[var(--clay-sunken)] text-foreground/75 transition-colors duration-150 outline-none hover:bg-[var(--clay-sunken-deep)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)]/40 disabled:pointer-events-none disabled:opacity-40"
+                          className="inline-flex size-10 items-center justify-center rounded-full border border-black/[0.07] bg-black/[0.035] text-foreground/75 shadow-sm transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none hover:border-black/[0.12] hover:bg-black/[0.06] hover:shadow-md focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)]/40 active:scale-95 active:bg-black/[0.08] disabled:pointer-events-none disabled:opacity-40"
                         >
                           {/* Exact supplied asset. */}
                           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -477,7 +478,7 @@ export function HeroSection() {
                         ref={addMenuRef}
                         role="menu"
                         aria-label="Add to prompt"
-                        className="absolute bottom-full left-0 z-30 mb-2 w-72 overflow-hidden rounded-2xl border border-black/[0.07] bg-white p-1.5 text-left shadow-[0_18px_48px_-12px_rgba(0,8,18,0.28)]"
+                        className="absolute bottom-full left-0 z-30 mb-2 w-[min(18rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-black/[0.07] bg-white p-1.5 text-left shadow-[0_18px_48px_-12px_rgba(0,8,18,0.28)]"
                       >
                         <p className="px-2.5 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                           Add to prompt
@@ -515,11 +516,13 @@ export function HeroSection() {
                     )}
                   </div>
 
-                  <ThreeDModeButton
-                    selected={threeDMode}
-                    onToggle={() => setThreeDMode((current) => !current)}
-                    disabled={submitting}
-                  />
+                  <div className="rounded-full border border-black/[0.07] bg-black/[0.035] shadow-sm transition-colors hover:bg-black/[0.06]">
+                    <ThreeDModeButton
+                      selected={threeDMode}
+                      onToggle={() => setThreeDMode((current) => !current)}
+                      disabled={submitting}
+                    />
+                  </div>
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2">
@@ -531,10 +534,10 @@ export function HeroSection() {
                         disabled={submitting}
                         aria-label={listening ? "Stop dictation" : "Speech to text"}
                         aria-pressed={listening}
-                        className={`inline-flex size-9 items-center justify-center rounded-full transition-[background-color,box-shadow,opacity] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)]/40 disabled:pointer-events-none disabled:opacity-40 ${
+                        className={`inline-flex size-10 items-center justify-center rounded-full border transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)]/40 active:scale-95 disabled:pointer-events-none disabled:opacity-40 ${
                           listening
-                            ? "bg-red-500/10 text-red-600 ring-1 ring-red-500/25"
-                            : "bg-[var(--clay-sunken)] text-foreground/75 hover:bg-[var(--clay-sunken-deep)] hover:text-foreground"
+                            ? "border-red-500/25 bg-red-500/10 text-red-600 ring-1 ring-red-500/25"
+                            : "border-black/[0.07] bg-black/[0.035] text-foreground/75 shadow-sm hover:border-black/[0.12] hover:bg-black/[0.06] hover:text-foreground hover:shadow-md active:bg-black/[0.08]"
                         }`}
                       >
                         {/* Exact supplied asset. */}
@@ -561,7 +564,7 @@ export function HeroSection() {
                         onClick={() => void submit()}
                         disabled={!canSubmit}
                         aria-label="Build website"
-                        className="inline-flex size-10 items-center justify-center rounded-full bg-[var(--brand-blue)] text-white shadow-[0_4px_14px_rgba(51,133,249,0.34)] transition-[background-color,box-shadow,transform] duration-150 outline-none hover:bg-[var(--brand-blue-hover)] hover:shadow-[0_6px_18px_rgba(51,133,249,0.4)] focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)] focus-visible:ring-offset-2 active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-[var(--brand-blue)] disabled:opacity-40 disabled:shadow-none"
+                        className="inline-flex size-10 items-center justify-center rounded-full border border-[var(--brand-blue)] bg-[var(--brand-blue)] text-white shadow-[0_4px_14px_rgba(51,133,249,0.34)] transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none hover:border-[var(--brand-blue-hover)] hover:bg-[var(--brand-blue-hover)] hover:shadow-[0_6px_18px_rgba(51,133,249,0.4)] focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)] focus-visible:ring-offset-2 active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-[var(--brand-blue)] disabled:opacity-40 disabled:shadow-none"
                       >
                         {submitting ? (
                           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -593,7 +596,7 @@ export function HeroSection() {
           {error && (
             <div
               role="alert"
-              className="mt-3 inline-flex items-center gap-2 rounded-xl border border-destructive/25 bg-white/95 px-4 py-2.5 text-xs font-medium text-destructive shadow-md backdrop-blur-md"
+              className="absolute left-1/2 top-full mt-3 inline-flex max-w-full -translate-x-1/2 items-center gap-2 rounded-xl border border-destructive/25 bg-white/95 px-4 py-2.5 text-xs font-medium text-destructive shadow-md backdrop-blur-md"
             >
               <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{error}</span>
@@ -604,7 +607,7 @@ export function HeroSection() {
             <div
               role="status"
               aria-live="polite"
-              className="mt-3 inline-flex items-center gap-2 rounded-xl border border-black/[0.08] bg-white/95 px-4 py-2.5 text-xs font-medium text-foreground shadow-md backdrop-blur-md"
+              className="absolute left-1/2 top-full mt-3 inline-flex max-w-full -translate-x-1/2 items-center gap-2 rounded-xl border border-black/[0.08] bg-white/95 px-4 py-2.5 text-xs font-medium text-foreground shadow-md backdrop-blur-md"
             >
               <AlertCircle className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span>{voiceNotice}</span>

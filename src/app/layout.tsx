@@ -12,27 +12,39 @@ import { AccountRestrictionWatcher } from "@/components/AccountRestrictionWatche
 import { AuthSessionSync } from "@/components/auth/AuthSessionSync";
 
 /**
- * ═══ INTER TIGHT — the supplied variable font ═══════════════════════════
+ * ═══ WIX MADEFOR TEXT — Mavly's official typography family ══════════════
  *
- * Served from `/public/fonts/InterTight.woff2` rather than fetched from
- * Google, because the file was supplied as the canonical reference and a
- * self-hosted copy cannot drift.
+ * Served from `/public/fonts/` rather than fetched from a third-party host,
+ * so the platform typography cannot drift.
  *
- * `next/font/local` is the right loader here: it fingerprints the file,
- * emits the `@font-face` with the correct `font-display`, and exposes the
- * family through a CSS variable. The file carries `fvar`/`gvar`, so it is
- * a true variable font — one file covers 100–900 and there is no need to
- * declare a weight list.
+ * Both supplied variable files are registered: the upright face and its
+ * italic companion. They carry the `wght` axis from 400 to 800, so one face
+ * per style covers Regular, Medium, SemiBold, Bold and ExtraBold without
+ * registering duplicate static faces.
  *
- * `adjustFontFallback: "Arial"` generates a metric-matched fallback, so the
- * layout does not shift when the real face swaps in.
+ * `next/font/local` fingerprints the files, emits the `@font-face` rules with
+ * the correct `font-display`, and exposes the family through a CSS variable
+ * that `globals.css` centralizes as the platform font. A generic `sans-serif`
+ * fallback is used only while the real face is loading; no named system or
+ * third-party family is selected as active typography.
  */
-const interTight = localFont({
-  src: [{ path: "../../public/fonts/InterTight.woff2", weight: "100 900", style: "normal" }],
-  variable: "--font-inter-tight",
+const wixMadeforText = localFont({
+  src: [
+    {
+      path: "../../public/fonts/WixMadeforText-VariableFont_wght.ttf",
+      weight: "400 800",
+      style: "normal",
+    },
+    {
+      path: "../../public/fonts/WixMadeforText-Italic-VariableFont_wght.ttf",
+      weight: "400 800",
+      style: "italic",
+    },
+  ],
+  variable: "--font-wix-madefor-text",
   display: "swap",
-  fallback: ["system-ui", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
-  adjustFontFallback: "Arial",
+  fallback: ["sans-serif"],
+  adjustFontFallback: false,
 });
 
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
@@ -75,12 +87,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning className={wixMadeforText.variable}>
       <head>
         <link rel="manifest" href="/manifest.json" />
         <meta name="theme-color" content="#ffffff" />
       </head>
-      <body className={`${interTight.variable} ${geistMono.variable} antialiased`}>
+      <body className={`${wixMadeforText.variable} ${geistMono.variable} antialiased`}>
         <GlobalErrorCatcher />
         <AccountRestrictionWatcher />
         <AuthSessionSync />

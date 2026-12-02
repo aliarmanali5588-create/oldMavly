@@ -6,8 +6,8 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-inter-tight);
-  --font-display: var(--font-inter-tight);
+  --font-sans: var(--font-wix-madefor-text);
+  --font-display: var(--font-wix-madefor-text);
   --font-mono: var(--font-geist-mono);
 
   --color-sidebar-ring: var(--sidebar-ring);
@@ -96,6 +96,13 @@
 
 :root {
   --radius: 0.75rem;
+
+  /* ── Platform Typography ──
+   * One authoritative family for every Mavly-owned surface. The CSS variable
+   * itself is emitted by `next/font/local` in `src/app/layout.tsx`; the quoted
+   * name and the generic are loading fallbacks only.
+   */
+  --font-primary: var(--font-wix-madefor-text, "Wix Madefor Text"), sans-serif;
 
   /* ── Canonical Palette ── */
   --brand-black: #000000;
@@ -317,7 +324,11 @@
 
   body {
     @apply bg-background text-foreground;
-    font-family: var(--font-inter-tight), "Inter Tight", -apple-system, BlinkMacSystemFont, sans-serif;
+    /*
+     * The single platform family is declared once on `:root` as
+     * `--font-primary`; every Mavly-owned surface inherits it from here.
+     */
+    font-family: var(--font-primary);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -354,7 +365,7 @@ input,
 textarea,
 select,
 button {
-  font-family: var(--font-inter-tight), "Inter Tight", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-primary, "Wix Madefor Text", sans-serif);
 }
 
 button {
