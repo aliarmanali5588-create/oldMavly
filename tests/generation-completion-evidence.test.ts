@@ -177,3 +177,90 @@ test("the completion gate is given freshly derived evidence, not the pre-run set
     "the gate must not receive the stale pre-run set",
   );
 });
+
+/**
+ * ═══ A4: TRUNCATION IS NOT A DEAD LETTER ════════════════════════════════════
+ *
+ * The gate used to require `missingPaths.length === 0` before it would report
+ * truncation, so a run that truncated ONE file and never wrote ANOTHER was
+ * classified `GENERATION_INCOMPLETE` — terminal. That is the common shape: the
+ * budget dies mid-batch, so the file being written is truncated and the rest of
+ * the batch is missing. The condition excluded exactly the case it was written
+ * for.
+ *
+ * Retry safety does not live in the gate. It lives in
+ * `hasRecoverableTruncationProgress`, which is why both sides of it are pinned
+ * here: a mixed failure WITH progress retries, and a lone oversized file does
+ * not loop.
+ */
+
+/** Three planned files: one done, one truncated, one never written. */
+const MIXED_MANIFEST: AgentManifest = {
+  message: "plan",
+  files: [
+    { path: "app/layout.tsx", estimatedBytes: 1_000 },
+    { path: "app/page.tsx", estimatedBytes: 2_000 },
+    { path: "app/globals.css", estimatedBytes: 500 },
+  ],
+  deletedPaths: [],
+};
+
+test("mixed truncation WITH recoverable progress is classified GENERATION_TRUNCATED", async () => {
+  const { classifyGenerationFailure, hasRecoverableTruncationProgress } = await import(
+    "../src/lib/generation/state-machine"
+  );
+
+  // app/page.tsx was truncated; app/globals.css was never written at all.
+  const gate = verifyRunCompletion({
+    manifest: MIXED_MANIFEST,
+    files: [LAYOUT],
+    mode: "create",
+    profile: "website",
+    completedPaths: ["app/layout.tsx"],
+    truncatedPaths: ["app/page.tsx"],
+  });
+
+  assert.equal(gate.ok, false);
+  assert.deepEqual(gate.truncatedPaths, ["app/page.tsx"]);
+  assert.deepEqual(gate.missingPaths, ["app/globals.css"]);
+  assert.ok(
+    gate.truncatedPaths.length > 0,
+    "truncation evidence must survive a mixed incomplete set — this is the A4 defect",
+  );
+
+  const planned = MIXED_MANIFEST.files.map((file) => file.path);
+  const progress = hasRecoverableTruncationProgress(["app/layout.tsx"], planned);
+  assert.equal(progress, true, "a checkpointed file plus a multi-file remainder is recoverable");
+
+  const classified = classifyGenerationFailure({
+    code: "GENERATION_TRUNCATED",
+    hasRecoverableProgress: progress,
+  });
+  assert.equal(classified.retryable, true);
+  assert.equal(classified.errorClass, "generation_truncated");
+});
+
+test("mixed truncation WITHOUT recoverable progress stays terminal", async () => {
+  const { classifyGenerationFailure, hasRecoverableTruncationProgress } = await import(
+    "../src/lib/generation/state-machine"
+  );
+
+  /**
+   * ⚠️ A LONE OVERSIZED FILE MUST NOT LOOP. Nothing was checkpointed and only one
+   * path is unfinished, so a retry would send the same deterministic request and
+   * truncate it again. The gate still reports the truncation honestly; the
+   * classifier is what refuses the retry.
+   */
+  const progress = hasRecoverableTruncationProgress(
+    [],
+    ["app/page.tsx"],
+    { hasPartialCheckpoint: true },
+  );
+  assert.equal(progress, false);
+
+  const classified = classifyGenerationFailure({
+    code: "GENERATION_TRUNCATED",
+    hasRecoverableProgress: progress,
+  });
+  assert.equal(classified.retryable, false);
+});

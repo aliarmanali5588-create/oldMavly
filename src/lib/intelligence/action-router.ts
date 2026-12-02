@@ -52,9 +52,40 @@ const CHAT_QUESTION_PATTERNS = [
   /^\s*(thank(s| you)|thanks a lot|dhanyavaad|shukriya)\b/iu,
 ];
 
+/**
+ * ═══ A PROMPT THAT ALREADY SAYS WHAT TO BUILD IS NOT VAGUE ══════════════════
+ *
+ * These patterns used to fire on the bare shape "I want a website", which is
+ * exactly how most people open a build request. The result was a clarifying
+ * question instead of a website — and combined with a model outage it became a
+ * silent funnel killer, because the fallback answer is CHAT, never generate.
+ *
+ * A message is only forced into CLARIFY when it asks to build AND carries no
+ * usable subject at all. Naming a site type, a business, a purpose or a feature is
+ * enough to start: the planner can fill gaps, and asking one question is cheaper
+ * than losing the user.
+ */
 const CLARIFY_PATTERNS = [
-  /^\s*i want (a|an|to build|to create)\b/iu,
-  /^\s*(mujhe|mujhko|main|m[iī]\s*want).*\b(website|site|app|chahiye|chaahiye|banwan|banana)\b/iu,
+  /^\s*i want (a|an|to build|to create)\s*(website|site|app|application)?\s*[.!?]*$/iu,
+  /^\s*(mujhe|mujhko|main|m[iī]\s*want)\s*(ek)?\s*(website|site|app)?\s*(chahiye|chaahiye)\s*[.!?]*$/iu,
+];
+
+/**
+ * Evidence that a build request is specified enough to act on.
+ *
+ * ⚠️ A GENERIC SITE WORD IS NOT A SUBJECT. `"website"`, `"site"` and `"app"` say
+ * what KIND of thing to build, never what it is FOR — so they are deliberately
+ * absent from this list. Including them made `CLARIFY` unreachable, because every
+ * message that matched a clarify pattern also contained the word "website".
+ *
+ * What counts is a business, a purpose, a feature, or an explicit "for/about/with"
+ * clause. Any one is enough: the point is to detect a subject, not to grade the
+ * brief, and the planner can fill the remaining gaps.
+ */
+const SPECIFIED_BUILD_PATTERNS = [
+  /\b(restaurant|cafe|bakery|salon|gym|clinic|agency|studio|school|hotel|startup|business|company|brand|shop|store|portfolio|blog|dashboard)\b/iu,
+  /\b(menu|booking|reservation|order|checkout|cart|pricing|contact|gallery|signup|sign up|login|newsletter|testimonial)\b/iu,
+  /\b(for|about|with|selling|sell|showcase|manage|track)\b[\s\S]{6,}/iu,
 ];
 
 const GENERATION_ACTIONS: readonly ActionKind[] = [
@@ -81,7 +112,15 @@ function deterministicIntent(input: RouteInput, language: LanguageUnderstanding,
   const message = input.message.trim();
   const greeting = GREETING_PATTERNS.some((pattern) => pattern.test(message));
   const chatQuestion = CHAT_QUESTION_PATTERNS.some((pattern) => pattern.test(message));
-  const clarify = CLARIFY_PATTERNS.some((pattern) => pattern.test(message));
+  /**
+   * ⚠️ CLARIFY REQUIRES BOTH SHAPES: an empty build request AND no subject. A
+   * message that names a business, a site type or a feature is specified enough
+   * for the planner, and asking a question instead of building is the failure
+   * mode this guards against.
+   */
+  const clarify =
+    CLARIFY_PATTERNS.some((pattern) => pattern.test(message)) &&
+    !SPECIFIED_BUILD_PATTERNS.some((pattern) => pattern.test(message));
   const action: ActionKind = greeting || chatQuestion ? "CHAT" : clarify ? "CLARIFY" : "CREATE_PROJECT";
   return {
     version: 1,

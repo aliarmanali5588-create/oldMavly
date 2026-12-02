@@ -30,11 +30,12 @@ import { VersionsModal } from "@/components/workspace/VersionsModal";
 import { SecretsModal } from "@/components/workspace/SecretsModal";
 import { ProjectDomainPanel } from "@/components/workspace/v2/ProjectDomainPanel";
 import { DeployControl } from "@/components/workspace/DeployControl";
+import { ShareLinkPanel } from "@/components/workspace/ShareLinkPanel";
 import { GithubModal } from "@/components/workspace/GithubModal";
 import { CreditsIndicator } from "@/components/workspace/CreditsIndicator";
 import { CloneProjectDialog } from "@/components/workspace/ProjectTransferDialogs";
 import { DiffViewer, type DiffSource } from "@/components/workspace/DiffViewer";
-import { ConfirmDialog } from "@/components/primitives";
+import { ConfirmDialog, Modal } from "@/components/primitives";
 import { ImportOverlay } from "@/components/workspace/ImportOverlay";
 import { PathPicker } from "@/components/workspace/PathPicker";
 import {
@@ -144,7 +145,7 @@ function hasNoLiveServer(proj: VcaasProject | null): boolean {
  * dialog over the workspace and so does this page now — one string names the open one,
  * so two can never be open at once.
  */
-type WorkspaceModal = "versions" | "secrets" | "domain" | "github" | "figma";
+type WorkspaceModal = "versions" | "secrets" | "domain" | "github" | "figma" | "share";
 
 /** Publishing takes ~3 minutes; 90 × 10s leaves room for a slow Vercel build. */
 const DEPLOY_POLL_INTERVAL_MS = 10_000;
@@ -2287,6 +2288,7 @@ export default function WorkspacePage() {
               onOpenDomain={() => setOpenModal("domain")}
               onUnpublish={handleUnpublish}
               onRollback={handleRollback}
+              onShare={() => setOpenModal("share")}
               open={publishDialogOpen}
               onOpenChange={setPublishDialogOpen}
             />
@@ -2639,6 +2641,32 @@ export default function WorkspacePage() {
         secrets={project.secrets ?? []}
         onChanged={() => void fetchProject()}
       />
+      {/*
+        ═══ A REAL URL WITHOUT A HOSTING PROVIDER ═══════════════════════════════
+
+        Full hosting needs a provider, a domain and DNS. A share link needs none of
+        them, so it is the one publish-shaped action that works on every deployment
+        today. It is deliberately labelled a preview: it expires, and it is not the
+        user's own domain.
+      */}
+      <Modal
+        open={openModal === "share"}
+        onOpenChange={open => setOpenModal(open ? "share" : null)}
+        title="Share this site"
+        description="Send a private preview link to anyone, without publishing."
+        size="md"
+      >
+        <ShareLinkPanel
+          projectId={projectId}
+          onMint={async () => {
+            const res = await vcaasApi.deployments.share(projectId);
+            if (!res.ok || !res.data) {
+              throw new Error(res.error || "The share link could not be created.");
+            }
+            return res.data;
+          }}
+        />
+      </Modal>
       <ProjectDomainPanel
         open={openModal === "domain"}
         onOpenChange={open => setOpenModal(open ? "domain" : null)}

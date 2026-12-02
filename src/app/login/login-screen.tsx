@@ -5,7 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { HeroShowcaseBackground } from "@/components/home/HeroSection";
+import { HeroShowcaseBackground } from "@/components/home/LoginShowcaseBackground";
 import { startOAuth } from "@/lib/auth/oauth";
 import { isOAuthProvider, type OAuthProvider } from "@/lib/auth/oauth-url";
 import { signInErrorMessage } from "@/lib/auth/error-copy";

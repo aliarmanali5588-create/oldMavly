@@ -2,7 +2,6 @@
 
 import React from "react";
 import { ScrollProgressIndicator } from "@/components/common/ScrollProgressIndicator";
-import { AmbientTypographyBackground } from "@/components/common/AmbientTypographyBackground";
 import { HomeNavigation } from "@/components/home/HomeNavigation";
 import { HomeFooter } from "@/components/home/HomeFooter";
 
@@ -12,10 +11,7 @@ interface MarketingPageShellProps {
 
 export function MarketingPageShell({ children }: MarketingPageShellProps) {
   return (
-    <div className="mavly-ambient-host min-h-screen bg-[var(--clay-base)] text-foreground font-sans mavly-page-enter flex flex-col justify-between">
-      {/* Decorative typography texture — lowest layer, never interactive. */}
-      <AmbientTypographyBackground />
-
+    <div className="min-h-screen bg-white text-foreground font-sans mavly-page-enter flex flex-col justify-between">
       {/* Top Edge Neon Scroll Progress Indicator */}
       <ScrollProgressIndicator />
 

@@ -20,6 +20,7 @@ import {
   type VerificationProvider,
   type VerificationRepairStatus,
   type VerificationResult,
+  type VerificationScreenshot,
   type VerificationStage,
 } from "./state";
 
@@ -65,6 +66,17 @@ const PUBLIC_COLUMNS = [
   "repair_max_attempts",
   "repair_status",
   "repaired_snapshot_id",
+  /**
+   * ⚠️ THE SCREENSHOT COLUMNS ARE IN THE OWNER READ. The RLS policy already
+   * scopes the row to its owner, so adding them here exposes an image to the
+   * person who owns the project and to nobody else. Migration 100 grants no new
+   * table access; it only adds columns this list names.
+   */
+  "screenshot_base64",
+  "screenshot_content_type",
+  "screenshot_bytes",
+  "screenshot_reason",
+  "screenshot_captured_at",
 ].join(",");
 
 interface VerificationRow {
@@ -108,6 +120,11 @@ interface VerificationRow {
   repair_max_attempts?: number | null;
   repair_status?: string | null;
   repaired_snapshot_id?: string | null;
+  screenshot_base64?: string | null;
+  screenshot_content_type?: string | null;
+  screenshot_bytes?: number | null;
+  screenshot_reason?: string | null;
+  screenshot_captured_at?: string | null;
 }
 
 interface WorkerVerificationRow extends VerificationRow {
@@ -169,6 +186,31 @@ function previewOf(row: VerificationRow) {
   };
 }
 
+/**
+ * ⚠️ AN IMAGE WITHOUT ITS METADATA IS NOT EXPOSED. The database constraint pairs
+ * them, but a row written before migration 100 (or by a future path) could hold
+ * a partial shape; the honest answer there is `unavailable`, never a broken
+ * image tag.
+ */
+function screenshotOf(row: VerificationRow): VerificationScreenshot {
+  const base64 = row.screenshot_base64;
+  const contentType = row.screenshot_content_type;
+  const bytes = row.screenshot_bytes;
+  if (base64 && contentType && typeof bytes === "number" && bytes > 0) {
+    return {
+      status: "captured",
+      base64,
+      bytes,
+      contentType,
+      capturedAt: row.screenshot_captured_at ?? null,
+    };
+  }
+  return {
+    status: "unavailable",
+    reason: row.screenshot_reason ?? "not_captured",
+  };
+}
+
 function toResult(row: VerificationRow): VerificationResult {
   const stage = row.status;
   return {
@@ -209,6 +251,7 @@ function toResult(row: VerificationRow): VerificationResult {
     runtimeFinishedAt: row.runtime_finished_at ?? null,
     healthCheckedAt: row.health_checked_at ?? null,
     preview: previewOf(row),
+    screenshot: screenshotOf(row),
     repair: {
       status: repairStatusOf(row.repair_status),
       attempts: Number(row.repair_attempts ?? 0),
@@ -500,6 +543,73 @@ export async function completeVerification(
   const row = payload.verification as WorkerVerificationRow | undefined;
   if (!row) return storeFailure("complete_verification", "missing row");
   return { ok: true, status: payload.status, verification: toResult(row) };
+}
+
+// ── Screenshot evidence ─────────────────────────────────────────────────────
+
+export interface RecordScreenshotInput {
+  verificationId: string;
+  leaseToken: string;
+  /** Base64 PNG, or null for the honest "no screenshot" case. */
+  base64: string | null;
+  contentType: "image/png" | "image/jpeg" | "image/webp" | null;
+  bytes: number | null;
+  reason: string | null;
+}
+
+/**
+ * ═══ EVIDENCE, NEVER A GATE ═════════════════════════════════════════════════
+ *
+ * Attach a captured screenshot to a verification row.
+ *
+ * ⚠️ THIS NEVER FAILS A VERIFICATION. The build and health checks have already
+ * passed by the time this is called; a missing migration, a lost lease or a
+ * transport error means "no screenshot", not "the site is broken". Every failure
+ * is reported as a status the caller may log and ignore.
+ *
+ * The RPC is `record_verification_screenshot` (migration 100). A deployment that
+ * has not applied it answers `MIGRATION_REQUIRED`, which this function reports
+ * as `unavailable` rather than an error.
+ */
+export async function recordVerificationScreenshot(
+  supabase: SupabaseClient,
+  input: RecordScreenshotInput,
+): Promise<
+  | { ok: true; status: "recorded" | "not_found" | "lease_lost" | "unavailable" }
+  | { ok: false; error: string }
+> {
+  const { data, error } = await supabase.rpc("record_verification_screenshot", {
+    p_verification_id: input.verificationId,
+    p_lease_token: input.leaseToken,
+    p_base64: input.base64,
+    p_content_type: input.contentType,
+    p_bytes: input.bytes,
+    p_reason: input.reason,
+  });
+
+  if (error) {
+    /**
+     * ⚠️ A MISSING FUNCTION IS THE EXPECTED PRE-MIGRATION ANSWER. PostgREST
+     * reports it as an unknown-function error; treating that as a hard failure
+     * would make every verification on an un-migrated deployment noisy.
+     */
+    const message = (error.message ?? "").toLowerCase();
+    if (
+      message.includes("could not find the function") ||
+      message.includes("does not exist") ||
+      message.includes("schema cache")
+    ) {
+      return { ok: true, status: "unavailable" };
+    }
+    return storeFailure("record_verification_screenshot", error.message);
+  }
+
+  const payload = (data ?? {}) as Record<string, unknown>;
+  const status = payload.status;
+  if (status === "recorded" || status === "not_found" || status === "lease_lost") {
+    return { ok: true, status };
+  }
+  return { ok: true, status: "unavailable" };
 }
 
 // ── Bounded repair ──────────────────────────────────────────────────────────

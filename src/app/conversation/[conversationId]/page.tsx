@@ -195,6 +195,8 @@ export default function ConversationWorkspacePage() {
         action?: string | null;
         language?: { detectedCode?: string; conversationCode?: string } | null;
         generationRequired?: boolean;
+        /** The intent model could not be reached; the reply is a fallback, not a decision. */
+        modelUnavailable?: boolean;
         activity?: AgentActivity | null;
       }>(
         `/api/conversations/${conversationId}/messages`,
@@ -228,6 +230,20 @@ export default function ConversationWorkspacePage() {
       // The single model call has completed; the reply is now durable. There is
       // no browser token stream in this route, so we never fake one: the real
       // reply is revealed only after the server confirms the saved row.
+      /**
+       * ═══ AN OUTAGE MUST NOT READ AS A DECISION ═════════════════════════════
+       *
+       * The server answers conversationally when the intent model is unreachable,
+       * because refusing to build is safer than guessing. But a friendly reply
+       * with no mention of the outage is indistinguishable from Mavly choosing
+       * not to build, so the user retypes the same prompt and gets the same
+       * reply. This says what happened and what to do about it.
+       */
+      if (result.data.modelUnavailable) {
+        setError(
+          "Mavly could not reach its model just now, so this reply is a fallback and nothing was built. Retry in a moment.",
+        );
+      }
       setTurnState("persisting_assistant_message");
       resultLanguageRef.current = result.data.language?.conversationCode ?? null;
       setStreamText(result.data.message?.message ?? "");

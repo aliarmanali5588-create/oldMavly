@@ -1422,6 +1422,21 @@ body::-webkit-scrollbar {
 .rc-error-grid dt, .rc-usage-grid dt { font-size: 0.62rem; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: 0.04em; }
 .rc-error-grid dd, .rc-usage-grid dd { margin: 0; font-size: 0.75rem; word-break: break-word; }
 .rc-error-section h4, .rc-usage-section h4 { margin: 0 0 0.35rem; font-size: 0.75rem; }
+/**
+ * ⚠️ THE SCREENSHOT SPANS THE GRID. It is the only wide, visual piece of
+ * evidence in this panel; letting it sit in an 11rem column would make it
+ * unreadable and defeat its purpose.
+ */
+.rc-screenshot { grid-column: 1 / -1; }
+.rc-screenshot-image {
+  display: block;
+  width: 100%;
+  max-width: 32rem;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  background: var(--background);
+}
 .rc-error-message { margin: 0; white-space: pre-wrap; word-break: break-word; }
 .rc-stack {
   margin: 0;
@@ -1467,4 +1482,94 @@ body::-webkit-scrollbar {
 }
 @media (min-width: 1025px) {
   .rc-overlay-panel { max-height: 90dvh; margin: auto; border-radius: 0.85rem; }
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   VISUAL SYSTEM — the supplied reference rules
+
+   ⚠️ `--color-blue` IS AN ACCENT, NOT THE BRAND. Mavly's identity stays
+   black on white (`--primary`, `--foreground`); this blue is the one the
+   reference uses for selection and focus accents. It is declared here
+   and nowhere else, so it can never quietly become the brand colour.
+   ══════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --color-blue: #3385f9;
+  --color-white: #fff;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.05) transparent;
+}
+
+img {
+  user-select: none;
+}
+
+/* ── SELECTION ────────────────────────────────────────────────────────
+   ⚠️ `!important` is required. `clay.css` sets `*::selection` with
+   `!important` (the black-ink selection from the previous system), so a
+   plain declaration here would lose. This is the later, intended rule. */
+
+*::selection {
+  background: var(--color-blue) !important;
+  color: var(--color-white) !important;
+  text-shadow: rgba(255, 255, 255, 0.5) 0px 0px 4px;
+}
+
+/* ── FOCUS ────────────────────────────────────────────────────────────
+   The reference removes the default button ring. The keyboard focus ring
+   in `clay.css` is driven by `:focus-visible`, not by `:focus`, so
+   removing the mouse-focus outline here does not remove it. */
+
+button:focus {
+  --tw-outline-style: none !important;
+  outline-style: none !important;
+}
+
+button:focus-visible {
+  --tw-outline-style: none !important;
+  outline-style: none !important;
+}
+
+/* ── THE SHINE SWEEP ──────────────────────────────────────────────────
+   A masked highlight that travels across a surface. Applied with the
+   `.shine` class; it is decorative and never carries meaning. */
+
+.shine {
+  animation-duration: 5s;
+  animation-timing-function: ease-in-out;
+  animation-delay: 0s;
+  animation-iteration-count: infinite;
+  animation-direction: normal;
+  animation-fill-mode: none;
+  animation-play-state: running;
+  animation-name: shine;
+  animation-timeline: auto;
+  animation-range-start: normal;
+  animation-range-end: normal;
+  mask-image: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0) 30%,
+    rgb(255, 255, 255) 50%,
+    rgba(0, 0, 0, 0) 70%
+  );
+  mask-size: 150% auto;
+}
+
+@keyframes shine {
+  0% {
+    mask-position: 200% center;
+  }
+
+  100% {
+    mask-position: -100% center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shine {
+    animation: none;
+  }
 }

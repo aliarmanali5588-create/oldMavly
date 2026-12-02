@@ -77,6 +77,15 @@ import {
   type ClaimedGenerationJob,
 } from "./verification";
 import {
+  BATCH_TIMEOUT_MS,
+  MANIFEST_TIMEOUT_MS,
+  PREVIEW_TIMEOUT_MS,
+} from "@/lib/ai/agent";
+import {
+  checkPipelineFitsBudget,
+  workerGenerationBudgetMs,
+} from "@/lib/ai/budget";
+import {
   generationWorkerConfig,
   type GenerationWorkerConfig,
 } from "./worker-config";
@@ -170,6 +179,35 @@ export async function runGenerationWorkerOnce(
       reason: "missing_service_role",
     });
     return { status: "unavailable", reason: "missing_service_role" };
+  }
+
+  /**
+   * ═══ THE PIPELINE MUST FIT THE BUDGET IT IS GIVEN ═════════════════════════
+   *
+   * The per-phase timeouts and the total generation budget live in different
+   * modules and were never compared. They did not fit — one manifest call plus
+   * one batch plus the dedicated preview batch already exceeded the whole budget,
+   * and a real site needs several batches — so every run ended mid-way and was
+   * then classified terminal.
+   *
+   * ⚠️ THIS IS A REPORT, NOT A REFUSAL. Refusing to work because a constant is
+   * mis-sized would turn a degraded pipeline into a total outage. The event makes
+   * the shortfall visible in logs and in the admin queue view, which is what was
+   * missing when this shipped.
+   */
+  const fit = checkPipelineFitsBudget({
+    generationBudgetMs: workerGenerationBudgetMs(0),
+    manifestTimeoutMs: MANIFEST_TIMEOUT_MS,
+    batchTimeoutMs: BATCH_TIMEOUT_MS,
+    previewTimeoutMs: PREVIEW_TIMEOUT_MS,
+  });
+  if (!fit.fits) {
+    emitGenerationEvent("generation.worker_error", {
+      workerId: config.workerId,
+      reason: "pipeline_budget_shortfall",
+      errorClass: "configuration",
+    });
+    console.warn(`[mavly] generation worker: ${fit.detail}`);
   }
 
   /**

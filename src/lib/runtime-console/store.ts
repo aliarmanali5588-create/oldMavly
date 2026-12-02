@@ -344,6 +344,14 @@ export interface RuntimeVerificationView {
   errorClass: string | null;
   startedAt: string | null;
   finishedAt: string | null;
+  /**
+   * ⚠️ EVIDENCE, NOT A VERDICT. `captured` carries the image the sandbox took of
+   * the running site; `unavailable` carries why there is none. Neither changes
+   * any pass flag above.
+   */
+  screenshot:
+    | { status: "captured"; base64: string; contentType: string; bytes: number }
+    | { status: "unavailable"; reason: string };
 }
 
 /** Latest verification record for a run, when the sandbox stage ran. */
@@ -354,7 +362,7 @@ export async function getRuntimeVerification(
   const { data, error } = await client
     .from("project_verifications")
     .select(
-      "id,status,build_passed,runtime_started,health_passed,preview_status,summary,error_class,started_at,finished_at",
+      "id,status,build_passed,runtime_started,health_passed,preview_status,summary,error_class,started_at,finished_at,screenshot_base64,screenshot_content_type,screenshot_bytes,screenshot_reason",
     )
     .eq("run_id", runId)
     .order("enqueued_at", { ascending: false })
@@ -373,6 +381,35 @@ export async function getRuntimeVerification(
     errorClass: typeof row.error_class === "string" ? row.error_class.slice(0, 120) : null,
     startedAt: typeof row.started_at === "string" ? row.started_at : null,
     finishedAt: typeof row.finished_at === "string" ? row.finished_at : null,
+    screenshot: screenshotViewOf(row),
+  };
+}
+
+/**
+ * ⚠️ A SELECT OF A COLUMN THAT DOES NOT EXIST YET MUST NOT BREAK THE PANEL.
+ * Before migration 100 is applied the screenshot columns are absent and
+ * PostgREST answers with an error, which `getRuntimeVerification` already turns
+ * into `null` for the whole row. That is the pre-migration behaviour and it is
+ * unchanged; this mapper only shapes a row that did come back.
+ */
+function screenshotViewOf(
+  row: Record<string, unknown>,
+): RuntimeVerificationView["screenshot"] {
+  const base64 = row.screenshot_base64;
+  const contentType = row.screenshot_content_type;
+  const bytes = row.screenshot_bytes;
+  if (
+    typeof base64 === "string" &&
+    base64.length > 0 &&
+    typeof contentType === "string" &&
+    typeof bytes === "number" &&
+    bytes > 0
+  ) {
+    return { status: "captured", base64, contentType, bytes };
+  }
+  return {
+    status: "unavailable",
+    reason: typeof row.screenshot_reason === "string" ? row.screenshot_reason : "not_captured",
   };
 }
 

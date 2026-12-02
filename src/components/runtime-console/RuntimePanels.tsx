@@ -158,6 +158,36 @@ export function RuntimeErrorInspector({
                 <div><dt>Build</dt><dd>{verification.buildPassed === null ? "Unavailable" : verification.buildPassed ? "Passed" : "Failed"}</dd></div>
                 <div><dt>Runtime</dt><dd>{verification.runtimeStarted === null ? "Unavailable" : verification.runtimeStarted ? "Started" : "Not started"}</dd></div>
                 <div><dt>Health</dt><dd>{verification.healthPassed === null ? "Unavailable" : verification.healthPassed ? "Passed" : "Failed"}</dd></div>
+                {/**
+                 * ⚠️ THE SCREENSHOT IS EVIDENCE, NOT A VERDICT. It is shown when
+                 * one was captured and its absence is explained when it was not,
+                 * so "no image" never reads as "nothing was checked".
+                 */}
+                {verification.screenshot?.status === "captured" ? (
+                  <div className="rc-screenshot">
+                    <dt>Rendered</dt>
+                    <dd>
+                      <img
+                        src={`data:${verification.screenshot.contentType};base64,${verification.screenshot.base64}`}
+                        alt="The generated site's first screen, captured from the running build"
+                        className="rc-screenshot-image"
+                        loading="lazy"
+                      />
+                      <span className="rc-muted">
+                        {verification.screenshot.bytes.toLocaleString()} bytes, captured from the running build.
+                      </span>
+                    </dd>
+                  </div>
+                ) : (
+                  <div>
+                    <dt>Rendered</dt>
+                    <dd>
+                      {verification.screenshot?.status === "unavailable"
+                        ? `No screenshot: ${verification.screenshot.reason.replace(/_/g, " ")}.`
+                        : "No screenshot was captured."}
+                    </dd>
+                  </div>
+                )}
               </>
             )}
             {deployment && (

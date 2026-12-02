@@ -222,6 +222,7 @@ export const VERIFICATION_EVENTS = [
   "verification.stage",
   "verification.runtime",
   "verification.health",
+  "verification.screenshot",
   "verification.repair",
   "verification.completed",
   "verification.cleanup",
@@ -1139,6 +1140,11 @@ export interface VerificationEventFields {
   cleanupComplete?: boolean | null;
   runtimePort?: number | null;
   healthHttpStatus?: number | null;
+  /**
+   * ⚠️ A BYTE COUNT, NEVER THE IMAGE. The screenshot itself never enters a log
+   * line; this records only that a capture happened and how large it was.
+   */
+  screenshotBytes?: number | null;
   repairAttempt?: number | null;
   repairStatus?: string | null;
   model?: string | null;

@@ -822,6 +822,54 @@ export async function getRun(
   return { ok: true, data: (data as RunRow | null) ?? null };
 }
 
+/**
+ * ═══ RECENT WORKER TRACES, FOR THE EXECUTOR LIVENESS PROBE ═══════════════════
+ *
+ * Answers one question: has any worker-dispatched run been claimed or progressed
+ * recently? It reads a bounded page of the newest runs across the whole queue,
+ * not one project, because the executor is platform-wide — a busy neighbour is
+ * proof that the worker exists.
+ *
+ * ⚠️ IT IS A SERVICE-ROLE READ. The user path must not see other accounts' runs,
+ * so this is called with the worker client only, and it returns nothing but the
+ * trace columns the liveness decision needs — never a prompt, an owner or
+ * generated content.
+ */
+export async function listRecentWorkerTraces(
+  supabase: SupabaseClient,
+  limit = 25,
+): Promise<StoreResult<Array<{
+  dispatch_mode: string | null;
+  stage: string | null;
+  finished_at: string | null;
+  claimed_at: string | null;
+  lease_token: string | null;
+  heartbeat_at: string | null;
+  last_progress_at: string | null;
+  started_at: string | null;
+}>>> {
+  const bounded = Math.max(1, Math.min(limit, 100));
+  const { data, error } = await supabase
+    .from("project_runs")
+    .select(
+      "dispatch_mode,stage,finished_at,claimed_at,lease_token,heartbeat_at,last_progress_at,started_at",
+    )
+    .order("started_at", { ascending: false })
+    .limit(bounded);
+
+  if (error) return dbError("recent worker traces", error.message, error.code);
+  return { ok: true, data: (data ?? []) as Array<{
+    dispatch_mode: string | null;
+    stage: string | null;
+    finished_at: string | null;
+    claimed_at: string | null;
+    lease_token: string | null;
+    heartbeat_at: string | null;
+    last_progress_at: string | null;
+    started_at: string | null;
+  }> };
+}
+
 export type GenerationAdmission =
   | { status: "created" | "existing"; run: RunRow }
   | { status: "conflict"; run: RunRow }

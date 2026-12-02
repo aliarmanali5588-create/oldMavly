@@ -8,6 +8,7 @@ import {
     CoinsIcon,
     ExternalLinkIcon,
     GlobeIcon,
+    LinkIcon,
     LoaderIcon,
     RocketIcon,
     RotateCcwIcon,
@@ -103,6 +104,15 @@ export interface DeployControlProps {
     /** Optional controlled state, so a mobile menu item can open the same dialog. */
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
+    /**
+     * Opens the share-link dialog.
+     *
+     * ⭐ THIS IS THE FALLBACK THAT ALWAYS WORKS. When full publishing is blocked by
+     * an operator prerequisite, a share link still gives the user a real URL they
+     * can send to someone today. Without it, "publish" is a dead end with an
+     * explanation and nothing to do next.
+     */
+    onShare?: () => void;
 }
 
 export function DeployControl({
@@ -119,6 +129,7 @@ export function DeployControl({
     onRollback,
     open: openProp,
     onOpenChange,
+    onShare,
 }: DeployControlProps) {
     const t = useT();
     const price = usePrice();
@@ -177,10 +188,41 @@ export function DeployControl({
      * canary restriction disables the primary action and explains itself; it is
      * never a client-side guess and never a fabricated "ready".
      */
-    const publishingBlockedReason =
+    const availabilityBlockedReason =
         deploymentStatus?.availability?.available === false
             ? deploymentStatus.availability.message ?? "Publishing is not available on this deployment."
             : null;
+
+    /**
+     * ═══ EVERY BLOCKER, NOT JUST THE FIRST ONE ═══════════════════════════════
+     *
+     * `availability` answers "may a publish start right now" and stops at the
+     * first operator switch. The preflight answers the question the user actually
+     * has: what is missing, and whose job is it. It is a report only — the publish
+     * route still proves everything itself — so it can never enable a button that
+     * would fail.
+     *
+     * ⚠️ THE PREFLIGHT WINS WHEN BOTH SPEAK. It is a superset: it includes the
+     * provider switch, the schema marker, the source integration, the runtime and
+     * the user's own GitHub connection, and it names who must clear each one.
+     */
+    const preflight = deploymentStatus?.preflight ?? null;
+    const publishingBlockedReason =
+        preflight && !preflight.ready
+            ? preflight.summary
+            : availabilityBlockedReason;
+
+    /**
+     * The blockers the USER can clear, as opposed to Mavly's.
+     *
+     * ⚠️ THIS IS THE DIFFERENCE BETWEEN A DEAD END AND A NEXT STEP. A user told
+     * "connect GitHub" has something to do; a user told "publishing is not enabled
+     * on this deployment" does not, and must not be made to feel it is their fault.
+     */
+    const userActionableBlockers =
+        preflight && !preflight.ready
+            ? preflight.blockers.filter((blocker) => blocker.userActionable)
+            : [];
 
     /**
      * The host the project serves on once published. Prefer the authoritative
@@ -396,14 +438,52 @@ export function DeployControl({
                     ) : null}
 
                     {publishingBlockedReason ? (
-                        <p
+                        <div
                             role="status"
                             data-testid="publishing-unavailable"
-                            className="border-warning/40 bg-warning-subtle text-warning-subtle-foreground flex items-start gap-2 rounded-xl border p-3 text-xs leading-relaxed"
+                            className="border-warning/40 bg-warning-subtle text-warning-subtle-foreground rounded-xl border p-3 text-xs leading-relaxed"
                         >
-                            <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-                            {publishingBlockedReason}
-                        </p>
+                            <p className="flex items-start gap-2">
+                                <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                                {publishingBlockedReason}
+                            </p>
+                            {/*
+                              ⚠️ A SUMMARY SAYS "SOMETHING IS WRONG"; THE LIST SAYS WHAT.
+                              Only the user-actionable blockers are enumerated, because
+                              an operator blocker is not a to-do the user can work
+                              through — repeating it as a checklist item would read as
+                              a demand on them.
+                            */}
+                            {userActionableBlockers.length > 0 ? (
+                                <ul className="mt-2 space-y-1 pl-5">
+                                    {userActionableBlockers.map((blocker) => (
+                                        <li key={blocker.code} className="list-disc">
+                                            {blocker.message}
+                                        </li>
+                                    ))}
+                                </ul>
+                            ) : null}
+                            {/*
+                              ⚠️ AN EXPLANATION WITH NO NEXT STEP IS A DEAD END. The
+                              share link is the one publish-shaped action that works
+                              on every deployment, so it is offered right here rather
+                              than leaving the user to find it.
+                            */}
+                            {onShare ? (
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="mt-2.5"
+                                    onClick={() => {
+                                        setOpen(false);
+                                        onShare();
+                                    }}
+                                >
+                                    <LinkIcon className="size-4" aria-hidden />
+                                    Share a preview link instead
+                                </Button>
+                            ) : null}
+                        </div>
                     ) : null}
 
                     {/* ── The address ───────────────────────────────────────── */}

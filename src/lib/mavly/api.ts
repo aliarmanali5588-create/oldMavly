@@ -44,6 +44,14 @@ import {
   modelVerificationIsFresh,
   readEngineeringModelVerification,
 } from "@/lib/ai/model-verification";
+import {
+  checkFunnelEntitlement,
+  funnelEntitlementBlockMessage,
+} from "@/lib/ai/funnel-entitlement";
+import {
+  assessExecutorLiveness,
+  executorUnavailableMessage,
+} from "@/lib/generation/executor-liveness";
 import { parseImageGenerationRequest, resolveImageModel } from "@/lib/ai/image-models";
 import {
   generateImage,
@@ -144,6 +152,7 @@ import {
   listProjects,
   listRunActivity,
   listRunBatches,
+  listRecentWorkerTraces,
   recoverOrphanedQueuedRuns,
   resumeRun,
   setRunManifest,
@@ -186,6 +195,7 @@ import {
   wireDeploymentStatus,
 } from "@/lib/deployments/service";
 import {
+  isRailwayConfigured,
   railwayExistingDeploymentEligibility,
   railwayProjectEligibility,
 } from "@/lib/hosting/railway/config";
@@ -203,6 +213,19 @@ import {
   unpublishRailwayProject,
 } from "@/lib/hosting/customer-hosting/service";
 import { hostingSchemaVersionForOwner } from "@/lib/hosting/customer-hosting/store";
+import { publishPreflight, publishPreflightSummary } from "@/lib/hosting/publish-preflight";
+import {
+  mintShareToken,
+  shareLinkSecret,
+  shareLinkUrl,
+} from "@/lib/hosting/share-link";
+import { PREVIEW_ENTRY_PATH } from "@/lib/preview-document";
+import { githubIntegrationConfig } from "@/lib/integrations/github/config";
+import { getAccount as getGithubAccount } from "@/lib/integrations/github/service";
+import {
+  hasDirectDatabaseReference,
+} from "@/lib/hosting/customer-hosting/managed-backend-readiness";
+import { planCustomerRuntime } from "@/lib/hosting/customer-hosting/profile";
 import {
   attachCustomerDomain,
   listCustomerDomainViews,
@@ -613,6 +636,20 @@ export async function handleMavlyVcaasRequest(input: MavlyRequest): Promise<Next
     return deploymentStatusResponse(userId, projectId);
   }
   /**
+   * ═══ A SHAREABLE LINK, WITHOUT A HOSTING PROVIDER ═════════════════════════
+   *
+   * `POST …/deployments/share` mints a signed, expiring link to this project's
+   * preview document. It is the honest day-one answer to "publish": the user gets
+   * a real URL they can send to someone, served by Mavly, with no build, no
+   * provider and no domain.
+   *
+   * ⚠️ IT IS NOT A DEPLOYMENT and never claims to be. The response says so, and
+   * `deployments/deploy` remains the path that produces a real hosted site.
+   */
+  if (action === "deployments/share" && method === "POST") {
+    return shareLinkResponse(userId, projectId);
+  }
+  /**
    * ═══ DEPLOYMENT APPROVAL (PHASE 10) ═══════════════════════════════════════
    *
    * A proposal is NOT a deployment. It records the exact server-derived target,
@@ -993,6 +1030,34 @@ async function createProjectResponse(userId: string, body: unknown): Promise<Nex
   return ok(projectFromRow(created.data, null, false, null, null));
 }
 
+/**
+ * ═══ NEVER ADMIT A RUN INTO A QUEUE NOBODY DRAINS ═══════════════════════════
+ *
+ * In production a run is admitted with `dispatch_mode = 'worker'` and is
+ * deliberately NOT started inline. That is right — one executor per job — but it
+ * means an absent, misconfigured or refusing Railway worker produces a run that
+ * nothing will ever claim. The owner then sees a spinner, an orphan, and a
+ * "resume" button that re-queues into the same empty queue.
+ *
+ * This probe reads the queue's own recent history and refuses honestly when
+ * nothing has drained it. A truthful 503 beats an infinite spinner.
+ *
+ * ⚠️ IT FAILS OPEN ON A READ ERROR. An unreadable queue is not evidence of a
+ * dead worker, and blocking every launch on a transient database error would be
+ * a worse failure than the one this prevents.
+ */
+async function executorBlock(): Promise<string | null> {
+  const workerClient = createSupabaseWorkerClient();
+  if (!workerClient) return null;
+
+  const traces = await listRecentWorkerTraces(workerClient, 25);
+  if (isStoreFailure(traces)) return null;
+
+  const liveness = assessExecutorLiveness(traces.data);
+  if (liveness.alive) return null;
+  return executorUnavailableMessage("silentForMs" in liveness ? liveness.silentForMs : 0);
+}
+
 async function launchProjectResponse(userId: string, body: unknown): Promise<NextResponse> {
   const record = recordOf(body);
   const projectType = projectTypeOf(record.projectType);
@@ -1044,6 +1109,30 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
   if (workerConfig.production) {
     const blocked = await engineeringModelVerificationBlock();
     if (blocked) return fail(503, "MODEL_UNAVAILABLE", blocked);
+  }
+  /**
+   * ═══ THE WHOLE FUNNEL, NOT JUST THE CODER ══════════════════════════════════
+   *
+   * The Railway evidence gate above answers "did the worker record fresh
+   * evidence for the generation engine". It says nothing about the Planner model
+   * that the intent and chat steps run on — a different per-account entitlement
+   * that can fail independently, and whose failure used to surface as a friendly
+   * non-answer instead of an error.
+   *
+   * Both answers are cached per (credential, model) for 60 s, so a launch that
+   * follows the intent call reuses that call's verdict.
+   */
+  const funnel = await checkFunnelEntitlement();
+  const funnelBlocked = funnelEntitlementBlockMessage(funnel);
+  if (funnelBlocked) return fail(503, "MODEL_UNAVAILABLE", funnelBlocked);
+
+  /**
+   * ⚠️ A WORKER-DISPATCHED RUN NEEDS A WORKER. Checked BEFORE the project is
+   * created, so a refusal leaves nothing behind and charges nothing.
+   */
+  if (dispatchModeForProject(requestedId, workerConfig) === "worker") {
+    const executorBlocked = await executorBlock();
+    if (executorBlocked) return fail(503, "EXECUTOR_UNAVAILABLE", executorBlocked);
   }
 
   const description = stringOf(record.description)?.slice(0, 2_000) || prompt.slice(0, 200);
@@ -2159,8 +2248,139 @@ async function domainRemoveResponse(
   return ok(removed.data);
 }
 
-async function deploymentStatusResponse(userId: string, projectId: string): Promise<NextResponse> {
-  const result = await getProjectDeploymentStatus(userId, projectId);
+/**
+ * ═══ GATHER THE PREFLIGHT FACTS ═════════════════════════════════════════════
+ *
+ * Every fact here is read server-side from persisted state or server-only
+ * configuration. Nothing comes from the browser, and a read failure degrades to
+ * "not ready" with the reason named rather than to a false green light.
+ */
+async function readPublishPreflight(
+  userId: string,
+  projectId: string,
+  known: { railwayConfigured: boolean; hostingSchemaVersion: number | null },
+): Promise<ReturnType<typeof publishPreflight>> {
+  const files = await listFiles(projectId);
+  const sourceFiles = isStoreFailure(files)
+    ? []
+    : files.data.map((file) => ({ path: file.path, content: file.content }));
+
+  const runtime = sourceFiles.length > 0 ? planCustomerRuntime(sourceFiles) : null;
+
+  /**
+   * ⚠️ A GITHUB CONNECTION IS A USER FACT, NOT A CONFIG FACT. The App being
+   * configured server-side is not the same as this user having connected it, and
+   * conflating the two is what produced "Connect GitHub before publishing" for
+   * users who had already connected it.
+   *
+   * ⚠️ AND WITH AN OPERATOR-OWNED SOURCE TOKEN IT IS NOT A BLOCKER AT ALL. The
+   * deployment repository belongs to Mavly, so the user's own connection is
+   * genuinely irrelevant to publishing their site.
+   */
+  const github = githubIntegrationConfig();
+  const githubConfigured = github.ok === true;
+  const platformSource = (process.env.MAVLY_DEPLOYMENT_SOURCE_TOKEN ?? "").trim().length > 0;
+  const githubConnected = !githubConfigured
+    ? false
+    : platformSource
+      ? true
+      : await hasGithubConnection(userId);
+
+  return publishPreflight({
+    hasPublishableFiles: sourceFiles.some(
+      (file) => file.path === "app/page.tsx" || file.path === "index.html" || file.path === "preview.html",
+    ),
+    railwayConfigured: known.railwayConfigured,
+    hostingSchemaVersion: known.hostingSchemaVersion,
+    githubConfigured,
+    githubConnected,
+    runtimeDeployable: runtime !== null && runtime.ok === true,
+    directDatabaseReference: sourceFiles.length > 0 && hasDirectDatabaseReference(sourceFiles),
+  });
+}
+
+/**
+ * Whether this user has a usable GitHub connection for deployment sources.
+ *
+ * A read failure is reported as "not connected" — the preflight then shows an
+ * actionable blocker instead of claiming readiness it cannot prove.
+ */
+async function hasGithubConnection(userId: string): Promise<boolean> {
+  const config = githubIntegrationConfig();
+  if (config.ok === false) return false;
+  const account = await getGithubAccount(userId, config.config);
+  return account.ok === true;
+}
+
+/**
+ * ═══ MINT THE SHARE LINK ════════════════════════════════════════════════════
+ *
+ * Ownership is proven first, then the project must actually have something to
+ * show. The link is signed server-side; the browser never supplies a project id,
+ * an expiry or a signature.
+ */
+async function shareLinkResponse(userId: string, projectId: string): Promise<NextResponse> {
+  const project = await getProject(userId, projectId);
+  if (isStoreFailure(project)) {
+    return fail(500, "UNKNOWN", "Could not load this project.");
+  }
+  if (!project.data || project.data.user_id !== userId) {
+    return fail(404, "PROJECT_NOT_FOUND", "Project not found.");
+  }
+
+  const files = await listFiles(projectId);
+  if (isStoreFailure(files)) {
+    return fail(500, "UNKNOWN", "Could not read the project source.");
+  }
+  const source = files.data.map((file) => ({ path: file.path, content: file.content }));
+  const hasPage = source.some(
+    (file) =>
+      file.path === "app/page.tsx" ||
+      file.path === "index.html" ||
+      file.path === PREVIEW_ENTRY_PATH,
+  );
+  if (!hasPage) {
+    return fail(400, "VALIDATION", "This project has no generated website to share yet.");
+  }
+
+  const secret = shareLinkSecret();
+  if (secret.ok === false) {
+    return fail(
+      503,
+      "SHARE_LINK_NOT_CONFIGURED",
+      "Share links are not configured on this deployment. Set MAVLY_SHARE_LINK_SECRET (32+ characters) and redeploy.",
+    );
+  }
+
+  const minted = mintShareToken(projectId, secret.secret);
+  const origin = publicOrigin();
+  return ok({
+    url: shareLinkUrl(origin, minted.token),
+    expiresAt: new Date(minted.expiresAtMs).toISOString(),
+    /**
+     * ⚠️ NAMED FOR WHAT IT IS. A caller that renders this as "your site is live"
+     * would be overstating it, so the response says preview explicitly.
+     */
+    kind: "preview",
+    note: "This is a shareable preview of the generated site, served by Mavly. It expires; a full deployment is a separate publish.",
+  });
+}
+
+/**
+ * The absolute origin a share link should use.
+ *
+ * `MAVLY_PUBLIC_ORIGIN` wins when set, because a share link must point at the
+ * address a recipient can actually reach — not at an internal or preview host.
+ */
+function publicOrigin(): string {
+  const configured = (process.env.MAVLY_PUBLIC_ORIGIN ?? "").trim();
+  if (configured) return configured.replace(/\/+$/, "");
+  const vercel = (process.env.VERCEL_PROJECT_PRODUCTION_URL ?? "").trim();
+  if (vercel) return `https://${vercel.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`;
+  return "http://localhost:3000";
+}
+
+async function deploymentStatusResponse(userId: string, projectId: string): Promise<NextResponse> {  const result = await getProjectDeploymentStatus(userId, projectId);
   if (isDeploymentServiceFailure(result)) {
     return fail(result.status, result.code, result.error);
   }
@@ -2201,7 +2421,54 @@ async function deploymentStatusResponse(userId: string, projectId: string): Prom
   } else {
     availability = { available: true };
   }
-  return ok({ ...result.data, availability });
+
+  /**
+   * ═══ THE FULL PREFLIGHT, BEFORE THE CLICK ══════════════════════════════════
+   *
+   * `availability` above answers one question — may this project use the Railway
+   * contract. It does not answer the one the user actually has: "if I press
+   * Publish, what happens?" Previously the answer arrived as a single 503 after
+   * the click, naming whichever prerequisite the route checked first.
+   *
+   * This projection lists every blocker at once and separates Mavly's to clear
+   * from the user's, so a user is never blamed for an operator switch. It is a
+   * report only: `publishProject` still proves everything itself.
+   */
+  const preflight = await readPublishPreflight(userId, projectId, {
+    /**
+     * ⚠️ "IS THE PROVIDER CONFIGURED", NOT "IS THIS PROJECT ALLOWED".
+     *
+     * This used to pass `eligibility.eligible === true`, which conflates two
+     * different facts. A project excluded by the optional `MAVLY_RAILWAY_PROJECTS`
+     * canary is perfectly publishable once the operator adds it — but it reported
+     * `RAILWAY_HOSTING_DISABLED` ("publishing is not enabled on this deployment"),
+     * which is false and sends the operator looking for a switch that is already on.
+     * The canary refusal is already carried by `availability` above, with its own
+     * accurate code and message.
+     */
+    railwayConfigured: isRailwayConfigured(),
+    hostingSchemaVersion: schemaVersion,
+  });
+  /**
+   * ⚠️ THE WIRE SHAPE IS THE CLIENT'S, NOT THIS MODULE'S. `publishPreflight`
+   * returns `owner` and `action`; the workspace renders `userActionable` and one
+   * pre-composed `summary`. Projecting here keeps the pure module free of UI
+   * concerns and gives the dialog a single sentence it can print verbatim.
+   */
+  return ok({
+    ...result.data,
+    availability,
+    preflight: {
+      ready: preflight.ready,
+      blockedByOperator: preflight.blockedByOperator,
+      blockers: preflight.blockers.map((blocker) => ({
+        code: blocker.code,
+        message: blocker.message,
+        userActionable: blocker.owner === "user",
+      })),
+      summary: publishPreflightSummary(preflight),
+    },
+  });
 }
 
 function workflowStoreFailureResponse(failure: {
@@ -2716,6 +2983,17 @@ async function startAgentResponse(userId: string, projectId: string, body: unkno
     const blocked = await engineeringModelVerificationBlock();
     if (blocked) return fail(503, "MODEL_UNAVAILABLE", blocked);
   }
+  /**
+   * ═══ THE WHOLE FUNNEL, ON THE FOLLOW-UP PATH TOO ═══════════════════════════
+   *
+   * A follow-up message is a generation request like any other, and it reaches
+   * the same coder. Checking only the Railway DeepSeek evidence here would let a
+   * user iterate on a site until the one model this gate does not cover fails
+   * mid-run — which is exactly the half-dead funnel A3 exists to remove.
+   */
+  const funnel = await checkFunnelEntitlement();
+  const funnelBlocked = funnelEntitlementBlockMessage(funnel);
+  if (funnelBlocked) return fail(503, "MODEL_UNAVAILABLE", funnelBlocked);
   const model = selection.model;
 
   if (projectRecord.data.project_type !== "android") {
@@ -2925,6 +3203,20 @@ async function resumeAgentResponse(userId: string, projectId: string): Promise<N
   if (workerConfig.production) {
     const blocked = await engineeringModelVerificationBlock();
     if (blocked) return fail(503, "MODEL_UNAVAILABLE", blocked);
+  }
+  /** A resume re-enters the same funnel, so it needs the same whole-funnel answer. */
+  const funnel = await checkFunnelEntitlement();
+  const funnelBlocked = funnelEntitlementBlockMessage(funnel);
+  if (funnelBlocked) return fail(503, "MODEL_UNAVAILABLE", funnelBlocked);
+
+  /**
+   * ⚠️ RESUME MUST NOT RE-QUEUE INTO A DEAD WORKER. Without this, the "resume"
+   * button is an infinite loop: it reopens the run, the same absent worker never
+   * claims it, and the owner is offered resume again.
+   */
+  if (dispatchModeForProject(projectId, workerConfig) === "worker") {
+    const executorBlocked = await executorBlock();
+    if (executorBlocked) return fail(503, "EXECUTOR_UNAVAILABLE", executorBlocked);
   }
 
   const projectRecord = await getProject(userId, projectId);

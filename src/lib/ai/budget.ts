@@ -88,10 +88,22 @@ export function minUsefulAttemptFor(configuredTimeoutMs: number): number {
  * ═══ THE WORKER MUST FIT INSIDE THE FUNCTION ════════════════════════════════
  *
  * A worker tick runs generation, then finalization, then the post-coding
- * reviews, all inside one serverless invocation. The lease is a backstop and is
- * deliberately longer than the function; the WORK budget must be shorter.
+ * reviews. The lease is a backstop and is deliberately longer than the function;
+ * the WORK budget must be shorter.
+ *
+ * ⚠️ THE 300 s CEILING WAS SELF-IMPOSED AND TOO SMALL. The generation worker is
+ * a long-lived Railway container running this same Next.js app on loopback — not
+ * a serverless function with a platform-enforced duration. The old 300 s left
+ * ~270 s of generation for a pipeline whose own per-phase caps are 60 s manifest
+ * + 150 s per batch + 180 s preview, with 3–5 batches needed for a real site.
+ * The arithmetic could not close, so a run reliably ended mid-way and was then
+ * classified terminal. 600 s is the container's real room.
+ *
+ * ⚠️ THE INLINE PATH IS UNCHANGED. `GENERATION_BUDGET_MS` in `agent.ts` still
+ * bounds a Vercel `after()` continuation, because THAT host really does enforce a
+ * function limit. Only the worker's derived budget grows.
  */
-export const WORKER_FUNCTION_LIMIT_MS = 300_000;
+export const WORKER_FUNCTION_LIMIT_MS = 600_000;
 /** Persist, snapshot, terminal write and the retry/settlement helpers. */
 export const WORKER_FINALIZE_RESERVE_MS = 20_000;
 /** A 10 s margin so a tick is never scheduled to end exactly at the limit. */
@@ -300,4 +312,55 @@ export function retryFitsBefore(input: {
 /** Remaining total budget, used to decide whether an inline recovery may start. */
 export function remainingRunMs(budget: RunBudget, now: number): number {
   return runDeadlineAt(budget) - now;
+}
+
+/**
+ * ═══ DOES A REAL WEBSITE ACTUALLY FIT? ══════════════════════════════════════
+ *
+ * The pipeline's per-phase ceilings and its total budget were maintained in two
+ * different files and never compared. They did not fit: one manifest call (60 s)
+ * plus one batch (150 s) plus the dedicated preview batch (180 s) is 390 s of
+ * nominal ceiling against a 240 s budget, and a real site needs 3–5 batches.
+ *
+ * That mismatch is invisible at runtime — a run simply ends mid-way and is then
+ * classified terminal — so it must be caught by arithmetic, not by a failed
+ * build. `assertPipelineFitsBudget` is the check; the worker runs it at startup
+ * so a future constant edit that re-breaks the fit fails loudly instead of
+ * silently costing every user their website.
+ */
+export interface PipelineFitInput {
+  generationBudgetMs: number;
+  manifestTimeoutMs: number;
+  batchTimeoutMs: number;
+  previewTimeoutMs: number;
+  /** How many batches a real project needs. Three is the documented minimum. */
+  minimumBatches?: number;
+}
+
+export interface PipelineFitResult {
+  fits: boolean;
+  requiredMs: number;
+  budgetMs: number;
+  shortfallMs: number;
+  detail: string;
+}
+
+export function checkPipelineFitsBudget(input: PipelineFitInput): PipelineFitResult {
+  const minimumBatches = Math.max(1, Math.trunc(input.minimumBatches ?? 3));
+  const requiredMs =
+    input.manifestTimeoutMs +
+    input.batchTimeoutMs * minimumBatches +
+    input.previewTimeoutMs;
+  const budgetMs = input.generationBudgetMs;
+  const shortfallMs = Math.max(0, requiredMs - budgetMs);
+  return {
+    fits: shortfallMs === 0,
+    requiredMs,
+    budgetMs,
+    shortfallMs,
+    detail:
+      shortfallMs === 0
+        ? `A minimum of ${minimumBatches} batches plus manifest and preview fits the ${Math.round(budgetMs / 1000)} s generation budget.`
+        : `The pipeline needs at least ${Math.round(requiredMs / 1000)} s (manifest + ${minimumBatches} batches + preview) but the generation budget is ${Math.round(budgetMs / 1000)} s: short by ${Math.round(shortfallMs / 1000)} s.`,
+  };
 }

@@ -469,10 +469,28 @@ export async function ensureDeploymentRepositorySource(
     projectId: string;
     commitMessage: string;
     additionalFiles?: readonly { path: string; content: string }[];
+    /**
+     * ═══ AN OPERATOR-OWNED SOURCE TOKEN ═══════════════════════════════════════
+     *
+     * The deployment source is a Mavly-owned private repository, so requiring the
+     * CUSTOMER to connect GitHub before they can publish their own site was a
+     * requirement the architecture never actually had.
+     *
+     * When the operator supplies `MAVLY_DEPLOYMENT_SOURCE_TOKEN`, this is that
+     * token: the repository is created under the operator's account and the user's
+     * GitHub connection is not part of the publish path at all.
+     *
+     * ⚠️ IT IS A SERVER-ONLY CREDENTIAL and it is never returned, logged or
+     * echoed. When it is absent the per-user token is used exactly as before, so
+     * a deployment without it keeps the existing behaviour.
+     */
+    platformAccessToken?: string | null;
   },
   config: GithubIntegrationConfig,
 ): Promise<GithubServiceResult<DeploymentRepositorySource>> {
-  const token = await resolveToken(input.userId, config);
+  const token = input.platformAccessToken
+    ? { ok: true as const, data: input.platformAccessToken }
+    : await resolveToken(input.userId, config);
   if (isGithubServiceFailure(token)) {
     return { ok: false, code: token.code, upstream: token.upstream };
   }

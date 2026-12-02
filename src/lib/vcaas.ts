@@ -59,6 +59,7 @@ import type {
   ProjectSnapshotDetail,
   RestoreResult,
   DeploymentStatus,
+  ShareLink,
   AgentWorkflowStatus,
   DeploymentProposalList,
   DeploymentProposalResponse,
@@ -577,6 +578,17 @@ export const vcaasApi = {
      */
     status: (projectId: string): Promise<VcaasResponse<DeploymentStatus>> =>
       proxy.get<DeploymentStatus>(`${project(projectId)}/deployments/status`),
+
+    /**
+     * POST …/deployments/share — mint a signed, expiring share link.
+     *
+     * ⚠️ THIS IS NOT A DEPLOYMENT. It returns a URL served by Mavly that renders
+     * the project's preview document, and the response says `kind: "preview"`. It
+     * exists so a user has something real to send on day one, while full hosting
+     * still needs a provider and a domain.
+     */
+    share: (projectId: string): Promise<VcaasResponse<ShareLink>> =>
+      proxy.post<ShareLink>(`${project(projectId)}/deployments/share`, {}),
 
     /**
      * POST …/deployments/deploy — publish the project to production.

@@ -117,6 +117,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     });
   }
 
+  /**
+   * ═══ A MODEL OUTAGE MUST NOT LOOK LIKE A FRIENDLY NON-ANSWER ═══════════════
+   *
+   * When the intent model cannot be resolved, `routeAction` correctly refuses to
+   * start building and falls back to CHAT. The user then received a conversational
+   * reply that never mentioned the outage, so a provider problem was
+   * indistinguishable from Mavly choosing not to build.
+   *
+   * This flag travels with the response so the composer can say what actually
+   * happened and offer a retry.
+   */
+  const modelUnavailable = route.reason === "model_unavailable";
+
   const savedUser = existingUserMessage
     ? { ok: true as const, data: existingUserMessage }
     : await insertConversationMessage(
@@ -160,6 +173,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     generationDispatched: false,
     creditsReserved: false,
     language: route.intent.language,
+    /** The composer shows an honest retry notice instead of a silent non-answer. */
+    ...(modelUnavailable ? { modelUnavailable: true } : {}),
     activity: {
       stage: "COMPLETED",
       action: route.intent.action,

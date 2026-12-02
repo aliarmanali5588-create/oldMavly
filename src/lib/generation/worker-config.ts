@@ -38,6 +38,23 @@ export const CRON_SECRET_ENV = "CRON_SECRET";
 export const WORKER_EXECUTION_ENV = "MAVLY_GENERATION_WORKER_EXECUTION";
 export const WORKER_EXECUTION_RUNTIME = "runtime";
 export const WORKER_CLAIM_SECRET_ENV = "MAVLY_GENERATION_WORKER_CLAIM_SECRET";
+/**
+ * ═══ THE DOCUMENTED STOPGAP: RUN INLINE IN PRODUCTION ═══════════════════════
+ *
+ * Production dispatch is the durable worker, and that is the architecture. But a
+ * deployment whose Railway worker is not yet running has no executor at all, and
+ * "no executor" is not a state a product may ship in silently.
+ *
+ * Setting this to `1` makes `dispatchModeForProject` return `inline` in
+ * production, so a run is executed by the request's own `after()` continuation
+ * instead of being parked in a queue nothing drains.
+ *
+ * ⚠️ IT IS A STOPGAP, NOT A SECOND ARCHITECTURE. An inline run is bounded by the
+ * platform function limit; a long build is interrupted mid-way and left
+ * resumable. The durable worker remains the only path that can finish a large
+ * project reliably. Remove this flag once the worker is live.
+ */
+export const INLINE_FALLBACK_ENV = "MAVLY_GENERATION_INLINE_FALLBACK";
 /** Explicit, log-safe identity written with claims and worker diagnostics. */
 export const GENERATION_WORKER_ID = "railway-generation-worker";
 const RAILWAY_RUNTIME_ID_ENV_VARS = [
@@ -57,6 +74,8 @@ export interface GenerationWorkerConfig {
   railwayRuntime: boolean;
   workerId: string;
   production: boolean;
+  /** The documented stopgap: execute production runs inline instead of queueing. */
+  inlineFallback: boolean;
   problems: WorkerConfigProblem[];
 }
 
@@ -78,6 +97,7 @@ export function parseWorkerConfig(env: WorkerEnvironment): GenerationWorkerConfi
     railwayRuntime: isSelfHostedWorkerExecution(env),
     workerId: sanitizeWorkerId(GENERATION_WORKER_ID),
     production: env.NODE_ENV === "production" && productionRuntime,
+    inlineFallback: (env[INLINE_FALLBACK_ENV] ?? "").trim() === "1",
     problems,
   };
 }
@@ -116,5 +136,12 @@ export function dispatchModeForProject(
   _projectId: string,
   config: GenerationWorkerConfig = generationWorkerConfig(),
 ): "worker" | "inline" {
+  /**
+   * ⚠️ THE STOPGAP WINS OVER PRODUCTION, ON PURPOSE. A deployment with no worker
+   * must not park runs in a queue nobody drains; the explicit flag makes it
+   * execute inline and say so. It never overrides the Railway runtime itself —
+   * the worker host always dispatches to the worker.
+   */
+  if (config.inlineFallback && !config.railwayRuntime) return "inline";
   return config.production || config.railwayRuntime ? "worker" : "inline";
 }

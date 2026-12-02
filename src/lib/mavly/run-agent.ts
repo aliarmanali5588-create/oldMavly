@@ -35,8 +35,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
 
-import { chatCompletion, isAiConfigured } from "@/lib/ai/provider";
-import {
+import { chatCompletion, isAiConfigured } from "@/lib/ai/provider";import {
   GENERATION_BUDGET_MS,
   generateApp,
   isGenerationFailure,
@@ -190,6 +189,8 @@ import {
   type ExecutionTemperature,
   type GenerationStage,
 } from "@/lib/generation/timings";
+import { derivePreviewDocument } from "@/lib/preview-derivation";
+import { PREVIEW_ENTRY_PATH } from "@/lib/preview-document";
 import {
   applySelectionRule,
   ensureProjectRuleFiles,
@@ -497,6 +498,12 @@ interface FailInput {
   baseline?: SnapshotSummary | null;
   failure?: AgentGenerationFailure;
   signals?: FailureSignals;
+  /**
+   * Paths the engine truncated with a saved partial response. Carried separately
+   * from `failure` because the completion gate can fail on a SUCCESSFUL
+   * generation whose files are still incomplete.
+   */
+  truncatedPaths?: readonly string[];
 }
 
 /** One measured stage sample. Duration and path only — never prompt or source. */
@@ -2530,6 +2537,29 @@ async function execute(
 
     await prepareManagedBackend(manifest);
     await prepareImageStage(manifest);
+
+    /**
+     * ═══ FIRST PAINT ═════════════════════════════════════════════════════════
+     *
+     * The plan is durable, so the workspace can show the site's real structure
+     * now instead of a spinner for the next few minutes. A failure here is
+     * reported and ignored: it is a view of progress, not progress.
+     */
+    if (projectType === "website" && !expoWeb) {
+      const skeleton = await writeFiles(
+        input.userId,
+        input.projectId,
+        [{ path: PREVIEW_ENTRY_PATH, content: skeletonPreviewDocument(manifest) }],
+        [],
+        client,
+      );
+      if (isStoreFailure(skeleton)) {
+        console.warn(
+          `[mavly] run ${runId}: the structural preview could not be stored (${skeleton.error}); generation continues`,
+        );
+      }
+    }
+
     emitStageSample(
       input,
       guard,
@@ -3983,13 +4013,54 @@ async function execute(
     mode,
     profile: projectType === "android" ? "android" : expoWeb ? "expo" : "website",
     completedPaths: verifiedCompletedPaths,
+    /**
+     * ⚠️ TRUNCATION EVIDENCE COMES FROM THE ENGINE, NOT FROM A GUESS. A path with
+     * a saved partial response was started and cut off; a path with nothing was
+     * never written. Only the first is worth a durable retry, and the gate needs
+     * the distinction to say which is which.
+     */
+    truncatedPaths: [
+      ...(generated.result.truncatedPaths ?? []),
+    ],
   });
   if (!completionGate.ok) {
+    /**
+     * ═══ A TRUNCATION IS NOT A DEAD LETTER ═══════════════════════════════════
+     *
+     * `GENERATION_INCOMPLETE` is classified terminal. That is correct for work the
+     * model never produced, and wrong for work it ran out of room for: the durable
+     * worker is exactly the mechanism that can retry the remainder with a narrower
+     * request, and it was being denied the chance.
+     *
+     * When the gate's incomplete set is ENTIRELY truncation evidence, the run is
+     * reported as `GENERATION_TRUNCATED`, which
+     * `classifyGenerationFailure` retries when recoverable progress exists.
+     */
+    /**
+     * ⚠️⚠️ TRUNCATION EVIDENCE IS WHAT DECIDES, NOT WHETHER IT IS THE ONLY KIND.
+     *
+     * This used to require `missingPaths.length === 0`, so a run that truncated
+     * one file AND never wrote another was classified `GENERATION_INCOMPLETE` —
+     * terminal. That is the common shape in practice: the budget runs out
+     * mid-batch, so the file being written is truncated and the rest of the batch
+     * is missing. The condition therefore excluded exactly the case it was
+     * written for.
+     *
+     * Retry safety does not depend on this flag. `classifyGenerationFailure`
+     * gates `GENERATION_TRUNCATED` on `hasRecoverableProgress` (verified
+     * checkpoints that a resumed attempt can skip, plus a multi-file remainder),
+     * so a lone oversized file still ends terminal and stays owner-resumable.
+     * The classification only has to stop lying about WHY the run failed.
+     */
+    const hasTruncationEvidence = completionGate.truncatedPaths.length > 0;
     return fail(input, guard, {
       message: `The generated project is incomplete: ${completionGate.reason ?? "planned files were not verified"}`,
       before,
       baseline,
-      signals: { code: "GENERATION_INCOMPLETE" },
+      signals: {
+        code: hasTruncationEvidence ? "GENERATION_TRUNCATED" : "GENERATION_INCOMPLETE",
+      },
+      truncatedPaths: completionGate.truncatedPaths,
     });
   }
 
@@ -4008,6 +4079,49 @@ async function execute(
       baseline,
       signals: { code: "GENERATION_INCOMPLETE" },
     });
+  }
+
+  /**
+   * ═══ THE PREVIEW IS DERIVED, NOT DEMANDED ══════════════════════════════════
+   *
+   * `preview.html` is no longer a required generated file, so a first build no
+   * longer pays for a second hand-written mock of the site with the pipeline's
+   * largest timeout. The workspace still needs a document to render, so it is
+   * produced here from the app the model actually wrote.
+   *
+   * ⚠️ IT RUNS AFTER EVERY GATE, ON PURPOSE. The completion gate judges the files
+   * the MODEL produced; a derived preview is Mavly's own output and must never be
+   * counted as model work, nor be able to satisfy a gate the model failed.
+   *
+   * ⚠️ IT NEVER OVERWRITES A GOOD GENERATED PREVIEW. `derivePreviewDocument`
+   * prefers the model's own complete document and only falls back to a derivation
+   * when there is none.
+   *
+   * ⚠️ AND IT NEVER FAILS THE RUN. A preview is a view of the work, not the work;
+   * a persistence problem here must not turn a finished website into an error.
+   */
+  if (projectType === "website" && !expoWeb) {
+    const previewFiles = await readCurrentFiles(input.projectId, client);
+    const derived = derivePreviewDocument(
+      previewFiles.map((file) => ({ path: file.path, content: file.content })),
+    );
+    const existingPreview = previewFiles.find((file) => file.path === PREVIEW_ENTRY_PATH);
+    if (derived.origin !== "generated" || !existingPreview) {
+      const stored = await writeFiles(
+        input.userId,
+        input.projectId,
+        [{ path: PREVIEW_ENTRY_PATH, content: derived.html }],
+        [],
+        client,
+      );
+      if (isStoreFailure(stored)) {
+        console.warn(
+          `[mavly] run ${runId}: the derived preview could not be stored (${stored.error}); the generated site is unaffected`,
+        );
+      } else {
+        writtenPaths.add(PREVIEW_ENTRY_PATH);
+      }
+    }
   }
 
   return complete(
@@ -4421,6 +4535,89 @@ async function complete(
 }
 
 /**
+ * ═══ FIRST PAINT BEFORE THE FIRST FILE ══════════════════════════════════════
+ *
+ * A real build takes minutes. Until now the workspace showed a spinner for all of
+ * it, so a user had no evidence that anything was happening — and no way to tell a
+ * slow build from a dead one.
+ *
+ * As soon as the plan is durable, this writes a skeleton document built from the
+ * plan itself: the site's real sections and headings, in the real order, in a
+ * neutral shell. It is replaced by the derived preview when generation finishes.
+ *
+ * ⚠️ IT IS LABELLED. The document says it is a structural preview, because a
+ * skeleton presented as a finished site would be a lie about what was built.
+ *
+ * ⚠️ IT NEVER FAILS THE RUN. It is a view of progress, not progress.
+ */
+function skeletonPreviewDocument(manifest: AgentManifest): string {
+  /**
+   * The plan's own file names are the only structure available before any file
+   * exists. They are turned into readable section labels, never into invented
+   * marketing copy.
+   */
+  const sections = manifest.files
+    .map((entry) => entry.path)
+    .filter((path) => path.startsWith("app/") && path.endsWith("/page.tsx"))
+    .map((path) => path.replace(/^app\//, "").replace(/\/page\.tsx$/, "").replace(/^page\.tsx$/, "home"))
+    .filter((label) => label.length > 0)
+    .slice(0, 8);
+
+  const blocks = (sections.length > 0 ? sections : ["home"])
+    .map(
+      (label) => `
+    <section class="block">
+      <div class="bar w-40"></div>
+      <div class="bar w-80 tall"></div>
+      <div class="bar w-64"></div>
+      <div class="row">
+        <div class="card"></div>
+        <div class="card"></div>
+        <div class="card"></div>
+      </div>
+      <div class="label">${escapeHtml(label)}</div>
+    </section>`,
+    )
+    .join("");
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Building your site</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font-family: ui-sans-serif, system-ui, sans-serif; background: #fff; color: #16161a; }
+  .banner { padding: 0.75rem 1.25rem; background: #f2f2f4; border-bottom: 1px solid #e5e5e8; font-size: 0.8125rem; color: #6b6b73; }
+  .wrap { max-width: 72rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+  .block { padding: 2rem 0; border-bottom: 1px solid #f0f0f2; }
+  .bar { height: 0.75rem; border-radius: 0.375rem; background: #ececef; margin-bottom: 0.75rem; }
+  .bar.tall { height: 2rem; }
+  .w-40 { width: 40%; } .w-64 { width: 64%; } .w-80 { width: 80%; }
+  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 1.5rem; }
+  .card { height: 7rem; border-radius: 0.5rem; background: #f7f7f8; border: 1px solid #ececef; }
+  .label { margin-top: 1rem; font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: #a0a0a8; }
+  @media (max-width: 640px) { .row { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="banner">Structural preview — Mavly is writing the files for this site. This is the plan's layout, not the finished design.</div>
+<div class="wrap">${blocks}
+</div>
+</body>
+</html>`;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/**
  * Hand the completed source to the durable verification queue.
  *
  * ⚠️ ONLY THE SNAPSHOT THIS RUN STORED MAY BE VERIFIED. The pre-run baseline is
@@ -4478,7 +4675,7 @@ async function fail(
   guard: RunGuard,
   options: FailInput,
 ): Promise<RunAgentOutcome> {
-  const { message, before, baseline, failure, signals } = options;
+  const { message, before, baseline, failure, signals, truncatedPaths } = options;
 
   const latest = await getRun(input.projectId, input.runId, guard.client);
   if (isStoreFailure(latest)) {
@@ -4524,7 +4721,9 @@ async function fail(
       failure?.partial.completedPaths ?? [],
       parseManifest(current.generation_manifest)?.files.map((file) => file.path) ?? [],
       {
-        hasPartialCheckpoint: !!generationCheckpointParts(current.generation_manifest).partialResponse,
+        hasPartialCheckpoint:
+          !!generationCheckpointParts(current.generation_manifest).partialResponse ||
+          (truncatedPaths?.length ?? 0) > 0,
       },
     ),
   });

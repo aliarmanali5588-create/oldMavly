@@ -1,0 +1,138 @@
+/**
+ * ═══ IS ANYTHING ACTUALLY DRAINING THE QUEUE? ════════════════════════════════
+ *
+ * Production admission writes a run with `dispatch_mode = 'worker'` and then
+ * deliberately does NOT start it inline (`src/lib/mavly/api.ts`, "A WORKER JOB IS
+ * NOT STARTED INLINE"). That is correct — two executors on one job is worse — but
+ * it means a production deployment whose Railway worker is absent, misconfigured
+ * or refusing to claim will accept a run and never execute it.
+ *
+ * The user sees a spinner, then an orphan, then a "resume" button that re-queues
+ * into the same empty queue. That loop is the single worst failure mode in this
+ * product: it is silent, it is unbounded, and it looks like the AI is thinking.
+ *
+ * This module answers one question with evidence from `project_runs` itself:
+ * has ANY worker-dispatched run made progress recently? A live worker leaves a
+ * trail — a claim, a lease, a heartbeat, a stage advance. A dead one leaves
+ * nothing, and the queue is a graveyard with a nice UI on top.
+ *
+ * ⚠️ IT IS A PREDICATE, NOT AN ACTION. It never writes and never claims. The
+ * caller decides whether to refuse honestly or fall back to inline.
+ *
+ * ⚠️ IT IS DELIBERATELY FORGIVING. One recent claim anywhere in the queue proves
+ * the executor exists, even if THIS run has not been claimed yet — a backlog is
+ * not a dead worker. The probe only reports absence when the whole queue has been
+ * untouched for the full window.
+ */
+
+/**
+ * How long the queue may go without a single worker trace before the executor is
+ * declared absent.
+ *
+ * The worker claims within one tick and renews its lease every 120 s
+ * (`LEASE_RENEW_INTERVAL_MS`), so 10 minutes of total silence across every
+ * unfinished worker run is far beyond any legitimate backlog or restart.
+ */
+export const EXECUTOR_SILENCE_WINDOW_MS = 10 * 60_000;
+
+/** The subset of a run row this decision needs. */
+export interface ExecutorTraceRow {
+  dispatch_mode: string | null;
+  stage: string | null;
+  finished_at: string | null;
+  claimed_at: string | null;
+  lease_token: string | null;
+  heartbeat_at: string | null;
+  last_progress_at: string | null;
+  started_at: string | null;
+}
+
+export type ExecutorLiveness =
+  | { alive: true; reason: "recent_worker_trace" }
+  | { alive: true; reason: "no_worker_history" }
+  | { alive: false; reason: "worker_silent"; silentForMs: number };
+
+function newestTrace(row: ExecutorTraceRow): number | null {
+  const candidates = [
+    row.claimed_at,
+    row.heartbeat_at,
+    row.last_progress_at,
+    row.started_at,
+  ];
+  let newest: number | null = null;
+  for (const value of candidates) {
+    if (!value) continue;
+    const parsed = Date.parse(value);
+    if (!Number.isFinite(parsed)) continue;
+    if (newest === null || parsed > newest) newest = parsed;
+  }
+  return newest;
+}
+
+/**
+ * Decide whether a worker executor is demonstrably alive.
+ *
+ * `rows` is a recent page of `project_runs` (any status). Two independent facts
+ * are read from it:
+ *
+ *   1. A run that is CURRENTLY leased or claimed proves a worker is running.
+ *   2. A run whose newest trace is inside the window proves a worker ran recently.
+ *
+ * If neither holds, and there IS worker-dispatched history to judge, the executor
+ * is absent. With no worker history at all the answer is `no_worker_history`:
+ * a brand-new deployment has no evidence either way, and refusing the very first
+ * launch on a fresh install would be wrong.
+ */
+export function assessExecutorLiveness(
+  rows: readonly ExecutorTraceRow[],
+  nowMs = Date.now(),
+  silenceWindowMs = EXECUTOR_SILENCE_WINDOW_MS,
+): ExecutorLiveness {
+  const workerRows = rows.filter((row) => row.dispatch_mode === "worker");
+  if (workerRows.length === 0) return { alive: true, reason: "no_worker_history" };
+
+  /** A live lease is proof, whatever the clock says. */
+  const leased = workerRows.some(
+    (row) =>
+      !row.finished_at &&
+      (Boolean(row.lease_token) || Boolean(row.claimed_at)),
+  );
+  if (leased) return { alive: true, reason: "recent_worker_trace" };
+
+  let newestOverall: number | null = null;
+  for (const row of workerRows) {
+    const trace = newestTrace(row);
+    if (trace === null) continue;
+    if (newestOverall === null || trace > newestOverall) newestOverall = trace;
+  }
+
+  if (newestOverall === null) {
+    /**
+     * Worker-dispatched rows exist but none carries a usable timestamp. That is a
+     * malformed-history case, not proof of a dead worker: fail OPEN so a data
+     * defect cannot block every launch on the deployment.
+     */
+    return { alive: true, reason: "no_worker_history" };
+  }
+
+  const silentForMs = nowMs - newestOverall;
+  if (silentForMs <= silenceWindowMs) {
+    return { alive: true, reason: "recent_worker_trace" };
+  }
+  return { alive: false, reason: "worker_silent", silentForMs };
+}
+
+/**
+ * The operator sentence for an absent executor.
+ *
+ * ⚠️ IT SAYS WHAT TO DO. "Generation is unavailable" is the kind of message that
+ * generates a support ticket instead of a fix.
+ */
+export function executorUnavailableMessage(silentForMs: number): string {
+  const minutes = Math.max(1, Math.round(silentForMs / 60_000));
+  return (
+    `No generation worker has claimed or progressed a run in ${minutes} minutes, so this build would be queued for a process that is not running. ` +
+    "Nothing was charged and no run was created. Start the Railway generation-worker service (or enable the documented inline fallback) and retry."
+  );
+}
+

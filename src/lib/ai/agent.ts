@@ -96,6 +96,7 @@ import {
   androidPathRejection,
   validateAndroidProject,
 } from "@/lib/android/contract";
+import { designTokens } from "@/lib/ai/design-system";
 import { PREVIEW_ENTRY_PATH, previewDocumentProblem } from "@/lib/preview-document";
 import { parsePlannerImageDecision } from "@/lib/images/authorization";
 import type { ImageAssetReference, PlannedImage } from "@/lib/images/manifest";
@@ -591,6 +592,16 @@ export interface AgentGenerationResult {
   batches: number;
   /** Every exact model that made a real provider call, in first-use order. */
   modelsUsed?: string[];
+  /**
+   * ═══ PATHS THE MODEL RAN OUT OF ROOM FOR ═══════════════════════════════════
+   *
+   * A path appears here when the engine saved a partial response for it — proof
+   * that the model started the file and hit its output ceiling, not that it
+   * forgot the file. The completion gate uses this to distinguish a RECOVERABLE
+   * truncation from genuinely missing work, because the durable worker must
+   * retry the first and must not retry the second.
+   */
+  truncatedPaths?: string[];
 }
 
 export type AgentGenerationFailureCode =
@@ -624,6 +635,11 @@ export interface AgentGenerationFailure {
   partial: {
     completedPaths: string[];
     batchesCompleted: number;
+    /**
+     * Paths with a saved partial response: the model truncated them rather than
+     * skipping them. Recoverable with a narrower retry.
+     */
+    truncatedPaths?: string[];
   };
 }
 
@@ -750,7 +766,19 @@ export const PREVIEW_OUTPUT_TOKENS = 16_000;
  */
 export const MANIFEST_TIMEOUT_MS = 60_000;
 export const BATCH_TIMEOUT_MS = 150_000;
-export const PREVIEW_TIMEOUT_MS = 180_000;
+/**
+ * ═══ THE PREVIEW IS NO LONGER THE PIPELINE'S BIGGEST COST ═══════════════════
+ *
+ * `preview.html` used to be a REQUIRED generated file with its own dedicated
+ * batch and the largest timeout in the system (180 s). That single number is what
+ * made the arithmetic impossible: manifest + one batch + preview already exceeded
+ * the whole generation budget, and a real site needs several batches.
+ *
+ * The preview is now DERIVED from the generated app (`derivePreviewDocument`), so
+ * this ceiling only applies when the model chooses to write one anyway — which is
+ * allowed, just no longer demanded, and no longer worth a fifth of the budget.
+ */
+export const PREVIEW_TIMEOUT_MS = 60_000;
 export const REPAIR_TIMEOUT_MS = 90_000;
 export const GENERATION_BUDGET_MS = 240_000;
 const MAX_TRUNCATION_RECOVERIES = 16;
@@ -1242,6 +1270,18 @@ function systemPromptFor(
         })
       : "";
   /**
+   * ═══ ONE DESIGN SYSTEM ACROSS INDEPENDENT BATCHES ═══════════════════════════
+   *
+   * A site is written by 3–5 provider calls that never see each other's output, so
+   * without a shared contract the result has five spacing scales and four greys.
+   * The token layer is authored HERE, on the server, and handed to every batch —
+   * the model still chooses the palette, it just stops inventing a new scale per
+   * file.
+   *
+   * ⚠️ WEBSITE ONLY. Android and Expo have their own styling contracts.
+   */
+  const designBlock = profile === "website" ? designTokens().promptBlock : "";
+  /**
    * A starter-seeded website is described as such in the system message: the
    * framework exists, so the model builds the requested app on top of it instead
    * of re-emitting configuration the backend preserves anyway.
@@ -1285,18 +1325,18 @@ function systemPromptFor(
       : "";
 
   if (!managedBackendContext) {
-    return `${prompt}${modeBlock}${rulesBlock}${starterBlock}${backendBlock}`;
+    return `${prompt}${modeBlock}${rulesBlock}${designBlock}${starterBlock}${backendBlock}`;
   }
 
   if (managedBackendContext === "ready" && backendContract) {
-    return `${prompt}${modeBlock}${rulesBlock}${starterBlock}${backendBlock}\n\nManaged database boundary (server-controlled):\nA managed database is provisioned, its application schema was applied and verified, and Mavly's data API is configured for this project. The contract below is the ONLY data layer: build the UI against exactly these endpoints and fields, with real loading, empty, error and signed-out states. Do not add a database client, a direct SQL call, DATABASE_URL, your own password storage or any endpoint not listed.\n${backendContract}`;
+    return `${prompt}${modeBlock}${rulesBlock}${designBlock}${starterBlock}${backendBlock}\n\nManaged database boundary (server-controlled):\nA managed database is provisioned, its application schema was applied and verified, and Mavly's data API is configured for this project. The contract below is the ONLY data layer: build the UI against exactly these endpoints and fields, with real loading, empty, error and signed-out states. Do not add a database client, a direct SQL call, DATABASE_URL, your own password storage or any endpoint not listed.\n${backendContract}`;
   }
 
   const backendBoundary =
     managedBackendContext === "provisioned_without_runtime"
       ? "A Neon database project has been provisioned and its server-side connection was checked, but its application schema was not applied and the data API is not configured. Do not include or request DATABASE_URL, do not connect from browser code, do not create or claim working persistent CRUD/auth, and do not claim schema migrations were applied. Use clearly labeled prototype-only in-memory data and state this limitation in README.md."
       : "No managed database was provisioned for this run. Do not include or request DATABASE_URL, do not connect from browser code, and do not claim working persistent CRUD/auth. Use clearly labeled prototype-only in-memory data and state this limitation in README.md.";
-  return `${prompt}${modeBlock}${rulesBlock}${starterBlock}${backendBlock}\n\nManaged database boundary (server-controlled):\n${backendBoundary}`;
+  return `${prompt}${modeBlock}${rulesBlock}${designBlock}${starterBlock}${backendBlock}\n\nManaged database boundary (server-controlled):\n${backendBoundary}`;
 }
 
 /** The files the first generated version must contain for this profile. */
@@ -1360,13 +1400,25 @@ export function sanitizeProjectPath(raw: unknown): string | null {
  * as the stylesheet entry point. `README.md` is deliberately NOT enforced — it is
  * documentation, not a runnable requirement, and forcing it into every profile
  * would spend a batch on prose.
+ *
+ * ═══⚠️ `preview.html` IS NO LONGER A REQUIRED FILE ═══════════════════════════
+ *
+ * It used to be here, which made every first build pay for a SECOND, hand-written
+ * standalone HTML mock of the site on top of the real Next.js app — and it got the
+ * single largest timeout in the pipeline (180 s) and its own dedicated batch. That
+ * was the biggest reliability tax in the system, and it existed only to feed the
+ * static iframe preview.
+ *
+ * The preview is now DERIVED from the generated app (`derivePreviewDocument`),
+ * so the model spends its budget on the site the user actually publishes. A
+ * generated `preview.html` is still accepted and used when the model chooses to
+ * write one — it is simply no longer demanded.
  */
 export const REQUIRED_CREATE_PATHS = [
   "package.json",
   "app/layout.tsx",
   "app/page.tsx",
   "app/globals.css",
-  PREVIEW_ENTRY_PATH,
 ] as const;
 
 /**
@@ -1574,6 +1626,7 @@ export async function generateApp(
     partial: {
       completedPaths: [...state.completedPaths],
       batchesCompleted: state.batchesCompleted,
+      truncatedPaths: [...state.partialResponses.keys()],
     },
   });
 
@@ -2769,6 +2822,7 @@ function success(
       attempts: state.attempts,
       batches: state.batchesCompleted,
       modelsUsed: modelsUsedFromAttempts(state.attempts),
+      truncatedPaths: [...state.partialResponses.keys()],
     },
   };
 }

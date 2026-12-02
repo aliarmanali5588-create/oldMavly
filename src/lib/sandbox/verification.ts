@@ -65,6 +65,16 @@ import {
   type VerificationBundle,
 } from "./policy";
 import { sandboxAdapterFor } from "./provider";
+/**
+ * ⚠️ THE SCREENSHOT IS EVIDENCE, NOT A GATE. It is imported here because this is
+ * the only place that knows the runtime answered a health check, which is the
+ * precondition for a capture meaning anything.
+ */
+import {
+  captureRuntimeScreenshot,
+  screenshotCaption,
+  type ScreenshotOutcome,
+} from "./screenshot";
 import {
   applyRepair,
   editableRepairPaths,
@@ -94,6 +104,7 @@ import {
   claimVerificationCleanup,
   clearVerificationSandbox,
   completeVerification,
+  recordVerificationScreenshot,
   finishVerificationRepair,
   latestVerificationRepair,
   markVerificationCleanup,
@@ -847,11 +858,46 @@ async function pollRuntime(
         runtimePort: bundle.plan.runtimePort,
         healthHttpStatus: observation.status,
       });
+      /**
+       * ═══ CAPTURE THE PROOF BEFORE THE SANDBOX DIES ═════════════════════════
+       *
+       * The runtime is healthy RIGHT NOW and the sandbox is destroyed at the end
+       * of this tick. This is the only moment a screenshot can be taken, and it
+       * is also the only evidence that separates "the build passed" from "the
+       * site renders".
+       *
+       * ⚠️ A CAPTURE PROBLEM NEVER CHANGES THE OUTCOME. The build and health
+       * checks already passed; a missing browser is a missing screenshot, not a
+       * failed website. The reason is reported so it is visible rather than
+       * silently absent.
+       */
+      const shot = await captureRuntimeScreenshot(
+        adapter,
+        session,
+        bundle.plan.runtimePort,
+      );
+      emitVerificationEvent("verification.screenshot", {
+        traceId: record.correlationId,
+        runId: record.runId,
+        projectId: record.projectId,
+        verificationId: record.id,
+        workerId: options.workerId,
+        provider: adapter.provider,
+        stage: "health_checking",
+        status: shot.status === "captured" ? "captured" : "unavailable",
+        runtimePort: bundle.plan.runtimePort,
+        healthHttpStatus: observation.status,
+        screenshotBytes: shot.status === "captured" ? shot.bytes : null,
+        reason: shot.status === "captured" ? null : shot.reason,
+      });
+
       return finalize(options, adapter, record, {
         stage: "passed",
         errorClass: null,
         summary:
           "The production build passed and the runtime answered a local health check.",
+        screenshot: shot,
+        screenshotCaption: screenshotCaption(shot),
         exitCode: 0,
         session,
         buildPassed: true,
@@ -1038,6 +1084,13 @@ interface FinalizeInput {
   healthHttpStatus?: number | null;
   runtimePort?: number | null;
   runtimeProfile?: string | null;
+  /**
+   * ⚠️ EVIDENCE, NOT A GATE. A captured screenshot is stored with the terminal
+   * record so the UI can show what was built; an unavailable one stores its
+   * reason so the absence is explained rather than mysterious.
+   */
+  screenshot?: ScreenshotOutcome;
+  screenshotCaption?: string;
 }
 
 async function finalize(
@@ -1159,6 +1212,42 @@ async function finalize(
       cleanupComplete,
     });
     return { status: "advanced", verificationId: record.id, reason: "lease_lost" };
+  }
+
+  /**
+   * ═══ THE SCREENSHOT IS ATTACHED AFTER THE TERMINAL WRITE ══════════════════
+   *
+   * Order matters: the verification is already `passed` at this point, so an
+   * evidence write can never change the outcome. It is deliberately AFTER the
+   * terminal RPC because a deployment without migration 100 must still complete
+   * verifications exactly as it does today — it simply stores no image.
+   *
+   * ⚠️ A FAILURE HERE IS LOGGED, NOT RAISED. `recordVerificationScreenshot`
+   * reports `unavailable` for a missing function; anything else is a transport
+   * problem that must not turn a passed build into an error.
+   */
+  if (input.screenshot) {
+    const shot = input.screenshot;
+    const recorded = await recordVerificationScreenshot(options.client, {
+      verificationId: record.id,
+      leaseToken,
+      base64: shot.status === "captured" ? shot.base64 : null,
+      contentType: shot.status === "captured" ? shot.contentType : null,
+      bytes: shot.status === "captured" ? shot.bytes : null,
+      reason: shot.status === "captured" ? null : shot.reason,
+    });
+    if (!recorded.ok || recorded.status === "unavailable") {
+      emitVerificationEvent("verification.screenshot", {
+        traceId: record.correlationId,
+        runId: record.runId,
+        projectId: record.projectId,
+        verificationId: record.id,
+        workerId: options.workerId,
+        provider: adapter.provider,
+        status: "not_stored",
+        reason: recorded.ok ? "migration_required" : "store_failed",
+      });
+    }
   }
 
   /**

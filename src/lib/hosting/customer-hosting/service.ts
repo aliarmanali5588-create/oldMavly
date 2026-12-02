@@ -293,6 +293,23 @@ function domainViews(records: CustomerDomainRecord[]): DeploymentDomainView[] {
 }
 
 /**
+ * ═══ THE OPERATOR-OWNED DEPLOYMENT SOURCE TOKEN ═════════════════════════════
+ *
+ * The deployment source is a Mavly-owned private repository, so the customer's
+ * own GitHub connection was never a real requirement for publishing their site.
+ * When this server-only token is present, the repository is created under the
+ * operator's account and the user's GitHub connection leaves the critical path.
+ *
+ * ⚠️ SERVER-ONLY AND NEVER ECHOED. It is read at call time, never cached, and
+ * never included in a response, a log line or an error message. When it is absent
+ * the per-user token is used and behaviour is unchanged.
+ */
+function deploymentSourceToken(): string | null {
+  const token = (process.env.MAVLY_DEPLOYMENT_SOURCE_TOKEN ?? "").trim();
+  return token.length > 0 ? token : null;
+}
+
+/**
  * One publish. Returns `deploying` while Railway builds or DNS/TLS is pending;
  * only the background reconciler advances the durable row to `success` after
  * provider, DNS/TLS, and public HTTPS checks. An owner status read is a
@@ -475,6 +492,11 @@ export async function publishRailwayProject(
   }
 
   const github = githubIntegrationConfig();
+  /**
+   * ⚠️ THE APP MUST STILL BE CONFIGURED, because the commit is made through the
+   * GitHub API. What the operator's own source token removes is the USER's
+   * connection requirement, not the platform's credentials.
+   */
   if (github.ok === false) {
     return failure(
       503,
@@ -509,6 +531,18 @@ export async function publishRailwayProject(
       projectId,
       commitMessage: `Mavly deploy ${new Date().toISOString()}`,
       additionalFiles: runtime.files,
+      /**
+       * ═══ THE USER DOES NOT HAVE TO CONNECT GITHUB ═══════════════════════════
+       *
+       * The deployment source is a Mavly-owned private repository. When the
+       * operator supplies its own source token, the repository is created under
+       * the operator's account and the customer's GitHub connection is not part of
+       * the publish path at all — which is what "one click publish" requires.
+       *
+       * ⚠️ WITHOUT THE TOKEN NOTHING CHANGES: the per-user token is used, and a
+       * user who has not connected GitHub still gets `GITHUB_NOT_CONNECTED`.
+       */
+      platformAccessToken: deploymentSourceToken(),
     },
     github.config,
   );

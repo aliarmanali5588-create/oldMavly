@@ -154,6 +154,24 @@ export interface VerificationPreview {
   authenticated: false;
 }
 
+/**
+ * ═══ THE SCREENSHOT IS EVIDENCE, NOT A VERDICT ══════════════════════════════
+ *
+ * `captured` carries the image; `unavailable` carries the reason it is missing.
+ * Neither changes `status`, `stage` or any pass flag — a site whose build passed
+ * is not failed because a browser was absent from the sandbox image.
+ */
+export type VerificationScreenshot =
+  | {
+      status: "captured";
+      /** Base64 PNG. Bounded by the database constraint on the row. */
+      base64: string;
+      bytes: number;
+      contentType: string;
+      capturedAt: string | null;
+    }
+  | { status: "unavailable"; reason: string };
+
 export interface VerificationRepairSummary {
   status: VerificationRepairStatus;
   attempts: number;
@@ -228,6 +246,8 @@ export interface VerificationResult {
   healthCheckedAt: string | null;
   preview: VerificationPreview;
   repair: VerificationRepairSummary;
+  /** What the running site actually looked like. Never a pass/fail signal. */
+  screenshot: VerificationScreenshot;
 }
 
 /** A run that is not represented yet. Never fabricated as "running". */
@@ -269,6 +289,7 @@ export function notStartedVerification(runId: string, projectId: string): Verifi
     runtimeFinishedAt: null,
     healthCheckedAt: null,
     preview: unavailablePreview(),
+    screenshot: { status: "unavailable", reason: "not_verified" },
     repair: { status: "none", attempts: 0, maxAttempts: 0, snapshotId: null },
   };
 }

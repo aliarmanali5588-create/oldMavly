@@ -234,6 +234,48 @@ export interface DeploymentStatus {
    * operator prerequisite or canary restriction genuinely blocks publishing.
    */
   availability?: DeploymentAvailability;
+  /**
+   * ═══ EVERY BLOCKER, BEFORE THE CLICK ═══════════════════════════════════════
+   *
+   * `availability` answers "can a publish start right now". This answers the more
+   * useful question: *what exactly is missing, and whose job is it*. A user who is
+   * told "connect GitHub" and a user who is told "Mavly has not enabled publishing
+   * on this deployment yet" need different actions, and only one of them is the
+   * user's to take.
+   */
+  preflight?: DeploymentPreflight;
+}
+
+export interface DeploymentPreflight {
+  ready: boolean;
+  /** True when the blocker is Mavly's to clear, not the user's. */
+  blockedByOperator: boolean;
+  blockers: DeploymentPreflightBlocker[];
+  /** One sentence, safe to render as-is. */
+  summary: string;
+}
+
+export interface DeploymentPreflightBlocker {
+  /** A stable machine code (`GITHUB_NOT_CONNECTED`, `RAILWAY_HOSTING_DISABLED`, …). */
+  code: string;
+  /** The sentence shown to the user. */
+  message: string;
+  /** Whether the user can clear it themselves. */
+  userActionable: boolean;
+}
+
+/**
+ * A shareable preview link.
+ *
+ * ⚠️ `kind` IS `"preview"` AND MUST STAY THAT WAY. A share link is served by
+ * Mavly from the project's preview document; it is not a deployment, and a UI
+ * that renders it as "your site is live" would be overstating what exists.
+ */
+export interface ShareLink {
+  url: string;
+  expiresAt: string;
+  kind: "preview";
+  note: string;
 }
 
 export interface DeploymentAvailability {

@@ -33,6 +33,59 @@ const APP_ROUTER_ENTRIES = {
 const ACCEPTED_BUILD_SCRIPT = "next build";
 
 /**
+ * ═══ A BUILD THAT SKIPS TYPECHECKING IS NOT VERIFICATION ════════════════════
+ *
+ * `next build` runs the TypeScript compiler, and that is the whole reason it is
+ * the verification gate: it is the only step that proves the generated code
+ * actually compiles. A generated `next.config.js` can switch that off with
+ * `typescript.ignoreBuildErrors: true` (or silence linting with
+ * `eslint.ignoreDuringBuilds: true`), and the build would then pass on code that
+ * does not typecheck.
+ *
+ * ⚠️ THIS IS CHECKED AS TEXT, NOT BY IMPORTING THE CONFIG. The config is
+ * generated, untrusted source; requiring it would execute it inside the worker.
+ * The patterns below are deliberately narrow — they match the exact opt-out
+ * flags, not the words in a comment or a string that happens to contain them.
+ */
+const TYPECHECK_OPT_OUT_PATTERNS: readonly RegExp[] = [
+  /ignoreBuildErrors\s*:\s*true/,
+  /ignoreDuringBuilds\s*:\s*true/,
+];
+
+/** Any file Next.js would load as project configuration. */
+const NEXT_CONFIG_PATTERN = /^next\.config\.(?:js|mjs|cjs|ts)$/;
+
+/**
+ * Strip comments so a comment that MENTIONS an opt-out is not read as one.
+ *
+ * ⚠️ A FALSE REFUSAL IS WORSE THAN A MISSED ONE HERE. Refusing a legitimate
+ * project because its config carries the line `// never set ignoreBuildErrors:
+ * true` would block a site that would have built correctly. Removing comments
+ * first costs a little precision on exotic string contents and buys the property
+ * that matters: a project is only refused for code that actually opts out.
+ */
+function stripComments(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/(^|[^:])\/\/[^\n]*/g, "$1 ");
+}
+
+/**
+ * Find a generated config that disables the checks the build exists to perform.
+ * Returns the offending path, or null when no config opts out.
+ */
+export function typecheckOptOutIn(files: readonly SourceFile[]): string | null {
+  for (const file of files) {
+    if (!NEXT_CONFIG_PATTERN.test(file.path)) continue;
+    const code = stripComments(file.content);
+    if (TYPECHECK_OPT_OUT_PATTERNS.some((pattern) => pattern.test(code))) {
+      return file.path;
+    }
+  }
+  return null;
+}
+
+/**
  * The production start script. An absent script means the Next.js default;
  * anything other than this exact text is refused rather than executed, so a
  * generated manifest cannot smuggle an arbitrary command into the runtime.
@@ -84,6 +137,21 @@ export function planNextAppRouter(files: readonly SourceFile[]): RuntimeResoluti
       "package.json does not declare the `next` dependency, so it is not a Next.js project.",
     );
   }
+  /**
+   * ⚠️ REFUSED, NOT REPAIRED. A config that turns off typechecking makes every
+   * later "the build passed" claim meaningless, so the project is reported as
+   * unverifiable rather than verified against a weakened build.
+   */
+  const optOut = typecheckOptOutIn(files);
+  if (optOut) {
+    return unsupported(
+      `${optOut} disables the type checking that makes a build meaningful, so this project cannot be verified as generated.`,
+      [
+        "Remove typescript.ignoreBuildErrors and eslint.ignoreDuringBuilds from the Next.js config.",
+      ],
+    );
+  }
+
   if (manifest.workspaces !== undefined) {
     return unsupported(
       "Workspace (monorepo) projects are not supported by verification yet.",
