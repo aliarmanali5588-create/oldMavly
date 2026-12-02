@@ -2039,13 +2039,22 @@ export default function WorkspacePage() {
    */
   const liveChatWidth = isResizing && resizeRef.current ? resizeRef.current.currentWidth : chatWidth;
   const leftHeaderWidth = chatCollapsed ? "auto" : liveChatWidth + CHAT_DIVIDER_WIDTH;
-  const pageBg = darkMode ? "var(--clay-base)" : "var(--clay-base)";
-  const cardBg = darkMode ? "var(--clay-surface)" : "var(--clay-surface)";
+  /**
+   * ⚠️ `--clay-base` AND `--clay-surface` ARE NOT DEFINED IN THIS STYLESHEET.
+   *
+   * The workspace theme used to come from a `--clay-*` token set that no longer
+   * exists in `globals.css` (or anywhere else in `src`), so every `var(--clay-base)`
+   * resolved to nothing and these surfaces painted transparent — which is exactly
+   * how the banner behind the chat panel became visible through it. The two
+   * surfaces the workspace actually needs are pinned to real light values here.
+   */
+  const pageBg = "#fffcfb";
+  const cardBg = "#ffffff";
   const btnBorder = "border-[var(--clay-line)]";
 
   if (loading) return <div className="h-screen flex flex-col items-center justify-center gap-3 " style={{ background: pageBg }}><Loader2 className="w-7 h-7 animate-spin" /><p className="text-sm text-muted-foreground">{"Loading..."}</p></div>;
   if (!project) return <div className="h-screen flex flex-col items-center justify-center gap-4 " style={{ background: pageBg }}><p className="text-muted-foreground">Project not found</p><Link href="/dashboard"><Button variant="outline">{"Back"}</Button></Link></div>;
-  if (project.projectId !== projectId) return <div className="h-screen flex items-center justify-center bg-[var(--clay-base)] text-sm text-muted-foreground">Loading project…</div>;
+  if (project.projectId !== projectId) return <div className="h-screen flex items-center justify-center bg-[#fffcfb] text-sm text-muted-foreground">Loading project…</div>;
   if (project.projectType === "android") return <AndroidWorkspace key={project.projectId} project={project} />;
 
   // Popup menu content (shared between desktop and mobile)
@@ -2163,21 +2172,15 @@ export default function WorkspacePage() {
   };
 
   /**
-   * ⭐ THE BANNER BEHIND THE CHAT PANEL. A paint layer only: `pointer-events-none` and
-   * `aria-hidden`, so every click, keystroke and scroll still reaches the panel above it.
-   * The light wash over it keeps message text sharp on the light workspace theme; the
-   * panel itself stays transparent (`bg-inherit`) so the image is actually visible.
+   * ⚠️ NO BANNER BEHIND THE CHAT PANEL. `/homebanner.avif` used to paint here behind a
+   * 70% wash, which put a photograph under every message bubble and made the composer
+   * read as part of the image instead of as an input. The chat column is a plain light
+   * surface now (`bg-card` on the column itself), and the banner lives on `/dashboard`
+   * only, where it belongs.
+   *
+   * The column sets its own background rather than inheriting one: `ChatPanel` is
+   * `bg-inherit`, so whatever this column paints is what the panel shows.
    */
-  const chatBackdrop = (
-    <div aria-hidden className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
-      <img
-        src="/homebanner.avif"
-        alt=""
-        className="h-full w-full object-cover object-center"
-      />
-      <div className="absolute inset-0 bg-[#fffcfb]/70" />
-    </div>
-  );
 
   return (
     <div className="h-[100dvh] flex flex-col overflow-hidden " style={{ background: pageBg }} onClickCapture={markWorkspaceTouched} data-workspace-state={workspaceState}>
@@ -2319,8 +2322,7 @@ export default function WorkspacePage() {
             className={`flex flex-col min-h-0 shrink-0 ${isResizing ? "" : "transition-[width]"} ${chatCollapsed ? "w-0 overflow-hidden" : ""}`}
             style={chatCollapsed ? {} : { width: liveChatWidth, background: cardBg }}
           >
-            <div className="relative flex min-h-0 flex-1 flex-col">
-              {chatBackdrop}
+            <div className="relative flex min-h-0 flex-1 flex-col bg-card">
               <div className="relative z-10 flex min-h-0 flex-1 flex-col">
                 <ChatPanel
                   messages={messages} isBuilding={isBuilding} prompt={prompt} setPrompt={setPrompt} onSend={handleSendPrompt} onRetryPrompt={(text, files) => { void sendPromptText(text, files); }} onStop={handleStopAgent} sending={sending} projectId={projectId} projectSecrets={project?.secrets}
@@ -2543,8 +2545,7 @@ export default function WorkspacePage() {
         {/* Mobile content area */}
         <div className="flex-1 min-h-0 overflow-hidden" style={{ background: cardBg }}>
           {mobileTab === "chat" ? (
-            <div className="relative flex flex-col h-full min-h-0">
-              {chatBackdrop}
+            <div className="relative flex flex-col h-full min-h-0 bg-card">
               <div className="relative z-10 flex flex-col h-full min-h-0">
                 {/* ⚠️ No pencil here: the visual editor is a desktop surface (see the frame-ref note). */}
                 <ChatPanel messages={messages} isBuilding={isBuilding} prompt={prompt} setPrompt={setPrompt} onSend={handleSendPrompt} onRetryPrompt={(text, files) => { void sendPromptText(text, files); }} onStop={handleStopAgent} sending={sending} projectId={projectId} projectSecrets={project?.secrets} runStartedAt={runStartedAt} {...composerProps} />

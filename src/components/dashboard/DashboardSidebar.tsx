@@ -14,13 +14,9 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
 } from "lucide-react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { vcaasApi } from "@/lib/vcaas";
-import {
-  avatarGradientFor,
-  initialsFor,
-  type ProfileSummary,
-} from "@/lib/user-profile";
+import type { ProfileSummary } from "@/lib/user-profile";
+import { ProfileMenu } from "./ProfileMenu";
 
 /**
  * The dashboard's left sidebar.
@@ -163,10 +159,6 @@ export function DashboardSidebar({ profile }: { profile: ProfileSummary | null }
         : "border-transparent text-[#1f2937] hover:bg-[#f8fafc] hover:text-[#111827]"
     } ${collapsed ? "justify-center px-0" : ""}`;
 
-  const name = profile?.name || profile?.email || "Your account";
-  const initials = initialsFor(profile?.name ?? null, profile?.email ?? null);
-  const [avatarFrom, avatarTo] = avatarGradientFor(profile?.id ?? name);
-
   return (
     <aside
       aria-label="Dashboard navigation"
@@ -290,9 +282,6 @@ export function DashboardSidebar({ profile }: { profile: ProfileSummary | null }
               className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#2563eb] px-3 text-sm font-semibold text-white transition-colors hover:bg-[#1d4ed8]"
             >
               <span>Upgrade</span>
-              <span className="rounded-full bg-[#ec4899] px-2 py-0.5 text-[10px] font-bold leading-none text-white">
-                80% OFF
-              </span>
             </Link>
           </div>
         )}
@@ -318,42 +307,13 @@ export function DashboardSidebar({ profile }: { profile: ProfileSummary | null }
         </div>
       </nav>
 
-      {/* Profile footer. */}
+      {/* Profile footer — the card opens the account menu. */}
       <div className="shrink-0 border-t border-slate-200 p-3">
-        <Link
-          href="/dashboard"
-          className={`flex items-center gap-2.5 rounded-xl p-1.5 transition-colors hover:bg-[#f8fafc] ${
-            collapsed ? "justify-center" : ""
-          }`}
-          title={collapsed ? name : undefined}
-        >
-          <Avatar className="h-8 w-8 shrink-0 ring-1 ring-slate-200">
-            {profile?.avatarUrl ? (
-              <AvatarImage
-                src={profile.avatarUrl}
-                alt=""
-                referrerPolicy="no-referrer"
-                className="object-cover"
-              />
-            ) : null}
-            <AvatarFallback
-              className="text-[11px] font-semibold text-white"
-              style={{ background: `linear-gradient(135deg, ${avatarFrom}, ${avatarTo})` }}
-            >
-              {initials ?? "M"}
-            </AvatarFallback>
-          </Avatar>
-          {!collapsed && (
-            <span className="min-w-0">
-              <span className="block truncate text-[13px] font-semibold text-[#111827]">
-                {name}
-              </span>
-              <span className="block truncate text-[11px] text-slate-500">
-                {planLabel(credits.plan)} plan
-              </span>
-            </span>
-          )}
-        </Link>
+        <ProfileMenu
+          profile={profile}
+          planLabel={planLabel(credits.plan)}
+          collapsed={collapsed}
+        />
       </div>
     </aside>
   );

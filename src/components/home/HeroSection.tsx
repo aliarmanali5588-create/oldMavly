@@ -398,7 +398,7 @@ export function HeroSection() {
           together symmetrically as the slot expands and contracts.
         */}
         <div className="absolute inset-x-4 top-16 flex min-h-[13.5rem] flex-col items-center justify-center sm:inset-x-6 sm:top-20 sm:min-h-[12rem] md:top-24 md:min-h-[13rem] lg:min-h-[14rem]">
-          <h1 className="mx-auto flex w-full max-w-[72rem] flex-col items-center text-[clamp(1rem,5vw,2rem)] font-extrabold leading-[1.08] tracking-[-0.03em] text-white sm:text-[clamp(2rem,5.2vw,3.75rem)] md:text-[clamp(2.5rem,5.5vw,3.75rem)] lg:text-[clamp(3rem,4.2vw,3.75rem)]">
+          <h1 className="mx-auto flex w-full max-w-[72rem] flex-col items-center text-[clamp(1.5rem,7.5vw,3rem)] font-extrabold leading-[1.08] tracking-[-0.03em] text-white sm:text-[clamp(2.2rem,5.72vw,4.125rem)] md:text-[clamp(2.75rem,6.05vw,4.125rem)] lg:text-[clamp(3.3rem,4.62vw,4.125rem)]">
             <span className="relative inline-flex items-baseline justify-center whitespace-nowrap">
               <span className="shrink-0 whitespace-nowrap pr-[0.2em]">Build</span>
               <span

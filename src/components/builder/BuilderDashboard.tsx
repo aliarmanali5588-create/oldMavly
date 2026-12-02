@@ -859,7 +859,13 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
 
   return (
     <div className="min-h-screen relative overflow-hidden mavly-page-enter">
-      <div className="fixed inset-0 -z-10" style={{ background: "var(--clay-base)" }} />
+      {/*
+        ⚠️ `--clay-base` is not defined in this stylesheet, so `var(--clay-base)` painted
+        nothing here — the page fell through to the body's white. Pinned to the same
+        #fffcfb the rest of the light theme uses, so the banner band and the content
+        below it sit on one surface.
+      */}
+      <div className="fixed inset-0 -z-10" style={{ background: "#fffcfb" }} />
 
       {/*
         The dashboard shell: the new left navigation beside the existing page.
@@ -871,7 +877,7 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
         <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
 
       {/* Header */}
-      <header className="sticky top-0 z-50 bg-[color-mix(in_srgb,var(--clay-base)_86%,transparent)] backdrop-blur-xl border-b border-[var(--clay-line)]">
+      <header className="sticky top-0 z-50 bg-[#fffcfb]/86 backdrop-blur-xl border-b border-[var(--clay-line)]">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
           <Link href="/dashboard" className="flex items-center gap-2.5 group select-none">
             <Image
@@ -892,160 +898,166 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
         </div>
       </header>
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
-        {/*
-          ⭐ THE BANNER BEHIND THE PROMPT AREA.
+      {/*
+        ⭐ THE PROMPT AREA, FULL-BLEED.
 
-          It has to be a sibling that paints BELOW the content — the old page had
-          no background layer here, and a solid surface on any ancestor hides it.
-          `pointer-events-none` keeps every control in the prompt card usable, and
-          the white wash keeps the heading and input text readable while the image
-          stays clearly visible around them.
-        */}
-        <div className="relative mb-10 overflow-hidden rounded-3xl border border-[var(--clay-line)]/60 shadow-[var(--clay-elev-1)]">
-          <div aria-hidden className="pointer-events-none absolute inset-0 z-0">
-            <img
-              src="/homebanner.avif"
-              alt=""
-              className="h-full w-full object-cover object-center"
-            />
-            <div className="absolute inset-0 bg-gradient-to-b from-white/60 via-white/35 to-[#fffcfb]/85" />
+        The banner is no longer a rounded card with margins around it. It is the
+        backdrop of the whole hero band: `w-full` across the content column, tall
+        enough to read as a canvas, with the heading and prompt box sitting on it.
+        `object-cover` + `object-center` fills the band at any width, so collapsing
+        the sidebar widens the image instead of leaving a narrow framed box.
+
+        The wash is a vertical gradient, not a flat tint: light at the top so the
+        heading stays crisp over the busy part of the image, clearing toward the
+        bottom so the picture is actually visible around the prompt box.
+      */}
+      <div className="relative w-full overflow-hidden">
+        <div aria-hidden className="pointer-events-none absolute inset-0 z-0">
+          <img
+            src="/homebanner.avif"
+            alt=""
+            className="h-full w-full object-cover object-center"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-white/70 via-white/40 to-[#fffcfb]/90" />
+        </div>
+
+        <div className="relative z-10 mx-auto flex min-h-[calc(100dvh-3.5rem)] w-full max-w-3xl flex-col justify-center px-4 py-12 sm:px-6 sm:py-16">
+          <div className="text-center mb-5">
+            <h1 className="break-words text-center text-[2rem] font-bold leading-[1.12] tracking-tight text-foreground sm:text-[2.5rem] lg:text-[3.25rem]">
+              What do you want to build{headingName ? `, ${headingName}` : ""}?
+            </h1>
+            <p className="text-muted-foreground max-w-md mx-auto mt-3 text-sm">Describe your app and AI will build it in minutes.</p>
           </div>
-
-          <div className="relative z-10 mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 sm:py-10">
-            <div className="text-center mb-5">
-              <h1 className="break-words text-center text-[2rem] font-bold leading-[1.12] tracking-tight text-foreground sm:text-[2.5rem] lg:text-[3.25rem]">
-                What do you want to build{headingName ? `, ${headingName}` : ""}?
-              </h1>
-              <p className="text-muted-foreground max-w-md mx-auto mt-3 text-sm">Describe your app and AI will build it in minutes.</p>
+          {/*
+            ⭐ The Websites / Android Apps switcher is intentionally hidden, not
+            deleted. The Android generation path, its state and its handlers stay
+            intact for a future entry point; the builder always starts on the
+            website flow, so there is no unreachable mode to switch into.
+          */}
+          <div hidden className="mb-3 px-4 sm:px-5">
+            <div role="group" aria-label="Project type" className="inline-flex max-w-full gap-1 rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] p-1 shadow-[var(--clay-well-2)]">
+              <button
+                type="button"
+                aria-pressed={promptMode === "website"}
+                onClick={() => chooseProjectType("website")}
+                disabled={buildCreating}
+                className={`inline-flex h-10 min-w-[100px] items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-[box-shadow,background-color,color] duration-200 outline-none focus-visible:shadow-[var(--clay-focus)] sm:min-w-[116px] ${
+                  promptMode === "website"
+                    ? "border-[var(--clay-line)] bg-card text-foreground shadow-[var(--clay-elev-1)]"
+                    : "border-transparent bg-transparent text-muted-foreground hover:bg-[var(--clay-sunken)] hover:text-foreground"
+                }`}
+              >
+                <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">Websites</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={promptMode === "android"}
+                onClick={() => chooseProjectType("android")}
+                disabled={buildCreating}
+                className={`inline-flex h-10 min-w-[100px] items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-[box-shadow,background-color,color] duration-200 outline-none focus-visible:shadow-[var(--clay-focus)] sm:min-w-[116px] ${
+                  promptMode === "android"
+                    ? "border-[var(--clay-line)] bg-card text-foreground shadow-[var(--clay-elev-1)]"
+                    : "border-transparent bg-transparent text-muted-foreground hover:bg-[var(--clay-sunken)] hover:text-foreground"
+                }`}
+              >
+                <Smartphone className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">Android Apps</span>
+              </button>
+            </div>
+          </div>
+          <div className="relative mx-auto w-full bg-card rounded-2xl sm:rounded-3xl shadow-[var(--clay-elev-3)] border border-[var(--clay-line)] overflow-hidden transition-[box-shadow,border-color] duration-200 focus-within:shadow-[var(--clay-elev-4)] focus-within:border-[var(--clay-line-strong)]">
+            <div className="relative">
+              <textarea
+                ref={heroTextareaRef}
+                value={firstPrompt}
+                onChange={(e) => {
+                  setFirstPrompt(e.target.value);
+                  if (buildError) setBuildError(null);
+                }}
+                disabled={buildCreating}
+                onFocus={() => setHeroFocused(true)}
+                onBlur={() => setHeroFocused(false)}
+                style={heroAnimated ? { caretColor: "transparent" } : undefined}
+                placeholder={
+                  promptMode === "website"
+                    ? "Describe what you want to build..."
+                    : "Describe the Android app you want to build..."
+                }
+                className="block w-full min-h-[140px] sm:min-h-[170px] resize-none text-[15px] leading-relaxed p-5 pb-3 outline-none placeholder:text-muted-foreground bg-transparent"
+                onKeyDown={(e) => {
+                  // Enter submits, Shift+Enter is a newline (the box is a textarea).
+                  if (shouldSubmitPrompt(e.key, e.shiftKey)) {
+                    e.preventDefault();
+                    void submitBuild();
+                  }
+                }}
+                onPaste={handleHeroPaste}
+              />
+              {/*
+                ⭐ The animated placeholder sits over the textarea only; it must not
+                cover the mode selector above it.
+              */}
+              <AnimatedPlaceholder
+                key={promptMode}
+                active={heroAnimated}
+                prompts={promptMode === "android" ? ANDROID_ANIMATED_PROMPTS : undefined}
+                respectReducedMotion={promptMode === "android"}
+              />
             </div>
             {/*
-              ⭐ The Websites / Android Apps switcher is intentionally hidden, not
-              deleted. The Android generation path, its state and its handlers stay
-              intact for a future entry point; the builder always starts on the
-              website flow, so there is no unreachable mode to switch into.
+              ⭐ The attachments, previewed. Nothing is uploaded yet here — the project
+              does not exist — so an image is shown from the browser's own copy through
+              an object URL. See `AttachmentPreview.tsx`.
             */}
-            <div hidden className="mb-3 px-4 sm:px-5">
-              <div role="group" aria-label="Project type" className="inline-flex max-w-full gap-1 rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] p-1 shadow-[var(--clay-well-2)]">
-                <button
-                  type="button"
-                  aria-pressed={promptMode === "website"}
-                  onClick={() => chooseProjectType("website")}
-                  disabled={buildCreating}
-                  className={`inline-flex h-10 min-w-[100px] items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-[box-shadow,background-color,color] duration-200 outline-none focus-visible:shadow-[var(--clay-focus)] sm:min-w-[116px] ${
-                    promptMode === "website"
-                      ? "border-[var(--clay-line)] bg-card text-foreground shadow-[var(--clay-elev-1)]"
-                      : "border-transparent bg-transparent text-muted-foreground hover:bg-[var(--clay-sunken)] hover:text-foreground"
-                  }`}
-                >
-                  <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate">Websites</span>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={promptMode === "android"}
-                  onClick={() => chooseProjectType("android")}
-                  disabled={buildCreating}
-                  className={`inline-flex h-10 min-w-[100px] items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-[box-shadow,background-color,color] duration-200 outline-none focus-visible:shadow-[var(--clay-focus)] sm:min-w-[116px] ${
-                    promptMode === "android"
-                      ? "border-[var(--clay-line)] bg-card text-foreground shadow-[var(--clay-elev-1)]"
-                      : "border-transparent bg-transparent text-muted-foreground hover:bg-[var(--clay-sunken)] hover:text-foreground"
-                  }`}
-                >
-                  <Smartphone className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate">Android Apps</span>
-                </button>
-              </div>
-            </div>
-            <div className="relative mx-auto w-full bg-card rounded-2xl sm:rounded-3xl shadow-[var(--clay-elev-3)] border border-[var(--clay-line)] overflow-hidden transition-[box-shadow,border-color] duration-200 focus-within:shadow-[var(--clay-elev-4)] focus-within:border-[var(--clay-line-strong)]">
-              <div className="relative">
-                <textarea
-                  ref={heroTextareaRef}
-                  value={firstPrompt}
-                  onChange={(e) => {
-                    setFirstPrompt(e.target.value);
-                    if (buildError) setBuildError(null);
-                  }}
-                  disabled={buildCreating}
-                  onFocus={() => setHeroFocused(true)}
-                  onBlur={() => setHeroFocused(false)}
-                  style={heroAnimated ? { caretColor: "transparent" } : undefined}
-                  placeholder={
-                    promptMode === "website"
-                      ? "Describe what you want to build..."
-                      : "Describe the Android app you want to build..."
-                  }
-                  className="block w-full min-h-[140px] sm:min-h-[170px] resize-none text-[15px] leading-relaxed p-5 pb-3 outline-none placeholder:text-muted-foreground bg-transparent"
-                  onKeyDown={(e) => {
-                    // Enter submits, Shift+Enter is a newline (the box is a textarea).
-                    if (shouldSubmitPrompt(e.key, e.shiftKey)) {
-                      e.preventDefault();
-                      void submitBuild();
-                    }
-                  }}
-                  onPaste={handleHeroPaste}
-                />
+            <AttachmentPreviews
+              className="px-5 pb-2"
+              items={attachedFiles.map((f) => ({ name: f.name, file: f.file, type: f.file.type, size: f.file.size }))}
+              onRemove={(index) => setAttachedFiles((prev) => prev.filter((_, j) => j !== index))}
+            />
+            <div className="flex items-center justify-between px-4 py-2.5 border-t border-[var(--clay-line)]">
+              <div className="flex items-center gap-1">
+                <label className="cursor-pointer flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors px-2 py-1.5 rounded-lg hover:bg-[var(--clay-sunken)] clay-press">
+                  <input type="file" multiple className="hidden" onChange={handleFileSelect} accept={ATTACHMENT_ACCEPT} />
+                  {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Paperclip className="w-4 h-4" />}
+                  <span className="hidden sm:inline">Attach</span>
+                </label>
                 {/*
-                  ⭐ The animated placeholder sits over the textarea only; it must not
-                  cover the mode selector above it.
-                */}
-                <AnimatedPlaceholder
-                  key={promptMode}
-                  active={heroAnimated}
-                  prompts={promptMode === "android" ? ANDROID_ANIMATED_PROMPTS : undefined}
-                  respectReducedMotion={promptMode === "android"}
-                />
-              </div>
-              {/*
-                ⭐ The attachments, previewed. Nothing is uploaded yet here — the project
-                does not exist — so an image is shown from the browser's own copy through
-                an object URL. See `AttachmentPreview.tsx`.
-              */}
-              <AttachmentPreviews
-                className="px-5 pb-2"
-                items={attachedFiles.map((f) => ({ name: f.name, file: f.file, type: f.file.type, size: f.file.size }))}
-                onRemove={(index) => setAttachedFiles((prev) => prev.filter((_, j) => j !== index))}
-              />
-              <div className="flex items-center justify-between px-4 py-2.5 border-t border-[var(--clay-line)]">
-                <div className="flex items-center gap-1">
-                  <label className="cursor-pointer flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors px-2 py-1.5 rounded-lg hover:bg-[var(--clay-sunken)] clay-press">
-                    <input type="file" multiple className="hidden" onChange={handleFileSelect} accept={ATTACHMENT_ACCEPT} />
-                    {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Paperclip className="w-4 h-4" />}
-                    <span className="hidden sm:inline">Attach</span>
-                  </label>
-                  {/*
-                    ⭐ "3D" — EXPLICIT PREMIUM GENERATION MODE.
+                  ⭐ "3D" — EXPLICIT PREMIUM GENERATION MODE.
 
-                    The selected mode is included in the launch/start request and
-                    re-validated on the server. Figma and GitHub remain in the project
-                    workspace. Websites only; Android Apps never show this chip.
-                  */}
-                  {promptMode === "website" && (
-                    <ThreeDModeButton
-                      selected={threeDMode}
-                      onToggle={() => setThreeDMode((current) => !current)}
-                      disabled={buildCreating}
-                    />
-                  )}
-                </div>
-                <button
-                  onClick={() => void submitBuild()}
-                  disabled={!firstPrompt.trim() || buildCreating}
-                  className="mavly-btn-primary px-4 h-8 text-xs font-semibold disabled:opacity-40 disabled:pointer-events-none"
-                >
-                  {buildCreating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                  <span>{buildCreating ? "Creating..." : "Build"}</span>
-                </button>
+                  The selected mode is included in the launch/start request and
+                  re-validated on the server. Figma and GitHub remain in the project
+                  workspace. Websites only; Android Apps never show this chip.
+                */}
+                {promptMode === "website" && (
+                  <ThreeDModeButton
+                    selected={threeDMode}
+                    onToggle={() => setThreeDMode((current) => !current)}
+                    disabled={buildCreating}
+                  />
+                )}
               </div>
+              <button
+                onClick={() => void submitBuild()}
+                disabled={!firstPrompt.trim() || buildCreating}
+                className="mavly-btn-primary px-4 h-8 text-xs font-semibold disabled:opacity-40 disabled:pointer-events-none"
+              >
+                {buildCreating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                <span>{buildCreating ? "Creating..." : "Build"}</span>
+              </button>
             </div>
-            {buildError && (
-              <div role="alert" className="mt-3 flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive-subtle p-3 text-sm text-destructive-subtle-foreground">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{buildError} Your prompt is still here; you can correct it and retry.</span>
-              </div>
-            )}
           </div>
+          {buildError && (
+            <div role="alert" className="mt-3 flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive-subtle p-3 text-sm text-destructive-subtle-foreground">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{buildError} Your prompt is still here; you can correct it and retry.</span>
+            </div>
+          )}
         </div>
+      </div>
+
+      {/* Content column: the projects and conversations lists keep their reading width. */}
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
 
         {/* Projects */}
         <section aria-labelledby="dashboard-projects-heading">
