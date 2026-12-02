@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { ArrowUp, Loader2, AlertCircle } from "lucide-react";
+import { Loader2, AlertCircle, Sparkles, Trash2 } from "lucide-react";
 import { AnimatedPlaceholder } from "@/components/builder/AnimatedPlaceholder";
 import { ThreeDModeButton } from "@/components/prompt/ThreeDModeButton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { shouldSubmitPrompt } from "@/lib/animated-placeholder";
 import { routeInitialMessage } from "@/lib/workspace/initial-route";
 
@@ -28,6 +29,60 @@ const HERO_PROMPTS = [
 ] as const;
 
 /**
+ * ═══ MINIMAL BROWSER SPEECH RECOGNITION CONTRACT ═════════════════════════
+ *
+ * Speech recognition is still a non-standard API in most browsers. The DOM
+ * types ship the newer `SpeechRecognition` surface inconsistently, and Safari
+ * only exposes `webkitSpeechRecognition`, so the small subset we use is typed
+ * here instead of depending on a lib that may or may not be present.
+ */
+type SpeechResultAlternative = { transcript: string };
+type SpeechResult = { isFinal: boolean } & ArrayLike<SpeechResultAlternative>;
+type SpeechResultEvent = { results: ArrayLike<SpeechResult> };
+type SpeechErrorEvent = { error: string };
+
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: SpeechResultEvent) => void) | null;
+  onerror: ((event: SpeechErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  onstart: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+
+function speechRecognitionConstructor(): SpeechRecognitionConstructor | null {
+  if (typeof window === "undefined") return null;
+  const scoped = window as typeof window & {
+    SpeechRecognition?: SpeechRecognitionConstructor;
+    webkitSpeechRecognition?: SpeechRecognitionConstructor;
+  };
+  return scoped.SpeechRecognition ?? scoped.webkitSpeechRecognition ?? null;
+}
+
+function speechErrorMessage(code: string): string {
+  switch (code) {
+    case "not-allowed":
+    case "service-not-allowed":
+      return "Microphone access was blocked. Allow it in your browser settings and try again.";
+    case "audio-capture":
+      return "No microphone was found. Check your device and try again.";
+    case "network":
+      return "Speech recognition needs a connection right now. Check your network and try again.";
+    case "no-speech":
+      return "No speech was detected. Press the microphone and try again.";
+    default:
+      return "Speech recognition stopped. You can try again or type your prompt.";
+  }
+}
+
+/**
  * Hero Section — scenic sky & landscape backdrop, transparent navbar clearance,
  * animated keyword headline, and the translucent glass + white AI prompt composer.
  */
@@ -36,9 +91,23 @@ export function HeroSection() {
   const [prompt, setPrompt] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+  const [listening, setListening] = useState(false);
   const [focused, setFocused] = useState(false);
   const [threeDMode, setThreeDMode] = useState(false);
   const [keywordIndex, setKeywordIndex] = useState(0);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const addMenuRef = useRef<HTMLDivElement>(null);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const dictationBaseRef = useRef({ before: "", after: "" });
+  const promptRef = useRef("");
+
+  useEffect(() => {
+    promptRef.current = prompt;
+  }, [prompt]);
 
   useEffect(() => {
     try {
@@ -62,9 +131,50 @@ export function HeroSection() {
     return () => window.clearInterval(interval);
   }, []);
 
+  // Never leave the microphone open after navigating away.
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.abort();
+      recognitionRef.current = null;
+    };
+  }, []);
+
+  // The add menu closes on Escape and on any click outside the button/menu.
+  useEffect(() => {
+    if (!addMenuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (addMenuRef.current?.contains(target)) return;
+      if (addButtonRef.current?.contains(target)) return;
+      setAddMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setAddMenuOpen(false);
+      addButtonRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [addMenuOpen]);
+
   const submit = useCallback(async () => {
     const value = prompt.trim();
     if (!value || submitting) return;
+
+    // A prompt that is sent stops dictation; nothing is submitted automatically
+    // by speech recognition itself.
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      /* recognition may already have ended */
+    }
+    setListening(false);
+    setAddMenuOpen(false);
 
     setSubmitting(true);
     setError(null);
@@ -120,8 +230,113 @@ export function HeroSection() {
     }
   }, [prompt, submitting, router]);
 
-  const showAnimatedPlaceholder = prompt.length === 0 && !focused;
+  /**
+   * ═══ MICROPHONE — DICTATE INTO THE EXISTING PROMPT ══════════════════════
+   *
+   * Recognition appends to the text that exists when the user taps the
+   * microphone. Interim results replace only the dictated span, so typed text is
+   * never lost and the user can keep editing afterwards. Nothing is submitted
+   * automatically.
+   */
+  const toggleDictation = useCallback(() => {
+    if (submitting) return;
+
+    if (listening) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        /* recognition may already have ended */
+      }
+      setListening(false);
+      return;
+    }
+
+    const Recognition = speechRecognitionConstructor();
+    if (!Recognition) {
+      setVoiceNotice("Speech to text is not supported in this browser. You can type your prompt instead.");
+      return;
+    }
+
+    setVoiceNotice(null);
+    // Dictation always appends to what the user already wrote; existing text is
+    // never replaced or cleared.
+    const current = promptRef.current;
+    dictationBaseRef.current = { before: current, after: "" };
+
+    const recognition = new Recognition();
+    recognitionRef.current = recognition;
+    recognition.lang = navigator.language || "en-US";
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+
+    recognition.onresult = (event) => {
+      let transcript = "";
+      for (let index = 0; index < event.results.length; index += 1) {
+        const alternative = event.results[index]?.[0];
+        if (alternative?.transcript) transcript += alternative.transcript;
+      }
+
+      const spoken = transcript.trim();
+      const { before, after } = dictationBaseRef.current;
+      let next = before;
+      if (spoken) {
+        next = !before || /\s$/.test(before) ? `${before}${spoken}` : `${before} ${spoken}`;
+      }
+      if (after) {
+        next = /^\s/.test(after) ? `${next}${after}` : `${next} ${after}`;
+      }
+
+      setPrompt(next);
+      setError(null);
+    };
+
+    recognition.onerror = (event) => {
+      if (event.error === "aborted") return;
+      setListening(false);
+      setVoiceNotice(speechErrorMessage(event.error));
+    };
+
+    recognition.onend = () => {
+      setListening(false);
+      recognitionRef.current = null;
+    };
+
+    try {
+      recognition.start();
+      setListening(true);
+    } catch {
+      setListening(false);
+      recognitionRef.current = null;
+      setVoiceNotice("Speech recognition could not start. Please try again.");
+    }
+  }, [listening, submitting]);
+
+  const addPromptIdea = (idea: string) => {
+    setPrompt((current) => {
+      const next = !current.trim()
+        ? idea
+        : /\s$/.test(current)
+          ? `${current}${idea}`
+          : `${current} ${idea}`;
+      promptRef.current = next;
+      return next;
+    });
+    setError(null);
+    setVoiceNotice(null);
+    setAddMenuOpen(false);
+    window.requestAnimationFrame(() => {
+      const textarea = textareaRef.current;
+      if (!textarea) return;
+      textarea.focus({ preventScroll: true });
+      const end = textarea.value.length;
+      textarea.setSelectionRange(end, end);
+    });
+  };
+
+  const showAnimatedPlaceholder = prompt.length === 0 && !focused && !listening;
   const activeKeyword = HERO_KEYWORDS[keywordIndex];
+  const canSubmit = prompt.trim().length > 0 && !submitting;
 
   return (
     <section className="relative isolate overflow-hidden">
@@ -139,41 +354,62 @@ export function HeroSection() {
       </div>
 
       <div className="mx-auto flex min-h-[40rem] w-full max-w-5xl flex-col items-center justify-center px-4 pb-24 pt-36 text-center sm:min-h-[45rem] sm:px-6 sm:pt-44 md:min-h-[49rem] md:pb-32">
-        {/* Headline with animated keyword */}
-        <h1 className="max-w-4xl text-4xl font-bold leading-[1.08] tracking-[-0.03em] text-white sm:text-5xl md:text-6xl lg:text-[4.25rem]">
-          <span>Build </span>
-          <span className="inline-flex items-center justify-center align-baseline">
-            <span
-              key={activeKeyword}
-              className="mavly-keyword-enter inline-block rounded-xl bg-white/15 px-3 py-0.5 backdrop-blur-md ring-1 ring-white/30"
-            >
-              <span className="mavly-heading-highlight-light">{activeKeyword}</span>
-            </span>
-          </span>
-          <span className="block sm:inline"> Websites</span>
-        </h1>
+        {/*
+          ⭐ A STABLE HEADLINE REGION.
 
-        <p className="mt-5 max-w-xl text-base leading-relaxed text-white/90 sm:text-lg">
-          Tell Mavly what you do. It designs, builds, and publishes a complete website you can
-          refine in plain language.
-        </p>
+          Every keyword is rendered in the SAME inline-grid cell: the active one
+          is visible, the others are `invisible` layout sizers. The cell is
+          therefore always as wide as the longest keyword, so swapping keywords
+          can never change the heading's line wrapping — and the composer below
+          it cannot move. The reserved min-height keeps the paragraph and the
+          composer anchored even before the fonts settle.
+        */}
+        <div className="flex min-h-[13.5rem] w-full flex-col items-center justify-center sm:min-h-[12rem] md:min-h-[13rem] lg:min-h-[14rem]">
+          <h1 className="max-w-4xl text-4xl font-bold leading-[1.08] tracking-[-0.03em] text-white sm:text-5xl md:text-6xl lg:text-[4.25rem]">
+            <span>Build </span>
+            <span className="inline-grid items-baseline justify-items-center align-baseline">
+              {HERO_KEYWORDS.map((keyword) => (
+                <span
+                  key={keyword}
+                  aria-hidden={keyword === activeKeyword ? undefined : true}
+                  className={`col-start-1 row-start-1 whitespace-nowrap rounded-xl px-1.5 py-0.5 ring-1 ring-white/30 sm:px-3 ${
+                    keyword === activeKeyword
+                      ? "mavly-keyword-enter bg-white/15 backdrop-blur-md"
+                      : "invisible bg-white/15"
+                  }`}
+                >
+                  <span className="mavly-heading-highlight-light">{keyword}</span>
+                </span>
+              ))}
+            </span>
+            <span className="block sm:inline"> Websites</span>
+          </h1>
+
+          <p className="mt-5 max-w-xl text-base leading-relaxed text-white/90 sm:text-lg">
+            Tell Mavly what you do. It designs, builds, and publishes a complete website you can
+            refine in plain language.
+          </p>
+        </div>
 
         {/* ── THE PREMIUM AI PROMPT COMPOSER ── */}
         <div className="mt-9 w-full max-w-3xl sm:mt-11">
-          <div className="mavly-glass-frame rounded-[28px] p-2.5 transition-all duration-200 sm:p-3">
+          <div className="mavly-glass-frame rounded-[30px] p-2 transition-all duration-200 sm:p-2.5">
             <div
-              className={`relative rounded-[20px] border bg-white text-left transition-all duration-200 ${
+              className={`relative rounded-[22px] border bg-white text-left transition-[border-color,box-shadow] duration-200 ${
                 error
-                  ? "border-destructive/50 ring-4 ring-destructive/15"
-                  : "border-black/[0.08] hover:border-black/[0.15] focus-within:border-[var(--brand-blue)]/65 focus-within:ring-4 focus-within:ring-[var(--brand-blue)]/15"
+                  ? "border-destructive/45 ring-4 ring-destructive/10"
+                  : "border-black/[0.07] hover:border-black/[0.14] focus-within:border-[var(--brand-blue)]/55 focus-within:ring-4 focus-within:ring-[var(--brand-blue)]/10"
               }`}
             >
               <div className="relative">
                 <textarea
+                  ref={textareaRef}
                   value={prompt}
                   onChange={(event) => {
+                    promptRef.current = event.target.value;
                     setPrompt(event.target.value);
                     if (error) setError(null);
+                    if (voiceNotice) setVoiceNotice(null);
                   }}
                   onFocus={() => setFocused(true)}
                   onBlur={() => setFocused(false)}
@@ -182,7 +418,7 @@ export function HeroSection() {
                   placeholder="Describe the website you want to build..."
                   aria-label="Describe the website you want to build"
                   style={showAnimatedPlaceholder ? { caretColor: "transparent" } : undefined}
-                  className="block min-h-[108px] w-full resize-none bg-transparent px-5 pb-3 pt-5 text-left text-[15px] leading-relaxed text-black outline-none placeholder:text-muted-foreground disabled:opacity-60 sm:min-h-[120px] sm:text-base"
+                  className="block min-h-[108px] w-full resize-none bg-transparent px-5 pb-2 pt-5 text-left text-[15px] leading-relaxed text-black outline-none placeholder:text-muted-foreground disabled:opacity-60 sm:min-h-[120px] sm:text-base"
                   onKeyDown={(event) => {
                     if (shouldSubmitPrompt(event.key, event.shiftKey)) {
                       event.preventDefault();
@@ -195,11 +431,90 @@ export function HeroSection() {
                   prompts={HERO_PROMPTS}
                   respectReducedMotion
                 />
+
+                {/* Listening is signalled without changing the composer's size. */}
+                {listening && (
+                  <span className="pointer-events-none absolute right-4 top-4 inline-flex items-center gap-1.5 rounded-full bg-[var(--brand-blue)]/10 px-2.5 py-1 text-[11px] font-medium text-[var(--brand-blue)]">
+                    <span className="size-1.5 animate-pulse rounded-full bg-red-500 motion-reduce:animate-none" aria-hidden="true" />
+                    Listening
+                  </span>
+                )}
               </div>
 
               {/* Composer control bar */}
-              <div className="flex items-center justify-between gap-3 border-t border-black/[0.06] px-4 py-3">
-                <div className="flex items-center gap-2">
+              <div className="flex items-center justify-between gap-3 border-t border-black/[0.05] px-3 py-2.5">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <div className="relative">
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          ref={addButtonRef}
+                          type="button"
+                          onClick={() => setAddMenuOpen((current) => !current)}
+                          disabled={submitting}
+                          aria-label="Add to prompt"
+                          aria-haspopup="menu"
+                          aria-expanded={addMenuOpen}
+                          className="inline-flex size-9 items-center justify-center rounded-full bg-[var(--clay-sunken)] text-foreground/75 transition-colors duration-150 outline-none hover:bg-[var(--clay-sunken-deep)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)]/40 disabled:pointer-events-none disabled:opacity-40"
+                        >
+                          {/* Exact supplied asset. */}
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src="/assets/icons/oblo4.svg"
+                            alt=""
+                            aria-hidden="true"
+                            width={16}
+                            height={16}
+                            className="h-4 w-4"
+                          />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="top" sideOffset={8}>Add</TooltipContent>
+                    </Tooltip>
+
+                    {addMenuOpen && (
+                      <div
+                        ref={addMenuRef}
+                        role="menu"
+                        aria-label="Add to prompt"
+                        className="absolute bottom-full left-0 z-30 mb-2 w-72 overflow-hidden rounded-2xl border border-black/[0.07] bg-white p-1.5 text-left shadow-[0_18px_48px_-12px_rgba(0,8,18,0.28)]"
+                      >
+                        <p className="px-2.5 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          Add to prompt
+                        </p>
+                        {HERO_PROMPTS.slice(0, 3).map((idea) => (
+                          <button
+                            key={idea}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => addPromptIdea(idea)}
+                            className="flex w-full items-start gap-2 rounded-xl px-2.5 py-2 text-left text-[13px] leading-snug text-foreground outline-none transition-colors duration-150 hover:bg-[var(--clay-sunken)] focus-visible:bg-[var(--clay-sunken)]"
+                          >
+                            <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--brand-blue)]" aria-hidden="true" />
+                            <span className="line-clamp-2">{idea}</span>
+                          </button>
+                        ))}
+                        {prompt.trim().length > 0 && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              promptRef.current = "";
+                              setPrompt("");
+                              setError(null);
+                              setAddMenuOpen(false);
+                              textareaRef.current?.focus({ preventScroll: true });
+                            }}
+                            className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[13px] text-muted-foreground outline-none transition-colors duration-150 hover:bg-[var(--clay-sunken)] hover:text-foreground focus-visible:bg-[var(--clay-sunken)]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            Clear prompt
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
                   <ThreeDModeButton
                     selected={threeDMode}
                     onToggle={() => setThreeDMode((current) => !current)}
@@ -207,22 +522,73 @@ export function HeroSection() {
                   />
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => void submit()}
-                  disabled={submitting || prompt.trim().length === 0}
-                  aria-label="Start building"
-                  className="inline-flex size-10 items-center justify-center rounded-full bg-[var(--brand-blue)] text-white shadow-[0_4px_14px_rgba(51,133,249,0.38)] transition-all duration-150 hover:bg-[var(--brand-blue-hover)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
-                >
-                  {submitting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <ArrowUp className="h-4 w-4 stroke-[2.25]" aria-hidden="true" />
-                  )}
-                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={toggleDictation}
+                        disabled={submitting}
+                        aria-label={listening ? "Stop dictation" : "Speech to text"}
+                        aria-pressed={listening}
+                        className={`inline-flex size-9 items-center justify-center rounded-full transition-[background-color,box-shadow,opacity] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)]/40 disabled:pointer-events-none disabled:opacity-40 ${
+                          listening
+                            ? "bg-red-500/10 text-red-600 ring-1 ring-red-500/25"
+                            : "bg-[var(--clay-sunken)] text-foreground/75 hover:bg-[var(--clay-sunken-deep)] hover:text-foreground"
+                        }`}
+                      >
+                        {/* Exact supplied asset. */}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src="/assets/icons/oblo3.svg"
+                          alt=""
+                          aria-hidden="true"
+                          width={16}
+                          height={16}
+                          className={`h-4 w-4 ${listening ? "animate-pulse motion-reduce:animate-none" : ""}`}
+                        />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top" sideOffset={8}>
+                      {listening ? "Stop listening" : "Speech to text"}
+                    </TooltipContent>
+                  </Tooltip>
+
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={() => void submit()}
+                        disabled={!canSubmit}
+                        aria-label="Build website"
+                        className="inline-flex size-10 items-center justify-center rounded-full bg-[var(--brand-blue)] text-white shadow-[0_4px_14px_rgba(51,133,249,0.34)] transition-[background-color,box-shadow,transform] duration-150 outline-none hover:bg-[var(--brand-blue-hover)] hover:shadow-[0_6px_18px_rgba(51,133,249,0.4)] focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)] focus-visible:ring-offset-2 active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-[var(--brand-blue)] disabled:opacity-40 disabled:shadow-none"
+                      >
+                        {submitting ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          /* Exact supplied asset, tinted white for the blue button. */
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src="/assets/icons/oblo2.svg"
+                            alt=""
+                            aria-hidden="true"
+                            width={18}
+                            height={18}
+                            className="h-[18px] w-[18px] brightness-0 invert"
+                          />
+                        )}
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top" sideOffset={8}>Build website</TooltipContent>
+                  </Tooltip>
+                </div>
               </div>
             </div>
           </div>
+
+          <span className="sr-only" role="status" aria-live="polite">
+            {listening ? "Listening. Speak now. Press the microphone again to stop." : ""}
+          </span>
 
           {error && (
             <div
@@ -231,6 +597,17 @@ export function HeroSection() {
             >
               <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{error}</span>
+            </div>
+          )}
+
+          {voiceNotice && !error && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mt-3 inline-flex items-center gap-2 rounded-xl border border-black/[0.08] bg-white/95 px-4 py-2.5 text-xs font-medium text-foreground shadow-md backdrop-blur-md"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span>{voiceNotice}</span>
             </div>
           )}
         </div>
