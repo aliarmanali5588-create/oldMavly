@@ -583,6 +583,23 @@ img {
   }
 }
 
+/* ── Domain horizon breathing glow ── */
+@keyframes domain-horizon-breathe {
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .domain-horizon-breathe {
+    animation: domain-horizon-breathe 8s ease-in-out infinite;
+  }
+}
+
 /* ── Run progress bar shimmer ── */
 .tp-run-shine {
   position: absolute;

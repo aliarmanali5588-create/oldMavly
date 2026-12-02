@@ -377,13 +377,15 @@ export function HeroSection() {
       {/* Scenic Sky & Landscape Backdrop */}
       <div className="absolute inset-0 -z-10">
         <Image
-          src="/HomeBanner.webp"
+          src="/Banner.avif"
           alt=""
           fill
           priority
           sizes="100vw"
           className="object-cover object-center"
         />
+        {/* Premium white glass diffusion over the landscape */}
+        <div className="absolute inset-0 bg-white/20 backdrop-blur-[2px]" />
         <div className="absolute inset-0 bg-gradient-to-b from-[#000812]/35 via-[#000812]/15 to-[#000812]/42" />
       </div>
 

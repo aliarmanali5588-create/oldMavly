@@ -145,7 +145,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
         <Link href="/" className="group flex items-center gap-2.5 select-none">
           <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg bg-white/95 p-0.5 shadow-xs ring-1 ring-black/[0.06]">
             <Image
-              src="/applogo/applogo.png"
+              src="/roundlogo.png"
               alt="Mavly Logo"
               width={32}
               height={32}

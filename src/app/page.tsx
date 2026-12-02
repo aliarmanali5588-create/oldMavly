@@ -14,8 +14,8 @@ export const metadata: Metadata = {
     type: "website",
     images: [
       {
-        url: "https://mavly.xyz/applogo/applogo.png",
-        secureUrl: "https://mavly.xyz/applogo/applogo.png",
+        url: "https://mavly.xyz/roundlogo.png",
+        secureUrl: "https://mavly.xyz/roundlogo.png",
         type: "image/png",
       },
     ],
@@ -24,7 +24,7 @@ export const metadata: Metadata = {
     card: "summary",
     title: "Mavly — AI App Builder",
     description: "Build your next website or app with Mavly AI.",
-    images: ["https://mavly.xyz/applogo/applogo.png"],
+    images: ["https://mavly.xyz/roundlogo.png"],
   },
 };
 

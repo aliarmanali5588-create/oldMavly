@@ -10,7 +10,7 @@ export function HomeFooter() {
   };
 
   return (
-    <footer className="border-t border-border bg-white pt-20 pb-10 text-foreground">
+    <footer className="border-t border-border bg-white/80 pt-20 pb-10 text-foreground backdrop-blur-2xl">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-12 border-b border-border pb-16 lg:grid-cols-12">
           {/* Brand Column */}
@@ -18,7 +18,7 @@ export function HomeFooter() {
             <Link href="/" className="group inline-flex select-none items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border border-border bg-white p-0.5 shadow-xs">
                 <Image
-                  src="/applogo/applogo.png"
+                  src="/roundlogo.png"
                   alt="Mavly Logo"
                   width={32}
                   height={32}
