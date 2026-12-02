@@ -2162,6 +2162,25 @@ export default function WorkspacePage() {
     githubPulling: false,
   };
 
+  /**
+   * ⭐ THE BANNER BEHIND THE CHAT PANEL. A paint layer only: `pointer-events-none` and
+   * `aria-hidden`, so every click, keystroke and scroll still reaches the panel above it.
+   * The light wash over it keeps message text sharp on the light workspace theme; the
+   * panel itself stays transparent (`bg-inherit`) so the image is actually visible.
+   */
+  const chatBackdrop = (
+    <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+      <Image
+        src="/homebanner.avif"
+        alt=""
+        fill
+        sizes="(min-width: 1024px) 480px, 45vw"
+        className="object-cover object-center"
+      />
+      <div className="absolute inset-0 bg-[#fffcfb]/85" />
+    </div>
+  );
+
   return (
     <div className="h-[100dvh] flex flex-col overflow-hidden " style={{ background: pageBg }} onClickCapture={markWorkspaceTouched} data-workspace-state={workspaceState}>
       {isResizing && <div className="fixed inset-0 z-50 cursor-col-resize" />}
@@ -2302,15 +2321,20 @@ export default function WorkspacePage() {
             className={`flex flex-col min-h-0 shrink-0 ${isResizing ? "" : "transition-[width]"} ${chatCollapsed ? "w-0 overflow-hidden" : ""}`}
             style={chatCollapsed ? {} : { width: liveChatWidth, background: cardBg }}
           >
-            <ChatPanel
-              messages={messages} isBuilding={isBuilding} prompt={prompt} setPrompt={setPrompt} onSend={handleSendPrompt} onRetryPrompt={(text, files) => { void sendPromptText(text, files); }} onStop={handleStopAgent} sending={sending} projectId={projectId} projectSecrets={project?.secrets}
-              runStartedAt={runStartedAt}
-              {...composerProps}
-              visualEditAvailable
-              visualEditActive={visualEditorOpen}
-              visualEditBusy={visualLocked}
-              onToggleVisualEdit={handleToggleVisualEdit}
-            />
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              {chatBackdrop}
+              <div className="relative flex min-h-0 flex-1 flex-col">
+                <ChatPanel
+                  messages={messages} isBuilding={isBuilding} prompt={prompt} setPrompt={setPrompt} onSend={handleSendPrompt} onRetryPrompt={(text, files) => { void sendPromptText(text, files); }} onStop={handleStopAgent} sending={sending} projectId={projectId} projectSecrets={project?.secrets}
+                  runStartedAt={runStartedAt}
+                  {...composerProps}
+                  visualEditAvailable
+                  visualEditActive={visualEditorOpen}
+                  visualEditBusy={visualLocked}
+                  onToggleVisualEdit={handleToggleVisualEdit}
+                />
+              </div>
+            </div>
           </div>
           {!chatCollapsed && (
             <div
@@ -2521,9 +2545,12 @@ export default function WorkspacePage() {
         {/* Mobile content area */}
         <div className="flex-1 min-h-0 overflow-hidden" style={{ background: cardBg }}>
           {mobileTab === "chat" ? (
-            <div className="flex flex-col h-full min-h-0">
-              {/* ⚠️ No pencil here: the visual editor is a desktop surface (see the frame-ref note). */}
-              <ChatPanel messages={messages} isBuilding={isBuilding} prompt={prompt} setPrompt={setPrompt} onSend={handleSendPrompt} onRetryPrompt={(text, files) => { void sendPromptText(text, files); }} onStop={handleStopAgent} sending={sending} projectId={projectId} projectSecrets={project?.secrets} runStartedAt={runStartedAt} {...composerProps} />
+            <div className="relative flex flex-col h-full min-h-0">
+              {chatBackdrop}
+              <div className="relative flex flex-col h-full min-h-0">
+                {/* ⚠️ No pencil here: the visual editor is a desktop surface (see the frame-ref note). */}
+                <ChatPanel messages={messages} isBuilding={isBuilding} prompt={prompt} setPrompt={setPrompt} onSend={handleSendPrompt} onRetryPrompt={(text, files) => { void sendPromptText(text, files); }} onStop={handleStopAgent} sending={sending} projectId={projectId} projectSecrets={project?.secrets} runStartedAt={runStartedAt} {...composerProps} />
+              </div>
             </div>
           ) : (
             <div className="h-full min-h-0 overflow-hidden">

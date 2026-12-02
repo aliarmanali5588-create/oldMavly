@@ -66,7 +66,7 @@ export default function LoginScreen({
         {/* Left: Scenic split-screen brand panel (desktop) */}
         <div className="relative hidden overflow-hidden bg-[var(--brand-dark-navy)] p-10 text-white lg:flex lg:flex-col lg:justify-between xl:p-14">
           <Image
-            src="/HomeBanner.webp"
+            src="/homebanner.avif"
             alt=""
             fill
             priority

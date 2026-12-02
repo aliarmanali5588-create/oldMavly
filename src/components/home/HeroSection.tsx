@@ -377,7 +377,7 @@ export function HeroSection() {
       {/* Scenic Sky & Landscape Backdrop */}
       <div className="absolute inset-0 -z-10">
         <Image
-          src="/Banner.avif"
+          src="/homebanner.avif"
           alt=""
           fill
           priority

@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { FigmaModal } from "@/components/workspace/FigmaModal";
 import { GithubModal } from "@/components/workspace/GithubModal";
 import { AuthNav } from "@/components/auth/AuthNav";
+import { DashboardSidebar } from "@/components/dashboard/DashboardSidebar";
 import { CreditsIndicator } from "@/components/workspace/CreditsIndicator";
 import { AnimatedPlaceholder } from "@/components/builder/AnimatedPlaceholder";
 import {
@@ -860,6 +861,15 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
     <div className="min-h-screen relative overflow-hidden mavly-page-enter">
       <div className="fixed inset-0 -z-10" style={{ background: "var(--clay-base)" }} />
 
+      {/*
+        The dashboard shell: the new left navigation beside the existing page.
+        The page column owns the scroll, so the sticky header and every existing
+        control keep working exactly as before.
+      */}
+      <div className="flex h-[100dvh]">
+        <DashboardSidebar profile={profile} />
+        <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+
       {/* Header */}
       <header className="sticky top-0 z-50 bg-[color-mix(in_srgb,var(--clay-base)_86%,transparent)] backdrop-blur-xl border-b border-[var(--clay-line)]">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
@@ -1558,6 +1568,8 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
         takenNames={takenNames}
         onCloned={refreshProjects}
       />
+        </div>
+      </div>
     </div>
   );
 }
