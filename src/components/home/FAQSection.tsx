@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { Plus, Minus } from "lucide-react";
 
 interface FAQItem {
   q: string;
@@ -9,7 +9,6 @@ interface FAQItem {
 }
 
 export function FAQSection() {
-  // Single reliable open index state (0 open by default, null when all closed, single-open accordion)
   const [openIndex, setOpenIndex] = useState<number | null>(0);
 
   const toggleItem = (idx: number) => {
@@ -41,11 +40,14 @@ export function FAQSection() {
       q: "How does Mavly pricing work?",
       a: (
         <span>
-          Mavly offers four primary tiers: a Free plan (₹0) to explore and build with starter credits, Starter (₹399/month), Creator (₹599/month), and Pro (₹1,999/month) for demanding projects, along with Agency and Custom solutions. Annual billing includes a 20% discount. View our{" "}
+          Mavly offers four primary tiers: a Free plan (₹0) to explore and build with starter
+          credits, Starter (₹399/month), Creator (₹599/month), and Pro (₹1,999/month) for demanding
+          projects, along with Agency and Custom solutions. Annual billing includes a 20% discount.
+          View our{" "}
           <a
             href="#pricing"
             onClick={(e) => e.stopPropagation()}
-            className="underline font-semibold text-foreground hover:text-foreground transition-colors"
+            className="font-semibold text-[var(--brand-blue)] underline underline-offset-2 hover:text-[var(--brand-blue-hover)]"
           >
             Pricing section
           </a>{" "}
@@ -56,23 +58,21 @@ export function FAQSection() {
   ];
 
   return (
-    <section id="faqs" className="py-24 sm:py-32 bg-[var(--clay-base)] relative">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6">
-        {/* Section Header */}
-        <div className="text-center max-w-2xl mx-auto mb-16">
-          <span className="text-xs font-bold tracking-widest uppercase text-muted-foreground mb-3 block">
+    <section id="faqs" className="relative bg-[#F3F3F3] py-20 sm:py-24 md:py-28">
+      <div className="mx-auto max-w-4xl px-4 sm:px-6">
+        <div className="mx-auto mb-14 max-w-2xl text-center">
+          <span className="inline-flex items-center rounded-full bg-white px-3.5 py-1 text-xs font-semibold tracking-wide text-foreground shadow-xs">
             Frequently Asked Questions
           </span>
-          <h2 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tight text-foreground leading-tight">
+          <h2 className="mt-4 text-3xl font-bold leading-tight tracking-tight text-foreground sm:text-4xl md:text-5xl">
             Got questions? We&apos;ve got answers.
           </h2>
-          <p className="mt-4 text-sm sm:text-base text-muted-foreground leading-relaxed font-normal">
+          <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
             Everything you need to know about building websites with Mavly.
           </p>
         </div>
 
-        {/* Accordion List */}
-        <div className="space-y-3.5">
+        <div className="space-y-3">
           {faqs.map((faq, idx) => {
             const isOpen = openIndex === idx;
             const btnId = `faq-trigger-${idx}`;
@@ -81,10 +81,10 @@ export function FAQSection() {
             return (
               <div
                 key={idx}
-                className={`rounded-2xl transition-all duration-300 overflow-hidden ${
+                className={`overflow-hidden rounded-2xl border bg-white transition-colors duration-150 ${
                   isOpen
-                    ? "bg-card border border-[var(--clay-line-strong)] shadow-[var(--clay-elev-3)]"
-                    : "bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] hover:border-[var(--clay-line-strong)]"
+                    ? "border-[var(--brand-blue)]/40 shadow-sm"
+                    : "border-border hover:border-[var(--border-strong)]"
                 }`}
               >
                 <h3>
@@ -94,23 +94,26 @@ export function FAQSection() {
                     aria-expanded={isOpen}
                     aria-controls={panelId}
                     onClick={() => toggleItem(idx)}
-                    className="w-full py-5 px-6 text-left flex items-center justify-between gap-4 font-bold text-sm sm:text-base text-foreground hover:bg-[var(--clay-sunken)]/60 active:bg-[var(--clay-sunken)] transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-2xl"
+                    className="flex w-full cursor-pointer select-none items-center justify-between gap-4 px-6 py-5 text-left text-sm font-semibold text-foreground transition-colors hover:bg-[#F3F3F3]/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:text-base"
                   >
                     <span className="pr-2">{faq.q}</span>
-                    <div
+                    <span
                       aria-hidden="true"
-                      className={`p-1.5 sm:p-2 rounded-xl bg-card border transition-[box-shadow,border-color] duration-300 ease-out shrink-0 flex items-center justify-center motion-reduce:transition-none pointer-events-none ${
+                      className={`grid size-8 shrink-0 place-items-center rounded-full border transition-colors duration-150 ${
                         isOpen
-                          ? "rotate-180 text-foreground border-[var(--clay-line-strong)] shadow-[var(--clay-elev-1)]"
-                          : "rotate-0 text-muted-foreground border-[var(--clay-line)]"
+                          ? "border-[var(--brand-blue)] bg-[var(--brand-pale-blue)] text-[var(--brand-blue)]"
+                          : "border-border bg-[#F3F3F3] text-muted-foreground"
                       }`}
                     >
-                      <ChevronDown className="w-4 h-4 transition-transform duration-300" />
-                    </div>
+                      {isOpen ? (
+                        <Minus className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                      )}
+                    </span>
                   </button>
                 </h3>
 
-                {/* Animated Dropdown Answer Panel */}
                 <div
                   id={panelId}
                   role="region"
@@ -120,7 +123,7 @@ export function FAQSection() {
                   className="mavly-accordion-content"
                 >
                   <div className="mavly-accordion-inner">
-                    <div className="px-6 pb-6 pt-1 text-xs sm:text-sm text-muted-foreground leading-relaxed border-t border-[var(--clay-line)]">
+                    <div className="border-t border-border px-6 pb-6 pt-4 text-xs leading-relaxed text-muted-foreground sm:text-sm">
                       {faq.a}
                     </div>
                   </div>

@@ -1,6 +1,5 @@
 "use client";
 
-
 import { Layout, Sliders, Database, Globe, ArrowRight, Check } from "lucide-react";
 import Link from "next/link";
 
@@ -57,48 +56,47 @@ export function FeaturesSection() {
   ];
 
   return (
-    <section id="features" className="py-24 sm:py-32 bg-[var(--clay-base)]">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6">
-        {/* Section Header */}
-        <div className="text-center max-w-2xl mx-auto mb-16 sm:mb-20">
-          <span className="text-xs font-bold tracking-widest uppercase text-muted-foreground mb-3 block">
+    <section id="features" className="bg-white py-20 sm:py-24 md:py-28">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto mb-14 max-w-2xl text-center sm:mb-18">
+          <span className="inline-flex items-center rounded-full bg-[var(--brand-pale-blue)] px-3.5 py-1 text-xs font-semibold tracking-wide text-[var(--brand-blue)]">
             Capabilities
           </span>
-          <h2 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tight text-foreground leading-tight">
+          <h2 className="mt-4 text-3xl font-bold tracking-tight text-foreground sm:text-4xl md:text-5xl">
             Everything you need to build stunning websites.
           </h2>
-          <p className="mt-4 text-sm sm:text-base text-muted-foreground leading-relaxed font-normal">
-            Whether you&apos;re launching a business, portfolio, storefront, or web application, Mavly gives you total creative control without writing code.
+          <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
+            Whether you&apos;re launching a business, portfolio, storefront, or web application, Mavly
+            gives you total creative control without writing boilerplate code.
           </p>
         </div>
 
-        {/* Feature Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          {features.map((feat, idx) => {
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:gap-8">
+          {features.map((feat) => {
             const Icon = feat.icon;
             return (
               <div
-                key={idx}
-                className="p-8 sm:p-10 rounded-3xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] hover:border-[var(--clay-line-strong)] active:shadow-[var(--clay-well-2)] transition-[box-shadow,border-color] duration-300 flex flex-col justify-between"
+                key={feat.title}
+                className="flex flex-col justify-between rounded-2xl border border-border bg-white p-8 shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-[var(--border-strong)] hover:shadow-md sm:p-9"
               >
                 <div>
-                  <div className="w-12 h-12 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] flex items-center justify-center text-foreground mb-6 transition-[box-shadow] duration-200">
-                    <Icon className="w-6 h-6" />
+                  <div className="mb-6 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--brand-pale-blue)] text-[var(--brand-blue)]">
+                    <Icon className="h-6 w-6" aria-hidden="true" />
                   </div>
                   <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                     {feat.subtitle}
                   </span>
-                  <h3 className="text-2xl font-bold text-foreground tracking-tight mt-1 mb-3">
+                  <h3 className="mt-1.5 mb-3 text-2xl font-bold tracking-tight text-foreground">
                     {feat.title}
                   </h3>
-                  <p className="text-sm text-muted-foreground leading-relaxed mb-6 font-normal">
+                  <p className="mb-6 text-sm leading-relaxed text-muted-foreground">
                     {feat.description}
                   </p>
-                  <ul className="space-y-2.5 pt-4 border-t border-[var(--clay-line)]">
-                    {feat.bullets.map((b, bIdx) => (
-                      <li key={bIdx} className="flex items-start gap-2.5 text-xs text-foreground">
-                        <Check className="w-4 h-4 text-black shrink-0 mt-0.5" />
-                        <span>{b}</span>
+                  <ul className="space-y-2.5 border-t border-border pt-5">
+                    {feat.bullets.map((bullet) => (
+                      <li key={bullet} className="flex items-start gap-2.5 text-xs text-foreground sm:text-[13px]">
+                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-blue)]" aria-hidden="true" />
+                        <span>{bullet}</span>
                       </li>
                     ))}
                   </ul>
@@ -108,24 +106,21 @@ export function FeaturesSection() {
           })}
         </div>
 
-        {/* Bottom Callout Banner */}
-        <div className="mt-16 p-8 sm:p-12 rounded-3xl bg-[var(--brand-dark-navy)] text-white text-center flex flex-col items-center justify-center shadow-[var(--clay-float)]">
-          <h3 className="text-2xl sm:text-3xl font-bold tracking-tight">
+        {/* Bottom CTA Callout */}
+        <div className="mt-14 flex flex-col items-center justify-center rounded-[28px] bg-[var(--brand-dark-navy)] p-8 text-center text-white shadow-lg sm:mt-16 sm:p-12">
+          <h3 className="text-2xl font-bold tracking-tight sm:text-3xl">
             Ready to bring your ideas to life?
           </h3>
-          {/* ⚠️ `text-white/70`, NOT `text-muted-foreground`. This panel is
-              `bg-black`, and `--muted-foreground` is 62%-black in the light
-              theme — so the sentence was near-invisible on the black card. The
-              same bug was fixed on /features, /about and /careers. */}
-          <p className="mt-2 text-sm text-white/70 max-w-lg mx-auto">
-            Build your first website in minutes. Type a prompt, watch it come together, and publish with one click.
+          <p className="mx-auto mt-2.5 max-w-lg text-sm text-white/75">
+            Build your first website in minutes. Type a prompt, watch it come together, and publish
+            with one click.
           </p>
           <Link
             href="/dashboard"
-            className="mavly-btn-secondary mt-6 px-6 py-3 text-xs font-semibold"
+            className="mavly-btn-primary mt-7 px-6 py-3 text-sm"
           >
             <span>Start Building with Mavly</span>
-            <ArrowRight className="w-4 h-4" />
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </div>
       </div>

@@ -100,9 +100,9 @@ export function SupportClient({ profile }: SupportClientProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--clay-base)] text-foreground flex flex-col mavly-page-enter">
+    <div className="min-h-screen bg-white text-foreground flex flex-col mavly-page-enter">
       {/* Top Header Navigation */}
-      <header className="sticky top-0 z-50 bg-[color-mix(in_srgb,var(--clay-base)_86%,transparent)] backdrop-blur-md border-b border-[var(--clay-line)]">
+      <header className="sticky top-0 z-50 bg-white/88 backdrop-blur-xl border-b border-border">
         <AnnouncementBanner />
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-4 sm:gap-6">
@@ -111,7 +111,7 @@ export function SupportClient({ profile }: SupportClientProps) {
               className="flex items-center gap-2.5 group select-none"
               aria-label="Mavly Home"
             >
-              <div className="w-8 h-8 rounded-xl overflow-hidden bg-card shadow-[var(--clay-elev-1)] p-0.5 border border-[var(--clay-line)] flex items-center justify-center transition-transform duration-200 clay-press">
+              <div className="w-8 h-8 rounded-lg overflow-hidden bg-white p-0.5 border border-border flex items-center justify-center shadow-xs">
                 <Image
                   src="/applogo/applogo.png"
                   alt="Mavly Logo"
@@ -168,11 +168,11 @@ export function SupportClient({ profile }: SupportClientProps) {
       <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16 flex-1 w-full">
         {/* Page Heading & Introduction */}
         <div className="max-w-3xl mb-10 sm:mb-14">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-[11px] font-bold text-foreground tracking-wide uppercase mb-3">
-            <LifeBuoy className="w-3.5 h-3.5 text-muted-foreground" aria-hidden="true" />
-            <span>MAVLY SUPPORT</span>
+          <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[var(--brand-pale-blue)] text-[11px] font-bold text-[var(--brand-blue)] tracking-wide uppercase mb-3">
+            <LifeBuoy className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Mavly Support</span>
           </div>
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-foreground">
+          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-foreground">
             Let&apos;s get you back to building.
           </h1>
           <p className="mt-3.5 text-sm sm:text-base text-muted-foreground leading-relaxed font-normal">
@@ -202,14 +202,14 @@ export function SupportClient({ profile }: SupportClientProps) {
               <section
                 key={channel.id}
                 aria-labelledby={`channel-title-${channel.id}`}
-                className="mavly-soft-card mavly-soft-card-hover p-6 sm:p-7 flex flex-col justify-between"
+                className="mavly-card-interactive p-6 sm:p-7 flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-center justify-between gap-3 mb-4">
-                    <div className="w-11 h-11 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] flex items-center justify-center text-foreground shrink-0">
-                      <Icon className="w-5 h-5 text-foreground" aria-hidden="true" />
+                    <div className="w-11 h-11 rounded-2xl bg-[var(--brand-pale-blue)] flex items-center justify-center text-[var(--brand-blue)] shrink-0">
+                      <Icon className="w-5 h-5" aria-hidden="true" />
                     </div>
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--clay-sunken)] text-foreground border border-[var(--clay-line)]">
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#F3F3F3] text-muted-foreground">
                       {channel.category}
                     </span>
                   </div>
@@ -226,8 +226,8 @@ export function SupportClient({ profile }: SupportClientProps) {
                   </p>
                 </div>
 
-                <div className="pt-5 border-t border-[var(--clay-line)] space-y-3.5">
-                  <div className="flex items-center justify-between gap-2 p-2 sm:p-2.5 rounded-xl bg-[var(--clay-base)] border border-[var(--clay-line)]">
+                <div className="pt-5 border-t border-border space-y-3.5">
+                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F3F3F3]/60 border border-border">
                     <div className="min-w-0 flex-1 pl-1">
                       <span className="block text-[10px] uppercase font-bold tracking-wider text-muted-foreground">
                         Recipient Address
@@ -235,7 +235,7 @@ export function SupportClient({ profile }: SupportClientProps) {
                       <a
                         href={mailtoHref}
                         data-selectable="true"
-                        className="font-mono text-xs sm:text-[13px] font-medium text-foreground hover:underline truncate block"
+                        className="font-mono text-xs sm:text-[13px] font-medium text-foreground hover:text-[var(--brand-blue)] hover:underline truncate block"
                         title={`Open email to ${channel.email}`}
                       >
                         {channel.email}
@@ -244,7 +244,7 @@ export function SupportClient({ profile }: SupportClientProps) {
                     <button
                       type="button"
                       onClick={() => handleCopy(channel.email)}
-                      className="inline-flex min-h-9 items-center gap-1.5 px-2.5 py-2 rounded-lg bg-card border border-[var(--clay-line)] text-xs font-medium text-foreground hover:bg-[var(--clay-sunken)] shadow-[var(--clay-elev-1)] clay-press transition-[box-shadow,background-color] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--clay-brand)]"
+                      className="inline-flex min-h-9 items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-border text-xs font-medium text-foreground hover:bg-muted shadow-xs transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
                       aria-label={isCopied ? `${channel.email} copied to clipboard` : `Copy ${channel.email} to clipboard`}
                     >
                       {isCopied ? (
@@ -276,7 +276,7 @@ export function SupportClient({ profile }: SupportClientProps) {
         </div>
 
         {/* Diagnostic Problem Reporting Guidance */}
-        <div className="mavly-soft-card p-6 sm:p-8 mb-8 border border-[var(--clay-line)] space-y-3">
+        <div className="mavly-card p-6 sm:p-8 mb-8 space-y-3">
           <h3 className="text-sm font-bold text-foreground">
             Frequently Encountered Problems &amp; How to Report
           </h3>
@@ -289,11 +289,11 @@ export function SupportClient({ profile }: SupportClientProps) {
         </div>
 
         {/* Self-Service Resources Section */}
-        <div className="mavly-soft-card p-6 sm:p-8 mb-10 border border-[var(--clay-line)]">
+        <div className="mavly-card p-6 sm:p-8 mb-10">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="max-w-xl">
               <div className="flex items-center gap-2 mb-2">
-                <Sparkles className="w-4 h-4 text-foreground" aria-hidden="true" />
+                <Sparkles className="w-4 h-4 text-[var(--brand-blue)]" aria-hidden="true" />
                 <h3 className="text-base font-bold text-foreground tracking-tight">
                   Guides, Documentation &amp; Frequently Asked Questions
                 </h3>
@@ -332,7 +332,7 @@ export function SupportClient({ profile }: SupportClientProps) {
         </div>
 
         {/* Return to Dashboard / Return to Mavly Banner */}
-        <div className="rounded-3xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-6">
+        <div className="rounded-2xl bg-[#F3F3F3] border border-border p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-6">
           <div>
             <h3 className="text-base font-bold text-foreground tracking-tight">
               {isAuthenticated ? "Ready to continue building?" : "Ready to start building with Mavly?"}
@@ -375,7 +375,7 @@ export function SupportClient({ profile }: SupportClientProps) {
       </main>
 
       {/* Footer */}
-      <footer className="py-8 border-t border-[var(--clay-line)] text-xs text-muted-foreground bg-card/40">
+      <footer className="py-8 border-t border-border text-xs text-muted-foreground bg-white">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
           <p>© {new Date().getFullYear()} Mavly. All rights reserved.</p>
           <div className="flex items-center gap-5">

@@ -21,18 +21,18 @@ export function CreditUpgradeBanner() {
   return (
     <section
       aria-labelledby="credit-upgrade-heading"
-      className="mb-10 rounded-3xl border border-[var(--clay-line)] bg-card p-6 sm:p-8 shadow-[var(--clay-elev-1)]"
+      className="mb-10 rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-xs"
     >
       <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
         <div className="max-w-2xl">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--clay-line)] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/60 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
             <Lock className="h-3 w-3" aria-hidden="true" />
             <span>Locked on Free</span>
           </span>
 
           <h2
             id="credit-upgrade-heading"
-            className="mt-3 text-xl font-black tracking-tight text-foreground sm:text-2xl"
+            className="mt-3 text-xl font-bold tracking-tight text-foreground sm:text-2xl"
           >
             Unlock AI Credits with a Paid Plan
           </h2>
@@ -58,7 +58,7 @@ export function CreditUpgradeBanner() {
           </Link>
           <Link
             href="/upgrade?plan=pro"
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--clay-line-strong)] px-5 py-2.5 text-xs font-semibold text-foreground transition-colors hover:bg-[var(--clay-subtle)]"
+            className="mavly-btn-secondary inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold"
           >
             <span>Explore Pro</span>
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

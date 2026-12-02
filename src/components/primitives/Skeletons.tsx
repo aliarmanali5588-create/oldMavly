@@ -13,7 +13,7 @@ export function SkeletonBox({ className, ...props }: React.ComponentProps<"div">
   return (
     <div
       aria-hidden
-      className={cn("relative overflow-hidden rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] shadow-[var(--clay-well-1)]", className)}
+      className={cn("relative overflow-hidden rounded-xl bg-muted animate-pulse", className)}
       {...props}
     >
       <span className="tp-shimmer absolute inset-0" />
@@ -43,7 +43,7 @@ export function SkeletonText({
 
 export function SkeletonCard({ className }: { className?: string }) {
   return (
-    <div className={cn("bg-card rounded-2xl border border-[var(--clay-line)] p-5 shadow-[var(--clay-elev-2)]", className)}>
+    <div className={cn("bg-card rounded-2xl border border-border p-5 shadow-xs", className)}>
       <div className="flex items-center gap-3">
         <SkeletonBox className="size-9 rounded-lg" />
         <div className="flex-1 space-y-2">
@@ -68,7 +68,7 @@ export function SkeletonCardGrid({ count = 6 }: { count?: number }) {
 
 export function SkeletonList({ count = 5, className }: { count?: number; className?: string }) {
   return (
-    <div className={cn("divide-[var(--clay-line)] bg-card divide-y rounded-xl border", className)}>
+    <div className={cn("divide-border bg-card divide-y rounded-xl border border-border", className)}>
       {Array.from({ length: count }).map((_, i) => (
         <div key={i} className="flex items-center gap-3 p-4">
           <SkeletonBox className="size-8 rounded-lg" />
@@ -90,13 +90,13 @@ export function SkeletonTable({
   className?: string;
 }) {
   return (
-    <div className={cn("overflow-hidden rounded-xl border", className)}>
-      <div className="bg-surface-sunken flex gap-4 border-b px-4 py-3">
+    <div className={cn("overflow-hidden rounded-xl border border-border", className)}>
+      <div className="bg-muted flex gap-4 border-b border-border px-4 py-3">
         {Array.from({ length: columns }).map((_, i) => (
           <SkeletonBox key={i} className="h-3 flex-1" />
         ))}
       </div>
-      <div className="divide-[var(--clay-line)] bg-card divide-y">
+      <div className="divide-border bg-card divide-y">
         {Array.from({ length: rows }).map((_, r) => (
           <div key={r} className="flex gap-4 px-4 py-3.5">
             {Array.from({ length: columns }).map((_, c) => (

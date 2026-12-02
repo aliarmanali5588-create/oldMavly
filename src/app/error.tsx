@@ -28,9 +28,9 @@ export default function Error({
 
   return (
     <div className="flex min-h-[400px] w-full items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-[var(--clay-r-xl)] border border-destructive/25 bg-card p-6 shadow-[var(--clay-elev-3)]">
+      <div className="w-full max-w-md rounded-2xl border border-destructive/25 bg-card p-6 shadow-lg">
         <div className="mb-4 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-destructive-subtle shadow-[var(--clay-well-1)]">
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-destructive-subtle">
             <svg
               className="h-5 w-5 text-destructive"
               fill="none"
@@ -62,7 +62,7 @@ export default function Error({
         </div>
 
         {/* AI Help Section */}
-        <div className="mb-4 rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] p-4 dark:border-[var(--clay-line-strong)] dark:bg-foreground/50 shadow-[var(--clay-well-1)]">
+        <div className="mb-4 rounded-xl border border-border bg-muted p-4">
           <div className="mb-2 flex items-center gap-2">
             <svg className="h-5 w-5 text-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
@@ -75,12 +75,12 @@ export default function Error({
             Copy this and paste it in the AI chat:
           </p>
           <div className="relative">
-            <div data-selectable="true" className="rounded-lg border border-[var(--clay-line)] bg-card p-3 pr-12 font-mono text-sm text-foreground dark:border-[var(--clay-line-strong)] dark:bg-[var(--clay-sunken-deep)] shadow-[var(--clay-well-1)]">
+            <div data-selectable="true" className="rounded-lg border border-border bg-card p-3 pr-12 font-mono text-sm text-foreground">
               {aiPrompt}
             </div>
             <button
               onClick={handleCopy}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md bg-primary p-2 text-primary-foreground transition-all hover:bg-[var(--clay-brand-hover)] clay-press shadow-[var(--clay-elev-ink-1)]"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md bg-primary p-2 text-primary-foreground transition-colors hover:bg-[var(--brand-blue-hover)]"
               title="Copy to clipboard"
             >
               {copied ? (
@@ -110,13 +110,13 @@ export default function Error({
           </button>
           <button
             onClick={() => window.history.back()}
-            className="w-full rounded-md border border-destructive/40 bg-card px-4 py-2 text-sm font-medium text-destructive-subtle-foreground transition-colors hover:bg-destructive-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive focus-visible:ring-offset-2 dark:border-destructive/40 dark:bg-transparent dark:hover:bg-destructive/10 shadow-[var(--clay-elev-1)]"
+            className="w-full rounded-md border border-destructive/40 bg-card px-4 py-2 text-sm font-medium text-destructive-subtle-foreground transition-colors hover:bg-destructive-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive focus-visible:ring-offset-2 dark:border-destructive/40 dark:bg-transparent dark:hover:bg-destructive/10"
           >
             Go back
           </button>
           <button
             onClick={() => setShowDetails(!showDetails)}
-            className="w-full rounded-md border border-destructive/40 bg-card px-4 py-2 text-sm font-medium text-destructive-subtle-foreground transition-colors hover:bg-destructive-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive focus-visible:ring-offset-2 dark:border-destructive/40 dark:bg-transparent dark:hover:bg-destructive/10 shadow-[var(--clay-elev-1)]"
+            className="w-full rounded-md border border-destructive/40 bg-card px-4 py-2 text-sm font-medium text-destructive-subtle-foreground transition-colors hover:bg-destructive-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive focus-visible:ring-offset-2 dark:border-destructive/40 dark:bg-transparent dark:hover:bg-destructive/10"
           >
             {showDetails ? "Hide details" : "Show details"}
           </button>

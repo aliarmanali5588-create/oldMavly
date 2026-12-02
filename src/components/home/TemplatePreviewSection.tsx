@@ -1,57 +1,101 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 
-/**
- * ═══ TEMPLATE PREVIEW ═════════════════════════════════════════════════════
- *
- * Five placeholder cards and one link to `/templates`.
- *
- * ⚠️ THESE ARE PLACEHOLDERS, NOT TEMPLATES. There is no template data, no
- * database read, no selection and no generation here. Each card is an empty
- * frame with a neutral skeleton inside it, so the layout is real and the
- * content is honestly absent. Wiring these to a real catalogue is a separate
- * piece of work.
- */
-
-const PLACEHOLDER_COUNT = 5;
+const STARTER_PREVIEWS = [
+  {
+    title: "SaaS Product",
+    category: "Software & AI",
+    accent: "bg-[var(--brand-blue)]",
+    tint: "bg-[var(--brand-pale-blue)]",
+  },
+  {
+    title: "Creative Studio",
+    category: "Agency & Portfolio",
+    accent: "bg-[var(--brand-deep-navy)]",
+    tint: "bg-[#F3F3F3]",
+  },
+  {
+    title: "Modern Storefront",
+    category: "Ecommerce",
+    accent: "bg-[var(--brand-pink)]",
+    tint: "bg-[#FEF1F5]",
+  },
+  {
+    title: "Editorial Journal",
+    category: "Publishing & Media",
+    accent: "bg-black",
+    tint: "bg-[#F3F3F3]",
+  },
+  {
+    title: "Local Business",
+    category: "Booking & Services",
+    accent: "bg-[var(--brand-blue)]",
+    tint: "bg-[var(--brand-pale-blue)]",
+  },
+] as const;
 
 export function TemplatePreviewSection() {
   return (
-    <section className="bg-white py-16 sm:py-20 md:py-24">
+    <section className="bg-white py-20 sm:py-24 md:py-28">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="mb-10 text-center sm:mb-12">
-          <h2 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+        <div className="mx-auto mb-12 max-w-2xl text-center sm:mb-16">
+          <span className="inline-flex items-center rounded-full bg-[var(--brand-pale-blue)] px-3.5 py-1 text-xs font-semibold tracking-wide text-[var(--brand-blue)]">
+            Templates
+          </span>
+          <h2 className="mt-4 text-3xl font-bold tracking-tight text-foreground sm:text-4xl md:text-[2.75rem]">
             Pick a template to start from
           </h2>
+          <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
+            Clean starting architectures for SaaS, portfolios, storefronts, and business sites.
+          </p>
         </div>
 
-        {/* Five cards: 2 up on a phone, 3 up on a tablet, 5 across on desktop. */}
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-5 lg:grid-cols-5">
-          {Array.from({ length: PLACEHOLDER_COUNT }, (_, index) => (
-            <div
-              key={index}
-              className="overflow-hidden rounded-xl border border-border bg-white shadow-[0_1px_3px_rgba(0,0,0,0.05)]"
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-5">
+          {STARTER_PREVIEWS.map((item) => (
+            <Link
+              key={item.title}
+              href="/templates"
+              className="group overflow-hidden rounded-2xl border border-border bg-white shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-[var(--border-strong)] hover:shadow-md"
             >
-              {/* The preview frame. Empty on purpose — no image, no data. */}
-              <div className="relative aspect-[4/3] w-full bg-[var(--clay-sunken)]">
-                <div className="absolute inset-0 flex flex-col gap-1.5 p-3">
-                  <div className="h-2 w-1/3 rounded-full bg-muted" />
-                  <div className="h-1.5 w-2/3 rounded-full bg-muted" />
-                  <div className="mt-auto h-1.5 w-1/2 rounded-full bg-muted" />
+              {/* Clean architectural preview frame */}
+              <div className={`relative aspect-[16/11] w-full overflow-hidden p-3.5 ${item.tint}`}>
+                <div className="flex h-full flex-col rounded-xl border border-black/[0.06] bg-white p-3 shadow-xs transition-transform duration-300 group-hover:scale-[1.015]">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1">
+                      <span className="h-1.5 w-1.5 rounded-full bg-black/15" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-black/15" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-black/15" />
+                    </div>
+                    <span className={`h-2 w-8 rounded-full ${item.accent}`} />
+                  </div>
+                  <div className="mt-3.5 space-y-1.5">
+                    <div className="h-2.5 w-3/4 rounded-full bg-black/80" />
+                    <div className="h-1.5 w-1/2 rounded-full bg-black/15" />
+                  </div>
+                  <div className="mt-auto grid grid-cols-3 gap-1.5">
+                    <div className="h-7 rounded-md bg-[#F3F3F3]" />
+                    <div className="h-7 rounded-md bg-[#F3F3F3]" />
+                    <div className="h-7 rounded-md bg-[#F3F3F3]" />
+                  </div>
                 </div>
               </div>
-              <div className="border-t border-border px-3 py-2.5">
-                <div className="h-2 w-2/3 rounded-full bg-muted" />
+
+              <div className="flex items-center justify-between border-t border-border px-4 py-3.5">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-foreground">{item.title}</p>
+                  <p className="truncate text-xs text-muted-foreground">{item.category}</p>
+                </div>
+                <ArrowRight
+                  className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[var(--brand-blue)]"
+                  aria-hidden="true"
+                />
               </div>
-            </div>
+            </Link>
           ))}
         </div>
 
-        <div className="mt-10 flex justify-center">
-          <Link
-            href="/templates"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-white px-4 py-2.5 text-sm font-semibold text-foreground transition-colors duration-150 hover:bg-muted"
-          >
+        <div className="mt-10 flex justify-center sm:mt-12">
+          <Link href="/templates" className="mavly-btn-secondary px-6 py-2.5 text-sm">
             <span>Explore more templates</span>
             <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
           </Link>

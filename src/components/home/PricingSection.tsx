@@ -6,6 +6,7 @@ import { Check, ArrowRight, Sparkles, Building2, ShieldCheck } from "lucide-reac
 
 /**
  * Single source of truth for Mavly pricing definitions, formulas, and tiers.
+ * Preserved unchanged from Mavly's canonical INR pricing.
  */
 export type BillingCycle = "monthly" | "yearly";
 
@@ -160,10 +161,6 @@ export const ENTERPRISE_PLANS: EnterprisePlan[] = [
   },
 ];
 
-/**
- * Format INR currency according to standard Indian notation.
- * e.g. 399 -> ₹399, 319.2 -> ₹319.20, 3830.4 -> ₹3,830.40
- */
 export function formatINR(amount: number): string {
   if (amount === 0) return "₹0";
   const hasDecimals = amount % 1 !== 0;
@@ -175,12 +172,6 @@ export function formatINR(amount: number): string {
   }).format(amount);
 }
 
-/**
- * Calculate pricing according to the required 20% discount formula:
- * Annual total = Monthly base price * 12 * 0.80
- * Discounted monthly equivalent = Math.round(Monthly base price * 0.80) (clean integer rupees)
- * Annual saving = (Monthly base price * 12) - Annual total
- */
 export function calculatePlanPricing(plan: PricingPlan, cycle: BillingCycle) {
   if (plan.monthlyPrice === 0) {
     return {
@@ -209,13 +200,10 @@ export function calculatePlanPricing(plan: PricingPlan, cycle: BillingCycle) {
     };
   }
 
-  // Yearly cycle (20% discount applied to annual commitment)
-  // Displayed monthly equivalent rounded to whole rupees (removes unnecessary .20 paise decimals)
   const monthlyEquivalent = Math.round(plan.monthlyPrice * (1 - YEARLY_DISCOUNT_PERCENT / 100));
   const annualTotal = Math.round(plan.monthlyPrice * 12 * (1 - YEARLY_DISCOUNT_PERCENT / 100) * 100) / 100;
   const annualSavings = Math.round((plan.monthlyPrice * 12 - annualTotal) * 100) / 100;
 
-  // Split integer and decimal paise for clear, unambiguous typographical hierarchy
   const fullFormatted = formatINR(monthlyEquivalent);
   const dotIndex = fullFormatted.indexOf(".");
   const integerPart = dotIndex !== -1 ? fullFormatted.slice(0, dotIndex) : fullFormatted;
@@ -266,38 +254,38 @@ export function PricingSection({
   };
 
   return (
-    <section id={id} className={`py-24 sm:py-32 bg-[var(--clay-base)] relative ${className}`}>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <section id={id} className={`relative bg-white py-20 sm:py-24 md:py-28 ${className}`}>
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
-        <div className="text-center max-w-2xl mx-auto mb-12 sm:mb-16">
-          <span className="text-xs font-bold tracking-widest uppercase text-muted-foreground mb-3 block">
+        <div className="mx-auto mb-12 max-w-2xl text-center sm:mb-16">
+          <span className="inline-flex items-center rounded-full bg-[var(--brand-pale-blue)] px-3.5 py-1 text-xs font-semibold tracking-wide text-[var(--brand-blue)]">
             {badge}
           </span>
-          <h2 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tight text-foreground leading-tight">
+          <h2 className="mt-4 text-3xl font-bold leading-tight tracking-tight text-foreground sm:text-4xl md:text-5xl">
             {title}
           </h2>
-          <p className="mt-4 text-sm sm:text-base text-muted-foreground leading-relaxed font-normal">
+          <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
             {description}
           </p>
 
-          {/* Accessible Monthly / Yearly Billing Toggle */}
+          {/* Monthly / Yearly Toggle */}
           <div className="mt-8 flex items-center justify-center">
             <div
               role="radiogroup"
               aria-label="Billing frequency"
               tabIndex={0}
               onKeyDown={handleKeyDown}
-              className="inline-flex items-center p-1.5 rounded-full bg-[var(--clay-sunken)] border border-[var(--clay-line)] shadow-[var(--clay-well-2)] select-none outline-none focus-visible:shadow-[var(--clay-well-2),var(--clay-focus)]"
+              className="inline-flex select-none items-center rounded-full border border-border bg-[#F3F3F3] p-1 outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
             >
               <button
                 type="button"
                 role="radio"
                 aria-checked={billingCycle === "monthly"}
                 onClick={() => setBillingCycle("monthly")}
-                className={`px-4 py-2 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer focus-visible:outline-none ${
+                className={`cursor-pointer rounded-full px-5 py-2 text-xs font-semibold transition-all duration-150 ${
                   billingCycle === "monthly"
-                    ? "bg-primary text-primary-foreground shadow-[var(--clay-elev-ink-1)]"
-                    : "text-foreground hover:text-foreground"
+                    ? "bg-white text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 Monthly
@@ -308,20 +296,14 @@ export function PricingSection({
                 role="radio"
                 aria-checked={billingCycle === "yearly"}
                 onClick={() => setBillingCycle("yearly")}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer focus-visible:outline-none ${
+                className={`flex cursor-pointer items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold transition-all duration-150 ${
                   billingCycle === "yearly"
-                    ? "bg-primary text-primary-foreground shadow-[var(--clay-elev-ink-1)]"
-                    : "text-foreground hover:text-foreground"
+                    ? "bg-white text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 <span>Yearly</span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide transition-colors ${
-                    billingCycle === "yearly"
-                      ? "bg-success text-success-foreground"
-                      : "bg-success-subtle text-success-subtle-foreground"
-                  }`}
-                >
+                <span className="rounded-full bg-[var(--brand-pink)] px-2 py-0.5 text-[10px] font-bold tracking-wide text-white">
                   Save 20%
                 </span>
               </button>
@@ -329,149 +311,151 @@ export function PricingSection({
           </div>
         </div>
 
-        {/* ── 4 Primary Pricing Cards Grid ──────────────────────────────── */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 items-stretch">
+        {/* ── 4 Primary Pricing Cards ── */}
+        <div className="grid grid-cols-1 items-stretch gap-6 md:grid-cols-2 lg:grid-cols-4">
           {PRIMARY_PLANS.map((plan) => {
             const pricing = calculatePlanPricing(plan, billingCycle);
 
             return (
               <div
                 key={plan.id}
-                className={`p-6 sm:p-7 rounded-3xl bg-card flex flex-col justify-between relative transition-[box-shadow,border-color] duration-300 ${
+                className={`relative flex flex-col justify-between rounded-2xl p-6 transition-[border-color,box-shadow] duration-200 sm:p-7 ${
                   plan.isPrimaryChoice
-                    ? "border border-[var(--clay-line-strong)] shadow-[var(--clay-elev-4)]"
-                    : "border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] hover:border-[var(--clay-line-strong)]"
+                    ? "border-2 border-[var(--brand-blue)] bg-[var(--brand-pale-blue)]/35 shadow-md"
+                    : "border border-border bg-white shadow-xs hover:border-[var(--border-strong)] hover:shadow-md"
                 }`}
               >
                 <div>
-                  {/* Top Tier Header & Optional Popular Badge */}
-                  <div className="flex items-center justify-between min-h-[26px]">
+                  <div className="flex min-h-[26px] items-center justify-between gap-2">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                       {plan.tierLabel}
                     </span>
                     {plan.badge && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold tracking-wide uppercase shadow-[var(--clay-elev-1)]">
+                      <span className="rounded-full bg-[var(--brand-pink)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
                         {plan.badge}
                       </span>
                     )}
                   </div>
 
-                  <h3 className="text-2xl font-extrabold text-foreground mt-2 tracking-tight">
+                  <h3 className="mt-2.5 text-2xl font-bold tracking-tight text-foreground">
                     {plan.name}
                   </h3>
 
-                  <p className="text-xs text-muted-foreground mt-1 leading-relaxed min-h-[34px]">
+                  <p className="mt-1 min-h-[34px] text-xs leading-relaxed text-muted-foreground">
                     {plan.description}
                   </p>
 
-                  {/* Price Block */}
-                  <div className="mt-5 pb-5 border-b border-[var(--clay-line)]">
-                    <div className="flex items-baseline gap-0.5">
-                      <span className="text-3xl sm:text-4xl font-black text-foreground tracking-tight">
+                  {/* Price */}
+                  <div className="mt-5 border-b border-border pb-5">
+                    <div className="flex items-baseline gap-0.5" data-tabular>
+                      <span className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
                         {pricing.integerPart}
                       </span>
                       {pricing.decimalPart && (
-                        <span className="text-lg sm:text-xl font-bold text-muted-foreground tracking-tight">
+                        <span className="text-lg font-bold tracking-tight text-muted-foreground sm:text-xl">
                           {pricing.decimalPart}
                         </span>
                       )}
                       {!pricing.isFree && (
-                        <span className="text-xs text-muted-foreground font-medium ml-1.5">
+                        <span className="ml-1.5 text-xs font-medium text-muted-foreground">
                           / month
                         </span>
                       )}
                     </div>
 
-                    {/* Secondary Yearly Calculation Disclosures */}
-                    <div className="min-h-[42px] mt-1.5 flex flex-col justify-center">
+                    <div className="mt-2 flex min-h-[38px] flex-col justify-center">
                       {pricing.isFree ? (
-                        <span className="text-[11px] text-muted-foreground font-medium">
+                        <span className="text-[11px] font-medium text-muted-foreground">
                           Free forever · No card required
                         </span>
                       ) : billingCycle === "yearly" ? (
                         <>
-                          <span className="text-[11px] text-muted-foreground font-medium leading-tight">
+                          <span className="text-[11px] font-medium leading-tight text-muted-foreground">
                             Effective monthly rate · Billed annually at {pricing.annualTotalFormatted}/yr
                           </span>
-                          <span className="text-[11px] text-success font-semibold mt-0.5">
+                          <span className="mt-0.5 text-[11px] font-semibold text-success">
                             Save {pricing.annualSavingsFormatted} (20% off)
                           </span>
                         </>
                       ) : (
-                        <span className="text-[11px] text-muted-foreground font-medium">
+                        <span className="text-[11px] font-medium text-muted-foreground">
                           Billed monthly · Cancel anytime
                         </span>
                       )}
                     </div>
                   </div>
 
-                  {/* Feature Checklist */}
+                  {/* Features */}
                   <div className="mt-5 space-y-2.5">
                     {plan.features.map((feat, i) => (
-                      <div key={i} className="flex items-start gap-2.5 text-xs text-foreground leading-snug">
-                        <Check className="w-4 h-4 text-black shrink-0 mt-0.5" />
+                      <div key={i} className="flex items-start gap-2.5 text-xs leading-snug text-foreground">
+                        <Check
+                          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-blue)]"
+                          aria-hidden="true"
+                        />
                         <span>{feat}</span>
                       </div>
                     ))}
                     {plan.id === "free" && (
-                      <div className="pt-2 mt-2 border-t border-[var(--clay-line)]">
-                        <p className="text-[11px] text-muted-foreground leading-snug">
-                          <span className="font-medium">Paid limits:</span> custom domains, advanced developer tools, and premium build capacity.
+                      <div className="mt-3 border-t border-border pt-2.5">
+                        <p className="text-[11px] leading-snug text-muted-foreground">
+                          <span className="font-medium text-foreground">Paid limits:</span> custom
+                          domains, advanced developer tools, and premium build capacity.
                         </p>
                       </div>
                     )}
                   </div>
                 </div>
 
-                {/* Bottom CTA Button Area */}
-                <div className="mt-8 pt-5 border-t border-[var(--clay-line)]">
+                {/* CTA */}
+                <div className="mt-8 border-t border-border pt-5">
                   {isUpgradePage && userEmail && plan.id === "free" ? (
                     <Link
                       href="/dashboard"
-                      className="w-full py-3 text-xs font-semibold mavly-btn-secondary"
+                      className="mavly-btn-secondary w-full py-2.5 text-xs font-semibold"
                     >
                       <span>Current Plan</span>
-                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                      <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     </Link>
                   ) : isUpgradePage && userEmail && onSelectPlan ? (
                     <button
                       type="button"
                       onClick={() => onSelectPlan(plan)}
-                      className={`w-full py-3 text-xs font-semibold cursor-pointer ${
-                        plan.isPrimaryChoice
-                          ? "mavly-btn-primary"
-                          : "mavly-btn-secondary"
+                      className={`w-full py-2.5 text-xs font-semibold ${
+                        plan.isPrimaryChoice ? "mavly-btn-primary" : "mavly-btn-secondary"
                       }`}
                     >
                       <span>{plan.ctaLabel}</span>
                       {plan.isPrimaryChoice ? (
-                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       ) : (
-                        <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       )}
                     </button>
                   ) : (
                     <Link
                       href={plan.ctaHref}
-                      className={`w-full py-3 text-xs font-semibold ${
-                        plan.isPrimaryChoice
-                          ? "mavly-btn-primary"
-                          : "mavly-btn-secondary"
+                      className={`w-full py-2.5 text-xs font-semibold ${
+                        plan.isPrimaryChoice ? "mavly-btn-primary" : "mavly-btn-secondary"
                       }`}
                     >
                       <span>{plan.ctaLabel}</span>
                       {plan.isPrimaryChoice ? (
-                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       ) : (
-                        <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       )}
                     </Link>
                   )}
 
-                  <p className="text-[11px] text-center text-muted-foreground mt-2.5">
+                  <p className="mt-2.5 text-center text-[11px] text-muted-foreground">
                     {pricing.isFree
-                      ? (isUpgradePage && userEmail ? "Active Free Tier" : "No credit card required")
-                      : (isUpgradePage ? "Select plan to review" : "Direct entry to AI workspace")}
+                      ? isUpgradePage && userEmail
+                        ? "Active Free Tier"
+                        : "No credit card required"
+                      : isUpgradePage
+                        ? "Select plan to review"
+                        : "Direct entry to AI workspace"}
                   </p>
                 </div>
               </div>
@@ -479,78 +463,80 @@ export function PricingSection({
           })}
         </div>
 
-        {/* ── Agency and Custom Section (Advanced Business Requirements) ── */}
+        {/* ── Agency & Custom Plans ── */}
         {showEnterprise && (
-          <div className="mt-20 pt-16 border-t border-[var(--clay-line)]">
-            <div className="text-center max-w-xl mx-auto mb-10">
-              <span className="text-xs font-bold tracking-widest uppercase text-muted-foreground mb-2 block">
+          <div className="mt-20 border-t border-border pt-16">
+            <div className="mx-auto mb-10 max-w-xl text-center">
+              <span className="inline-flex items-center rounded-full bg-[#F3F3F3] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                 Specialized Solutions
               </span>
-              <h3 className="text-2xl sm:text-3xl font-black text-foreground tracking-tight">
-                Agency & Custom Plans
+              <h3 className="mt-3 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+                Agency &amp; Custom Plans
               </h3>
-              <p className="mt-2 text-xs sm:text-sm text-muted-foreground leading-relaxed font-normal">
-                High-volume delivery, client management, and tailored infrastructure for growing businesses and enterprises.
+              <p className="mt-2 text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                High-volume delivery, client management, and tailored infrastructure for growing
+                businesses and enterprises.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto">
+            <div className="mx-auto grid max-w-4xl grid-cols-1 gap-6 md:grid-cols-2">
               {ENTERPRISE_PLANS.map((item) => {
                 const Icon = item.icon;
                 return (
                   <div
                     key={item.id}
-                    className="p-6 sm:p-8 rounded-3xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] hover:border-[var(--clay-line-strong)] transition-[box-shadow,border-color] duration-300 flex flex-col justify-between"
+                    className="flex flex-col justify-between rounded-2xl border border-border bg-[#F3F3F3]/60 p-6 transition-[border-color,box-shadow] duration-200 hover:border-[var(--border-strong)] hover:bg-white hover:shadow-md sm:p-8"
                   >
                     <div>
-                      <div className="flex items-center justify-between mb-4">
-                        <div className="w-11 h-11 rounded-2xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] shadow-[var(--clay-well-2)] flex items-center justify-center text-foreground">
-                          <Icon className="w-5 h-5" />
+                      <div className="mb-4 flex items-center justify-between">
+                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--brand-pale-blue)] text-[var(--brand-blue)]">
+                          <Icon className="h-5 w-5" aria-hidden="true" />
                         </div>
-                        <span className="px-2.5 py-0.5 rounded-full bg-[var(--clay-sunken)] text-foreground text-[10px] font-bold tracking-wide uppercase">
+                        <span className="rounded-full border border-border bg-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-foreground">
                           {item.badge}
                         </span>
                       </div>
 
-                      <h4 className="text-xl sm:text-2xl font-extrabold text-foreground tracking-tight">
+                      <h4 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
                         {item.name}
                       </h4>
 
-                      <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                         {item.description}
                       </p>
 
-                      {/* The price is subordinate to the plan name. Rendering
-                          both at `text-2xl font-black` made "Agency / Custom"
-                          and "Custom / Custom pricing" read as two stacked
-                          headings. The paid-tier cards above already establish
-                          label → name → price, so this follows that scale. */}
                       <div className="mt-4 flex items-baseline gap-1.5">
                         <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                           Pricing
                         </span>
-                        <span className="text-sm font-bold text-foreground tracking-tight">
+                        <span className="text-sm font-bold tracking-tight text-foreground">
                           {item.priceDisplay}
                         </span>
                       </div>
 
-                      <div className="mt-5 space-y-2 pt-4 border-t border-[var(--clay-line)]">
+                      <div className="mt-5 space-y-2 border-t border-border pt-4">
                         {item.features.map((feat, fIdx) => (
-                          <div key={fIdx} className="flex items-start gap-2 text-xs text-foreground leading-snug">
-                            <Check className="w-3.5 h-3.5 text-black shrink-0 mt-0.5" />
+                          <div
+                            key={fIdx}
+                            className="flex items-start gap-2 text-xs leading-snug text-foreground"
+                          >
+                            <Check
+                              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--brand-blue)]"
+                              aria-hidden="true"
+                            />
                             <span>{feat}</span>
                           </div>
                         ))}
                       </div>
                     </div>
 
-                    <div className="mt-6 pt-5 border-t border-[var(--clay-line)]">
+                    <div className="mt-6 border-t border-border pt-5">
                       <a
                         href={item.ctaHref}
-                        className="mavly-btn-secondary w-full py-3 text-xs font-semibold"
+                        className="mavly-btn-secondary w-full py-2.5 text-xs font-semibold"
                       >
                         <span>{item.ctaLabel}</span>
-                        <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       </a>
                     </div>
                   </div>
@@ -560,9 +546,9 @@ export function PricingSection({
           </div>
         )}
 
-        {/* Bottom Disclosures & Pricing Truthfulness Note */}
-        <div className="mt-12 text-center text-[11px] text-muted-foreground max-w-lg mx-auto">
-          All prices in Indian Rupees (INR). Annual plans billed as a single annual charge. Need a custom plan structure or have questions? Contact our team.
+        <div className="mx-auto mt-12 max-w-lg text-center text-[11px] text-muted-foreground">
+          All prices in Indian Rupees (INR). Annual plans billed as a single annual charge. Need a
+          custom plan structure or have questions? Contact our team.
         </div>
       </div>
     </section>

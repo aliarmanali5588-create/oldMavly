@@ -64,14 +64,14 @@ export function RestrictedScreen({
   };
 
   return (
-    <div className="min-h-screen bg-[var(--clay-base)] text-foreground font-sans flex items-center justify-center p-4 antialiased">
-      <main className="w-full max-w-lg bg-card rounded-2xl sm:rounded-3xl border border-[var(--clay-line)] shadow-[var(--clay-float)] p-6 sm:p-8 space-y-5">
+    <div className="min-h-screen bg-[#F3F3F3] text-foreground font-sans flex items-center justify-center p-4 antialiased">
+      <main className="w-full max-w-lg bg-card rounded-3xl border border-border shadow-lg p-6 sm:p-8 space-y-5">
         <header className="flex items-start gap-3.5">
           <div className="w-11 h-11 rounded-2xl bg-destructive-subtle text-destructive flex items-center justify-center shrink-0">
             <ShieldAlert className="w-5 h-5" aria-hidden="true" />
           </div>
           <div className="min-w-0 flex-1">
-            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-foreground">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
               {status === "unavailable" ? "Account Status Unavailable" : "Account Suspended"}
             </h1>
             {email ? (
@@ -95,7 +95,7 @@ export function RestrictedScreen({
         {status === "suspended" ? (
           <section
             aria-labelledby="suspension-reason-heading"
-            className="rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] px-4 py-3 shadow-[var(--clay-well-1)]"
+            className="rounded-xl bg-muted border border-border px-4 py-3"
           >
             <h2
               id="suspension-reason-heading"
@@ -118,14 +118,14 @@ export function RestrictedScreen({
         ) : null}
 
         {status === "sign_in_rejected" ? (
-          <p className="rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] px-4 py-3 text-xs leading-relaxed text-muted-foreground">
+          <p className="rounded-xl border border-border bg-muted px-4 py-3 text-xs leading-relaxed text-muted-foreground">
             {reasonState === "identity_unverified"
               ? "Supabase rejected this sign-in because the account is suspended. Your saved suspension reason is not shown until Mavly can verify the account identity."
               : "This sign-in was rejected. Contact Customer Support for help."}
           </p>
         ) : null}
 
-        <section className="rounded-xl border border-[var(--clay-line)] bg-card px-4 py-3">
+        <section className="rounded-xl border border-border bg-card px-4 py-3">
           <h2 className="text-xs font-bold text-foreground">Your account data is preserved</h2>
           <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
             Your projects, files, credits and billing history have not been deleted. If you
@@ -145,7 +145,7 @@ export function RestrictedScreen({
         <div className="flex flex-col gap-2 pt-1">
           <a
             href={supportMailto(email)}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-primary text-primary-foreground text-sm font-semibold shadow-[var(--clay-elev-ink-1)] hover:bg-[var(--clay-brand-hover)] active:shadow-[var(--clay-press-ink)] transition-[box-shadow,background-color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--clay-base)]"
+            className="mavly-btn-primary w-full px-4 py-3 text-sm font-semibold"
           >
             <Mail className="w-4 h-4" aria-hidden="true" />
             Contact Customer Support
@@ -164,7 +164,7 @@ export function RestrictedScreen({
               type="button"
               onClick={handleRetry}
               disabled={retrying}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground text-xs font-semibold shadow-[var(--clay-elev-1)] hover:bg-[var(--clay-sunken-deep)] disabled:opacity-60 disabled:cursor-not-allowed transition-[box-shadow,background-color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--clay-base)]"
+              className="mavly-btn-secondary w-full px-4 py-2.5 text-xs font-semibold disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${retrying ? "animate-spin" : ""}`}
@@ -178,7 +178,7 @@ export function RestrictedScreen({
           {status === "sign_in_rejected" ? (
             <Link
               href="/login"
-              className="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground text-xs font-semibold shadow-[var(--clay-elev-1)] hover:bg-[var(--clay-sunken-deep)] transition-[box-shadow,background-color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--clay-base)]"
+              className="mavly-btn-secondary w-full px-4 py-2.5 text-xs font-semibold"
             >
               Return to sign in
             </Link>
@@ -188,7 +188,7 @@ export function RestrictedScreen({
               type="button"
               onClick={() => void handleLogout()}
               disabled={signingOut}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground text-xs font-semibold shadow-[var(--clay-elev-1)] hover:bg-[var(--clay-sunken-deep)] disabled:opacity-60 disabled:cursor-not-allowed transition-[box-shadow,background-color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--clay-base)]"
+              className="mavly-btn-secondary w-full px-4 py-2.5 text-xs font-semibold disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {signingOut ? (
                 <>

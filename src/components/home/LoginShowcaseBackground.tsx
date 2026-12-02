@@ -301,7 +301,7 @@ function HeroCard({
       aria-hidden={isClone}
     >
       <div
-        className={`relative w-full ${card.aspectClass} rounded-xl sm:rounded-2xl overflow-hidden bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-3)] transition-opacity duration-500 ease-out ${
+        className={`relative w-full ${card.aspectClass} rounded-xl sm:rounded-2xl overflow-hidden bg-card border border-border shadow-md transition-opacity duration-500 ease-out ${
           isLoaded ? "opacity-100" : "opacity-0"
         }`}
       >

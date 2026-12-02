@@ -1,6 +1,6 @@
 "use client";
 
-import { Megaphone } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
 
 interface AnnouncementResponse {
@@ -8,9 +8,8 @@ interface AnnouncementResponse {
 }
 
 /**
- * Reads the public announcement on mount. A failed or empty read renders
- * nothing, so the marketing site never invents a message or becomes dependent
- * on the announcement service for its normal page content.
+ * Slim promotional announcement strip.
+ * Reads the live public announcement on mount; renders nothing if empty or failed.
  */
 export function AnnouncementBanner() {
   const [announcement, setAnnouncement] = useState<AnnouncementResponse | null>(null);
@@ -49,13 +48,12 @@ export function AnnouncementBanner() {
     <aside
       role="status"
       aria-live="polite"
-      className="w-full border-b border-[var(--clay-line)] bg-[var(--clay-sunken)] text-foreground"
+      className="w-full bg-[var(--brand-pink)] text-white"
     >
-      <div className="mx-auto flex max-w-7xl items-start gap-2.5 px-4 py-2.5 text-xs sm:px-8 sm:py-3 sm:text-sm">
-        <Megaphone className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <p className="min-w-0 flex-1 whitespace-pre-wrap break-words font-medium leading-relaxed">
-          {announcement.message}
-        </p>
+      <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 px-4 py-1.5 text-center text-xs font-medium tracking-tight sm:px-8 sm:text-[13px]">
+        <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-white/85" aria-hidden="true" />
+        <p className="min-w-0 truncate leading-snug">{announcement.message}</p>
+        <ArrowRight className="h-3.5 w-3.5 shrink-0 opacity-85" aria-hidden="true" />
       </div>
     </aside>
   );

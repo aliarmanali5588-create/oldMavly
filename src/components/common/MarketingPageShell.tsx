@@ -11,19 +11,10 @@ interface MarketingPageShellProps {
 
 export function MarketingPageShell({ children }: MarketingPageShellProps) {
   return (
-    <div className="min-h-screen bg-white text-foreground font-sans mavly-page-enter flex flex-col justify-between">
-      {/* Top Edge Neon Scroll Progress Indicator */}
+    <div className="flex min-h-screen flex-col justify-between bg-white font-sans text-foreground mavly-page-enter">
       <ScrollProgressIndicator />
-
-      {/* Navigation Header */}
-      <HomeNavigation />
-
-      {/* Main Page Content */}
-      <main className="flex-1 pt-24 sm:pt-28 pb-16 w-full">
-        {children}
-      </main>
-
-      {/* Global SaaS Footer */}
+      <HomeNavigation variant="solid" />
+      <main className="w-full flex-1 pt-24 pb-20 sm:pt-28">{children}</main>
       <HomeFooter />
     </div>
   );

@@ -124,7 +124,7 @@ export function InstallButton({ label = "Install Mavly" }: InstallButtonProps = 
       type="button"
       onClick={handleInstall}
       disabled={promptRef.current !== null}
-      className="inline-flex items-center gap-2 rounded-full border border-[var(--clay-line)] bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-[var(--clay-elev-1)] active:shadow-[var(--clay-well-1)] clay-press transition-[box-shadow] outline-none focus-visible:shadow-[var(--clay-focus)]"
+      className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-xs hover:bg-muted transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
       aria-label={label}
     >
       <Download className="h-3.5 w-3.5" aria-hidden="true" />

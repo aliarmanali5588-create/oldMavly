@@ -34,9 +34,9 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--clay-base)] text-foreground flex flex-col mavly-page-enter">
+    <div className="min-h-screen bg-white text-foreground flex flex-col mavly-page-enter">
       {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-50 bg-[color-mix(in_srgb,var(--clay-base)_86%,transparent)] backdrop-blur-md border-b border-[var(--clay-line)]">
+      <header className="sticky top-0 z-50 bg-white/88 backdrop-blur-xl border-b border-border">
         <AnnouncementBanner />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-6">
@@ -44,7 +44,7 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
               href={userEmail ? "/dashboard" : "/"}
               className="flex items-center gap-2.5 group select-none"
             >
-              <div className="w-8 h-8 rounded-xl overflow-hidden bg-card shadow-[var(--clay-elev-1)] p-0.5 border border-[var(--clay-line)] flex items-center justify-center clay-press">
+              <div className="w-8 h-8 rounded-lg overflow-hidden bg-white p-0.5 border border-border flex items-center justify-center shadow-xs">
                 <Image
                   src="/applogo/applogo.png"
                   alt="Mavly Logo"
@@ -96,15 +96,15 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
 
         {/* On-demand Credit Top-up Banner */}
         <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-20">
-          <div className="p-6 sm:p-8 rounded-3xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+          <div className="p-6 sm:p-8 rounded-2xl bg-[#F3F3F3] border border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
             <div className="max-w-xl">
               <div className="flex items-center gap-2 mb-2">
-                <Sparkles className="w-4 h-4 text-foreground" aria-hidden="true" />
+                <Sparkles className="w-4 h-4 text-[var(--brand-blue)]" aria-hidden="true" />
                 <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   On-Demand AI Credits
                 </span>
               </div>
-              <h3 className="text-xl font-extrabold text-foreground tracking-tight">
+              <h3 className="text-xl font-bold text-foreground tracking-tight">
                 Need extra credits without changing your monthly plan?
               </h3>
               <p className="mt-1 text-xs sm:text-sm text-muted-foreground leading-relaxed font-normal">
@@ -129,7 +129,7 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
           if (!open) setSelectedPlanForNotice(null);
         }}
       >
-        <DialogContent className="max-w-md bg-card p-6 sm:p-8 rounded-3xl border border-[var(--clay-line)] shadow-[var(--clay-float)]">
+        <DialogContent className="max-w-md bg-card p-6 sm:p-8 rounded-2xl border border-border shadow-xl">
           <DialogHeader>
             <div className="w-10 h-10 rounded-2xl bg-warning-subtle border border-warning/25 flex items-center justify-center text-warning-subtle-foreground mb-2">
               <ShieldAlert className="w-5 h-5" aria-hidden="true" />
@@ -144,7 +144,7 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="clay-inset-panel my-4 p-3.5 text-xs text-foreground space-y-1.5">
+          <div className="rounded-xl border border-border bg-muted my-4 p-3.5 text-xs text-foreground space-y-1.5">
             <div className="flex justify-between font-medium">
               <span>Selected Tier:</span>
               <span className="font-bold text-foreground">{selectedPlanForNotice?.name}</span>
@@ -153,7 +153,7 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
               <span>Base Monthly Price:</span>
               <span>{formatINR(selectedPlanForNotice?.monthlyPrice ?? 0)} / month</span>
             </div>
-            <p className="text-[11px] text-muted-foreground pt-1 border-t border-[var(--clay-line)]">
+            <p className="text-[11px] text-muted-foreground pt-1 border-t border-border">
               To request early access or volume agency billing, please contact our team directly.
             </p>
           </div>
@@ -180,7 +180,7 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
       </Dialog>
 
       {/* Footer */}
-      <footer className="py-8 border-t border-[var(--clay-line)] text-xs text-muted-foreground">
+      <footer className="py-8 border-t border-border text-xs text-muted-foreground">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4">
           <p>© {new Date().getFullYear()} Mavly. All rights reserved.</p>
           <div className="flex items-center gap-5">

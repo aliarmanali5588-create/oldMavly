@@ -3,19 +3,20 @@ import * as React from "react"
 import { cn } from "@/lib/utils"
 
 /**
- * Claymorphic textarea — the same moulded well as `Input`, taller.
+ * Clean flat textarea with crisp border and blue focus ring.
  */
 function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
   return (
     <textarea
       data-slot="textarea"
       className={cn(
-        "flex field-sizing-content min-h-16 w-full rounded-[var(--clay-r-md)] border border-[var(--clay-line)] bg-[var(--clay-sunken)] px-3 py-2 text-base text-foreground",
-        "shadow-[var(--clay-well-2)] transition-[box-shadow,border-color] duration-200 ease-[cubic-bezier(0.22,0.61,0.36,1)]",
+        "flex field-sizing-content min-h-20 w-full rounded-xl border border-input bg-card px-3.5 py-2.5 text-base text-foreground",
+        "transition-[border-color,box-shadow,background-color] duration-150 ease-out",
         "placeholder:text-muted-foreground outline-none",
         "disabled:cursor-not-allowed disabled:opacity-50",
-        "focus-visible:shadow-[var(--clay-well-2),var(--clay-focus)] focus-visible:border-transparent",
-        "aria-invalid:shadow-[var(--clay-well-2),0_0_0_2px_rgba(237,53,0,0.28)] aria-invalid:border-transparent",
+        "hover:border-[var(--border-strong)]",
+        "focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20",
+        "aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20",
         "md:text-sm",
         className
       )}

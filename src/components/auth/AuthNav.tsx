@@ -80,7 +80,7 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
     return (
       <Link
         href="/login"
-        className="text-xs text-foreground font-medium px-3.5 py-1.5 rounded-full bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] active:shadow-[var(--clay-well-1)] clay-press transition-[box-shadow] outline-none focus-visible:shadow-[var(--clay-focus)]"
+        className="text-xs text-foreground font-semibold px-4 py-2 rounded-full bg-card border border-border shadow-xs hover:bg-muted transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
       >
         Sign in
       </Link>
@@ -99,7 +99,7 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
             type="button"
             aria-label={`Open account menu for ${accountLabel}`}
             title={accountLabel}
-            className="group flex h-9 w-9 items-center justify-center rounded-full border border-[var(--clay-line)] bg-card p-0.5 shadow-[var(--clay-elev-2)] transition-[box-shadow,border-color] hover:border-[var(--clay-line-strong)] active:shadow-[var(--clay-well-1)] clay-press outline-none focus-visible:shadow-[var(--clay-focus)]"
+            className="group flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card p-0.5 shadow-xs transition-colors hover:border-[var(--border-strong)] outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
           >
             <ProfileAvatar
               profile={profile}
@@ -111,13 +111,13 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
         <DropdownMenuContent
           align="end"
           sideOffset={8}
-          className="w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--clay-line)] bg-card p-1.5 text-foreground shadow-[var(--clay-float)]"
+          className="w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-border bg-card p-1.5 text-foreground shadow-lg"
         >
           <DropdownMenuLabel className="p-0 font-normal">
             <div className="flex items-center gap-3 px-2.5 py-2">
               <ProfileAvatar
                 profile={profile}
-                className="h-10 w-10 ring-1 ring-[var(--clay-line)]"
+                className="h-10 w-10 ring-1 ring-border"
               />
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-foreground">
@@ -130,7 +130,7 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
             </div>
           </DropdownMenuLabel>
 
-          <DropdownMenuSeparator className="bg-[var(--clay-sunken)]" />
+          <DropdownMenuSeparator className="bg-border" />
 
           <DropdownMenuItem
             asChild
@@ -175,7 +175,7 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
              to place directly in the menu content. */}
           <InstallButton />
 
-          <DropdownMenuSeparator className="bg-[var(--clay-sunken)]" />
+          <DropdownMenuSeparator className="bg-border" />
 
           <DropdownMenuItem
             variant="destructive"
@@ -198,7 +198,7 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
         description="You'll be signed out of this device and returned to the home page."
         confirmLabel="Sign out"
         cancelLabel="Cancel"
-        confirmClassName="bg-primary text-primary-foreground hover:bg-[var(--clay-brand-hover)]"
+        confirmClassName="bg-primary text-primary-foreground hover:bg-[var(--brand-blue-hover)]"
         onConfirm={handleSignOut}
       />
     </>

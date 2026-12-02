@@ -81,14 +81,14 @@ export function ErrorState({
       className={cn(
         "flex flex-col items-center justify-center text-center",
         variant === "page"
-          ? "bg-card min-h-[22rem] rounded-2xl border px-6 py-14 shadow-[var(--clay-elev-1)]"
+          ? "bg-card min-h-[22rem] rounded-2xl border border-border px-6 py-14 shadow-xs"
           : "px-6 py-10",
         className,
       )}
     >
       <span
         aria-hidden
-        className="mb-4 grid size-12 place-items-center rounded-2xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] text-destructive shadow-[var(--clay-well-2)]"
+        className="mb-4 grid size-12 place-items-center rounded-2xl border border-destructive/20 bg-destructive-subtle text-destructive"
       >
         <AlertTriangleIcon className="size-5" />
       </span>

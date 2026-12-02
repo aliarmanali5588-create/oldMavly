@@ -53,7 +53,7 @@ export function Section({
 
       <div
         className={cn(
-          bordered && "bg-card rounded-2xl border border-[var(--clay-line)] shadow-[var(--clay-elev-2)]",
+          bordered && "bg-card rounded-2xl border border-border shadow-xs",
           bordered && !flush && "p-5 sm:p-6",
           contentClassName,
         )}

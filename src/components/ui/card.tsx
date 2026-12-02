@@ -3,19 +3,14 @@ import * as React from "react"
 import { cn } from "@/lib/utils"
 
 /**
- * Claymorphic card — an independent moulded object resting on the plane.
- *
- * It has its own volume and its own ambient shadow; it is not an
- * extrusion of the page behind it. Nested cards step DOWN in elevation
- * (handled in clay.css), never up, so hierarchy reads as physical
- * layering rather than a stack of competing shadows.
+ * Clean flat card surface with hairline border and minimal elevation.
  */
 function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card"
       className={cn(
-        "bg-card text-card-foreground flex flex-col gap-6 rounded-[var(--clay-r-xl)] border border-[var(--clay-line)] py-6 shadow-[var(--clay-elev-2)]",
+        "bg-card text-card-foreground flex flex-col gap-6 rounded-2xl border border-border py-6 shadow-xs",
         className
       )}
       {...props}

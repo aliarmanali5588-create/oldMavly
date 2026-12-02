@@ -15,68 +15,62 @@ import {
   SheetClose,
 } from "@/components/ui/sheet";
 
-/**
- * ═══ THE NAVIGATION ═══════════════════════════════════════════════════════
- *
- * Left: the Mavly mark. Centre: Product / Resources / Pricing. Right: Log in
- * and Get started.
- *
- * ⚠️ PRICING IS NOT A LINK. It has no dropdown and no route of its own — it
- * scrolls the homepage to the existing pricing section. Everything else in
- * the centre is a menu.
- *
- * ⚠️ PLACEHOLDERS ARE HONEST. Core Features, Domains, FAQ and Help Center are
- * rendered as disabled items, not as links to nowhere. A menu entry that
- * navigates to a 404 is worse than one that plainly says it is not ready.
- */
-
 type MenuItem = {
   label: string;
-  /** A real destination, or `null` for a placeholder that is not wired yet. */
-  href: string | null;
+  description?: string;
+  href: string;
 };
 
-type Menu = {
+type NavMenu = {
   label: string;
   items: MenuItem[];
 };
 
-const MENUS: Menu[] = [
+const MENUS: NavMenu[] = [
   {
     label: "Product",
     items: [
-      { label: "Templates", href: "/templates" },
-      { label: "Core Features", href: null },
-      { label: "Domains", href: null },
+      { label: "Features", description: "AI builder, visual editor & database", href: "/features" },
+      { label: "Templates", description: "Curated starter layouts", href: "/templates" },
+      { label: "Integrations", description: "GitHub, Figma & Razorpay", href: "/integrations" },
+      { label: "Changelog", description: "Latest platform updates", href: "/changelog" },
     ],
   },
   {
     label: "Resources",
     items: [
-      { label: "FAQ", href: null },
-      { label: "Help Center", href: null },
+      { label: "Documentation", description: "Guides and platform reference", href: "/docs" },
+      { label: "Tutorials", description: "Step-by-step walkthroughs", href: "/tutorials" },
+      { label: "FAQ", description: "Answers to common questions", href: "/faq" },
+      { label: "Help & Support", description: "Reach the Mavly team", href: "/support" },
     ],
   },
 ];
 
-/** The id of the existing pricing section on the homepage. */
 const PRICING_ANCHOR = "pricing";
 
-export function HomeNavigation() {
+export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
+  const pathname = usePathname();
+  const isHeroRoute = variant ? variant === "hero" : pathname === "/";
+  const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
-  const pathname = usePathname();
   const navRef = useRef<HTMLDivElement | null>(null);
 
-  /* A route change must close everything. Without this, tapping a link inside
-     a menu navigates behind an overlay that stays open. */
+  useEffect(() => {
+    const onScroll = () => {
+      setScrolled(window.scrollY > 24);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
   useEffect(() => {
     setMenuOpen(false);
     setOpenMenu(null);
   }, [pathname]);
 
-  /* Click outside, or Escape, closes the open dropdown. Both are attached only
-     while a menu is open, so the page carries no idle listeners. */
   useEffect(() => {
     if (!openMenu) return;
 
@@ -97,20 +91,12 @@ export function HomeNavigation() {
     };
   }, [openMenu]);
 
-  /**
-   * ═══ SMOOTH SCROLL TO PRICING ═════════════════════════════════════════
-   *
-   * Pricing lives on the homepage. From the homepage this scrolls to it;
-   * from any other page it navigates home first and lets the browser land on
-   * the anchor. Reduced motion is respected — the jump is instant rather than
-   * an animation the user asked not to see.
-   */
   const scrollToPricing = useCallback(
     (event: React.MouseEvent<HTMLAnchorElement>) => {
       setOpenMenu(null);
       setMenuOpen(false);
 
-      if (pathname !== "/") return; // let the browser follow href="/#pricing"
+      if (pathname !== "/") return;
 
       const target = document.getElementById(PRICING_ANCHOR);
       if (!target) return;
@@ -121,39 +107,51 @@ export function HomeNavigation() {
         behavior: reduced ? "auto" : "smooth",
         block: "start",
       });
-      // Keep the URL shareable without adding a history entry per click.
       window.history.replaceState(null, "", `#${PRICING_ANCHOR}`);
     },
     [pathname],
   );
 
+  const transparentMode = isHeroRoute && !scrolled;
+
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 bg-white/85 backdrop-blur-md border-b border-border">
+    <header
+      className={`fixed top-0 left-0 right-0 z-50 transition-[background-color,border-color,box-shadow,backdrop-filter] duration-300 ${
+        transparentMode
+          ? "bg-transparent border-b border-transparent"
+          : "bg-white/88 backdrop-blur-xl border-b border-black/[0.07] shadow-[0_4px_24px_-8px_rgba(0,8,18,0.08)]"
+      }`}
+    >
       <AnnouncementBanner />
+
       <div
         ref={navRef}
-        className="max-w-7xl mx-auto px-4 sm:px-8 h-16 sm:h-20 flex items-center justify-between gap-3"
+        className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:h-[72px] sm:px-8"
       >
-        {/* ── LEFT: brand ─────────────────────────────────────────────── */}
-        <Link href="/" className="flex items-center gap-2.5 group select-none">
-          <div className="w-8 h-8 rounded-lg overflow-hidden flex items-center justify-center">
+        {/* Left: Mavly brand */}
+        <Link href="/" className="group flex items-center gap-2.5 select-none">
+          <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg bg-white/95 p-0.5 shadow-xs ring-1 ring-black/[0.06]">
             <Image
               src="/applogo/applogo.png"
               alt="Mavly Logo"
               width={32}
               height={32}
-              className="w-full h-full object-contain"
+              className="h-full w-full object-contain"
               priority
               referrerPolicy="no-referrer"
             />
           </div>
-          <span className="font-bold tracking-tight text-foreground text-base sm:text-lg leading-none">
+          <span
+            className={`text-lg font-bold tracking-tight leading-none transition-colors duration-200 ${
+              transparentMode ? "text-white drop-shadow-xs" : "text-foreground"
+            }`}
+          >
             Mavly
           </span>
         </Link>
 
-        {/* ── CENTRE: Product / Resources / Pricing ───────────────────── */}
-        <nav className="hidden md:flex items-center gap-1">
+        {/* Centre: Navigation links */}
+        <nav className="hidden items-center gap-1 md:flex" aria-label="Main navigation">
           {MENUS.map((menu) => {
             const isOpen = openMenu === menu.label;
             return (
@@ -163,15 +161,19 @@ export function HomeNavigation() {
                   aria-expanded={isOpen}
                   aria-haspopup="menu"
                   onClick={() => setOpenMenu(isOpen ? null : menu.label)}
-                  className={`inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 ${
-                    isOpen
-                      ? "text-foreground bg-muted"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                  className={`inline-flex items-center gap-1 rounded-full px-3.5 py-2 text-sm font-medium transition-colors duration-150 ${
+                    transparentMode
+                      ? isOpen
+                        ? "bg-white/20 text-white"
+                        : "text-white/90 hover:bg-white/15 hover:text-white"
+                      : isOpen
+                        ? "bg-muted text-foreground"
+                        : "text-[#575757] hover:bg-muted hover:text-foreground"
                   }`}
                 >
-                  {menu.label}
+                  <span>{menu.label}</span>
                   <ChevronDown
-                    className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
+                    className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
                       isOpen ? "rotate-180" : ""
                     }`}
                     aria-hidden="true"
@@ -182,134 +184,130 @@ export function HomeNavigation() {
                   <div
                     role="menu"
                     aria-label={menu.label}
-                    className="absolute left-0 top-[calc(100%+0.5rem)] min-w-[13rem] rounded-xl border border-border bg-white p-1.5 shadow-[0_12px_28px_-8px_rgba(0,0,0,0.14),0_4px_10px_-4px_rgba(0,0,0,0.06)]"
+                    className="absolute left-0 top-[calc(100%+0.6rem)] w-64 rounded-2xl border border-black/[0.08] bg-white p-2 shadow-[0_20px_48px_-12px_rgba(0,8,18,0.14)]"
                   >
-                    {menu.items.map((item) =>
-                      item.href ? (
-                        <Link
-                          key={item.label}
-                          href={item.href}
-                          role="menuitem"
-                          onClick={() => setOpenMenu(null)}
-                          className="flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted"
-                        >
-                          {item.label}
-                        </Link>
-                      ) : (
-                        <span
-                          key={item.label}
-                          role="menuitem"
-                          aria-disabled="true"
-                          className="flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground/70 cursor-default select-none"
-                        >
-                          {item.label}
-                          <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/50">
-                            Soon
-                          </span>
-                        </span>
-                      ),
-                    )}
+                    {menu.items.map((item) => (
+                      <Link
+                        key={item.label}
+                        href={item.href}
+                        role="menuitem"
+                        onClick={() => setOpenMenu(null)}
+                        className="flex flex-col gap-0.5 rounded-xl px-3 py-2.5 transition-colors duration-150 hover:bg-[var(--brand-pale-blue)]"
+                      >
+                        <span className="text-sm font-semibold text-foreground">{item.label}</span>
+                        {item.description ? (
+                          <span className="text-xs text-muted-foreground">{item.description}</span>
+                        ) : null}
+                      </Link>
+                    ))}
                   </div>
                 )}
               </div>
             );
           })}
 
-          {/* Pricing has no dropdown — it scrolls the page. */}
           <a
             href={`/#${PRICING_ANCHOR}`}
             onClick={scrollToPricing}
-            className="inline-flex items-center rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground hover:bg-muted"
+            className={`inline-flex items-center rounded-full px-3.5 py-2 text-sm font-medium transition-colors duration-150 ${
+              transparentMode
+                ? "text-white/90 hover:bg-white/15 hover:text-white"
+                : "text-[#575757] hover:bg-muted hover:text-foreground"
+            }`}
           >
             Pricing
           </a>
         </nav>
 
-        {/* ── RIGHT: Log in / Get started ─────────────────────────────── */}
-        <div className="flex items-center gap-2">
+        {/* Right: Auth & primary CTA */}
+        <div className="flex items-center gap-2.5">
           <Link
             href="/login"
-            className="hidden sm:inline-flex items-center rounded-lg px-3.5 py-2 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground hover:bg-muted"
+            className={`hidden items-center rounded-full px-4 py-2 text-sm font-medium transition-colors duration-150 sm:inline-flex ${
+              transparentMode
+                ? "text-white/95 hover:bg-white/15 hover:text-white"
+                : "text-foreground hover:bg-muted"
+            }`}
           >
             Log in
           </Link>
+
           <Link
             href="/login"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white transition-colors duration-150 hover:bg-[var(--clay-brand-hover)] sm:px-4 sm:py-2.5 sm:text-sm"
+            className="mavly-btn-primary px-4 py-2 text-xs sm:px-5 sm:py-2.5 sm:text-sm"
           >
             <span>Get started</span>
-            <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           </Link>
 
-          {/* Below `md` the centre nav is hidden, so the menu is the only way
-              to reach Product / Resources / Pricing on a phone. */}
+          {/* Mobile Drawer */}
           <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
             <SheetTrigger asChild>
               <button
                 type="button"
                 aria-label="Open navigation menu"
-                className="md:hidden grid size-9 place-items-center rounded-lg border border-border bg-white text-foreground transition-colors duration-150 hover:bg-muted"
+                className={`grid size-9 place-items-center rounded-full border transition-colors duration-150 md:hidden ${
+                  transparentMode
+                    ? "border-white/30 bg-white/15 text-white backdrop-blur-md hover:bg-white/25"
+                    : "border-border bg-white text-foreground hover:bg-muted"
+                }`}
               >
                 <Menu className="size-4" aria-hidden="true" />
               </button>
             </SheetTrigger>
 
-            <SheetContent side="right" className="w-[min(20rem,85vw)] gap-0 bg-white p-0">
+            <SheetContent side="right" className="w-[min(21rem,86vw)] gap-0 bg-white p-0">
               <SheetHeader className="border-b border-border py-4 pl-5 pr-14">
-                <SheetTitle className="text-base font-semibold">Menu</SheetTitle>
+                <SheetTitle className="text-base font-semibold tracking-tight">Menu</SheetTitle>
               </SheetHeader>
 
-              <nav className="flex flex-col p-2">
+              <nav className="flex flex-col p-3" aria-label="Mobile navigation">
                 {MENUS.map((menu) => (
-                  <div key={menu.label} className="py-1">
-                    <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/60">
+                  <div key={menu.label} className="py-1.5">
+                    <p className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70">
                       {menu.label}
                     </p>
-                    {menu.items.map((item) =>
-                      item.href ? (
-                        <SheetClose asChild key={item.label}>
-                          <Link
-                            href={item.href}
-                            className="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted"
-                          >
-                            {item.label}
-                            <ArrowRight className="size-3.5 shrink-0 opacity-40" aria-hidden="true" />
-                          </Link>
-                        </SheetClose>
-                      ) : (
-                        <span
-                          key={item.label}
-                          aria-disabled="true"
-                          className="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground/70"
+                    {menu.items.map((item) => (
+                      <SheetClose asChild key={item.label}>
+                        <Link
+                          href={item.href}
+                          className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted"
                         >
-                          {item.label}
-                          <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/50">
-                            Soon
-                          </span>
-                        </span>
-                      ),
-                    )}
+                          <span>{item.label}</span>
+                          <ArrowRight className="size-3.5 shrink-0 opacity-40" aria-hidden="true" />
+                        </Link>
+                      </SheetClose>
+                    ))}
                   </div>
                 ))}
 
-                <div className="py-1 border-t border-border mt-1">
+                <div className="mt-2 border-t border-border pt-2">
                   <SheetClose asChild>
                     <a
                       href={`/#${PRICING_ANCHOR}`}
                       onClick={scrollToPricing}
-                      className="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted"
+                      className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted"
                     >
-                      Pricing
+                      <span>Pricing</span>
                       <ArrowRight className="size-3.5 shrink-0 opacity-40" aria-hidden="true" />
                     </a>
                   </SheetClose>
                   <SheetClose asChild>
                     <Link
                       href="/login"
-                      className="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted"
+                      className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted"
                     >
-                      Log in
+                      <span>Log in</span>
                       <ArrowRight className="size-3.5 shrink-0 opacity-40" aria-hidden="true" />
+                    </Link>
+                  </SheetClose>
+                </div>
+
+                <div className="mt-4 px-2">
+                  <SheetClose asChild>
+                    <Link href="/login" className="mavly-btn-primary w-full py-2.5 text-sm">
+                      <span>Get started</span>
+                      <ArrowRight className="size-4" aria-hidden="true" />
                     </Link>
                   </SheetClose>
                 </div>

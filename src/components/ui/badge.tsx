@@ -5,18 +5,18 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const badgeVariants = cva(
-  "inline-flex items-center justify-center rounded-full border px-2.5 py-0.5 text-xs font-semibold w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none outline-none focus-visible:shadow-[var(--clay-focus)] transition-[color,box-shadow] duration-200 overflow-hidden",
+  "inline-flex items-center justify-center rounded-full border px-2.5 py-0.5 text-xs font-semibold w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none outline-none focus-visible:ring-2 focus-visible:ring-primary/35 transition-colors duration-150 overflow-hidden",
   {
     variants: {
       variant: {
         default:
-          "border-transparent bg-primary text-primary-foreground shadow-[var(--clay-elev-ink-1)] [a&]:",
+          "border-transparent bg-primary text-primary-foreground",
         secondary:
-          "border-[var(--clay-line)] bg-[var(--clay-sunken)] text-secondary-foreground shadow-[var(--clay-well-1)] [a&]:hover:border-[var(--clay-line-strong)]",
+          "border-border bg-muted text-secondary-foreground",
         destructive:
-          "border-transparent bg-destructive text-white shadow-[var(--clay-elev-ink-1)] [a&]:",
+          "border-transparent bg-destructive text-white",
         outline:
-          "border-[var(--clay-line)] bg-card text-foreground shadow-[var(--clay-elev-1)] [a&]:",
+          "border-border bg-card text-foreground",
       },
     },
     defaultVariants: {

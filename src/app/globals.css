@@ -1,6 +1,5 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "./clay.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -10,6 +9,7 @@
   --font-sans: var(--font-inter-tight);
   --font-display: var(--font-inter-tight);
   --font-mono: var(--font-geist-mono);
+
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -18,15 +18,20 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
+
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-subtle: var(--destructive-subtle);
+  --color-destructive-subtle-foreground: var(--destructive-subtle-foreground);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -35,76 +40,64 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
-  /* `primary-subtle` / `primary-subtle-foreground`: referenced in ten places
-     (OperationBanner, DeployControl, PublishedModal, DomainConnectGuide,
-     ServerWakeNotice, VisualEditorPanel, VisualChangesBar, StatusPill) but
-     never declared — so every `bg-primary-subtle` was a silent no-op and those
-     surfaces rendered with no background at all. Declared here for the same
-     reason as the success/info/destructive-subtle block below. */
   --color-primary-subtle: var(--primary-subtle);
   --color-primary-subtle-foreground: var(--primary-subtle-foreground);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  /* Tokens the copied platform components use (RunProgress, ServerWakeNotice, the
-     visual editor) — values copied from totalum-platform's globals.css. */
+
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning-subtle: var(--warning-subtle);
   --color-warning-subtle-foreground: var(--warning-subtle-foreground);
-  /* Success / info / destructive-subtle: used across the workspace, the v2
-     panels and the admin console, but never declared — so every
-     `bg-success-subtle` and `text-info-subtle-foreground` in the product was
-     silently a no-op. Declared here so the semantic layer actually resolves. */
+
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-success-subtle: var(--success-subtle);
   --color-success-subtle-foreground: var(--success-subtle-foreground);
+
   --color-info: var(--info);
   --color-info-foreground: var(--info-foreground);
   --color-info-subtle: var(--info-subtle);
   --color-info-subtle-foreground: var(--info-subtle-foreground);
-  --color-destructive-subtle: var(--destructive-subtle);
-  --color-destructive-subtle-foreground: var(--destructive-subtle-foreground);
-  /* `destructive-foreground`: declared for the same reason. One solid
-     destructive badge (DomainProgress) asked for it and got the inherited
-     ink instead. Every other solid destructive surface in the product pairs
-     `bg-destructive` with `text-white`, so white is the consistent value. */
-  --color-destructive-foreground: var(--destructive-foreground);
+
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
   --text-2xs--letter-spacing: 0.01em;
+
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+
+  --shadow-2xs: var(--shadow-xs);
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+  --shadow-xl: var(--shadow-float);
+  --shadow-2xl: var(--shadow-float);
 }
 
 /* ══════════════════════════════════════════════════════════════════════
-   CANONICAL MAVLY PALETTE — eight colours, and nothing else.
-
-     Black      #000000   primary text, dark surfaces
-     Light Gray #F3F3F3   secondary backgrounds
-     White      #FFFFFF   primary surfaces
-     Blue       #3385F9   primary brand accent, actions
-     Pink       #F9266F   secondary brand accent
-     Dark Navy  #000812   dark sections, deep backgrounds
-     Pale Blue  #F0F7FF   soft backgrounds, highlights
-     Deep Navy  #1E2454   dark text, secondary dark surfaces
-
-   ⚠️ EVERY SURFACE TOKEN BELOW IS DERIVED FROM THESE EIGHT. The brand
-   colours are declared once, at the top, and the semantic layer reads
-   them — so there is exactly one place to change a brand colour and the
-   whole application follows. Do not introduce a ninth hue; status
-   colours (success / warning / error) are the only exception, because
-   they carry meaning rather than identity.
+   CANONICAL MAVLY PALETTE & DESIGN SYSTEM
+   ──────────────────────────────────────────────────────────────────────
+   Black      #000000   typography, primary contrast
+   Light Gray #F3F3F3   subtle card & section surfaces
+   White      #FFFFFF   primary surfaces
+   Blue       #3385F9   primary actions, highlights, links
+   Pink       #F9266F   promotional accents, secondary highlights
+   Dark Navy  #000812   premium dark sections
+   Pale Blue  #F0F7FF   soft visual highlights
+   Deep Navy  #1E2454   depth & dark-section contrast
    ══════════════════════════════════════════════════════════════════════ */
 
 :root {
   --radius: 0.75rem;
 
-  /* ── THE EIGHT ──────────────────────────────────────────────────── */
+  /* ── Canonical Palette ── */
   --brand-black: #000000;
   --brand-light-gray: #f3f3f3;
   --brand-white: #ffffff;
@@ -114,20 +107,17 @@
   --brand-pale-blue: #f0f7ff;
   --brand-deep-navy: #1e2454;
 
-  /* Interaction states for blue — tints and shades of the same hue, not
-     new colours. Hover darkens, active darkens further, soft is Pale Blue. */
+  /* ── Interaction Tints ── */
   --brand-blue-hover: #1f6fe0;
   --brand-blue-active: #1a5fc4;
   --brand-blue-soft: var(--brand-pale-blue);
   --brand-blue-soft-foreground: #1a5fc4;
 
-  /* The same ladder for pink, the secondary accent. */
   --brand-pink-hover: #e01a5e;
   --brand-pink-soft: #fef1f5;
   --brand-pink-soft-foreground: #c41450;
 
-  /* ── SURFACES ───────────────────────────────────────────────────────
-     White is the primary surface; Light Gray is the recessed one. */
+  /* ── Semantic Surfaces ── */
   --background: var(--brand-white);
   --foreground: var(--brand-black);
   --card: var(--brand-white);
@@ -135,9 +125,13 @@
   --popover: var(--brand-white);
   --popover-foreground: var(--brand-black);
 
-  /* ── INTERACTION ────────────────────────────────────────────────────
-     Blue is the primary action colour. Black stays the ink, not the
-     button: a blue CTA on white is the reference's whole gesture. */
+  --surface-base: var(--brand-white);
+  --surface-card: var(--brand-white);
+  --surface-subtle: var(--brand-light-gray);
+  --surface-pale-blue: var(--brand-pale-blue);
+  --surface-sunken: #f3f3f3;
+
+  /* ── Interaction ── */
   --primary: var(--brand-blue);
   --primary-foreground: var(--brand-white);
   --primary-subtle: var(--brand-pale-blue);
@@ -151,30 +145,39 @@
   --accent: var(--brand-pale-blue);
   --accent-foreground: var(--brand-deep-navy);
 
-  /* ── LINES & FOCUS ──────────────────────────────────────────────────
-     Thin neutral borders. The focus ring is blue, matching the accent. */
-  --border: #e8e8e8;
-  --input: #e0e0e0;
+  /* ── Borders & Focus ── */
+  --border: #e6e8ec;
+  --border-subtle: rgba(0, 8, 18, 0.08);
+  --border-strong: rgba(0, 8, 18, 0.16);
+  --input: #dfe3ea;
   --ring: var(--brand-blue);
+  --scrim: rgba(0, 8, 18, 0.44);
 
-  /* ── CHARTS ─────────────────────────────────────────────────────── */
+  /* ── Minimal Clean Shadows (Zero Clay / Zero Inset) ── */
+  --shadow-xs: 0 1px 2px rgba(0, 8, 18, 0.04);
+  --shadow-sm: 0 1px 3px rgba(0, 8, 18, 0.05), 0 1px 2px rgba(0, 8, 18, 0.03);
+  --shadow-md: 0 4px 12px -2px rgba(0, 8, 18, 0.06), 0 2px 4px -2px rgba(0, 8, 18, 0.03);
+  --shadow-lg: 0 12px 28px -6px rgba(0, 8, 18, 0.08), 0 4px 10px -4px rgba(0, 8, 18, 0.04);
+  --shadow-float: 0 20px 48px -12px rgba(0, 8, 18, 0.14), 0 4px 14px -4px rgba(0, 8, 18, 0.06);
+
+  /* ── Charts ── */
   --chart-1: var(--brand-blue);
   --chart-2: var(--brand-pink);
   --chart-3: var(--brand-deep-navy);
   --chart-4: var(--brand-pale-blue);
   --chart-5: var(--brand-black);
 
-  /* ── SIDEBAR ────────────────────────────────────────────────────── */
+  /* ── Sidebar ── */
   --sidebar: var(--brand-white);
   --sidebar-foreground: var(--brand-black);
   --sidebar-primary: var(--brand-blue);
   --sidebar-primary-foreground: var(--brand-white);
   --sidebar-accent: var(--brand-light-gray);
   --sidebar-accent-foreground: var(--brand-black);
-  --sidebar-border: #e8e8e8;
+  --sidebar-border: #e6e8ec;
   --sidebar-ring: var(--brand-blue);
 
-  /* ── STATUS (functional meaning, not identity) ────────────────── */
+  /* ── Status (functional) ── */
   --warning: #b4791a;
   --warning-foreground: #2a1c05;
   --warning-subtle: #fdf3e0;
@@ -195,17 +198,21 @@
   --destructive-subtle: #fdeeea;
   --destructive-subtle-foreground: #a8290a;
 
+  /* ── Chat Surfaces ── */
+  --user-bubble: var(--brand-light-gray);
+  --textarea-bg: var(--brand-light-gray);
+
+  /* ── Gradients ── */
+  --gradient-blue: linear-gradient(135deg, #3385f9 0%, #5ba2f9 100%);
+  --gradient-blue-deep: linear-gradient(135deg, #1e2454 0%, #3385f9 60%, #60a5fa 100%);
+  --gradient-blue-pink: linear-gradient(135deg, #3385f9 0%, #f9266f 100%);
+  --gradient-pink: linear-gradient(135deg, #ff4d8d 0%, #f9266f 100%);
+
   --ease-in-out-soft: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-out-quart: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* ══════════════════════════════════════════════════════════════════════
-   DARK THEME — Dark Navy and Deep Navy, not neutral grey.
-
-   The dark plane is `--brand-dark-navy` (#000812) rather than black, so a
-   dark section reads as a deep blue-black instead of a switched-off
-   screen. Cards sit one step up in Deep Navy.
-   ══════════════════════════════════════════════════════════════════════ */
-
+/* ── DARK THEME (Dark Navy #000812 + Deep Navy #1E2454) ── */
 .dark {
   --background: var(--brand-dark-navy);
   --foreground: var(--brand-white);
@@ -214,7 +221,12 @@
   --popover: #0b1220;
   --popover-foreground: var(--brand-white);
 
-  /* Blue stays the action colour on dark; white text on it still reads. */
+  --surface-base: var(--brand-dark-navy);
+  --surface-card: #0b1220;
+  --surface-subtle: #121a2b;
+  --surface-pale-blue: rgba(51, 133, 249, 0.14);
+  --surface-sunken: #121a2b;
+
   --primary: var(--brand-blue);
   --primary-foreground: var(--brand-white);
   --primary-subtle: rgba(51, 133, 249, 0.16);
@@ -229,8 +241,17 @@
   --accent-foreground: var(--brand-white);
 
   --border: rgba(255, 255, 255, 0.1);
+  --border-subtle: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.18);
   --input: rgba(255, 255, 255, 0.14);
   --ring: var(--brand-blue);
+  --scrim: rgba(0, 8, 18, 0.64);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 4px 12px -2px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 12px 28px -6px rgba(0, 0, 0, 0.55);
+  --shadow-float: 0 20px 48px -12px rgba(0, 0, 0, 0.7);
 
   --chart-1: var(--brand-blue);
   --chart-2: var(--brand-pink);
@@ -266,40 +287,42 @@
   --destructive-foreground: #1a0703;
   --destructive-subtle: #2c1410;
   --destructive-subtle-foreground: #ff9b80;
+
+  --user-bubble: #121a2b;
+  --textarea-bg: #0b1220;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
-  /* Mavly — Global text selection */
-  ::selection {
-    background-color: #000000 !important;
-    color: #ffffff !important;
-  }
-  ::-moz-selection {
-    background-color: #000000 !important;
-    color: #ffffff !important;
-  }
-  /* Ensure nested components follow the same selection treatment */
+
+  /* Native browser text selection — Signature Blue #3385F9 with Pure White text */
+  ::selection,
   *::selection {
-    background-color: #000000 !important;
+    background-color: #3385f9 !important;
     color: #ffffff !important;
+    text-shadow: none;
   }
+  ::-moz-selection,
   *::-moz-selection {
-    background-color: #000000 !important;
+    background-color: #3385f9 !important;
     color: #ffffff !important;
+    text-shadow: none;
   }
-  /* Numeric figures never jitter — copied from totalum-platform. */
+
   [data-tabular] {
     font-variant-numeric: tabular-nums;
   }
+
   body {
     @apply bg-background text-foreground;
-    font-family: var(--font-inter-tight), 'Inter Tight', -apple-system, BlinkMacSystemFont, sans-serif;
-    user-select: none;
-    -webkit-user-select: none;
+    font-family: var(--font-inter-tight), "Inter Tight", -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
+
   input,
   textarea,
   select,
@@ -313,6 +336,7 @@
     user-select: text;
     -webkit-user-select: text;
   }
+
   label,
   button,
   [contenteditable="false"],
@@ -320,55 +344,219 @@
   [role="tab"],
   [role="menuitem"],
   summary {
-    user-select: none;
-    -webkit-user-select: none;
     -webkit-touch-callout: none;
   }
 }
 
-html, body, input, textarea, select, button {
-  font-family: var(--font-inter-tight), 'Inter Tight', -apple-system, BlinkMacSystemFont, sans-serif;
+html,
+body,
+input,
+textarea,
+select,
+button {
+  font-family: var(--font-inter-tight), "Inter Tight", -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 button {
   cursor: pointer;
 }
 
-/* Mavly — Global text selection */
-::selection {
-  background-color: #000000 !important;
-  color: #ffffff !important;
+img {
+  user-select: none;
 }
 
-::-moz-selection {
-  background-color: #000000 !important;
-  color: #ffffff !important;
+/* ── Accessible focus indicators ── */
+:where(
+  button,
+  a[href],
+  input,
+  select,
+  textarea,
+  summary,
+  [tabindex]:not([tabindex="-1"]),
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  [role="option"],
+  [role="switch"],
+  [role="checkbox"]
+):not([class*="focus-visible:"]):focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
 }
 
-/* Ensure nested components follow the same selection treatment */
-*::selection {
-  background-color: #000000 !important;
-  color: #ffffff !important;
+/* ══════════════════════════════════════════════════════════════════════
+   CORE MAVLY INTERACTIVE & SURFACE PRIMITIVES
+   ══════════════════════════════════════════════════════════════════════ */
+
+@layer components {
+  .mavly-btn-primary,
+  .mavly-btn-secondary,
+  .mavly-btn-dark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    border-radius: 9999px;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      background-color 160ms var(--ease-in-out-soft),
+      border-color 160ms var(--ease-in-out-soft),
+      color 160ms var(--ease-in-out-soft),
+      box-shadow 160ms var(--ease-in-out-soft),
+      transform 160ms var(--ease-in-out-soft);
+  }
+
+  .mavly-btn-primary {
+    background-color: var(--brand-blue);
+    color: var(--brand-white);
+    border: 1px solid transparent;
+    box-shadow: 0 1px 2px rgba(51, 133, 249, 0.25);
+  }
+  .mavly-btn-primary:hover:not(:disabled) {
+    background-color: var(--brand-blue-hover);
+    box-shadow: 0 4px 12px rgba(51, 133, 249, 0.28);
+  }
+  .mavly-btn-primary:active:not(:disabled) {
+    background-color: var(--brand-blue-active);
+    transform: translateY(0.5px);
+  }
+
+  .mavly-btn-secondary {
+    background-color: var(--card);
+    color: var(--foreground);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-xs);
+  }
+  .mavly-btn-secondary:hover:not(:disabled) {
+    background-color: var(--surface-subtle);
+    border-color: var(--border-strong);
+  }
+  .mavly-btn-secondary:active:not(:disabled) {
+    transform: translateY(0.5px);
+  }
+
+  .mavly-btn-dark {
+    background-color: var(--brand-black);
+    color: var(--brand-white);
+    border: 1px solid transparent;
+  }
+  .mavly-btn-dark:hover:not(:disabled) {
+    background-color: var(--brand-deep-navy);
+  }
+  .mavly-btn-dark:active:not(:disabled) {
+    transform: translateY(0.5px);
+  }
+
+  .mavly-card {
+    background-color: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 1.25rem;
+    box-shadow: var(--shadow-xs);
+  }
+
+  .mavly-card-interactive {
+    background-color: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 1.25rem;
+    box-shadow: var(--shadow-xs);
+    transition:
+      border-color 180ms var(--ease-in-out-soft),
+      box-shadow 180ms var(--ease-in-out-soft);
+  }
+  .mavly-card-interactive:hover {
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-md);
+  }
+
+  .mavly-soft-card {
+    background-color: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 1.25rem;
+    box-shadow: var(--shadow-xs);
+    transition:
+      border-color 180ms var(--ease-in-out-soft),
+      box-shadow 180ms var(--ease-in-out-soft);
+  }
+  .mavly-soft-card-hover:hover {
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-md);
+  }
+
+  .mavly-glass-frame {
+    background: rgba(255, 255, 255, 0.38);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.58);
+    box-shadow:
+      0 24px 64px -16px rgba(0, 8, 18, 0.2),
+      0 4px 16px -4px rgba(0, 8, 18, 0.08);
+  }
+
+  .mavly-heading-highlight {
+    background: linear-gradient(135deg, #3385f9 0%, #60a5fa 48%, #3385f9 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+  }
+
+  .mavly-heading-highlight-light {
+    background: linear-gradient(135deg, #ffffff 0%, #c7e0ff 45%, #7ab3ff 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+  }
+
+  .mavly-selection-badge {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    padding: 0.04em 0.24em;
+    border-radius: 0.35rem;
+    background: rgba(51, 133, 249, 0.14);
+    border: 1px solid rgba(51, 133, 249, 0.32);
+  }
+
+  .tp-grid {
+    background-image: radial-gradient(rgba(0, 8, 18, 0.07) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+
+  [data-sonner-toast] {
+    background-color: var(--card) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 0.875rem !important;
+    box-shadow: var(--shadow-lg) !important;
+    color: var(--foreground) !important;
+  }
 }
 
-*::-moz-selection {
-  background-color: #000000 !important;
-  color: #ffffff !important;
+/* ── Animated keyword transition ── */
+@keyframes mavly-keyword-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
 }
 
-/* Chat panel custom properties — Light Gray on the white plane, one step
-   up from Dark Navy in the dark theme. */
-:root {
-  --user-bubble: var(--brand-light-gray);
-  --textarea-bg: var(--brand-light-gray);
-}
-.dark {
-  --user-bubble: #121a2b;
-  --textarea-bg: #0b1220;
+@media (prefers-reduced-motion: no-preference) {
+  .mavly-keyword-enter {
+    animation: mavly-keyword-enter 420ms var(--ease-out-quart) both;
+  }
 }
 
-/* The breathing head of the chat's run progress bar (`RunProgress`) — copied from
-   totalum-platform's globals.css. Reduced motion keeps the bar, minus the shimmer. */
+/* ── Run progress bar shimmer ── */
 .tp-run-shine {
   position: absolute;
   inset: 0;
@@ -400,23 +588,14 @@ button {
     }
   }
 }
+
 /* ══════════════════════════════════════════════════════════════════════════
-   GENERATION SURFACES — the ambient canvas and the live file stream.
-
-   These replace the old static wireframe loader and its step timeline. What is
-   left here is only what Tailwind cannot express: infinite keyframes, the dot
-   matrix, and the shimmer's moving highlight. Layout, colour and radius live in
-   the components as utility classes.
-
-   ⚠️ EVERY ANIMATION IS INSIDE `prefers-reduced-motion: no-preference`. The
-   reduced-motion reader gets the same layout, still.
+   GENERATION SURFACES — ambient canvas and live file stream
    ══════════════════════════════════════════════════════════════════════════ */
 
-/* ── The dot matrix ──────────────────────────────────────────────────────
-   A radial dot grid, faded at the edges so it never fights the card. */
 .generation-dot-grid {
   background-image: radial-gradient(
-    color-mix(in oklab, var(--foreground) 20%, transparent) 1px,
+    color-mix(in oklab, var(--foreground) 18%, transparent) 1px,
     transparent 1px
   );
   background-size: 20px 20px;
@@ -432,16 +611,12 @@ button {
   );
 }
 
-/* ── The aurora ──────────────────────────────────────────────────────────
-   Three soft blobs, heavily blurred, drifting on long, prime-ish periods so the
-   pattern never visibly repeats. Colour is fixed (not themed) because the point
-   is a pastel field; opacity is what adapts to light and dark. */
 .generation-blob {
   position: absolute;
   display: block;
   border-radius: 50%;
   filter: blur(80px);
-  opacity: 0.5;
+  opacity: 0.45;
   will-change: transform;
 }
 
@@ -454,7 +629,7 @@ button {
   left: 12%;
   width: 46%;
   height: 46%;
-  background: #c084fc;
+  background: var(--brand-blue);
 }
 
 .generation-blob-b {
@@ -462,7 +637,7 @@ button {
   bottom: 10%;
   width: 42%;
   height: 42%;
-  background: #fb7185;
+  background: var(--brand-pink);
 }
 
 .generation-blob-c {
@@ -470,38 +645,22 @@ button {
   right: 24%;
   width: 36%;
   height: 36%;
-  background: #38bdf8;
+  background: #8ab6ff;
 }
 
-/* ── The frosted card ────────────────────────────────────────────────────
-   Real glass needs a light edge and a shadow to sit above the aurora; a flat
-   `bg-white/7` alone reads as a grey rectangle. The blur is what makes the
-   blobs behind it soft instead of banded. */
 .generation-glass {
-  border: 1px solid rgb(255 255 255 / 0.5);
-  background: rgb(255 255 255 / 0.55);
-  box-shadow:
-    0 24px 60px -24px rgb(15 23 42 / 0.22),
-    0 2px 8px -4px rgb(15 23 42 / 0.08),
-    inset 0 1px 0 rgb(255 255 255 / 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 20px 50px -20px rgba(0, 8, 18, 0.16);
 }
 
 .dark .generation-glass {
-  border-color: rgb(255 255 255 / 0.12);
-  background: rgb(23 23 23 / 0.5);
-  box-shadow:
-    0 24px 60px -24px rgb(0 0 0 / 0.6),
-    inset 0 1px 0 rgb(255 255 255 / 0.08);
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(11, 18, 32, 0.65);
+  box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.6);
 }
 
-/* ── The stream's shimmer ────────────────────────────────────────────────
-   A silver-white highlight crossing the status text. The text keeps its own
-   colour; the highlight is a clipped gradient laid over it. */
 .stream-shimmer {
-  /* ⚠️ NOT `currentColor`. This element sets `color: transparent` so the clipped
-     gradient shows through, and `currentColor` would resolve to that transparent —
-     the text would vanish. The palette variable is independent of the element's own
-     colour, so the gradient stays visible in both themes. */
   background-image: linear-gradient(
     100deg,
     var(--foreground) 0%,
@@ -529,12 +688,10 @@ button {
   );
 }
 
-/* A settled line (run over) keeps its colour but stops sweeping. */
 .stream-shimmer-idle {
   background-position: 50% 0;
 }
 
-/* ── Small moving parts ──────────────────────────────────────────────── */
 .stream-pill-spinner {
   animation: stream-spin 720ms linear infinite;
 }
@@ -543,36 +700,28 @@ button {
   animation: stream-spin 1.05s linear infinite;
 }
 
-
 @media (prefers-reduced-motion: no-preference) {
   .stream-shimmer {
     animation: stream-shimmer-sweep 2.6s var(--ease-in-out-soft) infinite;
   }
-
   .stream-shimmer-idle {
     animation: none;
   }
-
   .stream-dot-ping {
     animation: stream-dot-ping 1.9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
   }
-
   .generation-blob-a {
     animation: generation-drift-a 19s ease-in-out infinite;
   }
-
   .generation-blob-b {
     animation: generation-drift-b 23s ease-in-out infinite;
   }
-
   .generation-blob-c {
     animation: generation-drift-c 29s ease-in-out infinite;
   }
-
   .code-rain-a {
     animation: code-rain-fall 46s linear infinite;
   }
-
   .code-rain-b {
     animation: code-rain-fall 61s linear infinite;
     animation-delay: -12s;
@@ -582,82 +731,64 @@ button {
     0% { background-position: 140% 0; }
     55%, 100% { background-position: -60% 0; }
   }
-
   @keyframes stream-spin {
     to { transform: rotate(360deg); }
   }
-
   @keyframes stream-dot-ping {
     0% { transform: scale(1); opacity: 0.55; }
     70%, 100% { transform: scale(2.6); opacity: 0; }
   }
-
   @keyframes generation-drift-a {
     0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
     50% { transform: translate3d(6%, 8%, 0) scale(1.12); }
   }
-
   @keyframes generation-drift-b {
     0%, 100% { transform: translate3d(0, 0, 0) scale(1.05); }
     50% { transform: translate3d(-7%, -6%, 0) scale(0.94); }
   }
-
   @keyframes generation-drift-c {
     0%, 100% { transform: translate3d(0, 0, 0) scale(0.96); }
     50% { transform: translate3d(5%, -9%, 0) scale(1.1); }
   }
-
-  /* The waterfall: the column is duplicated, so -50% is one seamless pass. */
   @keyframes code-rain-fall {
     from { transform: translate3d(0, -50%, 0); }
     to { transform: translate3d(0, 0, 0); }
   }
 }
 
-/* ── The preview's own reveal ────────────────────────────────────────────
-   The 400ms blur dissolve from the canvas into the real iframe. Kept as a
-   transition on the frame so the reveal costs no extra element. */
+/* ── Preview reveal transitions ── */
 .preview-frame-content {
-  transition:
-    opacity 320ms ease,
-    filter 400ms ease;
+  transition: opacity 320ms ease, filter 400ms ease;
 }
-
 .preview-frame-content[data-revealing="true"] {
   filter: blur(12px);
 }
-
 .preview-canvas-reveal {
   opacity: 1;
-  transition:
-    opacity 400ms ease,
-    filter 400ms ease;
+  transition: opacity 400ms ease, filter 400ms ease;
 }
-
 .preview-canvas-revealing {
   opacity: 0;
   filter: blur(12px);
   pointer-events: none;
 }
-
 .preview-frame-loading {
   transition: opacity 240ms ease;
 }
-
 .preview-frame-loading-mark {
   display: grid;
   width: 36px;
   height: 36px;
   flex: 0 0 auto;
   place-items: center;
-  border: 1px solid color-mix(in oklab, var(--foreground) 10%, var(--border));
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: #000;
+  background: var(--brand-dark-navy);
   padding: 5px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .generation-indicator-orbit[data-active="true"] {
+  .generation-indicator-orbit[data-active="true"] {
     animation: generation-orbit 2.2s linear infinite;
     will-change: transform;
   }
@@ -682,24 +813,17 @@ button {
   .code-rain-b {
     animation: none !important;
   }
-
   .stream-shimmer {
-    /* ⚠️ THE TEXT MUST COME BACK. The shimmer paints its text through a clipped
-       gradient with `-webkit-text-fill-color: transparent`; cancelling the animation
-       alone would leave the status line invisible. Restoring the fill is the whole
-       point of this rule. */
     animation: none !important;
     background-image: none;
     -webkit-text-fill-color: var(--foreground);
     color: var(--foreground);
   }
-
   .preview-frame-loading,
   .preview-canvas-reveal,
   .preview-frame-content {
     transition: none !important;
   }
-
   .preview-frame-content[data-revealing="true"],
   .preview-canvas-revealing {
     filter: none !important;
@@ -712,30 +836,20 @@ button {
   }
 }
 
-/* Mavly Hero Two-Track Sliding Strips */
+/* ── Two-track sliding strips ── */
 @keyframes mavly-slide-left {
-  0% {
-    transform: translate3d(0, 0, 0);
-  }
-  100% {
-    transform: translate3d(-50%, 0, 0);
-  }
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-50%, 0, 0); }
 }
-
 @keyframes mavly-slide-right {
-  0% {
-    transform: translate3d(-50%, 0, 0);
-  }
-  100% {
-    transform: translate3d(0, 0, 0);
-  }
+  0% { transform: translate3d(-50%, 0, 0); }
+  100% { transform: translate3d(0, 0, 0); }
 }
 
 .mavly-track-left {
   animation: mavly-slide-left 42s linear infinite;
   will-change: transform;
 }
-
 .mavly-track-right {
   animation: mavly-slide-right 46s linear infinite;
   will-change: transform;
@@ -748,10 +862,7 @@ button {
   }
 }
 
-/* ── Mavly page transition ──────────────────────────────────────────
-   Surface material lives in clay.css. This file only owns motion and
-   layout utilities; it must never define a shadow recipe of its own. */
-
+/* ── Page enter & accordion ── */
 @keyframes mavly-page-fade {
   0% {
     opacity: 0;
@@ -764,14 +875,13 @@ button {
 }
 
 .mavly-page-enter {
-  animation: mavly-page-fade 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: mavly-page-fade 0.32s var(--ease-out-quart) forwards;
 }
 
-/* ── Mavly Accordion Smooth Dropdown / Collapse ───────────────────────── */
 .mavly-accordion-content {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 0.32s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease;
+  transition: grid-template-rows 0.3s var(--ease-out-quart), opacity 0.24s ease;
   opacity: 0;
 }
 
@@ -793,7 +903,12 @@ button {
   }
 }
 
-/* ── Remove visible right-side page scrollbar while preserving full scroll mechanics ── */
+/* ── Clean scrollbars ── */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 8, 18, 0.14) transparent;
+}
+
 html,
 body {
   scrollbar-width: none;
@@ -807,132 +922,21 @@ body::-webkit-scrollbar {
   height: 0;
 }
 
-/* ══════════════════════════════════════════════════════════════════════════
-   AMBIENT TYPOGRAPHY BACKGROUND
-   ──────────────────────────────────────────────────────────────────────────
-   A decorative texture of scattered glyphs behind the public marketing
-   pages. Purely presentational: it never receives pointer events, never
-   animates, and is hidden from assistive technology.
-
-   Stacking model (all three layers are required for this to work):
-
-     1. body          → the plane (warm white + soft wash), painted first
-     2. this layer    → z-index:-1 inside the host's stacking context, so it
-                        paints above the host's own background but below every
-                        in-flow descendant
-     3. page content  → normal flow, untouched
-
-   The host establishes the stacking context with `isolation: isolate`. That
-   is what lets a negative z-index child sit above the page plane while
-   staying behind the content, with no z-index changes to any existing
-   component.
-   ══════════════════════════════════════════════════════════════════════════ */
-
-.mavly-ambient-host {
-  position: relative;
-  isolation: isolate;
-}
-
-/*
-  The marketing shells and their sections each paint an opaque
-  `bg-[var(--clay-base)]` — the same colour as the body plane. Left alone,
-  that opaque fill would sit on top of the texture and hide it completely.
-
-  Scoped deliberately to the page-plane elements only: the host itself, plus
-  `section` and `footer` descendants. Small recessed wells that happen to use
-  the same utility (the contact/docs/tutorials info boxes) are `div`s, so they
-  keep their fill and their appearance is untouched. Cards, panels, the
-  translucent blurred navbar and every other surface are unaffected.
-
-  The fill being removed is the same colour the body already paints, so the
-  rendered plane colour is unchanged — only the texture now shows through it.
-*/
-.mavly-ambient-host[class*="bg-[var(--clay-base)]"],
-.mavly-ambient-host section[class*="bg-[var(--clay-base)]"],
-.mavly-ambient-host footer[class*="bg-[var(--clay-base)]"] {
-  background-color: transparent;
-}
-
-.mavly-ambient-layer {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  overflow: hidden;
-  pointer-events: none;
-  /* Never let the decorative layer contribute to scroll extent. */
-  contain: paint;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.mavly-ambient-glyph {
-  position: absolute;
-  display: block;
-  line-height: 1;
-  white-space: nowrap;
-  font-family: var(--font-inter-tight), "Inter Tight", -apple-system, BlinkMacSystemFont, sans-serif;
-  font-size: var(--ambient-size, 1.25rem);
-  font-variant-numeric: normal;
-  letter-spacing: 0;
-  /* Neutral ink: black on the light plane, white in dark mode. */
-  color: var(--foreground);
-  opacity: var(--ambient-opacity, 0.05);
-  transform: translate(-50%, -50%) rotate(var(--ambient-rotate, 0deg));
-  /* Static by design — nothing to reduce for prefers-reduced-motion. */
-  will-change: auto;
-}
-
-/* Phones: thinner field and smaller type, so the texture stays a whisper. */
-@media (max-width: 767px) {
-  .mavly-ambient-glyph {
-    font-size: calc(var(--ambient-size, 1.25rem) * 0.66);
-  }
-
-  .mavly-ambient-glyph[data-ambient-mobile="hide"] {
-    display: none;
-  }
-}
-
-/* Tablets: trim the field slightly without changing the character mix. */
-@media (min-width: 768px) and (max-width: 1023px) {
-  .mavly-ambient-glyph {
-    font-size: calc(var(--ambient-size, 1.25rem) * 0.84);
-  }
-}
-
-/*
-  Belt and braces: if a user has asked for reduced motion, the layer is
-  already static, but we also drop it to its quietest form rather than
-  removing it — it is a texture, not an animation.
-*/
-@media (prefers-reduced-motion: reduce) {
-  .mavly-ambient-layer {
-    contain: strict;
-  }
-}
-
-/* Printing should not carry the decorative texture. */
-@media print {
-  .mavly-ambient-layer {
-    display: none !important;
-  }
-}
-
-/* ── Conversation ambient (isolated from the generation canvas) ─────────── */
+/* ── Conversation ambient (isolated from generation canvas) ── */
 .conversation-ambient {
   background:
-    radial-gradient(circle at 18% 22%, color-mix(in srgb, var(--clay-accent) 12%, transparent), transparent 42%),
-    radial-gradient(circle at 82% 78%, color-mix(in srgb, var(--clay-accent) 8%, transparent), transparent 46%),
-    var(--clay-base);
+    radial-gradient(circle at 18% 22%, rgba(51, 133, 249, 0.1), transparent 42%),
+    radial-gradient(circle at 82% 78%, rgba(249, 38, 111, 0.06), transparent 46%),
+    var(--surface-base);
 }
 .conversation-ambient-grid {
   opacity: 0.32;
-  background-image: radial-gradient(circle, var(--clay-line-strong) 0.7px, transparent 0.7px);
+  background-image: radial-gradient(circle, var(--border-strong) 0.7px, transparent 0.7px);
   background-size: 26px 26px;
   mask-image: radial-gradient(circle at center, black 20%, transparent 78%);
 }
 .conversation-ambient-glow {
-  background: radial-gradient(circle at center, color-mix(in srgb, var(--clay-accent) 10%, transparent), transparent 60%);
+  background: radial-gradient(circle at center, rgba(51, 133, 249, 0.1), transparent 60%);
   filter: blur(30px);
 }
 .conversation-ambient-orb {
@@ -941,20 +945,20 @@ body::-webkit-scrollbar {
   top: 50%;
   left: 50%;
   margin: -9% 0 0 -9%;
-  background: color-mix(in srgb, var(--clay-accent) 34%, transparent);
-  box-shadow: 0 0 40px color-mix(in srgb, var(--clay-accent) 24%, transparent);
+  background: rgba(51, 133, 249, 0.32);
+  box-shadow: 0 0 40px rgba(51, 133, 249, 0.22);
   opacity: 0.55;
 }
 .conversation-ambient-core {
-  background: color-mix(in srgb, var(--clay-accent) 46%, transparent);
-  box-shadow: 0 0 60px color-mix(in srgb, var(--clay-accent) 30%, transparent);
+  background: rgba(51, 133, 249, 0.45);
+  box-shadow: 0 0 60px rgba(51, 133, 249, 0.28);
   filter: blur(1px);
 }
 .conversation-ambient-caption {
   max-width: 22rem;
   padding: 0 1rem;
   color: var(--muted-foreground);
-  opacity: 0.8;
+  opacity: 0.85;
   line-height: 1.5;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -994,7 +998,7 @@ body::-webkit-scrollbar {
   .conversation-activity-pulse { animation: none !important; }
 }
 
-/* ── In-chat thinking: restrained, localized, real-state only ───────────── */
+/* ── In-chat thinking ── */
 .chat-thinking-dot {
   width: 4px;
   height: 4px;
@@ -1017,13 +1021,11 @@ body::-webkit-scrollbar {
   .chat-thinking-dot { animation: none !important; opacity: 0.6; }
 }
 
-/* ── Preview slide control: width-only transition, no overlay ────────────── */
 .preview-slide-panel { transition: width 260ms cubic-bezier(0.22, 0.61, 0.36, 1); }
 @media (prefers-reduced-motion: reduce) {
   .preview-slide-panel { transition: none !important; }
 }
 
-/* ── Unified generation panel: activity bounded below the file list ──────── */
 .chat-generation-activity {
   min-width: 0;
   max-height: 14rem;
@@ -1034,7 +1036,7 @@ body::-webkit-scrollbar {
   padding: 0.35rem 0 0;
 }
 
-/* ── Agent activity timeline (grounded execution events only) ────────────── */
+/* ── Agent activity timeline ── */
 .agent-activity-timeline {
   display: flex;
   flex-direction: column;
@@ -1059,7 +1061,7 @@ body::-webkit-scrollbar {
   letter-spacing: 0.06em;
   opacity: 0.75;
 }
-.agent-activity-connection[data-status="SUBSCRIBED"] { color: var(--clay-accent); }
+.agent-activity-connection[data-status="SUBSCRIBED"] { color: var(--brand-blue); }
 .agent-activity-connection[data-status="CHANNEL_ERROR"],
 .agent-activity-connection[data-status="TIMED_OUT"] { color: var(--destructive, #ef4444); }
 .agent-activity-list {
@@ -1095,9 +1097,9 @@ body::-webkit-scrollbar {
   width: 0.45rem;
   height: 0.45rem;
   border-radius: 9999px;
-  background: var(--clay-line);
+  background: var(--border);
 }
-.agent-activity-row--active .agent-activity-dot { background: var(--clay-accent); }
+.agent-activity-row--active .agent-activity-dot { background: var(--brand-blue); }
 .agent-activity-row--completed .agent-activity-dot { background: #22c55e; }
 .agent-activity-row--retrying .agent-activity-dot { background: #f59e0b; }
 .agent-activity-row--failed .agent-activity-dot { background: var(--destructive, #ef4444); }
@@ -1105,7 +1107,7 @@ body::-webkit-scrollbar {
 .agent-activity-time { flex: 0 0 auto; font-size: 0.65rem; opacity: 0.6; }
 .agent-activity-fallback {
   font-size: 0.6rem;
-  border: 1px solid var(--clay-line);
+  border: 1px solid var(--border);
   border-radius: 0.25rem;
   padding: 0 0.2rem;
   opacity: 0.7;
@@ -1128,7 +1130,7 @@ body::-webkit-scrollbar {
 .agent-activity-unavailable { margin: 0; }
 .agent-activity-retry {
   align-self: flex-start;
-  border: 1px solid var(--clay-line);
+  border: 1px solid var(--border);
   border-radius: 0.375rem;
   background: transparent;
   color: inherit;
@@ -1155,7 +1157,7 @@ body::-webkit-scrollbar {
   padding: 0.25rem 1rem 0.15rem;
 }
 .runtime-panel-open {
-  border: 1px solid var(--clay-line);
+  border: 1px solid var(--border);
   border-radius: 0.5rem;
   background: var(--card);
   color: var(--foreground);
@@ -1164,7 +1166,7 @@ body::-webkit-scrollbar {
   padding: 0.25rem 0.6rem;
   cursor: pointer;
 }
-.runtime-panel-open:hover { background: var(--clay-sunken); }
+.runtime-panel-open:hover { background: var(--surface-subtle); }
 
 .rc-overlay {
   position: fixed;
@@ -1173,7 +1175,7 @@ body::-webkit-scrollbar {
   display: flex;
   justify-content: center;
   align-items: stretch;
-  background: rgba(0, 0, 0, 0.42);
+  background: var(--scrim);
   padding: 0;
 }
 .rc-overlay-panel {
@@ -1182,12 +1184,12 @@ body::-webkit-scrollbar {
   max-height: 100dvh;
   margin: auto;
   background: var(--card);
-  border: 1px solid var(--clay-line);
+  border: 1px solid var(--border);
   border-radius: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-float);
 }
 .rc-overlay-close {
   position: absolute;
@@ -1197,14 +1199,14 @@ body::-webkit-scrollbar {
   width: 1.9rem;
   height: 1.9rem;
   border-radius: 0.5rem;
-  border: 1px solid var(--clay-line);
+  border: 1px solid var(--border);
   background: var(--card);
   color: var(--foreground);
   font-size: 1.1rem;
   line-height: 1;
   cursor: pointer;
 }
-.rc-overlay-close:hover { background: var(--clay-sunken); }
+.rc-overlay-close:hover { background: var(--surface-subtle); }
 
 .runtime-console {
   display: flex;
@@ -1222,7 +1224,7 @@ body::-webkit-scrollbar {
   align-items: flex-start;
   justify-content: space-between;
   padding: 0.9rem 1rem 0.6rem;
-  border-bottom: 1px solid var(--clay-line);
+  border-bottom: 1px solid var(--border);
 }
 .rc-header-main { min-width: 0; display: flex; flex-direction: column; gap: 0.35rem; }
 .rc-header-title { display: flex; align-items: center; gap: 0.6rem; padding-right: 2rem; }
@@ -1233,7 +1235,7 @@ body::-webkit-scrollbar {
   letter-spacing: 0.06em;
   padding: 0.05rem 0.35rem;
   border-radius: 9999px;
-  border: 1px solid var(--clay-line);
+  border: 1px solid var(--border);
   opacity: 0.8;
 }
 .rc-connection[data-status="SUBSCRIBED"] { color: #16a34a; border-color: #16a34a55; }
@@ -1266,7 +1268,7 @@ body::-webkit-scrollbar {
   letter-spacing: 0.04em;
   padding: 0.05rem 0.4rem;
   border-radius: 9999px;
-  border: 1px solid var(--clay-line);
+  border: 1px solid var(--border);
 }
 .rc-run-status[data-status="completed"] { color: #16a34a; border-color: #16a34a55; }
 .rc-run-status[data-status="failed"] { color: #ef4444; border-color: #ef444455; }
@@ -1274,14 +1276,14 @@ body::-webkit-scrollbar {
 .rc-run-status[data-status="interrupted"] { color: #d97706; border-color: #d9770655; }
 .rc-run-status[data-status="running"],
 .rc-run-status[data-status="queued"],
-.rc-run-status[data-status="retrying"] { color: var(--clay-accent); border-color: var(--clay-accent); }
+.rc-run-status[data-status="retrying"] { color: var(--brand-blue); border-color: var(--brand-blue); }
 
 .rc-banner {
   margin: 0;
   padding: 0.45rem 1rem;
   font-size: 0.7rem;
   background: #f59e0b1a;
-  border-bottom: 1px solid var(--clay-line);
+  border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   gap: 0.6rem;
@@ -1294,7 +1296,7 @@ body::-webkit-scrollbar {
   flex-wrap: wrap;
   gap: 0.15rem;
   padding: 0.35rem 0.6rem 0;
-  border-bottom: 1px solid var(--clay-line);
+  border-bottom: 1px solid var(--border);
 }
 .rc-tab {
   border: 1px solid transparent;
@@ -1312,8 +1314,8 @@ body::-webkit-scrollbar {
 }
 .rc-tab[data-active="true"] {
   color: var(--foreground);
-  background: var(--clay-sunken);
-  border-color: var(--clay-line);
+  background: var(--surface-subtle);
+  border-color: var(--border);
 }
 .rc-tab-badge {
   font-size: 0.6rem;
@@ -1339,7 +1341,7 @@ body::-webkit-scrollbar {
 .rc-panel-note { display: flex; flex-direction: column; gap: 0.3rem; }
 
 .rc-btn {
-  border: 1px solid var(--clay-line);
+  border: 1px solid var(--border);
   border-radius: 0.45rem;
   background: var(--card);
   color: var(--foreground);
@@ -1347,11 +1349,10 @@ body::-webkit-scrollbar {
   padding: 0.2rem 0.5rem;
   cursor: pointer;
 }
-.rc-btn:hover:not(:disabled) { background: var(--clay-sunken); }
+.rc-btn:hover:not(:disabled) { background: var(--surface-subtle); }
 .rc-btn:disabled { opacity: 0.5; cursor: default; }
-.rc-btn[data-active="true"] { background: var(--clay-accent); color: #fff; border-color: var(--clay-accent); }
+.rc-btn[data-active="true"] { background: var(--brand-blue); color: #fff; border-color: var(--brand-blue); }
 
-/* Event stream */
 .rc-stream { display: flex; flex-direction: column; gap: 0.5rem; min-height: 0; }
 .rc-stream-toolbar {
   display: flex;
@@ -1361,7 +1362,7 @@ body::-webkit-scrollbar {
 }
 .rc-chip-group { display: flex; gap: 0.2rem; }
 .rc-chip {
-  border: 1px solid var(--clay-line);
+  border: 1px solid var(--border);
   border-radius: 9999px;
   background: transparent;
   color: var(--muted-foreground);
@@ -1370,9 +1371,9 @@ body::-webkit-scrollbar {
   cursor: pointer;
   text-transform: capitalize;
 }
-.rc-chip[data-active="true"] { background: var(--clay-accent); border-color: var(--clay-accent); color: #fff; }
+.rc-chip[data-active="true"] { background: var(--brand-blue); border-color: var(--brand-blue); color: #fff; }
 .rc-select, .rc-search {
-  border: 1px solid var(--clay-line);
+  border: 1px solid var(--border);
   border-radius: 0.4rem;
   background: var(--card);
   color: var(--foreground);
@@ -1389,11 +1390,11 @@ body::-webkit-scrollbar {
   padding: 0;
   max-height: 52vh;
   overflow-y: auto;
-  border: 1px solid var(--clay-line);
+  border: 1px solid var(--border);
   border-radius: 0.5rem;
-  background: var(--clay-sunken);
+  background: var(--surface-subtle);
 }
-.rc-event { border-bottom: 1px solid var(--clay-line); }
+.rc-event { border-bottom: 1px solid var(--border); }
 .rc-event:last-child { border-bottom: 0; }
 .rc-event-main {
   display: flex;
@@ -1441,7 +1442,6 @@ body::-webkit-scrollbar {
 .rc-event-details dt { color: var(--muted-foreground); }
 .rc-event-details dd { margin: 0; word-break: break-all; }
 
-/* Pipeline */
 .rc-pipeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.15rem; }
 .rc-stage { display: flex; gap: 0.6rem; padding: 0.35rem 0.2rem; position: relative; }
 .rc-stage-dot {
@@ -1450,9 +1450,9 @@ body::-webkit-scrollbar {
   height: 0.6rem;
   margin-top: 0.25rem;
   border-radius: 9999px;
-  background: var(--clay-line);
+  background: var(--border);
 }
-.rc-stage[data-status="running"] .rc-stage-dot { background: var(--clay-accent); }
+.rc-stage[data-status="running"] .rc-stage-dot { background: var(--brand-blue); }
 .rc-stage[data-status="completed"] .rc-stage-dot { background: #22c55e; }
 .rc-stage[data-status="failed"] .rc-stage-dot { background: #ef4444; }
 .rc-stage[data-status="retrying"] .rc-stage-dot { background: #f59e0b; }
@@ -1461,7 +1461,6 @@ body::-webkit-scrollbar {
 .rc-stage-state { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted-foreground); }
 .rc-stage-meta { font-size: 0.65rem; color: var(--muted-foreground); }
 
-/* Errors */
 .rc-errors { display: flex; flex-direction: column; gap: 0.75rem; }
 .rc-error-headline {
   display: flex;
@@ -1485,11 +1484,6 @@ body::-webkit-scrollbar {
 .rc-error-grid dt, .rc-usage-grid dt { font-size: 0.62rem; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: 0.04em; }
 .rc-error-grid dd, .rc-usage-grid dd { margin: 0; font-size: 0.75rem; word-break: break-word; }
 .rc-error-section h4, .rc-usage-section h4 { margin: 0 0 0.35rem; font-size: 0.75rem; }
-/**
- * ⚠️ THE SCREENSHOT SPANS THE GRID. It is the only wide, visual piece of
- * evidence in this panel; letting it sit in an 11rem column would make it
- * unreadable and defeat its purpose.
- */
 .rc-screenshot { grid-column: 1 / -1; }
 .rc-screenshot-image {
   display: block;
@@ -1505,8 +1499,8 @@ body::-webkit-scrollbar {
   margin: 0;
   max-height: 12rem;
   overflow: auto;
-  background: var(--clay-sunken);
-  border: 1px solid var(--clay-line);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
   border-radius: 0.4rem;
   padding: 0.5rem;
   font-family: var(--font-mono, monospace);
@@ -1514,15 +1508,14 @@ body::-webkit-scrollbar {
   white-space: pre-wrap;
 }
 
-/* Tables */
-.rc-table-wrap { overflow-x: auto; border: 1px solid var(--clay-line); border-radius: 0.5rem; }
+.rc-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 0.5rem; }
 .rc-table { width: 100%; border-collapse: collapse; font-size: 0.68rem; }
-.rc-table th, .rc-table td { text-align: left; padding: 0.3rem 0.5rem; white-space: nowrap; border-bottom: 1px solid var(--clay-line); }
-.rc-table thead th { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted-foreground); background: var(--clay-sunken); }
+.rc-table th, .rc-table td { text-align: left; padding: 0.3rem 0.5rem; white-space: nowrap; border-bottom: 1px solid var(--border); }
+.rc-table thead th { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted-foreground); background: var(--surface-subtle); }
 .rc-table tbody tr:last-child td { border-bottom: 0; }
-.rc-table tbody tr[data-selected="true"] { background: var(--clay-sunken); }
+.rc-table tbody tr[data-selected="true"] { background: var(--surface-subtle); }
 .rc-history .rc-table tbody tr { cursor: pointer; }
-.rc-history .rc-table tbody tr:hover { background: var(--clay-sunken); }
+.rc-history .rc-table tbody tr:hover { background: var(--surface-subtle); }
 
 .rc-usage { display: flex; flex-direction: column; gap: 0.9rem; }
 .rc-usage-section { display: flex; flex-direction: column; gap: 0.35rem; }
@@ -1547,160 +1540,9 @@ body::-webkit-scrollbar {
   .rc-overlay-panel { max-height: 90dvh; margin: auto; border-radius: 0.85rem; }
 }
 
-/* ══════════════════════════════════════════════════════════════════════
-   SUPPLIED DESIGN-SYSTEM SCALE
-
-   The reference CSS ships its own colour ramps, type scale, radii and
-   gradients. They are adopted here under a `ds-` prefix so they are
-   available as a scale without colliding with the semantic layer above
-   (`--primary`, `--border`, …) that 200+ components already consume.
-
-   ⚠️ THE SUPPLIED SHADOWS ARE NOT ADOPTED. The reference's `--shadow-sm`
-   and `--shadow-md` carry inset highlights and a bottom inset shade —
-   that is the Claymorphism treatment this task removes. The elevation
-   ladder lives in `clay.css` and is flat. The colour, type, radius and
-   gradient references are preserved; the shadows are deliberately not.
-   ══════════════════════════════════════════════════════════════════════ */
-
-:root {
-  /* ── Colour ramps ───────────────────────────────────────────────────
-     `primary` is the pink ramp and `accent` the indigo ramp in the
-     supplied file. They are kept as ramps for reference and for the
-     occasional tint; the canonical eight colours above remain the
-     identity. */
-  --ds-primary-50: #fef1f5;
-  --ds-primary-100: #fde3ec;
-  --ds-primary-200: #fabdd2;
-  --ds-primary-300: #fc88b0;
-  --ds-primary-400: #f9266f;
-  --ds-primary-500: #f8075b;
-  --ds-primary-600: #d0064d;
-  --ds-primary-700: #a9053e;
-  --ds-primary-800: #81042f;
-  --ds-primary-900: #5c0a27;
-  --ds-primary-950: #3c0619;
-
-  --ds-secondary-50: #f4f5fb;
-  --ds-secondary-100: #e9ebf6;
-  --ds-secondary-200: #ccd0eb;
-  --ds-secondary-300: #a5acdf;
-  --ds-secondary-400: #6e79ce;
-  --ds-secondary-500: #4351bc;
-  --ds-secondary-600: #38449e;
-  --ds-secondary-700: #2e3780;
-  --ds-secondary-800: #232a62;
-  --ds-secondary-900: #1e2454;
-  --ds-secondary-950: #14172e;
-
-  --ds-neutral-50: #f7f7f7;
-  --ds-neutral-100: #f0f0f0;
-  --ds-neutral-200: #dbdbdb;
-  --ds-neutral-300: #c2c2c2;
-  --ds-neutral-400: #9e9e9e;
-  --ds-neutral-500: #808080;
-  --ds-neutral-600: #6b6b6b;
-  --ds-neutral-700: #575757;
-  --ds-neutral-800: #424242;
-  --ds-neutral-900: #333333;
-  --ds-neutral-950: #000000;
-
-  /* ── Type scale ─────────────────────────────────────────────────────
-     The supplied rem values are unusually small (a 0.963rem base). The
-     reference is adopted for its *ratios*; the base is normalised to
-     1rem so body copy stays readable, and the steps keep their relative
-     proportions. */
-  --ds-text-xs: 0.75rem;
-  --ds-text-sm: 0.875rem;
-  --ds-text-base: 1rem;
-  --ds-text-lg: 1.125rem;
-  --ds-text-xl: 1.25rem;
-  --ds-text-2xl: 1.5rem;
-  --ds-text-3xl: 1.875rem;
-  --ds-text-4xl: 2.25rem;
-
-  /* ── Radii ──────────────────────────────────────────────────────────
-     Consistent, modern proportions: nothing is inflated. */
-  --ds-radius-sm: 0.5rem;
-  --ds-radius-md: 0.625rem;
-  --ds-radius-lg: 0.75rem;
-  --ds-radius-xl: 1rem;
-  --ds-radius-2xl: 1.25rem;
-  --ds-radius-full: 9999px;
-
-  /* ── Gradients ──────────────────────────────────────────────────────
-     Brand gradients from the reference. `--ds-gradient-blue` is the one
-     the domain band and the accent washes use. */
-  --ds-gradient-pink: linear-gradient(in oklab, #ff4d8d 0%, #f9266f 100%);
-  --ds-gradient-blue: linear-gradient(#3d8bfa 0%, #5ba2f9 100%);
-  --ds-gradient-blue-deep: linear-gradient(to right in oklab, #1f5fe0 0%, #3385f9 50%, #78a9ff 100%);
-  --ds-gradient-spectrum: linear-gradient(108deg, #0894ff, #c959dd 34%, #ff2e54 68%, #ff9004);
-  --ds-gradient-charcoal: linear-gradient(216deg, #2a2a2f 20%, #3a3a42 80%);
-}
-
-/* ══════════════════════════════════════════════════════════════════════
-   VISUAL SYSTEM — the supplied reference rules
-
-   ⚠️ `--color-blue` now ALIASES the canonical `--brand-blue` rather than
-   hardcoding a second copy of the hex. There is one blue in this codebase
-   and it lives in the palette block at the top of this file.
-   ══════════════════════════════════════════════════════════════════════ */
-
-:root {
-  --color-blue: var(--brand-blue);
-  --color-white: var(--brand-white);
-}
-
-* {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(0, 0, 0, 0.05) transparent;
-}
-
-img {
-  user-select: none;
-}
-
-/* ── SELECTION ────────────────────────────────────────────────────────
-   ⚠️ `!important` is required. `clay.css` sets `*::selection` with
-   `!important` (the black-ink selection from the previous system), so a
-   plain declaration here would lose. This is the later, intended rule. */
-
-*::selection {
-  background: var(--color-blue) !important;
-  color: var(--color-white) !important;
-  text-shadow: rgba(255, 255, 255, 0.5) 0px 0px 4px;
-}
-
-/* ── FOCUS ────────────────────────────────────────────────────────────
-   The reference removes the default button ring. The keyboard focus ring
-   in `clay.css` is driven by `:focus-visible`, not by `:focus`, so
-   removing the mouse-focus outline here does not remove it. */
-
-button:focus {
-  --tw-outline-style: none !important;
-  outline-style: none !important;
-}
-
-button:focus-visible {
-  --tw-outline-style: none !important;
-  outline-style: none !important;
-}
-
-/* ── THE SHINE SWEEP ──────────────────────────────────────────────────
-   A masked highlight that travels across a surface. Applied with the
-   `.shine` class; it is decorative and never carries meaning. */
-
+/* ── Shine sweep (decorative) ── */
 .shine {
-  animation-duration: 5s;
-  animation-timing-function: ease-in-out;
-  animation-delay: 0s;
-  animation-iteration-count: infinite;
-  animation-direction: normal;
-  animation-fill-mode: none;
-  animation-play-state: running;
-  animation-name: shine;
-  animation-timeline: auto;
-  animation-range-start: normal;
-  animation-range-end: normal;
+  animation: shine 5s ease-in-out infinite;
   mask-image: linear-gradient(
     90deg,
     rgba(0, 0, 0, 0) 30%,
@@ -1711,17 +1553,10 @@ button:focus-visible {
 }
 
 @keyframes shine {
-  0% {
-    mask-position: 200% center;
-  }
-
-  100% {
-    mask-position: -100% center;
-  }
+  0% { mask-position: 200% center; }
+  100% { mask-position: -100% center; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shine {
-    animation: none;
-  }
+  .shine { animation: none; }
 }

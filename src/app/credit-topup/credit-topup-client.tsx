@@ -146,9 +146,9 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
   const packagesLocked = balanceState.status !== "known" || !balanceState.canRecharge;
 
   return (
-    <div className="min-h-screen bg-[var(--clay-base)] text-foreground flex flex-col mavly-page-enter">
+    <div className="min-h-screen bg-white text-foreground flex flex-col mavly-page-enter">
       {/* Top Header */}
-      <header className="sticky top-0 z-50 bg-[color-mix(in_srgb,var(--clay-base)_86%,transparent)] backdrop-blur-md border-b border-[var(--clay-line)]">
+      <header className="sticky top-0 z-50 bg-white/88 backdrop-blur-xl border-b border-border">
         <AnnouncementBanner />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-6">
@@ -156,7 +156,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
               href={userEmail ? "/dashboard" : "/"}
               className="flex items-center gap-2.5 group select-none"
             >
-              <div className="w-8 h-8 rounded-xl overflow-hidden bg-card shadow-[var(--clay-elev-1)] p-0.5 border border-[var(--clay-line)] flex items-center justify-center clay-press">
+              <div className="w-8 h-8 rounded-lg overflow-hidden bg-white p-0.5 border border-border flex items-center justify-center shadow-xs">
                 <Image
                   src="/applogo/applogo.png"
                   alt="Mavly Logo"
@@ -208,9 +208,9 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
           {/* User Account / Credit Status Banner */}
           <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl mx-auto text-left">
             {/* Account Status / Actual Balance Notice */}
-            <div className="p-4 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-1)]">
+            <div className="p-5 rounded-2xl bg-[#F3F3F3]/70 border border-border">
               <div className="flex items-center gap-2 mb-1.5">
-                <Coins className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                <Coins className="w-4 h-4 text-[var(--brand-blue)]" aria-hidden="true" />
                 <span className="text-xs font-bold text-foreground uppercase tracking-wide">
                   Account Status
                 </span>
@@ -242,7 +242,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
             </div>
 
             {/* Provisional Pricing Disclosure */}
-            <div className="p-4 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-1)]">
+            <div className="p-5 rounded-2xl bg-[#F3F3F3]/70 border border-border">
               <div className="flex items-center gap-2 mb-1.5">
                 <Info className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
                 <span className="text-xs font-bold text-foreground uppercase tracking-wide">
@@ -302,10 +302,10 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
                   role="radio"
                   aria-checked={isSelected}
                   tabIndex={isSelected ? 0 : -1}
-                  className={`clay-card-interactive p-5 rounded-3xl bg-card flex flex-col justify-between cursor-pointer select-none outline-none transition-[box-shadow,border-color] duration-200 ease-[cubic-bezier(0.22,0.61,0.36,1)] ${
+                  className={`p-5 rounded-2xl flex flex-col justify-between cursor-pointer select-none outline-none transition-[border-color,box-shadow,background-color] duration-150 focus-visible:ring-2 focus-visible:ring-primary/35 ${
                     isSelected
-                      ? "border border-[var(--clay-line-strong)] shadow-[var(--clay-elev-4)] focus-visible:shadow-[var(--clay-elev-4),var(--clay-focus)]"
-                      : "border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] hover:border-[var(--clay-line-strong)] focus-visible:shadow-[var(--clay-elev-2),var(--clay-focus)]"
+                      ? "border-2 border-[var(--brand-blue)] bg-[var(--brand-pale-blue)]/40 shadow-md"
+                      : "border border-border bg-white shadow-xs hover:border-[var(--border-strong)] hover:shadow-md"
                   }`}
                 >
                   {/* Top: Package Identifier & Selected Indicator */}
@@ -315,7 +315,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
                         {pkg.name}
                       </span>
                       {isSelected ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold uppercase tracking-wider shadow-[var(--clay-elev-ink-1)]">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold uppercase tracking-wider">
                           <Check className="w-3 h-3" aria-hidden="true" />
                           <span>Selected</span>
                         </span>
@@ -328,7 +328,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
 
                     {/* Credit Count */}
                     <div className="mt-4 flex items-baseline gap-1">
-                      <span className="text-3xl font-black text-foreground tracking-tight">
+                      <span className="text-3xl font-bold text-foreground tracking-tight" data-tabular>
                         {pkg.credits.toLocaleString("en-IN")}
                       </span>
                       <Image
@@ -351,7 +351,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
                   </div>
 
                   {/* Bottom: Provisional Price & Action Button */}
-                  <div className="mt-6 pt-4 border-t border-[var(--clay-line)]">
+                  <div className="mt-6 pt-4 border-t border-border">
                     <div className="flex flex-col mb-3">
                       <span className="text-lg font-extrabold text-foreground tracking-tight">
                         {formatINR(pkg.priceINR)}
@@ -377,8 +377,8 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
         </div>
 
         {/* Selected Package Review & Checkout Action Card */}
-        <div className="max-w-3xl mx-auto rounded-3xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-3)] p-6 sm:p-8">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 pb-6 border-b border-[var(--clay-line)]">
+        <div className="max-w-3xl mx-auto rounded-2xl bg-white border border-border shadow-md p-6 sm:p-8">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 pb-6 border-b border-border">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
                 Current Package Selection
@@ -419,7 +419,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
 
           {/* Checkout Status Notice */}
           <div className="mt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="clay-subpanel flex items-start gap-2.5 max-w-lg p-3.5">
+            <div className="rounded-xl border border-border bg-[#F3F3F3]/70 flex items-start gap-2.5 max-w-lg p-3.5">
               <Info className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" aria-hidden="true" />
               <p className="text-xs text-muted-foreground leading-relaxed">
                 <strong className="text-foreground">Checkout status:</strong> Automated payment gateway integration (Razorpay / Stripe) is currently in development. You will not be charged.
@@ -459,9 +459,9 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
         open={showCheckoutModal}
         onOpenChange={setShowCheckoutModal}
       >
-        <DialogContent className="max-w-md bg-card p-6 sm:p-8 rounded-3xl border border-[var(--clay-line)] shadow-[var(--clay-float)]">
+        <DialogContent className="max-w-md bg-card p-6 sm:p-8 rounded-2xl border border-border shadow-xl">
           <DialogHeader>
-            <div className="w-10 h-10 rounded-2xl bg-warning-subtle border border-warning/25 shadow-[var(--clay-elev-1)] flex items-center justify-center text-warning-subtle-foreground mb-2">
+            <div className="w-10 h-10 rounded-2xl bg-warning-subtle border border-warning/25 flex items-center justify-center text-warning-subtle-foreground mb-2">
               <ShieldAlert className="w-5 h-5" aria-hidden="true" />
             </div>
             <DialogTitle className="text-xl font-bold tracking-tight text-foreground">
@@ -483,7 +483,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="clay-inset-panel my-4 p-3.5 text-xs text-foreground space-y-1.5">
+          <div className="rounded-xl border border-border bg-muted my-4 p-3.5 text-xs text-foreground space-y-1.5">
             <div className="flex justify-between font-medium">
               <span>Selected Package:</span>
               <span className="font-bold text-foreground">{selectedPackage.name}</span>
@@ -507,7 +507,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
               <span>Provisional Price:</span>
               <span>{formatINR(selectedPackage.priceINR)}</span>
             </div>
-            <p className="text-[11px] text-muted-foreground pt-1 border-t border-[var(--clay-line)]">
+            <p className="text-[11px] text-muted-foreground pt-1 border-t border-border">
               Real payment integration and ledger ledger accounting require commercial approval.
             </p>
           </div>
@@ -533,7 +533,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
       </Dialog>
 
       {/* Footer */}
-      <footer className="py-8 border-t border-[var(--clay-line)] text-xs text-muted-foreground">
+      <footer className="py-8 border-t border-border text-xs text-muted-foreground">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4">
           <p>© {new Date().getFullYear()} Mavly. All rights reserved.</p>
           <div className="flex items-center gap-5">
