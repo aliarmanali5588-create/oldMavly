@@ -23,10 +23,10 @@ import { useRunResume } from "@/components/workspace/generation/useRunResume";
 import { isRunOver } from "@/lib/run-progress";
 import { RuntimePanel } from "@/components/runtime-console/RuntimePanel";
 import { workspacePresentation } from "@/lib/workspace/presentation";
-import {
-  WorkspaceDashboard,
+import { WorkspaceDashboard,
   type DashboardSectionId,
 } from "@/components/workspace/WorkspaceDashboard";
+import { WorkspaceModeToggle } from "@/components/workspace/WorkspaceModeToggle";
 import { V2Banner } from "@/components/workspace/v2/V2Banner";
 import { invalidateCodeCache } from "@/components/workspace/CodePanel";
 import { VersionsModal } from "@/components/workspace/VersionsModal";
@@ -2231,47 +2231,12 @@ export default function WorkspacePage() {
 
           {/* RIGHT: Preview / Dashboard segmented control + tools + Publish */}
           <div className="flex min-w-0 flex-1 items-center gap-2 px-3">
-            {/* Prominent Preview | Dashboard segmented control */}
-            <div
-              role="tablist"
-              aria-label="Workspace mode"
-              className="inline-flex shrink-0 items-center rounded-xl border border-black/[0.06] bg-[#F3F3F3] p-0.5"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={workspaceMode === "preview"}
-                onClick={() => setWorkspaceMode("preview")}
-                className={`inline-flex h-7.5 items-center gap-1.5 rounded-[10px] px-3 text-xs transition-all duration-150 ${
-                  workspaceMode === "preview"
-                    ? "bg-white font-semibold text-[#000812] shadow-xs"
-                    : "font-medium text-black/55 hover:text-[#000812]"
-                }`}
-              >
-                <Eye
-                  className={`h-3.5 w-3.5 ${workspaceMode === "preview" ? "text-[#3385F9]" : "text-black/45"}`}
-                  aria-hidden="true"
-                />
-                <span>Preview</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={workspaceMode === "dashboard"}
-                onClick={() => setWorkspaceMode("dashboard")}
-                className={`inline-flex h-7.5 items-center gap-1.5 rounded-[10px] px-3 text-xs transition-all duration-150 ${
-                  workspaceMode === "dashboard"
-                    ? "bg-white font-semibold text-[#000812] shadow-xs"
-                    : "font-medium text-black/55 hover:text-[#000812]"
-                }`}
-              >
-                <LayoutGrid
-                  className={`h-3.5 w-3.5 ${workspaceMode === "dashboard" ? "text-[#3385F9]" : "text-black/45"}`}
-                  aria-hidden="true"
-                />
-                <span>Dashboard</span>
-              </button>
-            </div>
+            {/* Prominent Preview | Dashboard toggle — reuses the Pricing page's
+                Monthly/Yearly sliding-pill design (WorkspaceModeToggle). */}
+            <WorkspaceModeToggle
+              mode={workspaceMode}
+              onModeChange={setWorkspaceMode}
+            />
 
             {/* Preview device + path bar (active when viewing Preview) */}
             <div className="flex min-w-0 flex-1 items-center justify-center">

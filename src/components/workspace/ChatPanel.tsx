@@ -3,7 +3,7 @@
 import { useRef, useEffect, useState, useCallback } from "react";
 import { Badge } from "@/components/ui/badge";
 import {
-  Send, Square, Loader2, Bot, AlertCircle,
+  Square, Loader2, Bot, AlertCircle,
   Key, FileDiff, ChevronDown, ChevronRight, ChevronUp, Paperclip, X, Check,
   Plus, Eye, EyeOff, CheckCircle, ArrowRight, PencilIcon, RotateCcw,
 } from "lucide-react";
@@ -943,8 +943,21 @@ export function ChatPanel({
         onRemove={(index) => setAttachedFiles((prev) => prev.filter((_, j) => j !== index))}
       />
 
+      {/*
+        ⭐ THE COMPOSER REUSES THE HOME PAGE HERO COMPOSER'S DESIGN EXACTLY —
+        the `mavly-glass-frame rounded-[30px]` shell, the white `rounded-[22px]`
+        inner card with Home's border/hover/focus treatment, Home's textarea
+        typography, and Home's circular bordered toolbar buttons and blue build
+        button (same oblo icon assets). Only the controls' handlers differ; the
+        tool tray, attachments, stop and send behaviour are unchanged.
+      */}
       <div className="shrink-0 border-t border-black/[0.05] bg-white px-3 pt-2.5 pb-3">
-        <div className="overflow-hidden rounded-2xl border border-black/[0.09] bg-white shadow-[0_6px_20px_-10px_rgba(0,8,18,0.1)] transition-[border-color,box-shadow] duration-150 focus-within:border-black/25 focus-within:ring-2 focus-within:ring-black/[0.05]">
+        <div className="mavly-glass-frame rounded-[30px] p-2 transition-all duration-200">
+          <div
+            className={`relative rounded-[22px] border bg-white text-left transition-[border-color,box-shadow] duration-200 ${
+              "border-black/[0.07] hover:border-black/[0.14] focus-within:border-black/[0.1] focus-within:shadow-[0_0_0_3px_rgba(0,8,18,0.07)]"
+            }`}
+          >
           <textarea
             data-chat-input
             ref={textareaRef}
@@ -953,22 +966,23 @@ export function ChatPanel({
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             placeholder={isBuilding ? "Agent is working..." : "Ask anything or describe a change..."}
-            className="min-h-[48px] max-h-[200px] w-full resize-none border-0 bg-transparent px-4 pt-3.5 pb-1.5 text-[14.5px] leading-relaxed text-[#000812] outline-none placeholder:text-black/35"
+            className="block min-h-[108px] w-full resize-none border-0 bg-transparent px-5 pb-2 pt-5 text-left text-[15px] leading-relaxed text-[#000812] outline-none placeholder:text-muted-foreground disabled:opacity-60 sm:min-h-[120px] sm:text-base"
             disabled={isBuilding}
-            rows={1}
+            rows={3}
           />
-          <div className="flex items-center justify-between px-2.5 pb-2.5 pt-1">
+          <div className="flex items-center justify-between gap-3 border-t border-black/[0.05] px-3 py-2.5">
             {/*
               ⭐ THE TOOL TRAY, in the platform's order: attach · Figma · GitHub · edit
-              visually. Same footprint for every button (`size-8`) so a connection changing
-              state — a tint, a spinner — never reflows the row.
+              visually. Home composer's circular bordered button treatment, same
+              footprint for every button so a connection changing state — a tint, a
+              spinner — never reflows the row.
             */}
-            <div className="flex items-center gap-0.5">
+            <div className="flex min-w-0 items-center gap-1.5">
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <label className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full text-black/55 transition-colors hover:bg-black/[0.05] hover:text-[#000812] sm:size-8">
+                  <label className="inline-flex size-10 cursor-pointer items-center justify-center rounded-full border border-black/[0.07] bg-black/[0.035] text-foreground/75 shadow-sm transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none hover:border-black/[0.12] hover:bg-black/[0.06] hover:shadow-md focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)]/40 active:scale-95 active:bg-black/[0.08] disabled:pointer-events-none disabled:opacity-40 sm:size-9">
                     <input type="file" multiple className="hidden" onChange={handleFileUpload} accept={ATTACHMENT_ACCEPT} disabled={isBuilding || uploading || hasPendingUpload} />
-                    {uploading ? <Loader2 className="w-4 h-4 text-muted-foreground animate-spin" /> : <Paperclip className="w-4 h-4 text-muted-foreground" />}
+                    {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Paperclip className="w-4 h-4" />}
                     <span className="sr-only">{t("prompt.attachments.attach")}</span>
                   </label>
                 </TooltipTrigger>
@@ -999,18 +1013,21 @@ export function ChatPanel({
               {visualEditAvailable && onToggleVisualEdit && (
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button
+                    <button
                       type="button"
-                      variant={visualEditActive ? "secondary" : "ghost"}
-                      size="icon"
-                      className={cn("size-8 shrink-0", visualEditActive && "ring-primary/40 text-primary ring-1")}
                       disabled={visualEditBusy}
                       aria-pressed={visualEditActive}
                       onClick={onToggleVisualEdit}
+                      className={cn(
+                        "inline-flex size-10 shrink-0 items-center justify-center rounded-full border transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)]/40 active:scale-95 disabled:pointer-events-none disabled:opacity-40 sm:size-9",
+                        visualEditActive
+                          ? "border-[var(--brand-blue)]/30 bg-[var(--brand-blue)]/10 text-[var(--brand-blue)] ring-1 ring-[var(--brand-blue)]/25"
+                          : "border-black/[0.07] bg-black/[0.035] text-foreground/75 shadow-sm hover:border-black/[0.12] hover:bg-black/[0.06] hover:text-foreground hover:shadow-md active:bg-black/[0.08]",
+                      )}
                     >
                       <PencilIcon className="size-4" />
                       <span className="sr-only">{t(visualEditActive ? "workspace.visualEditor.close" : "workspace.visualEditor.open")}</span>
-                    </Button>
+                    </button>
                   </TooltipTrigger>
                   <TooltipContent>{t(visualEditActive ? "workspace.visualEditor.close" : "workspace.visualEditor.open")}</TooltipContent>
                 </Tooltip>
@@ -1022,19 +1039,39 @@ export function ChatPanel({
                 disabled={stopping}
                 aria-label={stopping ? t("workspace.chat.stopPending") : t("workspace.chat.stop")}
                 title={stopping ? t("workspace.chat.stopPending") : t("workspace.chat.stop")}
-                className="size-10 sm:size-8 rounded-full bg-destructive hover:bg-destructive/90 disabled:opacity-60 disabled:pointer-events-none flex items-center justify-center transition-colors"
+                className="inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-red-500/25 bg-red-500/10 text-red-600 ring-1 ring-red-500/25 transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none hover:bg-red-500/15 focus-visible:ring-2 focus-visible:ring-red-500/40 active:scale-95 disabled:pointer-events-none disabled:opacity-60 sm:size-9"
               >
-                {stopping ? <Loader2 className="w-3.5 h-3.5 animate-spin text-white" /> : <Square className="w-3 h-3 text-white" />}
+                {stopping ? <Loader2 className="w-4 h-4 animate-spin" /> : <Square className="w-3.5 h-3.5" />}
               </button>
             ) : (
-              <button
-                onClick={handleSend}
-                disabled={uploading || hasPendingUpload || (!prompt.trim() && attachedFiles.length === 0) || sending}
-                className="flex size-9 items-center justify-center rounded-full bg-[#000812] text-white shadow-xs transition-colors duration-150 hover:bg-[#3385F9] disabled:pointer-events-none disabled:opacity-35 sm:size-8"
-              >
-                {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin text-current" /> : <Send className="w-3.5 h-3.5 text-current" />}
-              </button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    onClick={handleSend}
+                    disabled={uploading || hasPendingUpload || (!prompt.trim() && attachedFiles.length === 0) || sending}
+                    aria-label={t("workspace.chat.send")}
+                    className="inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-[var(--brand-blue)] bg-[var(--brand-blue)] text-white shadow-[0_4px_14px_rgba(51,133,249,0.34)] transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none hover:border-[var(--brand-blue-hover)] hover:bg-[var(--brand-blue-hover)] hover:shadow-[0_6px_18px_rgba(51,133,249,0.4)] focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)] focus-visible:ring-offset-2 active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-[var(--brand-blue)] disabled:opacity-40 disabled:shadow-none sm:size-9"
+                  >
+                    {sending ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      /* Home composer's exact supplied asset, tinted white for the blue button. */
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src="/assets/icons/oblo2.svg"
+                        alt=""
+                        aria-hidden="true"
+                        width={18}
+                        height={18}
+                        className="h-[18px] w-[18px] brightness-0 invert"
+                      />
+                    )}
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>Send</TooltipContent>
+              </Tooltip>
             )}
+          </div>
           </div>
         </div>
       </div>

@@ -177,13 +177,16 @@ export function WorkspaceDashboard({
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-white">
           <div className="relative min-h-full w-full">
             {/*
-              Natural-scrolling landscape backdrop matching Home's `/homebanner.avif`
-              asset, blur treatment (`backdrop-blur-[2px]`), and subtle white overlay,
-              moving 1:1 with page content instead of staying fixed to the viewport.
+              ⭐ THE DASHBOARD BACKDROP REUSES HOME'S HERO BANNER EXACTLY — the same
+              `/homebanner.avif` asset and the same treatment (white diffusion +
+              `backdrop-blur-[2px]` + the dark `#000812` gradient from HeroSection).
+              The layer is sized to the VIEWPORT (h-dvh), not the scroll height, so it
+              moves 1:1 with the scrolling content instead of stretching or staying
+              fixed. No `background-attachment: fixed`, no separate scroll container.
             */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+              className="pointer-events-none absolute inset-x-0 top-0 z-0 h-dvh overflow-hidden"
             >
               <img
                 src="/homebanner.avif"
@@ -191,7 +194,9 @@ export function WorkspaceDashboard({
                 className="h-full w-full object-cover object-center"
               />
               <div className="absolute inset-0 bg-white/20 backdrop-blur-[2px]" />
-              <div className="absolute inset-0 bg-gradient-to-b from-white/55 via-white/75 to-white/92" />
+              <div className="absolute inset-0 bg-gradient-to-b from-[#000812]/35 via-[#000812]/15 to-[#000812]/42" />
+              {/* Soft fade so the banner ends naturally instead of a hard cut. */}
+              <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-b from-transparent to-white" />
             </div>
 
             <div className="relative z-10 mx-auto w-full max-w-4xl px-4 py-6 sm:px-8 sm:py-8">
