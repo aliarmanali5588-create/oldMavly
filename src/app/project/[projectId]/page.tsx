@@ -2041,7 +2041,7 @@ export default function WorkspacePage() {
    * ⚠️ `--clay-base` AND `--clay-surface` ARE NOT DEFINED IN THIS STYLESHEET.
    *
    * The workspace theme used to come from a `--clay-*` token set that no longer
-   * exists in `globals.css` (or anywhere else in `src`), so every `var(--clay-base)`
+   * exists in `globals.css` (or anywhere else in `src`), so every `var(--background)`
    * resolved to nothing and these surfaces painted transparent — which is exactly
    * how the banner behind the chat panel became visible through it. The two
    * surfaces the workspace actually needs are pinned to real light values here.
@@ -2440,7 +2440,7 @@ export default function WorkspacePage() {
             edited, which is the one thing the user is looking at.
           */}
           {visualEditorOpen && (
-            <div className="w-[19rem] min-h-0 shrink-0 xl:w-[21rem] overflow-hidden border-l border-[var(--clay-line)]">
+            <div className="w-[19rem] min-h-0 shrink-0 xl:w-[21rem] overflow-hidden border-l border-[var(--border)]">
               <VisualEditorPanel
                 projectId={projectId}
                 selected={visual.selected}
@@ -2639,7 +2639,7 @@ export default function WorkspacePage() {
         description="You'll return to the Mavly dashboard. Any unsaved changes may be lost."
         cancelLabel="Stay here"
         confirmLabel="Leave workspace"
-        confirmClassName="bg-primary text-primary-foreground shadow-[var(--clay-elev-ink-1)]"
+        confirmClassName="bg-primary text-primary-foreground shadow-[0 1px 2px rgba(0,8,18,0.12)]"
         onConfirm={() => router.push(leaveWorkspaceHref)}
       />
       <ServerBlockedDialog reason={blocked.reason} onDismiss={blocked.dismiss} wake={serverWake} />

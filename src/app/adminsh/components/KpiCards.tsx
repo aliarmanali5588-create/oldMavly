@@ -45,7 +45,7 @@ export function KpiCards({ data, loading, error, onRetry, periodLabel }: KpiCard
 
   if (error && !data) {
     return (
-      <div className="bg-card rounded-2xl p-5 border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-card rounded-2xl p-5 border border-[var(--border)] shadow-[var(--shadow-xs)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <p className="text-sm font-bold text-foreground">Overview metrics are unavailable</p>
           <p className="text-xs text-muted-foreground mt-1">{error}</p>
@@ -53,7 +53,7 @@ export function KpiCards({ data, loading, error, onRetry, periodLabel }: KpiCard
         <button
           type="button"
           onClick={onRetry}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--clay-line)] text-xs font-semibold text-foreground hover:bg-[var(--clay-sunken)] shadow-[var(--clay-well-1)]"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border)] text-xs font-semibold text-foreground hover:bg-[var(--muted)] shadow-[var(--shadow-xs)]"
         >
           <RefreshCw className="w-3.5 h-3.5" />
           <span>Try again</span>
@@ -135,12 +135,12 @@ export function KpiCards({ data, loading, error, onRetry, periodLabel }: KpiCard
         return (
           <div
             key={card.id}
-            className="group relative bg-card rounded-2xl p-5 border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] hover:border-[var(--clay-line-strong)] transition-all duration-200 overflow-hidden flex flex-col justify-between"
+            className="group relative bg-card rounded-2xl p-5 border border-[var(--border)] shadow-[var(--shadow-xs)] hover:border-[var(--border-strong)] transition-all duration-200 overflow-hidden flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-muted-foreground tracking-wide">{card.title}</span>
-                <div className="p-2 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground group-hover:bg-primary group-hover:text-primary-foreground transition-colors duration-200 shrink-0 shadow-[var(--clay-elev-ink-1)]">
+                <div className="p-2 rounded-xl bg-[var(--muted)] border border-[var(--border)] text-foreground group-hover:bg-primary group-hover:text-primary-foreground transition-colors duration-200 shrink-0 shadow-[0 1px 2px rgba(0,8,18,0.12)]">
                   <Icon className="w-4 h-4" />
                 </div>
               </div>
@@ -156,7 +156,7 @@ export function KpiCards({ data, loading, error, onRetry, periodLabel }: KpiCard
               </div>
             </div>
 
-            <div className="mt-4 pt-3 border-t border-[var(--clay-line)] flex flex-col gap-1">
+            <div className="mt-4 pt-3 border-t border-[var(--border)] flex flex-col gap-1">
               <div className="flex items-center gap-1.5">
                 {card.delta !== null ? (
                   <span
@@ -165,7 +165,7 @@ export function KpiCards({ data, loading, error, onRetry, periodLabel }: KpiCard
                         ? "bg-success-subtle text-success-subtle-foreground border-success/25/60"
                         : negative
                           ? "bg-destructive-subtle text-destructive-subtle-foreground border-destructive/25/60"
-                          : "bg-[var(--clay-sunken)] text-muted-foreground border-[var(--clay-line)]"
+                          : "bg-[var(--muted)] text-muted-foreground border-[var(--border)]"
                     }`}
                   >
                     {positive ? (
@@ -202,14 +202,14 @@ function KpiSkeletons() {
       {[0, 1, 2, 3].map((index) => (
         <div
           key={index}
-          className="bg-card rounded-2xl p-5 border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] animate-pulse"
+          className="bg-card rounded-2xl p-5 border border-[var(--border)] shadow-[var(--shadow-xs)] animate-pulse"
         >
           <div className="flex items-center justify-between">
-            <div className="h-3 w-24 rounded bg-[var(--clay-sunken)]" />
-            <div className="h-8 w-8 rounded-xl bg-[var(--clay-sunken)]" />
+            <div className="h-3 w-24 rounded bg-[var(--muted)]" />
+            <div className="h-8 w-8 rounded-xl bg-[var(--muted)]" />
           </div>
-          <div className="mt-4 h-8 w-28 rounded bg-[var(--clay-sunken)]" />
-          <div className="mt-4 pt-3 border-t border-[var(--clay-line)] h-3 w-36 rounded bg-[var(--clay-sunken)]" />
+          <div className="mt-4 h-8 w-28 rounded bg-[var(--muted)]" />
+          <div className="mt-4 pt-3 border-t border-[var(--border)] h-3 w-36 rounded bg-[var(--muted)]" />
         </div>
       ))}
     </div>

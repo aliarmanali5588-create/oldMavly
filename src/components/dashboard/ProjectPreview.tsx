@@ -17,9 +17,9 @@ const previewAvailability = new Map<string, "available" | "missing">();
 
 export function PreviewPlaceholder({ name, text, isRow }: { name: string; text: string; isRow: boolean }) {
   return (
-    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1.5 bg-[var(--clay-sunken)] px-3 text-center">
+    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1.5 bg-[var(--muted)] px-3 text-center">
       <div
-        className={`flex items-center justify-center rounded-lg border border-[var(--clay-line)] bg-card shadow-[var(--clay-elev-1)] ${
+        className={`flex items-center justify-center rounded-lg border border-[var(--border)] bg-card shadow-[var(--shadow-xs)] ${
           isRow ? "h-5 w-5" : "h-8 w-8"
         }`}
       >
@@ -42,9 +42,9 @@ export function PreviewPlaceholder({ name, text, isRow }: { name: string; text: 
 
 export function AndroidProjectPlaceholder({ isRow }: { isRow: boolean }) {
   return (
-    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1.5 bg-[var(--clay-sunken)] px-3 text-center">
+    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1.5 bg-[var(--muted)] px-3 text-center">
       <div
-        className={`flex items-center justify-center rounded-lg border border-[var(--clay-line)] bg-card shadow-[var(--clay-elev-1)] ${
+        className={`flex items-center justify-center rounded-lg border border-[var(--border)] bg-card shadow-[var(--shadow-xs)] ${
           isRow ? "h-5 w-5" : "h-8 w-8"
         }`}
       >
@@ -156,7 +156,7 @@ export function ProjectPreview({
   return (
     <div
       ref={hostRef}
-      className="relative h-full w-full overflow-hidden bg-[var(--clay-sunken)]"
+      className="relative h-full w-full overflow-hidden bg-[var(--muted)]"
       aria-busy={!hasPreview && !unavailable}
     >
       {hasPreview && (

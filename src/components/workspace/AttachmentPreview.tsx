@@ -64,21 +64,21 @@ import { cn } from "@/lib/utils";
  */
 
 const KIND_STYLE: Record<AttachmentKind, { Icon: typeof FileIcon; plate: string; glyph: string }> = {
-    image: { Icon: FileImageIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-foreground" },
-    video: { Icon: FileVideoIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-foreground" },
-    audio: { Icon: FileAudioIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-muted-foreground" },
+    image: { Icon: FileImageIcon, plate: "bg-[var(--muted)]", glyph: "text-foreground" },
+    video: { Icon: FileVideoIcon, plate: "bg-[var(--muted)]", glyph: "text-foreground" },
+    audio: { Icon: FileAudioIcon, plate: "bg-[var(--muted)]", glyph: "text-muted-foreground" },
     pdf: { Icon: FileTextIcon, plate: "bg-destructive/10", glyph: "text-destructive" },
     sheet: { Icon: FileSpreadsheetIcon, plate: "bg-success/10", glyph: "text-success" },
-    doc: { Icon: FileTextIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-foreground" },
-    slides: { Icon: PresentationIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-muted-foreground" },
-    text: { Icon: FileTextIcon, plate: "bg-[var(--clay-sunken-deep)]", glyph: "text-muted-foreground" },
-    code: { Icon: FileCodeIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-foreground dark:text-muted-foreground" },
-    data: { Icon: BracesIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-foreground" },
+    doc: { Icon: FileTextIcon, plate: "bg-[var(--muted)]", glyph: "text-foreground" },
+    slides: { Icon: PresentationIcon, plate: "bg-[var(--muted)]", glyph: "text-muted-foreground" },
+    text: { Icon: FileTextIcon, plate: "bg-black/[0.06]", glyph: "text-muted-foreground" },
+    code: { Icon: FileCodeIcon, plate: "bg-[var(--muted)]", glyph: "text-foreground dark:text-muted-foreground" },
+    data: { Icon: BracesIcon, plate: "bg-[var(--muted)]", glyph: "text-foreground" },
     archive: { Icon: FileArchiveIcon, plate: "bg-warning/10", glyph: "text-warning" },
-    model3d: { Icon: BoxIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-foreground" },
-    font: { Icon: TypeIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-foreground" },
+    model3d: { Icon: BoxIcon, plate: "bg-[var(--muted)]", glyph: "text-foreground" },
+    font: { Icon: TypeIcon, plate: "bg-[var(--muted)]", glyph: "text-foreground" },
     design: { Icon: PaletteIcon, plate: "bg-destructive/10", glyph: "text-destructive" },
-    file: { Icon: FileIcon, plate: "bg-[var(--clay-sunken)]", glyph: "text-muted-foreground " },
+    file: { Icon: FileIcon, plate: "bg-[var(--muted)]", glyph: "text-muted-foreground " },
 };
 
 /** What a chip needs, whichever of the three surfaces it is on. */
@@ -196,7 +196,7 @@ function AttachmentChip({
     );
 
     const shell =
-        "flex items-center gap-2 rounded-lg border border-[var(--clay-line)] bg-card/70 p-1.5 pr-2 shadow-[var(--clay-elev-1)]";
+        "flex items-center gap-2 rounded-lg border border-[var(--border)] bg-card/70 p-1.5 pr-2 shadow-[var(--shadow-xs)]";
     const width = compact ? "max-w-[190px]" : "max-w-[220px]";
     const title = item.error ? `${item.name} — ${item.error}` : item.name;
 
@@ -222,7 +222,7 @@ function AttachmentChip({
                 type="button"
                 onClick={onRemove}
                 aria-label={`Remove ${item.name}`}
-                className="grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-[var(--clay-sunken)] hover:text-destructive"
+                className="grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-[var(--muted)] hover:text-destructive"
             >
                 <XIcon className="size-3" aria-hidden />
             </button>

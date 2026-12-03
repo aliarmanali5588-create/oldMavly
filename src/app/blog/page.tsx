@@ -114,7 +114,7 @@ export default function BlogPage() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
         {/* Hero */}
         <div className="max-w-3xl mx-auto text-center space-y-4 pt-6 sm:pt-12">
-          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-muted-foreground bg-[var(--clay-sunken)] px-3 py-1 rounded-full border border-[var(--clay-line)]">
+          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-muted-foreground bg-[var(--muted)] px-3 py-1 rounded-full border border-[var(--border)]">
             <BookOpen className="w-3.5 h-3.5 text-foreground" />
             <span>IDEAS AND UPDATES</span>
           </div>
@@ -141,8 +141,8 @@ export default function BlogPage() {
                  filter was 2px shorter and jumped on every click. */
               className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl border transition-[box-shadow,background-color,color] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
                 selectedCategory === cat
-                  ? "bg-primary text-primary-foreground border-transparent shadow-[var(--clay-elev-1)]"
-                  : "bg-card text-muted-foreground hover:text-foreground border-[var(--clay-line)] hover:border-[var(--clay-line-strong)]"
+                  ? "bg-primary text-primary-foreground border-transparent shadow-[var(--shadow-xs)]"
+                  : "bg-card text-muted-foreground hover:text-foreground border-[var(--border)] hover:border-[var(--border-strong)]"
               }`}
             >
               {cat}
@@ -156,14 +156,14 @@ export default function BlogPage() {
             /* Every category currently has posts, but a filtered surface that
                renders nothing at all reads as a broken page. The FAQ page
                already answers this case with the same card. */
-            <div className="md:col-span-2 p-8 text-center bg-card rounded-2xl border border-[var(--clay-line)] text-muted-foreground text-xs shadow-[var(--clay-elev-1)]">
+            <div className="md:col-span-2 p-8 text-center bg-card rounded-2xl border border-[var(--border)] text-muted-foreground text-xs shadow-[var(--shadow-xs)]">
               No articles in this category yet.
             </div>
           ) : (
             filteredPosts.map((post) => (
               <article
                 key={post.id}
-                className="p-8 rounded-3xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] hover:border-[var(--clay-line-strong)] transition-[box-shadow,border-color] flex flex-col justify-between space-y-6"
+                className="p-8 rounded-3xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)] hover:border-[var(--border-strong)] transition-[box-shadow,border-color] flex flex-col justify-between space-y-6"
               >
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground font-medium">
@@ -183,7 +183,7 @@ export default function BlogPage() {
                   </p>
                 </div>
 
-                <div className="pt-4 border-t border-[var(--clay-line)] flex items-center justify-between gap-3">
+                <div className="pt-4 border-t border-[var(--border)] flex items-center justify-between gap-3">
                   <button
                     type="button"
                     onClick={() => setReadingPost(post)}
@@ -207,14 +207,14 @@ export default function BlogPage() {
             aria-labelledby="blog-reader-title"
             className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200"
           >
-            <div className="bg-card rounded-3xl max-w-2xl w-full max-h-[85vh] overflow-y-auto border border-[var(--clay-line)] shadow-[var(--clay-float)] p-6 sm:p-8 relative space-y-6">
+            <div className="bg-card rounded-3xl max-w-2xl w-full max-h-[85vh] overflow-y-auto border border-[var(--border)] shadow-[var(--shadow-float)] p-6 sm:p-8 relative space-y-6">
               {/* `p-2` around a 20px icon gave a 32px target, under the ~36px
                   mobile floor; the extra padding also keeps the glyph clear of
                   the title's `pr-8` gutter. */}
               <button
                 type="button"
                 onClick={() => setReadingPost(null)}
-                className="absolute top-5 right-5 grid size-9 place-items-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-[var(--clay-sunken)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                className="absolute top-5 right-5 grid size-9 place-items-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-[var(--muted)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 aria-label="Close article"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
@@ -236,13 +236,13 @@ export default function BlogPage() {
                 </h2>
               </div>
 
-              <div className="space-y-4 text-xs sm:text-sm text-foreground leading-relaxed border-t border-[var(--clay-line)] pt-6">
+              <div className="space-y-4 text-xs sm:text-sm text-foreground leading-relaxed border-t border-[var(--border)] pt-6">
                 {readingPost.content.map((paragraph, idx) => (
                   <p key={idx} className="text-pretty">{paragraph}</p>
                 ))}
               </div>
 
-              <div className="pt-4 border-t border-[var(--clay-line)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="pt-4 border-t border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <span className="text-xs text-muted-foreground">Written by the Mavly Engineering Team</span>
                 <button
                   type="button"

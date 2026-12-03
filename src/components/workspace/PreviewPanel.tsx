@@ -155,7 +155,7 @@ export function PreviewPanel({ previewUrl, loading, viewport = "desktop", iframe
         {/* Cached snapshot indicator: shown when the dev server is not active and
             we're displaying the cachedDevelopmentUrl static snapshot */}
         {previewUrl && cached && (
-          <div className={`absolute ${showStalePreview ? "top-12" : "top-2"} left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 bg-warning-subtle border border-warning/25 text-warning-subtle-foreground text-[11px] font-medium px-2.5 py-1 rounded-full shadow-[var(--clay-elev-1)]`}>
+          <div className={`absolute ${showStalePreview ? "top-12" : "top-2"} left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 bg-warning-subtle border border-warning/25 text-warning-subtle-foreground text-[11px] font-medium px-2.5 py-1 rounded-full shadow-[var(--shadow-xs)]`}>
             <Archive className="w-3 h-3" />
             <span>Cached snapshot · server sleeping</span>
           </div>
@@ -163,7 +163,7 @@ export function PreviewPanel({ previewUrl, loading, viewport = "desktop", iframe
         {showStalePreview && (
           <div
             role="status"
-            className="absolute top-2 left-1/2 -translate-x-1/2 z-20 flex max-w-[92%] items-center gap-1.5 bg-warning-subtle border border-warning/25 text-warning-subtle-foreground text-[11px] font-medium px-2.5 py-1 rounded-full shadow-[var(--clay-elev-1)]"
+            className="absolute top-2 left-1/2 -translate-x-1/2 z-20 flex max-w-[92%] items-center gap-1.5 bg-warning-subtle border border-warning/25 text-warning-subtle-foreground text-[11px] font-medium px-2.5 py-1 rounded-full shadow-[var(--shadow-xs)]"
           >
             <AlertTriangle className="w-3 h-3 shrink-0" />
             <span className="truncate">
@@ -202,7 +202,7 @@ export function PreviewPanel({ previewUrl, loading, viewport = "desktop", iframe
                   type="button"
                   onClick={onResumeGeneration}
                   disabled={resumingGeneration}
-                  className="mt-4 rounded-full border border-[var(--clay-line-strong)] px-3 py-1.5 text-xs font-medium text-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-60"
+                  className="mt-4 rounded-full border border-[var(--border-strong)] px-3 py-1.5 text-xs font-medium text-foreground hover:bg-[var(--muted)] disabled:opacity-60"
                 >
                   {resumingGeneration ? "Resuming…" : "Resume generation"}
                 </button>

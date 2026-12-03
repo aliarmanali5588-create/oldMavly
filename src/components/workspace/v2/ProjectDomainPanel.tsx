@@ -352,7 +352,7 @@ export function ProjectDomainPanel({
             description="Connect your own domain. Mavly attaches it to this project's Railway service; you add the DNS records at your provider."
         >
             <div className="space-y-5">
-                <section className="border-[var(--clay-line)] bg-card space-y-2 rounded-xl border p-4 shadow-[var(--clay-elev-1)]">
+                <section className="border-[var(--border)] bg-card space-y-2 rounded-xl border p-4 shadow-[var(--shadow-xs)]">
                     <div className="flex flex-wrap items-center gap-2">
                         <GlobeIcon className="text-muted-foreground size-4" aria-hidden />
                         <span className="text-sm font-medium">Mavly address</span>
@@ -387,7 +387,7 @@ export function ProjectDomainPanel({
                         </p>
                     )}
                     {typeof deploymentStatus?.progress === "number" ? (
-                        <div className="bg-[var(--clay-sunken)] h-1.5 overflow-hidden rounded-full">
+                        <div className="bg-[var(--muted)] h-1.5 overflow-hidden rounded-full">
                             <div
                                 className="bg-primary h-full rounded-full transition-[width]"
                                 style={{ width: `${Math.max(0, Math.min(100, deploymentStatus.progress))}%` }}
@@ -417,7 +417,7 @@ export function ProjectDomainPanel({
                     ) : null}
                 </section>
 
-                <section className="border-[var(--clay-line)] space-y-3 border-t pt-4">
+                <section className="border-[var(--border)] space-y-3 border-t pt-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-sm font-medium">Custom domains</h3>
                         <span className="text-muted-foreground text-xs">
@@ -463,7 +463,7 @@ export function ProjectDomainPanel({
                         {domains.map((domain) => (
                             <li
                                 key={domain.hostname}
-                                className="border-[var(--clay-line)] space-y-3 rounded-xl border p-3"
+                                className="border-[var(--border)] space-y-3 rounded-xl border p-3"
                             >
                                 <div className="flex flex-wrap items-center gap-2">
                                     <code className="min-w-0 flex-1 truncate font-mono text-sm">
@@ -504,13 +504,13 @@ export function ProjectDomainPanel({
                                     <p className="text-muted-foreground text-xs">
                                         Add these records at your DNS provider:
                                     </p>
-                                    <ul className="border-[var(--clay-line)] divide-[var(--clay-line)] divide-y rounded-lg border">
+                                    <ul className="border-[var(--border)] divide-[var(--border)] divide-y rounded-lg border">
                                         {domain.instructions.map((record) => (
                                             <li
                                                 key={`${record.type}-${record.name}-${record.value}`}
                                                 className="grid gap-1.5 p-3 text-xs sm:grid-cols-[4.5rem_1fr]"
                                             >
-                                                <span className="bg-[var(--clay-sunken)] h-fit w-fit rounded-md px-1.5 py-0.5 font-mono font-medium">
+                                                <span className="bg-[var(--muted)] h-fit w-fit rounded-md px-1.5 py-0.5 font-mono font-medium">
                                                     {record.type}
                                                 </span>
                                                 <dl className="min-w-0 space-y-1.5">
@@ -537,7 +537,7 @@ export function ProjectDomainPanel({
                                         ))}
                                     </ul>
                                     {domain.isApex ? (
-                                        <p className="bg-[var(--clay-sunken)] flex items-start gap-1.5 rounded-lg p-2.5 text-xs">
+                                        <p className="bg-[var(--muted)] flex items-start gap-1.5 rounded-lg p-2.5 text-xs">
                                             <InfoIcon className="text-primary mt-px size-3.5 shrink-0" aria-hidden />
                                             <span>
                                                 This is a bare domain. DNS does not allow a CNAME at the apex — use

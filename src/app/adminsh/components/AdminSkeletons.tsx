@@ -25,14 +25,14 @@ import React from "react";
 
 /** A single pulsing bar. The admin pages' existing skeleton idiom. */
 function Bar({ className }: { className: string }) {
-  return <div className={`rounded bg-[var(--clay-sunken)] animate-pulse ${className}`} />;
+  return <div className={`rounded bg-[var(--muted)] animate-pulse ${className}`} />;
 }
 
 /** The card shell every admin section uses. */
 function Card({ className = "", children }: { className?: string; children?: React.ReactNode }) {
   return (
     <div
-      className={`bg-card border border-[var(--clay-line)] ${className}`}
+      className={`bg-card border border-[var(--border)] ${className}`}
       aria-hidden="true"
     >
       {children}
@@ -58,13 +58,13 @@ export function OverviewSkeleton() {
       {/* 1. KPI cards — mirrors KpiSkeletons in components/KpiCards.tsx */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[0, 1, 2, 3].map((index) => (
-          <Card key={index} className="rounded-2xl p-5 shadow-[var(--clay-elev-1)]">
+          <Card key={index} className="rounded-2xl p-5 shadow-[var(--shadow-xs)]">
             <div className="flex items-center justify-between">
               <Bar className="h-3 w-24" />
               <Bar className="h-8 w-8 rounded-xl" />
             </div>
             <Bar className="mt-4 h-8 w-28" />
-            <div className="mt-4 pt-3 border-t border-[var(--clay-line)]">
+            <div className="mt-4 pt-3 border-t border-[var(--border)]">
               <Bar className="h-3 w-36" />
             </div>
           </Card>
@@ -74,7 +74,7 @@ export function OverviewSkeleton() {
       {/* 2. Revenue + AI usage side by side */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {[0, 1].map((index) => (
-          <Card key={index} className="rounded-2xl p-5 sm:p-6 shadow-[var(--clay-elev-1)] space-y-6">
+          <Card key={index} className="rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-xs)] space-y-6">
             <div className="flex items-center justify-between">
               <Bar className="h-4 w-40" />
               <Bar className="h-6 w-20 rounded-lg" />
@@ -90,8 +90,8 @@ export function OverviewSkeleton() {
       </div>
 
       {/* 3. Administrative shortcuts */}
-      <Card className="rounded-2xl p-5 sm:p-6 shadow-[var(--clay-elev-1)] space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-[var(--clay-line)]">
+      <Card className="rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-xs)] space-y-4">
+        <div className="flex items-center justify-between pb-3 border-b border-[var(--border)]">
           <div className="flex items-center gap-2">
             <Bar className="h-7 w-7 rounded-lg" />
             <Bar className="h-4 w-48" />
@@ -107,15 +107,15 @@ export function OverviewSkeleton() {
 
       {/* 4. Generation stream + transactions ledger */}
       {[0, 1].map((index) => (
-        <Card key={index} className="rounded-2xl p-5 sm:p-6 shadow-[var(--clay-elev-1)] space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--clay-line)]">
+        <Card key={index} className="rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-xs)] space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
             <div className="space-y-2">
               <Bar className="h-4 w-56" />
               <Bar className="h-3 w-72" />
             </div>
             <Bar className="h-8 w-32 rounded-xl" />
           </div>
-          <div className="divide-y divide-[var(--clay-line)]">
+          <div className="divide-y divide-[var(--border)]">
             {[0, 1, 2, 3, 4].map((row) => (
               <div key={row} className="flex items-center gap-4 py-3">
                 <Bar className="h-3 w-32" />
@@ -129,8 +129,8 @@ export function OverviewSkeleton() {
       ))}
 
       {/* 5. Platform health */}
-      <Card className="rounded-2xl p-5 sm:p-6 shadow-[var(--clay-elev-2)] space-y-4">
-        <div className="space-y-2 pb-3 border-b border-[var(--clay-line)]">
+      <Card className="rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-sm)] space-y-4">
+        <div className="space-y-2 pb-3 border-b border-[var(--border)]">
           <Bar className="h-4 w-44" />
           <Bar className="h-3 w-64" />
         </div>
@@ -164,7 +164,7 @@ export function UsersSkeleton() {
       {/* 1. KPI cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[0, 1, 2, 3].map((index) => (
-          <Card key={index} className="p-5 rounded-2xl shadow-[var(--clay-elev-2)]">
+          <Card key={index} className="p-5 rounded-2xl shadow-[var(--shadow-sm)]">
             <Bar className="h-3 w-28" />
             <Bar className="mt-2.5 h-8 w-20" />
             <Bar className="mt-3 h-2.5 w-32" />
@@ -173,8 +173,8 @@ export function UsersSkeleton() {
       </div>
 
       {/* 2. Customer Directory */}
-      <Card className="rounded-2xl p-5 sm:p-6 shadow-[var(--clay-elev-1)] space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-[var(--clay-line)]">
+      <Card className="rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-xs)] space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
           <div className="space-y-2">
             <Bar className="h-4 w-40" />
             <Bar className="h-3 w-52" />
@@ -189,10 +189,10 @@ export function UsersSkeleton() {
         </div>
 
         {/* 3. Table — 8 columns, matching the real thead */}
-        <div className="overflow-x-auto rounded-xl border border-[var(--clay-line)] bg-card shadow-[var(--clay-elev-1)]">
+        <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-card shadow-[var(--shadow-xs)]">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-[var(--clay-sunken)] border-b border-[var(--clay-line)]">
+              <tr className="bg-[var(--muted)] border-b border-[var(--border)]">
                 {["User", "Role", "Plan", "Projects", "Credits", "Status", "Last Sign-In", "Actions"].map(
                   (column) => (
                     <th key={column} className="py-2.5 px-4">
@@ -202,12 +202,12 @@ export function UsersSkeleton() {
                 )}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--clay-line)]">
+            <tbody className="divide-y divide-[var(--border)]">
               {[0, 1, 2, 3, 4].map((row) => (
                 <tr key={row}>
                   <td className="py-2.5 px-4">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-7 h-7 rounded-full bg-[var(--clay-sunken)] animate-pulse shrink-0" />
+                      <div className="w-7 h-7 rounded-full bg-[var(--muted)] animate-pulse shrink-0" />
                       <div className="space-y-1.5">
                         <Bar className="h-3 w-28" />
                         <Bar className="h-2.5 w-36" />
@@ -234,7 +234,7 @@ export function UsersSkeleton() {
         </div>
 
         {/* 4. Pagination footer */}
-        <div className="flex items-center justify-between pt-3 border-t border-[var(--clay-line)]">
+        <div className="flex items-center justify-between pt-3 border-t border-[var(--border)]">
           <Bar className="h-3 w-48" />
           <div className="flex items-center gap-1">
             <Bar className="h-7 w-7 rounded-lg" />
@@ -266,7 +266,7 @@ export function ProjectsSkeleton() {
       {/* 1. KPI cards — grid-cols-2 on mobile, gap-3.5, p-4 rounded-xl */}
       <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         {[0, 1, 2, 3].map((index) => (
-          <Card key={index} className="p-4 rounded-xl shadow-[var(--clay-elev-2)]">
+          <Card key={index} className="p-4 rounded-xl shadow-[var(--shadow-sm)]">
             <div className="flex items-center justify-between">
               <Bar className="h-3 w-24" />
               <Bar className="h-3.5 w-3.5 rounded" />
@@ -278,10 +278,10 @@ export function ProjectsSkeleton() {
       </div>
 
       {/* 2. Directory card */}
-      <Card className="rounded-2xl p-5 sm:p-6 shadow-[var(--clay-elev-1)] space-y-4">
+      <Card className="rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-xs)] space-y-4">
         {/* Toolbar: status tabs left, search + visibility select right */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[var(--clay-line)]">
-          <div className="flex flex-wrap items-center gap-1 bg-[var(--clay-sunken)] p-0.5 rounded-lg border border-[var(--clay-line)] shadow-[var(--clay-well-1)]">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
+          <div className="flex flex-wrap items-center gap-1 bg-[var(--muted)] p-0.5 rounded-lg border border-[var(--border)] shadow-[var(--shadow-xs)]">
             {[0, 1, 2, 3, 4].map((tab) => (
               <Bar key={tab} className="h-6 w-16 rounded-md" />
             ))}
@@ -294,10 +294,10 @@ export function ProjectsSkeleton() {
         </div>
 
         {/* 3. Table — 8 columns, rounded wrapper, py-2.5 rows */}
-        <div className="overflow-x-auto rounded-xl border border-[var(--clay-line)] bg-card shadow-[var(--clay-elev-1)]">
+        <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-card shadow-[var(--shadow-xs)]">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="bg-[var(--clay-sunken)] border-b border-[var(--clay-line)]">
+              <tr className="bg-[var(--muted)] border-b border-[var(--border)]">
                 {[
                   "Project",
                   "Owner",
@@ -314,7 +314,7 @@ export function ProjectsSkeleton() {
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--clay-line)]">
+            <tbody className="divide-y divide-[var(--border)]">
               {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((row) => (
                 <tr key={row}>
                   <td className="py-2.5 pl-4">
@@ -348,7 +348,7 @@ export function ProjectsSkeleton() {
         </div>
 
         {/* 4. Pagination footer */}
-        <div className="flex items-center justify-between pt-3 border-t border-[var(--clay-line)]">
+        <div className="flex items-center justify-between pt-3 border-t border-[var(--border)]">
           <Bar className="h-3 w-52" />
           <div className="flex items-center gap-1">
             <Bar className="h-7 w-7 rounded-lg" />
@@ -378,7 +378,7 @@ export function BillingSkeleton() {
       {/* 1. Metric cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[0, 1, 2, 3].map((index) => (
-          <Card key={index} className="p-5 rounded-2xl shadow-[var(--clay-elev-2)]">
+          <Card key={index} className="p-5 rounded-2xl shadow-[var(--shadow-sm)]">
             <Bar className="h-3 w-32" />
             <Bar className="mt-2.5 h-9 w-16" />
             <Bar className="mt-3 h-2.5 w-40" />
@@ -389,7 +389,7 @@ export function BillingSkeleton() {
       {/* 2. Revenue chart + plan distribution */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2">
-          <Card className="rounded-2xl p-5 sm:p-6 shadow-[var(--clay-elev-1)] space-y-6">
+          <Card className="rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-xs)] space-y-6">
             <div className="flex items-center justify-between">
               <Bar className="h-4 w-40" />
               <Bar className="h-6 w-20 rounded-lg" />
@@ -398,7 +398,7 @@ export function BillingSkeleton() {
           </Card>
         </div>
 
-        <Card className="rounded-2xl p-5 sm:p-6 shadow-[var(--clay-elev-1)] flex flex-col justify-between space-y-4">
+        <Card className="rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-xs)] flex flex-col justify-between space-y-4">
           <div className="space-y-2">
             <Bar className="h-4 w-36" />
             <Bar className="h-3 w-48" />
@@ -409,8 +409,8 @@ export function BillingSkeleton() {
       </div>
 
       {/* 3. Payment transactions ledger */}
-      <Card className="rounded-2xl p-5 sm:p-6 shadow-[var(--clay-elev-1)] space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-[var(--clay-line)]">
+      <Card className="rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-xs)] space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
           <div className="flex items-center gap-2">
             <Bar className="h-7 w-7 rounded-lg" />
             <div className="space-y-1.5">
@@ -425,10 +425,10 @@ export function BillingSkeleton() {
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-[var(--clay-line)] bg-card shadow-[var(--clay-elev-1)]">
+        <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-card shadow-[var(--shadow-xs)]">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-[var(--clay-sunken)] border-b border-[var(--clay-line)]">
+              <tr className="bg-[var(--muted)] border-b border-[var(--border)]">
                 {["Invoice", "Customer", "Plan", "Amount", "Status", "Timestamp", "Actions"].map(
                   (column) => (
                     <th key={column} className="py-2.5 px-4">
@@ -438,7 +438,7 @@ export function BillingSkeleton() {
                 )}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--clay-line)]">
+            <tbody className="divide-y divide-[var(--border)]">
               {[0, 1, 2, 3, 4].map((row) => (
                 <tr key={row}>
                   <td className="py-2.5 px-4"><Bar className="h-3 w-24" /></td>
@@ -473,7 +473,7 @@ export function GenericAdminSkeleton() {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[0, 1, 2, 3].map((index) => (
-          <Card key={index} className="p-5 rounded-2xl shadow-[var(--clay-elev-2)]">
+          <Card key={index} className="p-5 rounded-2xl shadow-[var(--shadow-sm)]">
             <Bar className="h-3 w-24" />
             <Bar className="mt-2.5 h-7 w-16" />
             <Bar className="mt-3 h-2.5 w-32" />
@@ -481,15 +481,15 @@ export function GenericAdminSkeleton() {
         ))}
       </div>
 
-      <Card className="rounded-2xl p-5 sm:p-6 shadow-[var(--clay-elev-1)] space-y-4">
-        <div className="flex items-center justify-between pb-4 border-b border-[var(--clay-line)]">
+      <Card className="rounded-2xl p-5 sm:p-6 shadow-[var(--shadow-xs)] space-y-4">
+        <div className="flex items-center justify-between pb-4 border-b border-[var(--border)]">
           <div className="space-y-2">
             <Bar className="h-4 w-40" />
             <Bar className="h-3 w-56" />
           </div>
           <Bar className="h-8 w-44 rounded-xl" />
         </div>
-        <div className="divide-y divide-[var(--clay-line)]">
+        <div className="divide-y divide-[var(--border)]">
           {[0, 1, 2, 3, 4, 5].map((row) => (
             <div key={row} className="flex items-center gap-4 py-3.5">
               <Bar className="h-7 w-7 rounded-full shrink-0" />

@@ -445,12 +445,12 @@ function FileBlock({
     const status = STATUS_TONE[file.status];
 
     return (
-        <div className="border-[var(--clay-line)] overflow-hidden rounded-lg border">
+        <div className="border-[var(--border)] overflow-hidden rounded-lg border">
             <button
                 type="button"
                 onClick={onToggle}
                 aria-expanded={open}
-                className="bg-[var(--clay-sunken)] hover:bg-muted focus-visible:ring-ring flex w-full items-center gap-2 px-2.5 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none"
+                className="bg-[var(--muted)] hover:bg-muted focus-visible:ring-ring flex w-full items-center gap-2 px-2.5 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none"
             >
                 {open ? (
                     <ChevronDownIcon className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
@@ -509,10 +509,10 @@ function DiffRow({ line }: { line: DiffLine }) {
 
     return (
         <tr className={LINE_BG[line.kind]}>
-            <td className="border-[var(--clay-line)] text-muted-foreground w-10 min-w-10 border-r px-1.5 text-right align-top tabular-nums select-none">
+            <td className="border-[var(--border)] text-muted-foreground w-10 min-w-10 border-r px-1.5 text-right align-top tabular-nums select-none">
                 {line.oldNo ?? ""}
             </td>
-            <td className="border-[var(--clay-line)] text-muted-foreground w-10 min-w-10 border-r px-1.5 text-right align-top tabular-nums select-none">
+            <td className="border-[var(--border)] text-muted-foreground w-10 min-w-10 border-r px-1.5 text-right align-top tabular-nums select-none">
                 {line.newNo ?? ""}
             </td>
             <td className="text-muted-foreground w-4 min-w-4 pl-1.5 text-center align-top select-none">

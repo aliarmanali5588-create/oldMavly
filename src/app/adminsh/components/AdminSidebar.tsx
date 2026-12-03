@@ -123,9 +123,9 @@ export function AdminSidebar({
   };
 
   const content = (
-    <div className="flex flex-col h-full bg-card border-r border-[var(--clay-line)] text-foreground select-none font-sans">
+    <div className="flex flex-col h-full bg-card border-r border-[var(--border)] text-foreground select-none font-sans">
       {/* ── Top Workspace Header ── */}
-      <div className="p-4 border-b border-[var(--clay-line)] flex items-center justify-between">
+      <div className="p-4 border-b border-[var(--border)] flex items-center justify-between">
         <Link
           href="/adminsh/dashboard"
           className="flex items-center gap-2.5 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-xl p-1 -m-1"
@@ -137,7 +137,7 @@ export function AdminSidebar({
               <span className="font-bold tracking-tight text-foreground text-xs">
                 Admin
               </span>
-              <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase bg-black text-white rounded shadow-[var(--clay-elev-ink-1)]">
+              <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase bg-black text-white rounded shadow-[0 1px 2px rgba(0,8,18,0.12)]">
                 {live ? environment : "PROD"}
               </span>
             </div>
@@ -152,7 +152,7 @@ export function AdminSidebar({
         <button
           type="button"
           onClick={() => setIsOpenMobile(false)}
-          className="lg:hidden p-1.5 text-muted-foreground hover:text-black rounded-lg hover:bg-[var(--clay-sunken)]"
+          className="lg:hidden p-1.5 text-muted-foreground hover:text-black rounded-lg hover:bg-[var(--muted)]"
           aria-label="Close Sidebar"
         >
           <X className="w-5 h-5" />
@@ -195,8 +195,8 @@ export function AdminSidebar({
                   }}
                   className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium transition-all duration-150 group cursor-pointer ${
                     isActive
-                      ? "bg-black text-white shadow-[var(--clay-elev-ink-1)] font-semibold"
-                      : "text-muted-foreground hover:text-foreground hover:bg-[var(--clay-sunken)]"
+                      ? "bg-black text-white shadow-[0 1px 2px rgba(0,8,18,0.12)] font-semibold"
+                      : "text-muted-foreground hover:text-foreground hover:bg-[var(--muted)]"
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -213,7 +213,7 @@ export function AdminSidebar({
                       className={`px-1.5 py-0.5 text-[9px] font-mono font-bold rounded-md shrink-0 ml-1.5 ${
                         isActive
                           ? "bg-card/20 text-white"
-                          : "bg-[var(--clay-sunken)] text-muted-foreground group-hover:bg-[var(--clay-sunken)]"
+                          : "bg-[var(--muted)] text-muted-foreground group-hover:bg-[var(--muted)]"
                       }`}
                     >
                       {badge}
@@ -224,7 +224,7 @@ export function AdminSidebar({
                     <span
                       aria-hidden="true"
                       className={`h-3.5 w-7 rounded-md shrink-0 ml-1.5 animate-pulse ${
-                        isActive ? "bg-card/20" : "bg-[var(--clay-sunken)]"
+                        isActive ? "bg-card/20" : "bg-[var(--muted)]"
                       }`}
                     />
                   ) : isActive ? (
@@ -238,9 +238,9 @@ export function AdminSidebar({
       </nav>
 
       {/* ── Bottom Operator Profile Card & Sign Out ── */}
-      <div className="p-3 border-t border-[var(--clay-line)] bg-[var(--clay-sunken)] space-y-2">
-        <div className="p-2.5 rounded-xl bg-card border border-[var(--clay-line)] flex items-center gap-2.5 shadow-[var(--clay-elev-1)]">
-          <div className="w-8 h-8 rounded-full bg-black text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-[var(--clay-elev-ink-1)]">
+      <div className="p-3 border-t border-[var(--border)] bg-[var(--muted)] space-y-2">
+        <div className="p-2.5 rounded-xl bg-card border border-[var(--border)] flex items-center gap-2.5 shadow-[var(--shadow-xs)]">
+          <div className="w-8 h-8 rounded-full bg-black text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-[0 1px 2px rgba(0,8,18,0.12)]">
             {live ? "AD" : "SA"}
           </div>
           <div className="min-w-0 flex-1">
@@ -279,10 +279,10 @@ export function AdminSidebar({
       {isOpenMobile ? (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-[var(--clay-scrim)] backdrop-blur-[3px] transition-opacity"
+            className="fixed inset-0 bg-[var(--scrim)] backdrop-blur-[3px] transition-opacity"
             onClick={() => setIsOpenMobile(false)}
           />
-          <div className="relative z-10 w-72 max-w-[85vw] h-full shadow-[var(--clay-float)]">
+          <div className="relative z-10 w-72 max-w-[85vw] h-full shadow-[var(--shadow-float)]">
             {content}
           </div>
         </div>

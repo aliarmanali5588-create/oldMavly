@@ -159,7 +159,7 @@ export function RuntimeDeviceFrame({
     <div className="flex h-full min-h-0 flex-col">
       <div
         ref={shellRef}
-        className={`flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[var(--clay-surface)] ${desktop ? "p-0" : "p-3"}`}
+        className={`flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[var(--card)] ${desktop ? "p-0" : "p-3"}`}
       >
         <div
           style={{
@@ -170,7 +170,7 @@ export function RuntimeDeviceFrame({
           className={`relative overflow-hidden ${
             desktop
               ? "h-full w-full bg-white"
-              : "rounded-[2rem] border-[8px] border-white/10 bg-white shadow-[var(--clay-float)] transition-[width,height] duration-200"
+              : "rounded-[2rem] border-[8px] border-white/10 bg-white shadow-[var(--shadow-float)] transition-[width,height] duration-200"
           }`}
         >
           {!loaded && !loadTimedOut && (
@@ -184,7 +184,7 @@ export function RuntimeDeviceFrame({
               <button
                 type="button"
                 onClick={retry}
-                className="rounded-md border border-[var(--clay-line-strong)] px-2 py-1 text-foreground hover:bg-[var(--clay-sunken)]"
+                className="rounded-md border border-[var(--border-strong)] px-2 py-1 text-foreground hover:bg-[var(--muted)]"
               >
                 Try again
               </button>

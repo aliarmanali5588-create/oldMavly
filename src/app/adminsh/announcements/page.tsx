@@ -199,7 +199,7 @@ export default function AnnouncementsPage() {
                   setKind(event.target.value);
                   setPage(0);
                 }}
-                className="h-8 px-2.5 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary shadow-[var(--clay-well-1)]"
+                className="h-8 px-2.5 text-xs rounded-lg bg-[var(--muted)] border border-[var(--border)] text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary shadow-[var(--shadow-xs)]"
               >
                 <option value="all">All types</option>
                 {ANNOUNCEMENT_KINDS.map((entry) => (
@@ -336,7 +336,7 @@ function AnnouncementCard({
   };
 
   return (
-    <div className="px-3 py-3 rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] space-y-2">
+    <div className="px-3 py-3 rounded-lg bg-[var(--muted)] border border-[var(--border)] space-y-2">
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -477,7 +477,7 @@ function AnnouncementForm({
             onChange={(event) => setTitle(event.target.value)}
             maxLength={160}
             required
-            className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
+            className="w-full px-3 py-2 bg-[var(--muted)] border border-[var(--border)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--shadow-xs)]"
             placeholder="Scheduled maintenance on Saturday"
           />
         </div>
@@ -490,7 +490,7 @@ function AnnouncementForm({
             onChange={(event) => setBody(event.target.value)}
             maxLength={4000}
             required
-            className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
+            className="w-full px-3 py-2 bg-[var(--muted)] border border-[var(--border)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--shadow-xs)]"
             placeholder="What is changing, when, and what the reader should do."
           />
           <p className="text-[10px] text-muted-foreground mt-1">{body.length} / 4000</p>
@@ -502,7 +502,7 @@ function AnnouncementForm({
             <select
               value={kind}
               onChange={(event) => setKind(event.target.value as AnnouncementKind)}
-              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
+              className="w-full px-3 py-2 bg-[var(--muted)] border border-[var(--border)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--shadow-xs)]"
             >
               {ANNOUNCEMENT_KINDS.map((entry) => (
                 <option key={entry} value={entry}>
@@ -516,7 +516,7 @@ function AnnouncementForm({
             <select
               value={status}
               onChange={(event) => setStatus(event.target.value as AnnouncementStatus)}
-              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
+              className="w-full px-3 py-2 bg-[var(--muted)] border border-[var(--border)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--shadow-xs)]"
             >
               <option value="draft">Draft</option>
               <option value="published">Published</option>
@@ -532,7 +532,7 @@ function AnnouncementForm({
             value={targetPlan}
             onChange={(event) => setTargetPlan(event.target.value)}
             maxLength={80}
-            className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
+            className="w-full px-3 py-2 bg-[var(--muted)] border border-[var(--border)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--shadow-xs)]"
             placeholder="All Plans"
           />
           <p className="text-[10px] text-muted-foreground mt-1">
@@ -547,7 +547,7 @@ function AnnouncementForm({
               type="datetime-local"
               value={startsAt}
               onChange={(event) => setStartsAt(event.target.value)}
-              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
+              className="w-full px-3 py-2 bg-[var(--muted)] border border-[var(--border)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--shadow-xs)]"
             />
           </div>
           <div>
@@ -556,7 +556,7 @@ function AnnouncementForm({
               type="datetime-local"
               value={expiresAt}
               onChange={(event) => setExpiresAt(event.target.value)}
-              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
+              className="w-full px-3 py-2 bg-[var(--muted)] border border-[var(--border)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--shadow-xs)]"
             />
           </div>
         </div>
@@ -566,7 +566,7 @@ function AnnouncementForm({
             type="checkbox"
             checked={dismissible}
             onChange={(event) => setDismissible(event.target.checked)}
-            className="rounded border-[var(--clay-line)]"
+            className="size-4 rounded border-[var(--border)] accent-[var(--brand-blue)] cursor-pointer"
           />
           Readers may dismiss this announcement
         </label>
@@ -575,7 +575,7 @@ function AnnouncementForm({
           <p className="text-[11px] text-warning-subtle-foreground">{mutation.error}</p>
         )}
 
-        <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--clay-line)]">
+        <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--border)]">
           <SecondaryButton onClick={onClose} disabled={mutation.pending}>
             Cancel
           </SecondaryButton>
@@ -611,7 +611,7 @@ function AnnouncementPreview({
       onClose={onClose}
     >
       <div className="space-y-3">
-        <div className="rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] p-4">
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--muted)] p-4">
           <div className="flex items-start gap-2.5">
             <span className="mt-0.5">{KIND_ICON[row.kind]}</span>
             <div className="min-w-0">
@@ -623,7 +623,7 @@ function AnnouncementPreview({
           </div>
         </div>
 
-        <div className="space-y-2 bg-[var(--clay-sunken)] p-4 rounded-xl border border-[var(--clay-line)] text-xs">
+        <div className="space-y-2 bg-[var(--muted)] p-4 rounded-xl border border-[var(--border)] text-xs">
           <DetailRow label="Status" value={announcementStatusLabel(row.status)} />
           <DetailRow label="Live now" value={isAnnouncementLive(row) ? "yes" : "no"} />
           <DetailRow label="Type" value={announcementKindLabel(row.kind)} />
@@ -636,7 +636,7 @@ function AnnouncementPreview({
           <DetailRow label="Updated" value={formatTimestamp(row.updatedAt)} />
         </div>
 
-        <div className="pt-2 flex justify-end border-t border-[var(--clay-line)]">
+        <div className="pt-2 flex justify-end border-t border-[var(--border)]">
           <SecondaryButton onClick={onClose}>Close</SecondaryButton>
         </div>
       </div>

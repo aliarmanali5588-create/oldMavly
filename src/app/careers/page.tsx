@@ -35,7 +35,7 @@ export default function CareersPage() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-20">
         {/* Hero */}
         <div className="max-w-3xl mx-auto text-center space-y-4 pt-6 sm:pt-12">
-          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-muted-foreground bg-[var(--clay-sunken)] px-3 py-1 rounded-full border border-[var(--clay-line)]">
+          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-muted-foreground bg-[var(--muted)] px-3 py-1 rounded-full border border-[var(--border)]">
             <Briefcase className="w-3.5 h-3.5 text-foreground" />
             <span>CAREERS AT MAVLY</span>
           </div>
@@ -64,8 +64,8 @@ export default function CareersPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="p-6 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-[var(--clay-sunken)] text-foreground flex items-center justify-center">
+            <div className="p-6 rounded-2xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-3">
+              <div className="w-10 h-10 rounded-xl bg-[var(--muted)] text-foreground flex items-center justify-center">
                 <Code2 className="w-5 h-5" />
               </div>
               <h3 className="text-base font-bold text-foreground">Craftsmanship &amp; Clarity</h3>
@@ -74,8 +74,8 @@ export default function CareersPage() {
               </p>
             </div>
 
-            <div className="p-6 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-[var(--clay-sunken)] text-foreground flex items-center justify-center">
+            <div className="p-6 rounded-2xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-3">
+              <div className="w-10 h-10 rounded-xl bg-[var(--muted)] text-foreground flex items-center justify-center">
                 <Compass className="w-5 h-5" />
               </div>
               <h3 className="text-base font-bold text-foreground">Product Thinking</h3>
@@ -84,11 +84,11 @@ export default function CareersPage() {
               </p>
             </div>
 
-            <div className="p-6 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] space-y-3">
+            <div className="p-6 rounded-2xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-3">
               {/* Three sibling cards, one icon treatment. The third used to be
                   the only green tile in the row, which read as a status badge
                   rather than a value. */}
-              <div className="w-10 h-10 rounded-xl bg-[var(--clay-sunken)] text-foreground flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-[var(--muted)] text-foreground flex items-center justify-center">
                 <Heart className="w-5 h-5" />
               </div>
               <h3 className="text-base font-bold text-foreground">User Empathy</h3>
@@ -100,7 +100,7 @@ export default function CareersPage() {
         </div>
 
         {/* Section B: Areas of Interest */}
-        <div className="p-8 sm:p-12 rounded-3xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] max-w-5xl mx-auto space-y-6">
+        <div className="p-8 sm:p-12 rounded-3xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)] max-w-5xl mx-auto space-y-6">
           <div className="max-w-2xl">
             <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
               Future Disciplines
@@ -114,19 +114,19 @@ export default function CareersPage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs text-foreground">
-            <div className="p-4 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] space-y-1 shadow-[var(--clay-well-1)]">
+            <div className="p-4 rounded-xl bg-[var(--muted)] border border-[var(--border)] space-y-1 shadow-[var(--shadow-xs)]">
               <span className="font-bold text-foreground block">AI &amp; Systems Engineering</span>
               <p className="text-muted-foreground">Model prompt orchestration, streaming parsers, and sandboxed preview execution.</p>
             </div>
-            <div className="p-4 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] space-y-1 shadow-[var(--clay-well-1)]">
+            <div className="p-4 rounded-xl bg-[var(--muted)] border border-[var(--border)] space-y-1 shadow-[var(--shadow-xs)]">
               <span className="font-bold text-foreground block">Frontend Architecture</span>
               <p className="text-muted-foreground">Next.js App Router, Tailwind CSS design systems, and responsive workspace layout.</p>
             </div>
-            <div className="p-4 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] space-y-1 shadow-[var(--clay-well-1)]">
+            <div className="p-4 rounded-xl bg-[var(--muted)] border border-[var(--border)] space-y-1 shadow-[var(--shadow-xs)]">
               <span className="font-bold text-foreground block">UI &amp; Visual Design</span>
               <p className="text-muted-foreground">Luxury minimalist aesthetics, soft sculpted depth, and ergonomic component hierarchies.</p>
             </div>
-            <div className="p-4 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] space-y-1 shadow-[var(--clay-well-1)]">
+            <div className="p-4 rounded-xl bg-[var(--muted)] border border-[var(--border)] space-y-1 shadow-[var(--shadow-xs)]">
               <span className="font-bold text-foreground block">Developer Experience &amp; Docs</span>
               <p className="text-muted-foreground">Clear tutorials, actionable onboarding, and technical writing for creators.</p>
             </div>
@@ -134,8 +134,8 @@ export default function CareersPage() {
         </div>
 
         {/* Section C: Current Openings (Strictly truthful) */}
-        <div className="p-8 rounded-3xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] max-w-3xl mx-auto text-center space-y-4">
-          <div className="w-10 h-10 rounded-full bg-[var(--clay-sunken)] flex items-center justify-center mx-auto text-muted-foreground">
+        <div className="p-8 rounded-3xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)] max-w-3xl mx-auto text-center space-y-4">
+          <div className="w-10 h-10 rounded-full bg-[var(--muted)] flex items-center justify-center mx-auto text-muted-foreground">
             <Info className="w-5 h-5" />
           </div>
           <h2 className="text-lg font-bold text-foreground">Current Openings</h2>
@@ -148,7 +148,7 @@ export default function CareersPage() {
         </div>
 
         {/* Section D: Get In Touch */}
-        <div className="p-8 sm:p-12 rounded-3xl bg-[var(--brand-dark-navy)] text-white max-w-3xl mx-auto text-center space-y-6 shadow-[var(--clay-elev-ink-1)]">
+        <div className="p-8 sm:p-12 rounded-3xl bg-[var(--brand-dark-navy)] text-white max-w-3xl mx-auto text-center space-y-6 shadow-[0 1px 2px rgba(0,8,18,0.12)]">
           <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-balance">
             Interested in what we are doing?
           </h2>
@@ -163,7 +163,7 @@ export default function CareersPage() {
             <a
               href="mailto:careers@mavly.xyz?subject=Mavly%20Careers%20Inquiry"
               data-selectable="true"
-              className="px-5 py-2.5 rounded-xl bg-card text-foreground font-bold text-xs border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] hover:border-[var(--clay-line-strong)] clay-press transition-[box-shadow,border-color,background-color] inline-flex items-center gap-2"
+              className="px-5 py-2.5 rounded-xl bg-card text-foreground font-bold text-xs border border-[var(--border)] shadow-[var(--shadow-sm)] hover:border-[var(--border-strong)] transition-[box-shadow,border-color,background-color] inline-flex items-center gap-2"
             >
               <span>Email careers@mavly.xyz</span>
               <ExternalLink className="w-3.5 h-3.5" />
@@ -175,7 +175,7 @@ export default function CareersPage() {
             <button
               type="button"
               onClick={handleCopy}
-              className="px-4 py-2.5 rounded-xl bg-[var(--clay-sunken-deep)] border border-[var(--clay-line)] text-xs font-medium text-foreground hover:border-[var(--clay-line-strong)] transition-[box-shadow,border-color] inline-flex items-center gap-2 cursor-pointer shadow-[var(--clay-well-1)]"
+              className="px-4 py-2.5 rounded-xl bg-black/[0.06] border border-[var(--border)] text-xs font-medium text-foreground hover:border-[var(--border-strong)] transition-[box-shadow,border-color] inline-flex items-center gap-2 cursor-pointer shadow-[var(--shadow-xs)]"
             >
               {copied ? (
                 <>

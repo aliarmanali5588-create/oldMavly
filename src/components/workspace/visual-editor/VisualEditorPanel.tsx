@@ -157,10 +157,10 @@ export function VisualEditorPanel({
 
     return (
         <aside
-            className="bg-card border-[var(--clay-line)] flex h-full min-h-0 w-full flex-col border-l"
+            className="bg-card border-[var(--border)] flex h-full min-h-0 w-full flex-col border-l"
             aria-label={t("workspace.visualEditor.panelLabel")}
         >
-            <header className="border-[var(--clay-line)] flex shrink-0 items-center gap-2 border-b px-3 py-2">
+            <header className="border-[var(--border)] flex shrink-0 items-center gap-2 border-b px-3 py-2">
                 {/* The pencil, matching the composer's toggle — one icon means one feature. */}
                 <PencilIcon className="text-primary size-4 shrink-0" aria-hidden />
                 <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
@@ -404,7 +404,7 @@ export function VisualEditorPanel({
                         )}
 
                         {/* ── Ask the AI about THIS block ─────────────── */}
-                        <div className="border-[var(--clay-line)] space-y-2 border-t pt-4">
+                        <div className="border-[var(--border)] space-y-2 border-t pt-4">
                             <Label htmlFor="ve-ask" className="flex items-center gap-1.5 text-xs">
                                 <SparklesIcon className="size-3.5" aria-hidden />
                                 {t("workspace.visualEditor.askTitle")}
@@ -556,7 +556,7 @@ function ImageDropzone({
                 }}
                 className={cn(
                     "flex flex-col items-center justify-center gap-1 rounded-lg border border-dashed px-3 py-4 text-center transition-colors",
-                    dragging ? "border-primary bg-primary-subtle" : "border-[var(--clay-line)]",
+                    dragging ? "border-primary bg-primary-subtle" : "border-[var(--border)]",
                     disabled && "opacity-50"
                 )}
             >
@@ -688,7 +688,7 @@ function ColorField({
                                 "motion-safe:",
                                 isCurrent
                                     ? "border-primary ring-primary/40 ring-2 ring-offset-1"
-                                    : "border-[var(--clay-line)]"
+                                    : "border-[var(--border)]"
                             )}
                             style={{ backgroundColor: hex }}
                         />
@@ -803,7 +803,7 @@ function VisualEditorHelp() {
                     </div>
                 </div>
 
-                <p className="border-[var(--clay-line)] text-muted-foreground mt-3 border-t pt-2.5 text-[11px]">
+                <p className="border-[var(--border)] text-muted-foreground mt-3 border-t pt-2.5 text-[11px]">
                     {t("workspace.visualEditor.helpCost")}
                 </p>
             </PopoverContent>

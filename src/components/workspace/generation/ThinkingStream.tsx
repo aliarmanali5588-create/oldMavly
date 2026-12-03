@@ -96,7 +96,7 @@ function FilePill({ entry, index }: { entry: FileStreamEntry; index: number }) {
       transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1], delay: still ? 0 : Math.min(index, 6) * 0.02 }}
       className={cn(
         "flex min-w-0 items-center gap-2 rounded-full border px-2.5 py-1.5 text-xs",
-        "border-[var(--clay-line)] bg-card/80 shadow-[var(--clay-elev-1)]",
+        "border-[var(--border)] bg-card/80 shadow-[var(--shadow-xs)]",
         "dark:border-white/10 dark:bg-white/[0.04]",
         failed && "border-destructive/30 bg-destructive/5",
       )}
@@ -104,7 +104,7 @@ function FilePill({ entry, index }: { entry: FileStreamEntry; index: number }) {
       <span
         aria-hidden
         className={cn(
-          "flex size-5 shrink-0 items-center justify-center rounded-md bg-[var(--clay-sunken)]",
+          "flex size-5 shrink-0 items-center justify-center rounded-md bg-[var(--muted)]",
           "dark:bg-white/[0.06]",
           failed ? "text-destructive" : fileTypeTone(entry.path),
         )}
@@ -185,7 +185,7 @@ export function ThinkingStream({
       aria-busy={isRunning}
       data-testid="thinking-stream"
       className={cn(
-        "overflow-hidden rounded-xl border border-[var(--clay-line)] bg-card/70 shadow-[var(--clay-elev-1)]",
+        "overflow-hidden rounded-xl border border-[var(--border)] bg-card/70 shadow-[var(--shadow-xs)]",
         "dark:border-white/10 dark:bg-white/[0.03]",
         className,
       )}
@@ -194,7 +194,7 @@ export function ThinkingStream({
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
-        className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-[var(--clay-sunken)]/60 dark:hover:bg-white/[0.03]"
+        className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-[var(--muted)]/60 dark:hover:bg-white/[0.03]"
       >
         <PulsingDot active={isRunning} />
 
@@ -233,7 +233,7 @@ export function ThinkingStream({
             transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
             className="overflow-hidden"
           >
-            <div className="border-t border-[var(--clay-line)] px-3 pb-2.5 pt-2 dark:border-white/10">
+            <div className="border-t border-[var(--border)] px-3 pb-2.5 pt-2 dark:border-white/10">
               {visible.length === 0 ? (
                 <p className="py-1 text-[11px] text-muted-foreground">
                   Waiting for the first file…
@@ -257,7 +257,7 @@ export function ThinkingStream({
       </AnimatePresence>
 
       {activitySlot && (
-        <div className="chat-generation-activity border-t border-[var(--clay-line)] px-3 pb-2.5 pt-2 dark:border-white/10">
+        <div className="chat-generation-activity border-t border-[var(--border)] px-3 pb-2.5 pt-2 dark:border-white/10">
           {activitySlot}
         </div>
       )}

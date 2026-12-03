@@ -194,7 +194,7 @@ export default function ProjectsAdminPage() {
         ].map(([label, value, description]) => (
           <div
             key={String(label)}
-            className="p-4 rounded-xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)]"
+            className="p-4 rounded-xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)]"
           >
             <div className="flex items-center justify-between text-xs text-muted-foreground font-medium">
               <span>{label}</span>
@@ -219,8 +219,8 @@ export default function ProjectsAdminPage() {
         ))}
       </div>
 
-      <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[var(--clay-line)]">
+      <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--border)] shadow-[var(--shadow-xs)] space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
           <SegmentedFilter
             options={STATUS_FILTERS}
             value={statusFilter}
@@ -242,7 +242,7 @@ export default function ProjectsAdminPage() {
                   setSearchQuery(event.target.value);
                   setCurrentPage(1);
                 }}
-                className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground placeholder:text-muted-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary shadow-[var(--clay-well-1)]"
+                className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--muted)] border border-[var(--border)] text-foreground placeholder:text-muted-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary shadow-[var(--shadow-xs)]"
               />
             </div>
 
@@ -254,7 +254,7 @@ export default function ProjectsAdminPage() {
                   setVisibilityFilter(event.target.value);
                   setCurrentPage(1);
                 }}
-                className="h-8 appearance-none pl-2.5 pr-7 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary cursor-pointer shadow-[var(--clay-well-1)]"
+                className="h-8 appearance-none pl-2.5 pr-7 text-xs rounded-lg bg-[var(--muted)] border border-[var(--border)] text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary cursor-pointer shadow-[var(--shadow-xs)]"
               >
                 <option value="all">All Visibility</option>
                 <option value="custom_domain">Verified Mavly Domain</option>
@@ -298,10 +298,10 @@ export default function ProjectsAdminPage() {
           </div>
         )}
 
-        <div className="overflow-x-auto rounded-xl border border-[var(--clay-line)] bg-card shadow-[var(--clay-elev-1)]">
+        <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-card shadow-[var(--shadow-xs)]">
           <table className="w-full text-left text-xs [&_th]:pr-4 [&_td]:pr-4 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
             <thead>
-              <tr className="bg-[var(--clay-sunken)] border-b border-[var(--clay-line)] text-muted-foreground font-bold uppercase tracking-wider text-[10px]">
+              <tr className="bg-[var(--muted)] border-b border-[var(--border)] text-muted-foreground font-bold uppercase tracking-wider text-[10px]">
                 <th className="py-2.5 pl-4">Project Title &amp; ID</th>
                 <th className="py-2.5">Workspace Owner</th>
                 <th className="py-2.5">Model Engine</th>
@@ -312,7 +312,7 @@ export default function ProjectsAdminPage() {
                 <th className="py-2.5 text-right pr-4">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--clay-line)]">
+            <tbody className="divide-y divide-[var(--border)]">
               {projects.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-8 text-center text-muted-foreground text-xs">
@@ -323,7 +323,7 @@ export default function ProjectsAdminPage() {
                 projects.map((project) => {
                   const publishedUrl = safeHttpsUrl(project.publishedUrl);
                   return (
-                    <tr key={project.id} className="hover:bg-[var(--clay-sunken)] transition-colors">
+                    <tr key={project.id} className="hover:bg-[var(--muted)] transition-colors">
                       <td className="py-2.5 pl-4">
                         <div className="flex items-center gap-1.5">
                           <p className="font-semibold text-foreground">{project.name ?? "Name not recorded"}</p>
@@ -343,7 +343,7 @@ export default function ProjectsAdminPage() {
                         <p className="text-[11px] text-muted-foreground">{project.ownerEmail ?? "No email recorded"}</p>
                       </td>
                       <td className="py-2.5">
-                        <span className="font-mono text-[11px] text-foreground bg-[var(--clay-sunken)] px-2 py-0.5 rounded border border-[var(--clay-line)]">
+                        <span className="font-mono text-[11px] text-foreground bg-[var(--muted)] px-2 py-0.5 rounded border border-[var(--border)]">
                           {project.model ?? "Not recorded"}
                         </span>
                       </td>
@@ -379,7 +379,7 @@ export default function ProjectsAdminPage() {
                           <button
                             type="button"
                             onClick={() => setSelectedProject(project)}
-                            className="px-2.5 py-1 text-[11px] font-medium text-foreground bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken-deep)] rounded-md transition-colors"
+                            className="px-2.5 py-1 text-[11px] font-medium text-foreground bg-[var(--muted)] hover:bg-black/[0.06] rounded-md transition-colors"
                           >
                             Inspect
                           </button>
@@ -421,7 +421,7 @@ export default function ProjectsAdminPage() {
           </table>
         </div>
 
-        <div className="flex items-center justify-between pt-3 border-t border-[var(--clay-line)] text-xs text-muted-foreground">
+        <div className="flex items-center justify-between pt-3 border-t border-[var(--border)] text-xs text-muted-foreground">
           <span>
             Showing {total === 0 ? 0 : (currentPage - 1) * PROJECTS_PER_PAGE + 1} to{" "}
             {Math.min(currentPage * PROJECTS_PER_PAGE, total)} of {total.toLocaleString()} projects
@@ -431,7 +431,7 @@ export default function ProjectsAdminPage() {
               type="button"
               disabled={currentPage === 1 || loading}
               onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
-              className="p-1.5 rounded-lg border border-[var(--clay-line)] hover:bg-[var(--clay-sunken)] disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              className="p-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--muted)] disabled:opacity-40 disabled:pointer-events-none transition-colors"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
@@ -440,7 +440,7 @@ export default function ProjectsAdminPage() {
               type="button"
               disabled={currentPage >= totalPages || loading}
               onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
-              className="p-1.5 rounded-lg border border-[var(--clay-line)] hover:bg-[var(--clay-sunken)] disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              className="p-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--muted)] disabled:opacity-40 disabled:pointer-events-none transition-colors"
             >
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
@@ -449,9 +449,9 @@ export default function ProjectsAdminPage() {
       </div>
 
       {selectedProject && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--clay-scrim)] backdrop-blur-[3px] animate-in fade-in">
-          <div className="w-full max-w-md bg-card rounded-2xl border border-[var(--clay-line)] shadow-[var(--clay-float)] p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-[var(--clay-line)]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--scrim)] backdrop-blur-[3px] animate-in fade-in">
+          <div className="w-full max-w-md bg-card rounded-2xl border border-[var(--border)] shadow-[var(--shadow-float)] p-6 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--border)]">
               <div className="flex items-center gap-2">
                 <FolderGit2 className="w-4 h-4 text-foreground" />
                 <div>
@@ -468,7 +468,7 @@ export default function ProjectsAdminPage() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-3 text-xs bg-[var(--clay-sunken)] p-4 rounded-xl border border-[var(--clay-line)] shadow-[var(--clay-well-1)]">
+            <div className="grid grid-cols-2 gap-3 text-xs bg-[var(--muted)] p-4 rounded-xl border border-[var(--border)] shadow-[var(--shadow-xs)]">
               <div><span className="text-muted-foreground block text-[10px] uppercase font-bold">Owner</span><span className="font-semibold text-foreground">{selectedProject.owner ?? "Name not recorded"}</span></div>
               <div><span className="text-muted-foreground block text-[10px] uppercase font-bold">Owner email</span><span className="break-all font-mono text-foreground">{selectedProject.ownerEmail ?? "Not recorded"}</span></div>
               <div><span className="text-muted-foreground block text-[10px] uppercase font-bold">Generation</span>{getStatusBadge(selectedProject.generationStatus)}</div>
@@ -483,11 +483,11 @@ export default function ProjectsAdminPage() {
                 <div className="col-span-2"><span className="text-muted-foreground block text-[10px] uppercase font-bold">Recorded URL</span><span className="break-all font-mono text-foreground">{safeHttpsUrl(selectedProject.publishedUrl) ?? "Unavailable"}</span></div>
               )}
             </div>
-            <div className="pt-2 flex items-center justify-end border-t border-[var(--clay-line)]">
+            <div className="pt-2 flex items-center justify-end border-t border-[var(--border)]">
               <button
                 type="button"
                 onClick={() => setSelectedProject(null)}
-                className="px-4 py-1.5 bg-primary text-primary-foreground text-xs font-semibold rounded-lg shadow-[var(--clay-elev-ink-1)]"
+                className="px-4 py-1.5 bg-primary text-primary-foreground text-xs font-semibold rounded-lg shadow-[0 1px 2px rgba(0,8,18,0.12)]"
               >
                 Close
               </button>

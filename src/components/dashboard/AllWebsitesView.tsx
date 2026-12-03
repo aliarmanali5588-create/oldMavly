@@ -622,9 +622,9 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
           if (!open && !deleting) setDeleteTarget(null);
         }}
       >
-        <DialogContent className="overflow-hidden border-[var(--clay-line)] bg-card p-0 shadow-[var(--clay-elev-3)] sm:max-w-md">
-          <div className="border-b border-[var(--clay-line)] px-6 pt-6 pb-5">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] shadow-[var(--clay-well-2)]">
+        <DialogContent className="overflow-hidden border-[var(--border)] bg-card p-0 shadow-[var(--shadow-md)] sm:max-w-md">
+          <div className="border-b border-[var(--border)] px-6 pt-6 pb-5">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--muted)] shadow-[var(--shadow-xs)]">
               <AlertTriangle className="h-7 w-7 text-destructive" />
             </div>
             <DialogHeader className="mt-4">

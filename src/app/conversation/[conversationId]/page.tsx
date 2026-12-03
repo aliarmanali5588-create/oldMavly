@@ -70,7 +70,7 @@ function toWorkspaceMessage(row: ConversationMessageRow): ConversationMessage {
   } as ConversationMessage;
 }
 
-const toolbarButtonClass = "h-7 w-7 grid place-items-center rounded-lg border border-[var(--clay-line)] bg-card text-muted-foreground shadow-[var(--clay-elev-1)] hover:text-foreground active:shadow-[var(--clay-well-1)] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--clay-line)]";
+const toolbarButtonClass = "h-7 w-7 grid place-items-center rounded-lg border border-[var(--border)] bg-card text-muted-foreground shadow-[var(--shadow-xs)] hover:text-foreground active:shadow-[var(--shadow-xs)] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border)]";
 
 export default function ConversationWorkspacePage() {
   const params = useParams();
@@ -335,7 +335,7 @@ export default function ConversationWorkspacePage() {
             <button
               type="button"
               onClick={retry}
-              className="rounded-lg border border-[var(--clay-line)] bg-[var(--clay-sunken)] px-3 py-1.5 text-xs font-medium text-foreground hover:bg-card"
+              className="rounded-lg border border-[var(--border)] bg-[var(--muted)] px-3 py-1.5 text-xs font-medium text-foreground hover:bg-card"
             >
               Retry sending
             </button>
@@ -350,9 +350,9 @@ export default function ConversationWorkspacePage() {
   );
 
   return (
-    <div className="h-[100dvh] flex flex-col overflow-hidden bg-[var(--clay-base)] text-foreground">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--clay-line)] bg-card px-3">
-        <Link href="/dashboard" aria-label={"Back to dashboard"} className="rounded-lg p-1 hover:bg-[var(--clay-sunken)]">
+    <div className="h-[100dvh] flex flex-col overflow-hidden bg-[var(--background)] text-foreground">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border)] bg-card px-3">
+        <Link href="/dashboard" aria-label={"Back to dashboard"} className="rounded-lg p-1 hover:bg-[var(--muted)]">
           <ArrowLeft className="size-4" />
         </Link>
         <MavlyLogo size="xs" alt="Mavly" priority />
@@ -364,7 +364,7 @@ export default function ConversationWorkspacePage() {
           <button disabled title="Code opens for a project" aria-label="Code" className={toolbarButtonClass}><Code2 className="size-3.5" /></button>
           <button disabled title="More opens for a project" aria-label="More" className={toolbarButtonClass}><MoreVertical className="size-3.5" /></button>
           <button disabled title="Publish requires a project" aria-label="Publish" className={toolbarButtonClass}><Rocket className="size-3.5" /></button>
-          <span className="mx-1 h-5 w-px bg-[var(--clay-line)]" />
+          <span className="mx-1 h-5 w-px bg-[var(--border)]" />
           <button disabled title="Preview requires a project" aria-label="Preview" className={toolbarButtonClass}><Eye className="size-3.5" /></button>
           <button disabled title="Device selection requires a project" aria-label="Device selection" className={toolbarButtonClass}><Monitor className="size-3.5" /></button>
           <button disabled title="Preview path requires a project" aria-label="Preview path" className={toolbarButtonClass}><Smartphone className="size-3.5" /></button>
@@ -392,7 +392,7 @@ export default function ConversationWorkspacePage() {
 
       {/* Desktop: ChatPanel left, ambient right. Same workspace proportions. */}
       <div className="hidden min-h-0 flex-1 sm:flex">
-        <div className={`flex flex-col border-r border-[var(--clay-line)] transition-[width] duration-200 ${expanded ? "w-full" : "w-[min(42vw,520px)] min-w-[280px] shrink-0"}`}>
+        <div className={`flex flex-col border-r border-[var(--border)] transition-[width] duration-200 ${expanded ? "w-full" : "w-[min(42vw,520px)] min-w-[280px] shrink-0"}`}>
           {chatPanel}
         </div>
         <div
@@ -415,11 +415,11 @@ export default function ConversationWorkspacePage() {
           )}
         </div>
         <div className="shrink-0 px-4 pt-2" style={{ paddingBottom: "calc(0.5rem + env(safe-area-inset-bottom))" }}>
-          <div className="mx-auto flex w-full max-w-xs rounded-full border border-[var(--clay-line)] bg-[var(--clay-sunken)] p-1">
-            <button type="button" onClick={() => setMobileTab("panel")} aria-pressed={mobileTab === "panel"} className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-sm font-semibold ${mobileTab === "panel" ? "bg-card shadow-[var(--clay-elev-1)]" : "text-muted-foreground"}`}>
+          <div className="mx-auto flex w-full max-w-xs rounded-full border border-[var(--border)] bg-[var(--muted)] p-1">
+            <button type="button" onClick={() => setMobileTab("panel")} aria-pressed={mobileTab === "panel"} className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-sm font-semibold ${mobileTab === "panel" ? "bg-card shadow-[var(--shadow-xs)]" : "text-muted-foreground"}`}>
               <Eye className="size-4" /> {"Preview"}
             </button>
-            <button type="button" onClick={() => setMobileTab("chat")} aria-pressed={mobileTab === "chat"} className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-sm font-semibold ${mobileTab === "chat" ? "bg-card shadow-[var(--clay-elev-1)]" : "text-muted-foreground"}`}>
+            <button type="button" onClick={() => setMobileTab("chat")} aria-pressed={mobileTab === "chat"} className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-sm font-semibold ${mobileTab === "chat" ? "bg-card shadow-[var(--shadow-xs)]" : "text-muted-foreground"}`}>
               <MessageSquare className="size-4" /> {"Chat"}
             </button>
           </div>

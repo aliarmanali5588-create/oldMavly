@@ -60,12 +60,12 @@ function LiveAiUsageSection({ data }: { data: AdminOverviewPayload }) {
       : "N/A";
 
   return (
-    <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] flex flex-col justify-between space-y-5">
+    <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--border)] shadow-[var(--shadow-xs)] flex flex-col justify-between space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--clay-line)]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
         <div>
           <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-[var(--clay-sunken)] text-foreground border border-[var(--clay-line)] shadow-[var(--clay-well-1)]">
+            <div className="p-1.5 rounded-lg bg-[var(--muted)] text-foreground border border-[var(--border)] shadow-[var(--shadow-xs)]">
               <Activity className="w-4 h-4" />
             </div>
             <h2 className="text-base font-bold text-foreground">AI Orchestration & Compute</h2>
@@ -76,13 +76,13 @@ function LiveAiUsageSection({ data }: { data: AdminOverviewPayload }) {
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="px-2 py-1 text-[10px] font-bold tracking-wider uppercase bg-[var(--clay-sunken)] text-foreground border border-[var(--clay-line)] rounded-lg">
+          <span className="px-2 py-1 text-[10px] font-bold tracking-wider uppercase bg-[var(--muted)] text-foreground border border-[var(--border)] rounded-lg">
             {ai.activeModelCount} active model{ai.activeModelCount === 1 ? "" : "s"} ·{" "}
             {ai.providers.length} provider{ai.providers.length === 1 ? "" : "s"}
           </span>
           <a
             href="/adminsh/ai-usage"
-            className="px-2.5 py-1 text-[11px] font-bold text-foreground bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken-deep)] rounded-lg transition-colors flex items-center gap-1"
+            className="px-2.5 py-1 text-[11px] font-bold text-foreground bg-[var(--muted)] hover:bg-black/[0.06] rounded-lg transition-colors flex items-center gap-1"
           >
             <span>Deep Analytics</span>
             <ArrowUpRight className="w-3 h-3" />
@@ -120,7 +120,7 @@ function LiveAiUsageSection({ data }: { data: AdminOverviewPayload }) {
       {/* Model rows — one per active model, plus any legacy rows, labelled */}
       <div className="space-y-2.5">
         {activeRows.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[var(--clay-line)] bg-[var(--clay-sunken)] px-4 py-8 text-center shadow-[var(--clay-well-1)]">
+          <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--muted)] px-4 py-8 text-center shadow-[var(--shadow-xs)]">
             <p className="text-sm font-semibold text-foreground">No AI usage in {adminPeriodLabel(data.period)}</p>
             <p className="text-xs text-muted-foreground mt-1">
               Both approved models are active; neither recorded a request in this window.
@@ -182,16 +182,16 @@ function ModelRow({ row }: { row: AdminAiModelRow }) {
   ].filter((entry): entry is string => entry !== null);
 
   return (
-    <div className="p-3.5 rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] hover:bg-card hover:border-[var(--clay-line-strong)] transition-all space-y-2 shadow-[var(--clay-well-1)]">
+    <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--muted)] hover:bg-card hover:border-[var(--border-strong)] transition-all space-y-2 shadow-[var(--shadow-xs)]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-xs font-bold text-foreground truncate max-w-[220px]" title={row.label}>
             {row.label}
           </span>
-          <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground bg-card border border-[var(--clay-line)] px-1.5 py-0.5 rounded">
+          <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground bg-card border border-[var(--border)] px-1.5 py-0.5 rounded">
             {row.provider}
           </span>
-          <span className="text-[10px] font-semibold text-muted-foreground bg-card border border-[var(--clay-line)] px-1.5 py-0.5 rounded">
+          <span className="text-[10px] font-semibold text-muted-foreground bg-card border border-[var(--border)] px-1.5 py-0.5 rounded">
             {categoryLabel}
           </span>
         </div>
@@ -205,7 +205,7 @@ function ModelRow({ row }: { row: AdminAiModelRow }) {
         </div>
       </div>
 
-      <div className="w-full h-1.5 rounded-full bg-[var(--clay-sunken-deep)]/70 overflow-hidden">
+      <div className="w-full h-1.5 rounded-full bg-black/[0.06] overflow-hidden">
         <div
           className="h-full rounded-full bg-primary transition-all duration-500"
           style={{ width: `${Math.max(row.sharePercent, row.requests > 0 ? 2 : 0)}%` }}
@@ -237,7 +237,7 @@ function Stat({
   hint?: string;
 }) {
   return (
-    <div className="p-3 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] shadow-[var(--clay-well-1)]">
+    <div className="p-3 rounded-xl bg-[var(--muted)] border border-[var(--border)] shadow-[var(--shadow-xs)]">
       <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground block">{label}</span>
       <span
         className={`text-sm font-extrabold font-mono ${muted ? "text-muted-foreground" : "text-foreground"}`}
@@ -251,14 +251,14 @@ function Stat({
 
 function AiUsageUnavailable() {
   return (
-    <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] space-y-4">
+    <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--border)] shadow-[var(--shadow-xs)] space-y-4">
       <div className="flex items-center gap-2">
-        <div className="p-1.5 rounded-lg bg-[var(--clay-sunken)] text-foreground border border-[var(--clay-line)] shadow-[var(--clay-well-1)]">
+        <div className="p-1.5 rounded-lg bg-[var(--muted)] text-foreground border border-[var(--border)] shadow-[var(--shadow-xs)]">
           <Activity className="w-4 h-4" />
         </div>
         <h2 className="text-base font-bold text-foreground">AI Orchestration & Compute</h2>
       </div>
-      <div className="rounded-xl border border-dashed border-[var(--clay-line)] bg-[var(--clay-sunken)] px-4 py-10 text-center shadow-[var(--clay-well-1)]">
+      <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--muted)] px-4 py-10 text-center shadow-[var(--shadow-xs)]">
         <p className="text-sm font-semibold text-foreground">Usage data is unavailable</p>
         <p className="text-xs text-muted-foreground mt-1">The admin aggregate could not be read. No metrics are shown.</p>
       </div>
@@ -268,14 +268,14 @@ function AiUsageUnavailable() {
 
 function AiUsageSkeleton() {
   return (
-    <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] space-y-4 animate-pulse">
-      <div className="h-4 w-56 rounded bg-[var(--clay-sunken)]" />
+    <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--border)] shadow-[var(--shadow-xs)] space-y-4 animate-pulse">
+      <div className="h-4 w-56 rounded bg-[var(--muted)]" />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
         {Array.from({ length: 4 }).map((_, index) => (
-          <div key={index} className="h-16 rounded-xl bg-[var(--clay-sunken)]" />
+          <div key={index} className="h-16 rounded-xl bg-[var(--muted)]" />
         ))}
       </div>
-      <div className="h-24 rounded-xl bg-[var(--clay-sunken)]" />
+      <div className="h-24 rounded-xl bg-[var(--muted)]" />
     </div>
   );
 }
@@ -302,11 +302,11 @@ function DemoAiUsageSection() {
   }));
 
   return (
-    <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] flex flex-col justify-between space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--clay-line)]">
+    <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--border)] shadow-[var(--shadow-xs)] flex flex-col justify-between space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
         <div>
           <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-[var(--clay-sunken)] text-foreground border border-[var(--clay-line)] shadow-[var(--clay-well-1)]">
+            <div className="p-1.5 rounded-lg bg-[var(--muted)] text-foreground border border-[var(--border)] shadow-[var(--shadow-xs)]">
               <Activity className="w-4 h-4" />
             </div>
             <h2 className="text-base font-bold text-foreground">AI Orchestration & Compute</h2>
@@ -317,12 +317,12 @@ function DemoAiUsageSection() {
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="px-2 py-1 text-[10px] font-bold tracking-wider uppercase bg-[var(--clay-sunken)] text-foreground border border-[var(--clay-line)] rounded-lg">
+          <span className="px-2 py-1 text-[10px] font-bold tracking-wider uppercase bg-[var(--muted)] text-foreground border border-[var(--border)] rounded-lg">
             {models.length} active models
           </span>
           <a
             href="/adminsh/ai-usage"
-            className="px-2.5 py-1 text-[11px] font-bold text-foreground bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken-deep)] rounded-lg transition-colors flex items-center gap-1"
+            className="px-2.5 py-1 text-[11px] font-bold text-foreground bg-[var(--muted)] hover:bg-black/[0.06] rounded-lg transition-colors flex items-center gap-1"
           >
             <span>Deep Analytics</span>
             <ArrowUpRight className="w-3 h-3" />
@@ -334,7 +334,7 @@ function DemoAiUsageSection() {
         {["Total Requests", "Success Rate", "Total Tokens", "Provider Cost"].map((label) => (
           <div
             key={label}
-            className="p-3 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] shadow-[var(--clay-well-1)]"
+            className="p-3 rounded-xl bg-[var(--muted)] border border-[var(--border)] shadow-[var(--shadow-xs)]"
           >
             <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground block">
               {label}
@@ -348,17 +348,17 @@ function DemoAiUsageSection() {
         {models.map((model) => (
           <div
             key={model.label}
-            className="p-3 rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] space-y-1.5 shadow-[var(--clay-well-1)]"
+            className="p-3 rounded-xl border border-[var(--border)] bg-[var(--muted)] space-y-1.5 shadow-[var(--shadow-xs)]"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="text-xs font-bold text-foreground truncate max-w-[240px]">
                   {model.label}
                 </span>
-                <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground bg-card border border-[var(--clay-line)] px-1.5 py-0.5 rounded">
+                <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground bg-card border border-[var(--border)] px-1.5 py-0.5 rounded">
                   {model.provider}
                 </span>
-                <span className="text-[10px] font-semibold text-muted-foreground bg-card border border-[var(--clay-line)] px-1.5 py-0.5 rounded">
+                <span className="text-[10px] font-semibold text-muted-foreground bg-card border border-[var(--border)] px-1.5 py-0.5 rounded">
                   {model.category}
                 </span>
               </div>

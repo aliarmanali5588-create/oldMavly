@@ -40,10 +40,10 @@ export function SectionCard({
 }) {
   return (
     <section
-      className={`bg-card rounded-2xl border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] ${className}`}
+      className={`bg-card rounded-2xl border border-[var(--border)] shadow-[var(--shadow-xs)] ${className}`}
     >
       {(title || actions) && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 border-b border-[var(--clay-line)]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 border-b border-[var(--border)]">
           <div className="min-w-0">
             {title && (
               <h3 className="text-sm font-semibold tracking-tight text-foreground">{title}</h3>
@@ -88,7 +88,7 @@ export function StatCard({
           : "text-foreground";
 
   return (
-    <div className="p-4 rounded-xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)]">
+    <div className="p-4 rounded-xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)]">
       <div className="flex items-center justify-between text-xs text-muted-foreground font-medium">
         <span className="truncate">{label}</span>
         {icon}
@@ -119,7 +119,7 @@ export function StatCard({
  * failed run, so "this went wrong" reads the same everywhere in the console.
  */
 const TONE_CLASS: Record<string, string> = {
-  neutral: "bg-[var(--clay-sunken)] text-foreground border-[var(--clay-line)]",
+  neutral: "bg-[var(--muted)] text-foreground border-[var(--border)]",
   positive: "bg-success-subtle text-success-subtle-foreground border-success/25",
   negative: "bg-destructive-subtle text-destructive-subtle-foreground border-destructive/25",
   warning: "bg-warning-subtle text-warning-subtle-foreground border-warning/25",
@@ -190,7 +190,7 @@ export function ErrorBlock({
         <button
           type="button"
           onClick={onRetry}
-          className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium text-foreground bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken-deep)] border border-[var(--clay-line)] rounded-lg transition-colors"
+          className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium text-foreground bg-[var(--muted)] hover:bg-black/[0.06] border border-[var(--border)] rounded-lg transition-colors"
         >
           <RefreshCw className="w-3 h-3" />
           Retry
@@ -226,7 +226,7 @@ export function EmptyBlock({
  */
 export function UnavailableNote({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-[11px] text-muted-foreground leading-relaxed">
+    <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-[var(--muted)] border border-[var(--border)] text-[11px] text-muted-foreground leading-relaxed">
       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
       <span>{children}</span>
     </div>
@@ -254,7 +254,7 @@ export function SearchField({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
-        className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground placeholder:text-muted-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary shadow-[var(--clay-well-1)]"
+        className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--muted)] border border-[var(--border)] text-foreground placeholder:text-muted-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary shadow-[var(--shadow-xs)]"
       />
     </div>
   );
@@ -270,7 +270,7 @@ export function SegmentedFilter<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-1 bg-[var(--clay-sunken)] p-0.5 rounded-lg border border-[var(--clay-line)] text-xs shadow-[var(--clay-well-1)]">
+    <div className="flex flex-wrap items-center gap-1 bg-[var(--muted)] p-0.5 rounded-lg border border-[var(--border)] text-xs shadow-[var(--shadow-xs)]">
       {options.map((option) => (
         <button
           key={option.id}
@@ -279,7 +279,7 @@ export function SegmentedFilter<T extends string>({
           aria-pressed={value === option.id}
           className={`px-3 py-1 rounded-md text-xs transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary ${
             value === option.id
-              ? "bg-card text-foreground shadow-[var(--clay-elev-1)] font-semibold"
+              ? "bg-card text-foreground shadow-[var(--shadow-xs)] font-semibold"
               : "text-muted-foreground hover:text-foreground font-medium"
           }`}
         >
@@ -313,7 +313,7 @@ export function PrimaryButton({
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-primary hover:bg-[var(--clay-brand-hover)] rounded-lg transition-colors shadow-[var(--clay-elev-ink-1)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+      className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-primary hover:bg-[var(--brand-blue-hover)] rounded-lg transition-colors shadow-[0 1px 2px rgba(0,8,18,0.12)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
     >
       {icon}
       {children}
@@ -340,7 +340,7 @@ export function SecondaryButton({
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-medium text-foreground bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken-deep)] border border-[var(--clay-line)] rounded-lg transition-colors shadow-[var(--clay-well-1)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+      className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-medium text-foreground bg-[var(--muted)] hover:bg-black/[0.06] border border-[var(--border)] rounded-lg transition-colors shadow-[var(--shadow-xs)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
     >
       {icon}
       {children}
@@ -366,7 +366,7 @@ export function Pagination({
   const last = Math.min(total, (page + 1) * pageSize);
 
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-3 border-t border-[var(--clay-line)] text-[11px] text-muted-foreground">
+    <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-3 border-t border-[var(--border)] text-[11px] text-muted-foreground">
       <span className="font-mono tabular-nums">
         {total === 0 ? "No rows" : `${first.toLocaleString()}–${last.toLocaleString()} of ${total.toLocaleString()}`}
       </span>
@@ -376,7 +376,7 @@ export function Pagination({
           onClick={() => onPageChange(Math.max(0, page - 1))}
           disabled={page <= 0 || loading}
           aria-label="Previous page"
-          className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-[var(--clay-sunken)] border border-[var(--clay-line)] hover:bg-[var(--clay-sunken-deep)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+          className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-[var(--muted)] border border-[var(--border)] hover:bg-black/[0.06] transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
         >
           <ChevronLeft className="w-3 h-3" />
           Prev
@@ -389,7 +389,7 @@ export function Pagination({
           onClick={() => onPageChange(page + 1)}
           disabled={page + 1 >= pageCount || loading}
           aria-label="Next page"
-          className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-[var(--clay-sunken)] border border-[var(--clay-line)] hover:bg-[var(--clay-sunken-deep)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+          className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-[var(--muted)] border border-[var(--border)] hover:bg-black/[0.06] transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
         >
           Next
           <ChevronRight className="w-3 h-3" />
@@ -434,16 +434,16 @@ export function Modal({
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--clay-scrim)] backdrop-blur-[3px] animate-in fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--scrim)] backdrop-blur-[3px] animate-in fade-in">
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className={`bg-card rounded-2xl w-full ${maxWidth} border border-[var(--clay-line)] shadow-[var(--clay-float)] p-6 relative space-y-4 max-h-[90vh] overflow-y-auto focus-visible:outline-none`}
+        className={`bg-card rounded-2xl w-full ${maxWidth} border border-[var(--border)] shadow-[var(--shadow-float)] p-6 relative space-y-4 max-h-[90vh] overflow-y-auto focus-visible:outline-none`}
       >
-        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--clay-line)]">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
           <div className="flex items-center gap-2 min-w-0">
             {icon}
             <h3 className="text-sm font-bold text-foreground truncate">{title}</h3>
@@ -451,7 +451,7 @@ export function Modal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1 -m-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-[var(--clay-sunken)] transition-colors shrink-0"
+            className="p-1 -m-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-[var(--muted)] transition-colors shrink-0"
             aria-label="Close"
           >
             <X className="w-4 h-4" />
@@ -477,7 +477,7 @@ export function DetailRow({
   wrap?: boolean;
 }) {
   return (
-    <div className="flex justify-between gap-3 py-1 border-b border-[var(--clay-line)] last:border-0">
+    <div className="flex justify-between gap-3 py-1 border-b border-[var(--border)] last:border-0">
       <span className="text-muted-foreground shrink-0">{label}</span>
       <span
         className={`text-right ${mono ? "font-mono" : "font-semibold"} text-foreground ${

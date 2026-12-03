@@ -84,13 +84,13 @@ export function AdminHeader({
   };
 
   return (
-    <header className="sticky top-0 z-20 bg-card/90 backdrop-blur-md border-b border-[var(--clay-line)] px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between select-none">
+    <header className="sticky top-0 z-20 bg-card/90 backdrop-blur-md border-b border-[var(--border)] px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between select-none">
       {/* ── Left: Mobile Toggle & Page Title Hierarchy ── */}
       <div className="flex items-center gap-3">
         <button
           type="button"
           onClick={onOpenMobileSidebar}
-          className="lg:hidden p-2 rounded-xl text-muted-foreground hover:text-black hover:bg-[var(--clay-sunken)] transition-colors cursor-pointer"
+          className="lg:hidden p-2 rounded-xl text-muted-foreground hover:text-black hover:bg-[var(--muted)] transition-colors cursor-pointer"
           aria-label="Open Sidebar"
         >
           <Menu className="w-5 h-5" />
@@ -122,7 +122,7 @@ export function AdminHeader({
       <div className="flex items-center gap-2 sm:gap-3">
         {/* Segmented Time Range Selector */}
         <div
-          className="hidden sm:flex items-center p-1 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-xs font-semibold text-muted-foreground shadow-[var(--clay-well-1)]"
+          className="hidden sm:flex items-center p-1 rounded-xl bg-[var(--muted)] border border-[var(--border)] text-xs font-semibold text-muted-foreground shadow-[var(--shadow-xs)]"
           role="group"
           aria-label="Dashboard period"
         >
@@ -136,7 +136,7 @@ export function AdminHeader({
                 aria-pressed={selected}
                 title={option.description}
                 className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                  selected ? "bg-card text-foreground shadow-[var(--clay-elev-1)] font-bold" : "hover:text-black"
+                  selected ? "bg-card text-foreground shadow-[var(--shadow-xs)] font-bold" : "hover:text-black"
                 }`}
               >
                 {option.label}
@@ -150,7 +150,7 @@ export function AdminHeader({
           <button
             type="button"
             onClick={() => setShowNotifications(!showNotifications)}
-            className="relative p-2 rounded-xl text-muted-foreground hover:text-black hover:bg-[var(--clay-sunken)] transition-colors cursor-pointer"
+            className="relative p-2 rounded-xl text-muted-foreground hover:text-black hover:bg-[var(--muted)] transition-colors cursor-pointer"
             aria-label="Notifications"
           >
             <Bell className="w-4 h-4" />
@@ -181,12 +181,12 @@ export function AdminHeader({
              * Padding moved from the panel onto its three rows so the header and
              * footer can stay put while the list scrolls; the spacing is unchanged.
              */
-            <div className="absolute right-0 mt-2 w-80 sm:w-92 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-5rem)] sm:max-h-[calc(100dvh-6rem)] bg-card rounded-2xl border border-[var(--clay-line)] shadow-[var(--clay-float)] flex flex-col overflow-hidden z-50 animate-in fade-in slide-in-from-top-2">
-              <div className="shrink-0 flex items-center justify-between px-4 pt-4 pb-3 border-b border-[var(--clay-line)]">
+            <div className="absolute right-0 mt-2 w-80 sm:w-92 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-5rem)] sm:max-h-[calc(100dvh-6rem)] bg-card rounded-2xl border border-[var(--border)] shadow-[var(--shadow-float)] flex flex-col overflow-hidden z-50 animate-in fade-in slide-in-from-top-2">
+              <div className="shrink-0 flex items-center justify-between px-4 pt-4 pb-3 border-b border-[var(--border)]">
                 <div className="flex items-center gap-2">
                   <h3 className="text-xs font-bold text-foreground">System Notifications</h3>
                   {notifications.unreadCount > 0 ? (
-                    <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold bg-black text-white rounded shadow-[var(--clay-elev-ink-1)]">
+                    <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold bg-black text-white rounded shadow-[0 1px 2px rgba(0,8,18,0.12)]">
                       {notifications.unreadCount > 99 ? "99+" : notifications.unreadCount}
                     </span>
                   ) : null}
@@ -194,7 +194,7 @@ export function AdminHeader({
                 <button
                   type="button"
                   onClick={() => setShowNotifications(false)}
-                  className="p-1 text-muted-foreground hover:text-black rounded-lg hover:bg-[var(--clay-sunken)]"
+                  className="p-1 text-muted-foreground hover:text-black rounded-lg hover:bg-[var(--muted)]"
                   aria-label="Close notifications"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -248,7 +248,7 @@ export function AdminHeader({
                             })();
                           }
                         }}
-                        className={`p-2.5 rounded-xl bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken)] transition-colors flex items-start gap-2.5 cursor-pointer ${n.readAt ? "opacity-60" : ""}`}
+                        className={`p-2.5 rounded-xl bg-[var(--muted)] hover:bg-black/[0.06] transition-colors flex items-start gap-2.5 cursor-pointer ${n.readAt ? "opacity-60" : ""}`}
                       >
                         <Layers className="w-4 h-4 shrink-0 mt-0.5 text-muted-foreground" />
                         <div className="min-w-0 flex-1">
@@ -262,7 +262,7 @@ export function AdminHeader({
                         </div>
                       </div>
                     ))}
-                    <div className="pt-2 border-t border-[var(--clay-line)] flex items-center justify-between gap-2">
+                    <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between gap-2">
                       {notifications.unreadCount > 0 ? (
                         <button
                           type="button"
@@ -287,7 +287,7 @@ export function AdminHeader({
                 )}
               </div>
 
-              <div className="shrink-0 px-4 pb-4 pt-3 border-t border-[var(--clay-line)] flex items-center justify-between gap-2 text-[10px]">
+              <div className="shrink-0 px-4 pb-4 pt-3 border-t border-[var(--border)] flex items-center justify-between gap-2 text-[10px]">
                 {notifications.desktopPermission === "default" ? (
                   <button
                     type="button"
@@ -319,7 +319,7 @@ export function AdminHeader({
         </div>
 
         {/* Environment Badge Pill */}
-        <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-[10px] font-bold text-foreground">
+        <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--muted)] border border-[var(--border)] text-[10px] font-bold text-foreground">
           <ShieldCheck className="w-3.5 h-3.5 text-muted-foreground" />
           <span className="uppercase">{live ? environment : "PRODUCTION"}</span>
         </div>

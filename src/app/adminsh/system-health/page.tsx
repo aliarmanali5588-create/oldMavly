@@ -75,7 +75,7 @@ export default function SystemHealthPage() {
   return (
     <AdminShell activeNav="System Health" live>
       {/* ── Overall banner ────────────────────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)]">
         <div className="flex items-center gap-2.5 min-w-0">
           {STATE_ICON[overall]}
           <div className="min-w-0">
@@ -213,7 +213,7 @@ export default function SystemHealthPage() {
 
 function ServiceRow({ service }: { service: AdminServiceCheck }) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 px-3 py-2.5 rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)]">
+    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 px-3 py-2.5 rounded-lg bg-[var(--muted)] border border-[var(--border)]">
       <div className="flex items-start gap-2.5 min-w-0">
         <span className="mt-0.5 shrink-0">{STATE_ICON[service.state]}</span>
         <div className="min-w-0">
@@ -251,7 +251,7 @@ function TimingCell({
   note: string;
 }) {
   return (
-    <div className="p-3 rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)]">
+    <div className="p-3 rounded-lg bg-[var(--muted)] border border-[var(--border)]">
       <p className="text-[11px] font-semibold text-foreground">{label}</p>
       <p className="font-mono text-xs text-foreground mt-1">{formatAge(value)}</p>
       <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">{note}</p>

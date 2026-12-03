@@ -157,7 +157,7 @@ export function GenerationCanvas({
       data-motion={motionActive ? "active" : "settled"}
       data-motion-paused={motionPaused || undefined}
       aria-busy={motionActive}
-      className="generation-canvas absolute inset-0 overflow-hidden bg-[var(--clay-base)]"
+      className="generation-canvas absolute inset-0 overflow-hidden bg-[var(--background)]"
     >
       {/* ── The ambient field ───────────────────────────────────────────── */}
       <div aria-hidden className="generation-dot-grid absolute inset-0" />

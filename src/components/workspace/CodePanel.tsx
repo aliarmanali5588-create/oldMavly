@@ -418,7 +418,7 @@ function TreeRow({
         <button
           onClick={() => toggle(node.path)}
           style={{ paddingLeft: pad }}
-          className="w-full flex items-center gap-1.5 pr-2 py-1 rounded-md text-[13px] text-foreground hover:bg-[var(--clay-sunken)] transition-colors group"
+          className="w-full flex items-center gap-1.5 pr-2 py-1 rounded-md text-[13px] text-foreground hover:bg-[var(--muted)] transition-colors group"
         >
           <ChevronRight
             className={`w-3.5 h-3.5 text-muted-foreground shrink-0 transition-transform ${isOpen ? "rotate-90" : ""}`}
@@ -456,8 +456,8 @@ function TreeRow({
       style={{ paddingLeft: pad + 18 }}
       className={`w-full flex items-center gap-1.5 pr-2 py-1 rounded-md text-[13px] transition-colors ${
         isSelected
-          ? "bg-[var(--clay-sunken-deep)]/70 text-foreground font-medium"
-          : "text-muted-foreground hover:bg-[var(--clay-sunken)]"
+          ? "bg-black/[0.06] text-foreground font-medium"
+          : "text-muted-foreground hover:bg-[var(--muted)]"
       }`}
     >
       {iconForFile(node.path)}
@@ -861,7 +861,7 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, sourceRevisi
   if (empty) {
     return (
       <div className="h-full flex flex-col items-center justify-center gap-4 px-6 text-center">
-        <div className="w-14 h-14 rounded-2xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] shadow-[var(--clay-well-2)] flex items-center justify-center">
+        <div className="w-14 h-14 rounded-2xl bg-[var(--muted)] border border-[var(--border)] shadow-[var(--shadow-xs)] flex items-center justify-center">
           <FileCode2 className="w-6 h-6 text-muted-foreground" />
         </div>
         <div>
@@ -1075,7 +1075,7 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, sourceRevisi
                   <div className="absolute inset-0 flex items-center justify-center overflow-auto checkerboard p-6">
                     {imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={imageUrl} alt={selected} className="max-w-full max-h-full object-contain rounded-lg shadow-[var(--clay-float)] bg-white/10" />
+                      <img src={imageUrl} alt={selected} className="max-w-full max-h-full object-contain rounded-lg shadow-[var(--shadow-float)] bg-white/10" />
                     ) : (
                       <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
                     )}
@@ -1110,7 +1110,7 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, sourceRevisi
 function PlaceholderBinary({ onDownload }: { onDownload: () => void }) {
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-center px-6">
-      <div className="w-16 h-16 rounded-2xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] flex items-center justify-center shadow-[var(--clay-well-1)]">
+      <div className="w-16 h-16 rounded-2xl bg-[var(--muted)] border border-[var(--border)] flex items-center justify-center shadow-[var(--shadow-xs)]">
         <FileWarning className="w-7 h-7 text-muted-foreground " />
       </div>
       <p className="text-sm text-muted-foreground max-w-xs">{"Preview not available for this file type"}</p>

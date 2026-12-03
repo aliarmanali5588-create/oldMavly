@@ -395,11 +395,11 @@ export function SupabaseOAuthCard({
                 <li key={option.ref}>
                   <label
                     className={[
-                      "flex cursor-pointer items-center gap-3 rounded-[var(--clay-r-md)] border p-3",
-                      "border-[var(--clay-line)] transition-colors",
+                      "flex cursor-pointer items-center gap-3 rounded-[0.625rem] border p-3",
+                      "border-[var(--border)] transition-colors",
                       selectedRef === option.ref
-                        ? "border-[var(--clay-line-strong)] bg-[var(--clay-sunken)]"
-                        : "hover:border-[var(--clay-line-strong)]",
+                        ? "border-[var(--border-strong)] bg-[var(--muted)]"
+                        : "hover:border-[var(--border-strong)]",
                     ].join(" ")}
                   >
                     <input

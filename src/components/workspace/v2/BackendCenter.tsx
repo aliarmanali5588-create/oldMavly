@@ -378,7 +378,7 @@ export function BackendCenter({ project, onOpenGithub, githubConnected }: Backen
       {error ? (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-[var(--clay-r-lg)] border border-[var(--clay-line)] bg-destructive-subtle p-3 text-sm text-destructive-subtle-foreground shadow-[var(--clay-well-1)]"
+          className="flex items-start gap-2 rounded-[0.75rem] border border-[var(--border)] bg-destructive-subtle p-3 text-sm text-destructive-subtle-foreground shadow-[var(--shadow-xs)]"
         >
           <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>{error}</span>

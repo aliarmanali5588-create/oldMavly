@@ -524,7 +524,7 @@ export function HeroSection() {
                             type="button"
                             role="menuitem"
                             onClick={() => addPromptIdea(idea)}
-                            className="flex w-full items-start gap-2 rounded-xl px-2.5 py-2 text-left text-[13px] leading-snug text-foreground outline-none transition-colors duration-150 hover:bg-[var(--clay-sunken)] focus-visible:bg-[var(--clay-sunken)]"
+                            className="flex w-full items-start gap-2 rounded-xl px-2.5 py-2 text-left text-[13px] leading-snug text-foreground outline-none transition-colors duration-150 hover:bg-[var(--muted)] focus-visible:bg-[var(--muted)]"
                           >
                             <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--brand-blue)]" aria-hidden="true" />
                             <span className="line-clamp-2">{idea}</span>
@@ -541,7 +541,7 @@ export function HeroSection() {
                               setAddMenuOpen(false);
                               textareaRef.current?.focus({ preventScroll: true });
                             }}
-                            className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[13px] text-muted-foreground outline-none transition-colors duration-150 hover:bg-[var(--clay-sunken)] hover:text-foreground focus-visible:bg-[var(--clay-sunken)]"
+                            className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[13px] text-muted-foreground outline-none transition-colors duration-150 hover:bg-[var(--muted)] hover:text-foreground focus-visible:bg-[var(--muted)]"
                           >
                             <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                             Clear prompt

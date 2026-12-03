@@ -220,7 +220,7 @@ function AnnouncementSettingsCard({
       actions={<Badge tone="neutral">2 settings</Badge>}
     >
       <div className="space-y-4">
-        <div className="px-3 py-3 rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] space-y-2">
+        <div className="px-3 py-3 rounded-lg bg-[var(--muted)] border border-[var(--border)] space-y-2">
           <div className="flex flex-col gap-1">
             <label htmlFor="announcement-message" className="text-xs font-semibold text-foreground">
               Announcement message
@@ -236,7 +236,7 @@ function AnnouncementSettingsCard({
             onChange={(event) => setMessage(event.target.value)}
             placeholder="Type your announcement message here..."
             rows={4}
-            className="w-full resize-y min-h-24 px-3 py-2.5 text-sm rounded-lg bg-card border border-[var(--clay-line)] text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+            className="w-full resize-y min-h-24 px-3 py-2.5 text-sm rounded-lg bg-card border border-[var(--border)] text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
           />
           <div className="flex justify-between gap-3 text-[10px] text-muted-foreground font-mono">
             <span>Leading and trailing whitespace is trimmed when saved.</span>
@@ -244,7 +244,7 @@ function AnnouncementSettingsCard({
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-3 py-3 rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-3 py-3 rounded-lg bg-[var(--muted)] border border-[var(--border)]">
           <div>
             <p className="text-xs font-semibold text-foreground">Public banner</p>
             <p className="text-[11px] text-muted-foreground leading-relaxed mt-0.5">
@@ -254,7 +254,7 @@ function AnnouncementSettingsCard({
           <select
             value={enabled ? "true" : "false"}
             onChange={(event) => setEnabled(event.target.value === "true")}
-            className="h-8 px-2.5 text-xs rounded-lg bg-card border border-[var(--clay-line)] text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+            className="h-8 px-2.5 text-xs rounded-lg bg-card border border-[var(--border)] text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
             aria-label="Public announcement status"
           >
             <option value="true">Enabled</option>
@@ -320,7 +320,7 @@ function SettingField({ row, onSaved }: { row: AdminSettingRow; onSaved: () => v
   };
 
   return (
-    <div className="px-3 py-3 rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] space-y-2">
+    <div className="px-3 py-3 rounded-lg bg-[var(--muted)] border border-[var(--border)] space-y-2">
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -339,7 +339,7 @@ function SettingField({ row, onSaved }: { row: AdminSettingRow; onSaved: () => v
             <select
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
-              className="h-8 px-2.5 text-xs rounded-lg bg-card border border-[var(--clay-line)] text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+              className="h-8 px-2.5 text-xs rounded-lg bg-card border border-[var(--border)] text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
             >
               <option value="true">Enabled</option>
               <option value="false">Disabled</option>
@@ -349,7 +349,7 @@ function SettingField({ row, onSaved }: { row: AdminSettingRow; onSaved: () => v
               type={row.kind === "integer" ? "number" : "text"}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
-              className="h-8 w-40 px-2.5 text-xs rounded-lg bg-card border border-[var(--clay-line)] text-foreground font-mono focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+              className="h-8 w-40 px-2.5 text-xs rounded-lg bg-card border border-[var(--border)] text-foreground font-mono focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
             />
           )}
           <PrimaryButton onClick={save} disabled={!dirty || mutation.pending} icon={<Save className="w-3 h-3" />}>
@@ -404,7 +404,7 @@ function DeploymentPanel({
         </SecondaryButton>
       }
     >
-      <div className="space-y-2 bg-[var(--clay-sunken)] p-4 rounded-xl border border-[var(--clay-line)] text-xs shadow-[var(--clay-well-1)]">
+      <div className="space-y-2 bg-[var(--muted)] p-4 rounded-xl border border-[var(--border)] text-xs shadow-[var(--shadow-xs)]">
         <DetailRow label="Environment" value={deployment.environment} />
         <DetailRow label="Release" value={deployment.version} mono />
         <DetailRow
@@ -520,7 +520,7 @@ function DeploymentPanel({
         </UnavailableNote>
       </div>
 
-      <div className="mt-3 flex items-start gap-2 px-3 py-2 rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-[11px] text-muted-foreground leading-relaxed">
+      <div className="mt-3 flex items-start gap-2 px-3 py-2 rounded-lg bg-[var(--muted)] border border-[var(--border)] text-[11px] text-muted-foreground leading-relaxed">
         <Mail className="w-3.5 h-3.5 shrink-0 mt-0.5" />
         <span>
           The support address shown in this console is the{" "}

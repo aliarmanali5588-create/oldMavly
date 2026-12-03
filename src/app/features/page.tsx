@@ -34,7 +34,7 @@ export default function FeaturesPage() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-24">
         {/* 1. Hero Section */}
         <div className="max-w-3xl mx-auto text-center space-y-5 pt-6 sm:pt-12">
-          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-muted-foreground bg-[var(--clay-sunken)] px-3 py-1 rounded-full border border-[var(--clay-line)]">
+          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-muted-foreground bg-[var(--muted)] px-3 py-1 rounded-full border border-[var(--border)]">
             <Sparkles className="w-3.5 h-3.5 text-foreground" />
             <span>THE MAVLY BUILDER</span>
           </div>
@@ -118,14 +118,14 @@ export default function FeaturesPage() {
               return (
                 <div
                   key={item.step}
-                  className="p-6 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] flex flex-col"
+                  className="p-6 rounded-2xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)] flex flex-col"
                 >
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
                       <span className="font-mono text-xs font-bold text-muted-foreground">
                         {item.step}
                       </span>
-                      <div className="p-2 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] shadow-[var(--clay-well-1)]">
+                      <div className="p-2 rounded-xl bg-[var(--muted)] border border-[var(--border)] shadow-[var(--shadow-xs)]">
                         <Icon className="w-4 h-4 text-foreground" />
                       </div>
                     </div>
@@ -155,8 +155,8 @@ export default function FeaturesPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            <div className="p-6 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] flex items-center justify-center text-foreground shadow-[var(--clay-well-1)]">
+            <div className="p-6 rounded-2xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-3">
+              <div className="w-10 h-10 rounded-xl bg-[var(--muted)] border border-[var(--border)] flex items-center justify-center text-foreground shadow-[var(--shadow-xs)]">
                 <Wand2 className="w-5 h-5" />
               </div>
               <h3 className="text-base font-bold text-foreground">Prompt-Based Website Generation</h3>
@@ -165,7 +165,7 @@ export default function FeaturesPage() {
               </p>
             </div>
 
-            <div className="p-6 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] space-y-3">
+            <div className="p-6 rounded-2xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-3">
               <div className="w-10 h-10 rounded-xl bg-success-subtle border border-success/25 flex items-center justify-center text-success">
                 <Eye className="w-5 h-5" />
               </div>
@@ -175,8 +175,8 @@ export default function FeaturesPage() {
               </p>
             </div>
 
-            <div className="p-6 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] flex items-center justify-center text-foreground shadow-[var(--clay-well-1)]">
+            <div className="p-6 rounded-2xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-3">
+              <div className="w-10 h-10 rounded-xl bg-[var(--muted)] border border-[var(--border)] flex items-center justify-center text-foreground shadow-[var(--shadow-xs)]">
                 <Code2 className="w-5 h-5" />
               </div>
               <h3 className="text-base font-bold text-foreground">File Tree &amp; Code Inspector</h3>
@@ -185,8 +185,8 @@ export default function FeaturesPage() {
               </p>
             </div>
 
-            <div className="p-6 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] flex items-center justify-center text-foreground shadow-[var(--clay-well-1)]">
+            <div className="p-6 rounded-2xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-3">
+              <div className="w-10 h-10 rounded-xl bg-[var(--muted)] border border-[var(--border)] flex items-center justify-center text-foreground shadow-[var(--shadow-xs)]">
                 <GitBranch className="w-5 h-5" />
               </div>
               <h3 className="text-base font-bold text-foreground">GitHub App Integration</h3>
@@ -195,8 +195,8 @@ export default function FeaturesPage() {
               </p>
             </div>
 
-            <div className="p-6 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] flex items-center justify-center text-foreground shadow-[var(--clay-well-1)]">
+            <div className="p-6 rounded-2xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-3">
+              <div className="w-10 h-10 rounded-xl bg-[var(--muted)] border border-[var(--border)] flex items-center justify-center text-foreground shadow-[var(--shadow-xs)]">
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <h3 className="text-base font-bold text-foreground">Durable Restore Points</h3>
@@ -208,7 +208,7 @@ export default function FeaturesPage() {
         </section>
 
         {/* 4. Section C: Designed for Different Needs */}
-        <section className="p-8 sm:p-12 rounded-3xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] space-y-8">
+        <section className="p-8 sm:p-12 rounded-3xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-8">
           <div className="max-w-2xl">
             <span className="text-xs font-bold tracking-wider uppercase text-muted-foreground">
               Suitable Use Cases
@@ -248,7 +248,7 @@ export default function FeaturesPage() {
                 desc: "Structure responsive blog layouts, company announcements, and resource libraries.",
               },
             ].map((useCase) => (
-              <div key={useCase.title} className="p-5 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] space-y-2 shadow-[var(--clay-well-1)]">
+              <div key={useCase.title} className="p-5 rounded-xl bg-[var(--muted)] border border-[var(--border)] space-y-2 shadow-[var(--shadow-xs)]">
                 <h4 className="text-sm font-bold text-foreground">{useCase.title}</h4>
                 <p className="text-xs text-muted-foreground leading-relaxed">{useCase.desc}</p>
               </div>
@@ -258,7 +258,7 @@ export default function FeaturesPage() {
 
         {/* 5. Section D & E: Control, Ownership & Getting Started */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          <div className="p-8 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] space-y-4">
+          <div className="p-8 rounded-2xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-4">
             <h3 className="text-xl font-bold text-foreground">Control and Ownership</h3>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
               We believe you should never be trapped in a proprietary closed sandbox. All generated project files belong to you:
@@ -279,7 +279,7 @@ export default function FeaturesPage() {
             </ul>
           </div>
 
-          <div className="p-8 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] space-y-4">
+          <div className="p-8 rounded-2xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-4">
             <h3 className="text-xl font-bold text-foreground">Getting Started in 60 Seconds</h3>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
               No developer environment configuration, Node runtime installations, or credit card required.
@@ -294,7 +294,7 @@ export default function FeaturesPage() {
         </section>
 
         {/* 6. Final CTA */}
-        <div className="p-8 sm:p-14 rounded-3xl bg-[var(--brand-dark-navy)] text-white text-center space-y-6 shadow-[var(--clay-elev-ink-1)]">
+        <div className="p-8 sm:p-14 rounded-3xl bg-[var(--brand-dark-navy)] text-white text-center space-y-6 shadow-[0 1px 2px rgba(0,8,18,0.12)]">
           <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-balance">
             Your next website starts with an idea.
           </h2>
@@ -307,7 +307,7 @@ export default function FeaturesPage() {
           <div>
             <Link
               href="/dashboard"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-card text-foreground font-bold text-xs sm:text-sm border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] hover:border-[var(--clay-line-strong)] clay-press transition-[box-shadow,border-color,background-color]"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-card text-foreground font-bold text-xs sm:text-sm border border-[var(--border)] shadow-[var(--shadow-sm)] hover:border-[var(--border-strong)] transition-[box-shadow,border-color,background-color]"
             >
               <span>Launch Builder</span>
               <ArrowRight className="w-4 h-4" />

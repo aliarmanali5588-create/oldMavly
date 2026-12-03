@@ -170,7 +170,7 @@ function renderInline(text: string, keyPrefix: string = "0"): React.ReactNode[] 
     }
     // Inline code
     if (token.startsWith("`") && token.endsWith("`")) {
-      return <code key={key} className="bg-[var(--clay-sunken)] px-1 py-0.5 rounded text-xs font-mono shadow-[var(--clay-well-1)]">{token.slice(1, -1)}</code>;
+      return <code key={key} className="bg-[var(--muted)] px-1 py-0.5 rounded text-xs font-mono shadow-[var(--shadow-xs)]">{token.slice(1, -1)}</code>;
     }
     return <span key={key}>{token}</span>;
   });
@@ -183,7 +183,7 @@ function FormattedText({ text }: { text: string }) {
       {parts.map((part, i) => {
         if (part.startsWith("```") && part.endsWith("```")) {
           const code = part.slice(3, -3).replace(/^\w+\n/, "");
-          return <pre key={i} className="bg-[var(--brand-dark-navy)] text-white/80 rounded-lg p-3 text-xs font-mono overflow-x-auto my-2 shadow-[var(--clay-elev-ink-1)]">{code}</pre>;
+          return <pre key={i} className="bg-[var(--brand-dark-navy)] text-white/80 rounded-lg p-3 text-xs font-mono overflow-x-auto my-2 shadow-[0 1px 2px rgba(0,8,18,0.12)]">{code}</pre>;
         }
         return part.split("\n").map((line, li) => {
           const lineKey = `${i}-${li}`;
@@ -396,7 +396,7 @@ function SecretKeysForm({ secretKeysNeeded, projectId, onTellAi, projectSecrets 
         ))}
         <button
           onClick={() => onTellAi(totalKeys)}
-          className="mt-3 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold shadow-[var(--clay-elev-ink-1)] active:shadow-[var(--clay-press-ink)] transition-[box-shadow] duration-200"
+          className="mt-3 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold shadow-[0 1px 2px rgba(0,8,18,0.12)] active:shadow-[0 1px 2px rgba(0,8,18,0.14)] transition-[box-shadow] duration-200"
         >
           <ArrowRight className="w-3.5 h-3.5" />
           {"Tell AI secrets are ready"}
@@ -428,7 +428,7 @@ function SecretKeysForm({ secretKeysNeeded, projectId, onTellAi, projectSecrets 
       {/* Secret inputs */}
       <div className="p-3 space-y-3">
         {secrets.map((secret, si) => (
-          <div key={secret.secretName} className="bg-card rounded-xl border border-[var(--clay-line)] p-3 shadow-[var(--clay-elev-1)]">
+          <div key={secret.secretName} className="bg-card rounded-xl border border-[var(--border)] p-3 shadow-[var(--shadow-xs)]">
             <div className="mb-2">
               <code className="text-xs font-mono font-semibold text-foreground ">{secret.secretName}</code>
               <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">{secret.description}</p>
@@ -490,7 +490,7 @@ function SecretKeysForm({ secretKeysNeeded, projectId, onTellAi, projectSecrets 
         <button
           onClick={handleSubmit}
           disabled={!allFilled || submitting}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-warning hover:bg-warning/90 disabled:bg-[var(--clay-sunken-deep)] dark:disabled:bg-[var(--clay-sunken-deep)] text-white text-xs font-medium transition-colors disabled:cursor-not-allowed"
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-warning hover:bg-warning/90 disabled:bg-warning/40 text-white text-xs font-medium transition-colors disabled:cursor-not-allowed"
         >
           {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
           {submitting ? "Saving..." : "Save Secret Keys"}

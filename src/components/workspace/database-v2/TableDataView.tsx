@@ -243,7 +243,7 @@ export function TableDataView({
             ) : null}
 
             {aiOpen ? (
-                <div className="border-[var(--clay-line)] bg-[var(--clay-sunken)] space-y-2 rounded-lg border p-3 shadow-[var(--clay-elev-1)]" data-testid="ai-search">
+                <div className="border-[var(--border)] bg-[var(--muted)] space-y-2 rounded-lg border p-3 shadow-[var(--shadow-xs)]" data-testid="ai-search">
                     <div className="flex flex-wrap gap-2">
                         <Input
                             className="h-8 min-w-64 flex-1"
@@ -266,7 +266,7 @@ export function TableDataView({
                             {aiSql.where ? (
                                 <>
                                     <p className="text-xs font-medium">{t("engineV2.database.aiFilterShown")}</p>
-                                    <pre className="bg-[var(--clay-sunken)] border-[var(--clay-line)] rounded-md border p-2 font-mono text-xs whitespace-pre-wrap shadow-[var(--clay-well-1)]">
+                                    <pre className="bg-[var(--muted)] border-[var(--border)] rounded-md border p-2 font-mono text-xs whitespace-pre-wrap shadow-[var(--shadow-xs)]">
                                         <span className="text-muted-foreground">WHERE </span>
                                         {aiSql.where}
                                     </pre>
@@ -274,7 +274,7 @@ export function TableDataView({
                             ) : (
                                 <>
                                     <p className="text-xs">{t("engineV2.database.aiFilterNotFilter")}</p>
-                                    <pre className="bg-[var(--clay-sunken)] border-[var(--clay-line)] rounded-md border p-2 font-mono text-xs whitespace-pre-wrap shadow-[var(--clay-well-1)]">{aiSql.sql}</pre>
+                                    <pre className="bg-[var(--muted)] border-[var(--border)] rounded-md border p-2 font-mono text-xs whitespace-pre-wrap shadow-[var(--shadow-xs)]">{aiSql.sql}</pre>
                                 </>
                             )}
                             <div className="flex flex-wrap items-center gap-2">

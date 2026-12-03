@@ -194,7 +194,7 @@ export default function AiUsageAdminPage() {
           <select
             value={modelFilter}
             onChange={(event) => setModelFilter(event.target.value)}
-            className="h-8 px-2.5 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary shadow-[var(--clay-well-1)] max-w-[240px]"
+            className="h-8 px-2.5 text-xs rounded-lg bg-[var(--muted)] border border-[var(--border)] text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary shadow-[var(--shadow-xs)] max-w-[240px]"
           >
             {modelOptions.map((option) => (
               <option key={option.id || "all"} value={option.id}>
@@ -206,7 +206,7 @@ export default function AiUsageAdminPage() {
             type="button"
             onClick={refresh}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-foreground bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken-deep)] border border-[var(--clay-line)] rounded-lg transition-colors disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-foreground bg-[var(--muted)] hover:bg-black/[0.06] border border-[var(--border)] rounded-lg transition-colors disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             Refresh
@@ -304,7 +304,7 @@ export default function AiUsageAdminPage() {
               return (
                 <div
                   key={model.id}
-                  className="rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] p-4 space-y-3 shadow-[var(--clay-well-1)]"
+                  className="rounded-xl border border-[var(--border)] bg-[var(--muted)] p-4 space-y-3 shadow-[var(--shadow-xs)]"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
@@ -381,7 +381,7 @@ export default function AiUsageAdminPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs [&_th]:pr-4 [&_td]:pr-4 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
               <thead>
-                <tr className="border-b border-[var(--clay-line)] text-muted-foreground font-semibold uppercase text-[10px]">
+                <tr className="border-b border-[var(--border)] text-muted-foreground font-semibold uppercase text-[10px]">
                   <th className="pb-3">Model</th>
                   <th className="pb-3 text-right">Runs</th>
                   <th className="pb-3 text-right">Completed</th>
@@ -392,7 +392,7 @@ export default function AiUsageAdminPage() {
                   <th className="pb-3 text-right">p95</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--clay-line)]">
+              <tbody className="divide-y divide-[var(--border)]">
                 {models.map((row) => {
                   const rowCost = costDisplay({
                     costUsd: row.costUsd,
@@ -400,7 +400,7 @@ export default function AiUsageAdminPage() {
                     costUnknownRuns: row.costUnknownRuns,
                   });
                   return (
-                    <tr key={row.model} className="hover:bg-[var(--clay-sunken)] transition-colors">
+                    <tr key={row.model} className="hover:bg-[var(--muted)] transition-colors">
                       <td className="py-3 font-mono font-semibold text-foreground">
                         <span className="inline-flex items-center gap-1.5">
                           {row.model}
@@ -466,7 +466,7 @@ export default function AiUsageAdminPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs [&_th]:pr-4 [&_td]:pr-4 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
               <thead>
-                <tr className="border-b border-[var(--clay-line)] text-muted-foreground font-semibold uppercase text-[10px]">
+                <tr className="border-b border-[var(--border)] text-muted-foreground font-semibold uppercase text-[10px]">
                   <th className="pb-3">Model</th>
                   <th className="pb-3 text-right">Images</th>
                   <th className="pb-3 text-right">Ready</th>
@@ -475,7 +475,7 @@ export default function AiUsageAdminPage() {
                   <th className="pb-3 text-right">Cost known</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--clay-line)]">
+              <tbody className="divide-y divide-[var(--border)]">
                 {data.image.models.map((row) => {
                   const rowCost = costDisplay({
                     costUsd: row.costUsd,
@@ -483,7 +483,7 @@ export default function AiUsageAdminPage() {
                     costUnknownRuns: row.costUnknownAssets,
                   });
                   return (
-                    <tr key={row.model} className="hover:bg-[var(--clay-sunken)] transition-colors">
+                    <tr key={row.model} className="hover:bg-[var(--muted)] transition-colors">
                       <td className="py-3 font-mono font-semibold text-foreground">
                         <span className="inline-flex items-center gap-1.5">
                           {row.label ?? row.model}
@@ -531,7 +531,7 @@ export default function AiUsageAdminPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs [&_th]:pr-4 [&_td]:pr-4 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
               <thead>
-                <tr className="border-b border-[var(--clay-line)] text-muted-foreground font-semibold uppercase text-[10px]">
+                <tr className="border-b border-[var(--border)] text-muted-foreground font-semibold uppercase text-[10px]">
                   <th className="pb-3">Model id</th>
                   <th className="pb-3 text-right">Runs</th>
                   <th className="pb-3 text-right">Completed</th>
@@ -540,7 +540,7 @@ export default function AiUsageAdminPage() {
                   <th className="pb-3 text-right">Cost</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--clay-line)]">
+              <tbody className="divide-y divide-[var(--border)]">
                 {legacyModels.map((row) => {
                   const rowCost = costDisplay({
                     costUsd: row.costUsd,
@@ -548,7 +548,7 @@ export default function AiUsageAdminPage() {
                     costUnknownRuns: row.costUnknownRuns,
                   });
                   return (
-                    <tr key={row.model} className="hover:bg-[var(--clay-sunken)] transition-colors">
+                    <tr key={row.model} className="hover:bg-[var(--muted)] transition-colors">
                       <td className="py-3 font-mono font-semibold text-muted-foreground">
                         <span className="inline-flex items-center gap-1.5">
                           {row.model}
@@ -606,7 +606,7 @@ export default function AiUsageAdminPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs [&_th]:pr-4 [&_td]:pr-4 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
                 <thead>
-                  <tr className="border-b border-[var(--clay-line)] text-muted-foreground font-semibold uppercase text-[10px]">
+                  <tr className="border-b border-[var(--border)] text-muted-foreground font-semibold uppercase text-[10px]">
                     <th className="pb-3">Recorded</th>
                     <th className="pb-3">Model</th>
                     <th className="pb-3">Role</th>
@@ -620,7 +620,7 @@ export default function AiUsageAdminPage() {
                     <th className="pb-3 text-center">Usage</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--clay-line)]">
+                <tbody className="divide-y divide-[var(--border)]">
                   {attemptSlice.map((row) => (
                     <AttemptRow key={row.id} row={row} />
                   ))}
@@ -663,7 +663,7 @@ function AttemptRow({ row }: { row: AdminAiUsageAttemptRow }) {
         : "unavailable";
 
   return (
-    <tr className="hover:bg-[var(--clay-sunken)] transition-colors">
+    <tr className="hover:bg-[var(--muted)] transition-colors">
       <td className="py-3 text-muted-foreground whitespace-nowrap">
         {formatTimestamp(row.createdAt)}
       </td>
@@ -743,7 +743,7 @@ function Metric({
   tone?: "warning";
 }) {
   return (
-    <div className="rounded-lg bg-card border border-[var(--clay-line)] px-2.5 py-1.5">
+    <div className="rounded-lg bg-card border border-[var(--border)] px-2.5 py-1.5">
       <span className="block text-[10px] uppercase font-bold tracking-wider text-muted-foreground">
         {label}
       </span>

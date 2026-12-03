@@ -117,12 +117,12 @@ export function GenerationsTable() {
         : formatDuration(run.startedAt, null, now);
 
   return (
-    <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] space-y-4">
+    <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--border)] shadow-[var(--shadow-xs)] space-y-4">
       {/* ── Table Header Controls ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--clay-line)]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
         <div>
           <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-[var(--clay-sunken)] text-foreground border border-[var(--clay-line)] shadow-[var(--clay-well-1)]">
+            <div className="p-1.5 rounded-lg bg-[var(--muted)] text-foreground border border-[var(--border)] shadow-[var(--shadow-xs)]">
               <Sparkles className="w-4 h-4" />
             </div>
             <h2 className="text-base font-bold text-foreground">Generation Operations Stream</h2>
@@ -169,10 +169,10 @@ export function GenerationsTable() {
       </div>
 
       {/* ── High-Density Data Table ── */}
-      <div className="overflow-x-auto rounded-xl border border-[var(--clay-line)] bg-card shadow-[var(--clay-elev-1)]">
+      <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-card shadow-[var(--shadow-xs)]">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
-            <tr className="bg-[var(--clay-sunken)] border-b border-[var(--clay-line)] text-muted-foreground font-bold uppercase tracking-wider text-[10px]">
+            <tr className="bg-[var(--muted)] border-b border-[var(--border)] text-muted-foreground font-bold uppercase tracking-wider text-[10px]">
               <th className="py-2.5 px-4">Project</th>
               <th className="py-2.5 px-4">Owner</th>
               <th className="py-2.5 px-4">Model Engine</th>
@@ -182,7 +182,7 @@ export function GenerationsTable() {
               <th className="py-2.5 px-4 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[var(--clay-line)]">
+          <tbody className="divide-y divide-[var(--border)]">
             {error ? (
               <tr>
                 <td colSpan={7} className="py-8 text-center">
@@ -203,7 +203,7 @@ export function GenerationsTable() {
                 <tr key={index} className="animate-pulse">
                   {Array.from({ length: 7 }).map((__, cell) => (
                     <td key={cell} className="py-3 px-4">
-                      <div className="h-3 rounded bg-[var(--clay-sunken)]" />
+                      <div className="h-3 rounded bg-[var(--muted)]" />
                     </td>
                   ))}
                 </tr>
@@ -216,7 +216,7 @@ export function GenerationsTable() {
               </tr>
             ) : (
               rows.map((run) => (
-                <tr key={run.id} className="hover:bg-[var(--clay-sunken)] transition-colors">
+                <tr key={run.id} className="hover:bg-[var(--muted)] transition-colors">
                   <td className="py-2.5 px-4 max-w-[200px]">
                     <p className="font-bold text-foreground truncate" title={run.projectLabel ?? run.projectId}>
                       {run.projectLabel ?? run.projectId}
@@ -248,7 +248,7 @@ export function GenerationsTable() {
                     <button
                       type="button"
                       onClick={() => setSelected(run)}
-                      className="px-2 py-1 rounded-lg text-[11px] font-semibold text-foreground bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken-deep)] transition-colors"
+                      className="px-2 py-1 rounded-lg text-[11px] font-semibold text-foreground bg-[var(--muted)] hover:bg-black/[0.06] transition-colors"
                     >
                       Inspect
                     </button>
@@ -270,7 +270,7 @@ export function GenerationsTable() {
             type="button"
             onClick={() => setPage((current) => Math.max(0, current - 1))}
             disabled={page === 0 || loading}
-            className="h-7 px-2.5 rounded-lg border border-[var(--clay-line)] font-semibold text-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-40 disabled:cursor-not-allowed shadow-[var(--clay-well-1)] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+            className="h-7 px-2.5 rounded-lg border border-[var(--border)] font-semibold text-foreground hover:bg-[var(--muted)] disabled:opacity-40 disabled:cursor-not-allowed shadow-[var(--shadow-xs)] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
           >
             Previous
           </button>
@@ -278,7 +278,7 @@ export function GenerationsTable() {
             type="button"
             onClick={() => setPage((current) => current + 1)}
             disabled={loading || end >= total}
-            className="h-7 px-2.5 rounded-lg border border-[var(--clay-line)] font-semibold text-foreground hover:bg-[var(--clay-sunken)] disabled:opacity-40 disabled:cursor-not-allowed shadow-[var(--clay-well-1)] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+            className="h-7 px-2.5 rounded-lg border border-[var(--border)] font-semibold text-foreground hover:bg-[var(--muted)] disabled:opacity-40 disabled:cursor-not-allowed shadow-[var(--shadow-xs)] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
           >
             Next
           </button>
@@ -297,7 +297,7 @@ export function GenerationsTable() {
             Run ID: {selected.id}
           </p>
 
-          <div className="space-y-2.5 text-xs bg-[var(--clay-sunken)] p-4 rounded-xl border border-[var(--clay-line)] shadow-[var(--clay-well-1)]">
+          <div className="space-y-2.5 text-xs bg-[var(--muted)] p-4 rounded-xl border border-[var(--border)] shadow-[var(--shadow-xs)]">
             <DetailRow label="Status" value={<StatusBadge status={selected.status} />} />
             <DetailRow label="Stage" value={selected.stage} mono />
             <DetailRow label="Owner" value={selected.ownerName} />
@@ -328,7 +328,7 @@ export function GenerationsTable() {
             </span>
           </p>
 
-          <div className="flex justify-end pt-2 border-t border-[var(--clay-line)]">
+          <div className="flex justify-end pt-2 border-t border-[var(--border)]">
             <button
               type="button"
               onClick={() => setSelected(null)}

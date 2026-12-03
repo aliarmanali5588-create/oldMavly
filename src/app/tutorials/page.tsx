@@ -181,7 +181,7 @@ export default function TutorialsPage() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
         {/* Hero */}
         <div className="max-w-3xl mx-auto text-center space-y-4 pt-6 sm:pt-12">
-          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-muted-foreground bg-[var(--clay-sunken)] px-3 py-1 rounded-full border border-[var(--clay-line)]">
+          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-muted-foreground bg-[var(--muted)] px-3 py-1 rounded-full border border-[var(--border)]">
             <GraduationCap className="w-3.5 h-3.5 text-foreground" />
             <span>LEARN BY BUILDING</span>
           </div>
@@ -208,8 +208,8 @@ export default function TutorialsPage() {
                  2px shorter and the row jumped on every click. */
               className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl border transition-[box-shadow,background-color,color] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
                 activeCategory === cat
-                  ? "bg-primary text-primary-foreground border-transparent shadow-[var(--clay-elev-1)]"
-                  : "bg-card text-muted-foreground hover:text-foreground border-[var(--clay-line)] hover:border-[var(--clay-line-strong)]"
+                  ? "bg-primary text-primary-foreground border-transparent shadow-[var(--shadow-xs)]"
+                  : "bg-card text-muted-foreground hover:text-foreground border-[var(--border)] hover:border-[var(--border-strong)]"
               }`}
             >
               {cat}
@@ -222,7 +222,7 @@ export default function TutorialsPage() {
           {filtered.length === 0 ? (
             /* Filtering to an empty category used to leave a blank column with
                no explanation. */
-            <div className="p-8 text-center bg-card rounded-2xl border border-[var(--clay-line)] text-muted-foreground text-xs shadow-[var(--clay-elev-1)]">
+            <div className="p-8 text-center bg-card rounded-2xl border border-[var(--border)] text-muted-foreground text-xs shadow-[var(--shadow-xs)]">
               No tutorials in this category yet.
             </div>
           ) : (
@@ -232,10 +232,10 @@ export default function TutorialsPage() {
               return (
                 <div
                   key={tut.id}
-                  className={`rounded-2xl bg-card border shadow-[var(--clay-elev-2)] overflow-hidden transition-[box-shadow,border-color] ${
+                  className={`rounded-2xl bg-card border shadow-[var(--shadow-sm)] overflow-hidden transition-[box-shadow,border-color] ${
                     isExpanded
-                      ? "border-[var(--clay-line-strong)]"
-                      : "border-[var(--clay-line)]"
+                      ? "border-[var(--border-strong)]"
+                      : "border-[var(--border)]"
                   }`}
                 >
                   {/* Accordion Header */}
@@ -247,7 +247,7 @@ export default function TutorialsPage() {
                     /* The hover wash used to cover the whole header including the
                        sunken chevron tile, so the tile's own well disappeared on
                        hover. `group` lets the chevron react on its own. */
-                    className="group w-full p-6 text-left flex items-start justify-between gap-4 cursor-pointer hover:bg-[var(--clay-sunken)]/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                    className="group w-full p-6 text-left flex items-start justify-between gap-4 cursor-pointer hover:bg-[var(--muted)]/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                   >
                     <div className="space-y-1.5 flex-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground font-medium">
@@ -259,7 +259,7 @@ export default function TutorialsPage() {
                       <p className="text-xs text-muted-foreground leading-relaxed text-pretty">{tut.intro}</p>
                     </div>
 
-                    <div className="p-2 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-muted-foreground shrink-0 shadow-[var(--clay-well-1)] transition-colors group-hover:text-foreground">
+                    <div className="p-2 rounded-xl bg-[var(--muted)] border border-[var(--border)] text-muted-foreground shrink-0 shadow-[var(--shadow-xs)] transition-colors group-hover:text-foreground">
                       <ChevronDown
                         className={`w-4 h-4 transition-transform ${
                           isExpanded ? "rotate-180" : ""
@@ -273,13 +273,13 @@ export default function TutorialsPage() {
                   {isExpanded && (
                     <div
                       id={panelId}
-                      className="px-6 pb-6 pt-2 border-t border-[var(--clay-line)] space-y-6 text-xs text-foreground"
+                      className="px-6 pb-6 pt-2 border-t border-[var(--border)] space-y-6 text-xs text-foreground"
                     >
-                      {/* Prerequisites. This was `bg-[var(--clay-base)]`, which
+                      {/* Prerequisites. This was `bg-[var(--background)]`, which
                           is the page plane and almost identical to the card it
                           sits in, so the well had no visible edge. The sunken
                           token is the real recessed surface. */}
-                      <div className="p-4 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] space-y-2">
+                      <div className="p-4 rounded-xl bg-[var(--muted)] border border-[var(--border)] space-y-2">
                         <span className="font-bold text-foreground block text-[11px] uppercase tracking-wider">
                           Prerequisites
                         </span>
@@ -299,7 +299,7 @@ export default function TutorialsPage() {
                           {tut.steps.map((s) => (
                             <div
                               key={s.stepNumber}
-                              className="p-3.5 rounded-xl bg-card border border-[var(--clay-line)] space-y-1 shadow-[var(--clay-elev-1)]"
+                              className="p-3.5 rounded-xl bg-card border border-[var(--border)] space-y-1 shadow-[var(--shadow-xs)]"
                             >
                               <p className="font-bold text-foreground">
                                 Step {s.stepNumber}: {s.instruction}
@@ -338,7 +338,7 @@ export default function TutorialsPage() {
         </div>
 
         {/* CTA to Builder */}
-        <div className="p-8 rounded-3xl bg-card border border-[var(--clay-line)] text-center max-w-2xl mx-auto space-y-4 shadow-[var(--clay-elev-1)]">
+        <div className="p-8 rounded-3xl bg-card border border-[var(--border)] text-center max-w-2xl mx-auto space-y-4 shadow-[var(--shadow-xs)]">
           <h3 className="text-lg font-bold text-foreground">Ready to put these tutorials into practice?</h3>
           <p className="text-xs text-muted-foreground">
             Open the workspace to begin building your website with the AI assistant.

@@ -110,13 +110,13 @@ export default function AdminAuthPage({ initialError = null }: { initialError?: 
   };
 
   return (
-    <div className="min-h-screen flex flex-col justify-between bg-[var(--clay-base)] text-foreground font-sans mavly-page-enter antialiased">
+    <div className="min-h-screen flex flex-col justify-between bg-[var(--background)] text-foreground font-sans mavly-page-enter antialiased">
       {/* ── Top Header Navigation ── */}
-      <header className="w-full border-b border-[var(--clay-line)] bg-card/80 backdrop-blur-md sticky top-0 z-20">
+      <header className="w-full border-b border-[var(--border)] bg-card/80 backdrop-blur-md sticky top-0 z-20">
         <div className="max-w-6xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 text-xs font-semibold text-muted-foreground hover:text-black transition-colors py-1.5 px-2.5 rounded-xl hover:bg-[var(--clay-sunken)]"
+            className="inline-flex items-center gap-2 text-xs font-semibold text-muted-foreground hover:text-black transition-colors py-1.5 px-2.5 rounded-xl hover:bg-[var(--muted)]"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Return to Site</span>
@@ -124,7 +124,7 @@ export default function AdminAuthPage({ initialError = null }: { initialError?: 
 
           <div className="flex items-center gap-2">
             <MavlyLogo size="sm" alt="Mavly Logo" priority />
-            <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase bg-black text-white rounded shadow-[var(--clay-elev-ink-1)]">
+            <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase bg-black text-white rounded shadow-[0 1px 2px rgba(0,8,18,0.12)]">
               ADMIN
             </span>
           </div>
@@ -133,12 +133,12 @@ export default function AdminAuthPage({ initialError = null }: { initialError?: 
 
       {/* ── Central Authentication Card ── */}
       <main className="flex-1 flex items-center justify-center px-4 py-12">
-        <div className="w-full max-w-[400px] bg-card rounded-3xl border border-[var(--clay-line)] shadow-[var(--clay-float)] p-8 sm:p-10 space-y-7 transition-all">
+        <div className="w-full max-w-[400px] bg-card rounded-3xl border border-[var(--border)] shadow-[var(--shadow-float)] p-8 sm:p-10 space-y-7 transition-all">
           {/* Card Header & Branding */}
           <div className="flex flex-col items-center text-center space-y-3">
             <div className="relative inline-flex items-center justify-center select-none">
               <MavlyLogo size="lg" alt="Mavly Logo" priority />
-              <div className="ml-1.5 w-6 h-6 rounded-full bg-black text-white flex items-center justify-center shadow-[var(--clay-elev-ink-1)] border-2 border-card">
+              <div className="ml-1.5 w-6 h-6 rounded-full bg-black text-white flex items-center justify-center shadow-[0 1px 2px rgba(0,8,18,0.12)] border-2 border-card">
                 <Lock className="w-3 h-3" />
               </div>
             </div>
@@ -152,7 +152,7 @@ export default function AdminAuthPage({ initialError = null }: { initialError?: 
               </p>
             </div>
 
-            <span className="px-2.5 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider uppercase bg-[var(--clay-sunken)] text-muted-foreground">
+            <span className="px-2.5 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider uppercase bg-[var(--muted)] text-muted-foreground">
               SINGLE-TENANT PROTOTYPE
             </span>
           </div>
@@ -171,7 +171,7 @@ export default function AdminAuthPage({ initialError = null }: { initialError?: 
               type="button"
               disabled={isLoading}
               onClick={() => void handleGoogleClick()}
-              className="w-full h-11 px-4 rounded-xl bg-primary hover:bg-[var(--clay-brand-hover)] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-3 shadow-[var(--clay-elev-ink-2)] clay-press transition-all duration-200 disabled:opacity-70 disabled:pointer-events-none cursor-pointer select-none"
+              className="w-full h-11 px-4 rounded-xl bg-primary hover:bg-[var(--brand-blue-hover)] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-3 shadow-[0 1px 3px rgba(0,8,18,0.16), 0 1px 2px rgba(0,8,18,0.1)] transition-all duration-200 disabled:opacity-70 disabled:pointer-events-none cursor-pointer select-none"
             >
               {isLoading ? (
                 <Loader2 className="w-4 h-4 animate-spin text-white" />
@@ -199,9 +199,9 @@ export default function AdminAuthPage({ initialError = null }: { initialError?: 
             </button>
 
             <div className="my-4 flex items-center gap-3 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              <span className="h-px flex-1 bg-[var(--clay-line)]" />
+              <span className="h-px flex-1 bg-[var(--border)]" />
               <span>or use credentials</span>
-              <span className="h-px flex-1 bg-[var(--clay-line)]" />
+              <span className="h-px flex-1 bg-[var(--border)]" />
             </div>
 
             <form onSubmit={(event) => void handlePasswordSubmit(event)} className="space-y-3">
@@ -213,7 +213,7 @@ export default function AdminAuthPage({ initialError = null }: { initialError?: 
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   disabled={isLoading}
-                  className="mt-1.5 h-11 w-full rounded-xl border border-[var(--clay-line)] bg-card px-3 text-sm font-normal outline-none transition focus-visible:border-foreground"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-[var(--border)] bg-card px-3 text-sm font-normal outline-none transition focus-visible:border-foreground"
                   required
                 />
               </label>
@@ -225,14 +225,14 @@ export default function AdminAuthPage({ initialError = null }: { initialError?: 
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   disabled={isLoading}
-                  className="mt-1.5 h-11 w-full rounded-xl border border-[var(--clay-line)] bg-card px-3 text-sm font-normal outline-none transition focus-visible:border-foreground"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-[var(--border)] bg-card px-3 text-sm font-normal outline-none transition focus-visible:border-foreground"
                   required
                 />
               </label>
               <button
                 type="submit"
                 disabled={isLoading || !email.trim() || !password}
-                className="w-full h-11 rounded-xl bg-card hover:bg-[var(--clay-sunken)] text-foreground border border-[var(--clay-line)] font-semibold text-xs sm:text-sm shadow-[var(--clay-elev-1)] transition-all disabled:opacity-60 disabled:pointer-events-none"
+                className="w-full h-11 rounded-xl bg-card hover:bg-[var(--muted)] text-foreground border border-[var(--border)] font-semibold text-xs sm:text-sm shadow-[var(--shadow-xs)] transition-all disabled:opacity-60 disabled:pointer-events-none"
               >
                 {isLoading ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Sign in securely"}
               </button>
@@ -240,7 +240,7 @@ export default function AdminAuthPage({ initialError = null }: { initialError?: 
           </div>
 
           {/* Security Caption */}
-          <div className="pt-2 border-t border-[var(--clay-line)] flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground">
+          <div className="pt-2 border-t border-[var(--border)] flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground">
             <ShieldCheck className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
             <span>Restricted to authorized organization administrators</span>
           </div>

@@ -298,7 +298,7 @@ export default function CreditsAdminPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs [&_th]:pr-4 [&_td]:pr-4 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
                 <thead>
-                  <tr className="border-b border-[var(--clay-line)] text-muted-foreground font-semibold uppercase text-[10px]">
+                  <tr className="border-b border-[var(--border)] text-muted-foreground font-semibold uppercase text-[10px]">
                     <th className="pb-3">Ledger ID</th>
                     <th className="pb-3">User</th>
                     <th className="pb-3 text-center">Operation</th>
@@ -309,9 +309,9 @@ export default function CreditsAdminPage() {
                     <th className="pb-3 text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--clay-line)]">
+                <tbody className="divide-y divide-[var(--border)]">
                   {rows.map((row) => (
-                    <tr key={row.id} className="hover:bg-[var(--clay-sunken)] transition-colors">
+                    <tr key={row.id} className="hover:bg-[var(--muted)] transition-colors">
                       <td className="py-3 font-mono">
                         <div className="flex items-center gap-1.5">
                           <span className="font-semibold text-foreground">
@@ -373,7 +373,7 @@ export default function CreditsAdminPage() {
                         <button
                           type="button"
                           onClick={() => setSelected(row)}
-                          className="px-2.5 py-1 text-[11px] font-medium text-foreground bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken-deep)] rounded-md transition-colors"
+                          className="px-2.5 py-1 text-[11px] font-medium text-foreground bg-[var(--muted)] hover:bg-black/[0.06] rounded-md transition-colors"
                         >
                           Details
                         </button>
@@ -437,7 +437,7 @@ function LedgerDetailModal({
       icon={<History className="w-4 h-4 text-foreground" />}
       onClose={onClose}
     >
-      <div className="space-y-2 bg-[var(--clay-sunken)] p-4 rounded-xl border border-[var(--clay-line)] text-xs shadow-[var(--clay-well-1)]">
+      <div className="space-y-2 bg-[var(--muted)] p-4 rounded-xl border border-[var(--border)] text-xs shadow-[var(--shadow-xs)]">
         <DetailRow
           label="Ledger ID"
           value={
@@ -483,7 +483,7 @@ function LedgerDetailModal({
         </UnavailableNote>
       )}
 
-      <div className="pt-2 flex justify-end border-t border-[var(--clay-line)]">
+      <div className="pt-2 flex justify-end border-t border-[var(--border)]">
         <SecondaryButton onClick={onClose}>Close</SecondaryButton>
       </div>
     </Modal>
@@ -646,7 +646,7 @@ function AdjustCreditsModal({
         <div>
           <label className="block font-semibold text-foreground mb-1">Target account</label>
           {selectedUser ? (
-            <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl">
+            <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[var(--muted)] border border-[var(--border)] rounded-xl">
               <div className="min-w-0">
                 <p className="font-semibold text-foreground truncate">{selectedUser.name}</p>
                 <p className="text-[11px] text-muted-foreground truncate">
@@ -677,13 +677,13 @@ function AdjustCreditsModal({
                 <p className="text-[11px] text-warning-subtle-foreground mt-1">{searchError}</p>
               )}
               {!searching && options.length > 0 && (
-                <ul className="mt-1 max-h-40 overflow-y-auto border border-[var(--clay-line)] rounded-xl divide-y divide-[var(--clay-line)]">
+                <ul className="mt-1 max-h-40 overflow-y-auto border border-[var(--border)] rounded-xl divide-y divide-[var(--border)]">
                   {options.map((option) => (
                     <li key={option.id}>
                       <button
                         type="button"
                         onClick={() => setSelectedUser(option)}
-                        className="w-full text-left px-3 py-2 hover:bg-[var(--clay-sunken)] transition-colors"
+                        className="w-full text-left px-3 py-2 hover:bg-[var(--muted)] transition-colors"
                       >
                         <p className="font-semibold text-foreground truncate">{option.name}</p>
                         <p className="text-[11px] text-muted-foreground truncate">
@@ -709,7 +709,7 @@ function AdjustCreditsModal({
             <select
               value={direction}
               onChange={(event) => setDirection(event.target.value as "add" | "remove")}
-              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
+              className="w-full px-3 py-2 bg-[var(--muted)] border border-[var(--border)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--shadow-xs)]"
             >
               <option value="add">Add credits</option>
               <option value="remove">Remove credits</option>
@@ -723,7 +723,7 @@ function AdjustCreditsModal({
               step="1"
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
-              className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card font-mono shadow-[var(--clay-well-1)]"
+              className="w-full px-3 py-2 bg-[var(--muted)] border border-[var(--border)] rounded-xl focus-visible:outline-none focus-visible:bg-card font-mono shadow-[var(--shadow-xs)]"
             />
           </div>
         </div>
@@ -735,7 +735,7 @@ function AdjustCreditsModal({
           <select
             value={mode}
             onChange={(event) => setMode(event.target.value as "grant" | "admin_adjustment")}
-            className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
+            className="w-full px-3 py-2 bg-[var(--muted)] border border-[var(--border)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--shadow-xs)]"
           >
             <option value="grant">Grant (promotional or goodwill)</option>
             <option value="admin_adjustment">Adjustment (correction)</option>
@@ -754,7 +754,7 @@ function AdjustCreditsModal({
             value={reason}
             onChange={(event) => setReason(event.target.value)}
             maxLength={500}
-            className="w-full px-3 py-2 bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
+            className="w-full px-3 py-2 bg-[var(--muted)] border border-[var(--border)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--shadow-xs)]"
             placeholder="e.g. VIP onboarding gift, or compensation for a failed run"
           />
           <p className="text-[11px] text-muted-foreground mt-1">
@@ -763,13 +763,13 @@ function AdjustCreditsModal({
         </div>
 
         {mutation.error && (
-          <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-[var(--clay-sunken)] border border-warning/30 text-[11px] text-warning-subtle-foreground leading-relaxed">
+          <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-[var(--muted)] border border-warning/30 text-[11px] text-warning-subtle-foreground leading-relaxed">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
             <span>{mutation.error}</span>
           </div>
         )}
 
-        <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--clay-line)]">
+        <div className="pt-2 flex items-center justify-end gap-2 border-t border-[var(--border)]">
           <SecondaryButton onClick={onClose} disabled={mutation.pending}>
             Cancel
           </SecondaryButton>

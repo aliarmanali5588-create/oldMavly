@@ -18,13 +18,13 @@ interface MockDataViewProps {
 export function MockDataViews({ section }: MockDataViewProps) {
   if (section === "Audit Logs") {
     return (
-      <div className="bg-card rounded-2xl p-6 border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] space-y-5">
-        <div className="flex items-center justify-between pb-4 border-b border-[var(--clay-line)]">
+      <div className="bg-card rounded-2xl p-6 border border-[var(--border)] shadow-[var(--shadow-xs)] space-y-5">
+        <div className="flex items-center justify-between pb-4 border-b border-[var(--border)]">
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-5 h-5 text-foreground" />
             <h2 className="text-lg font-bold text-foreground">Administrative Audit Trail</h2>
           </div>
-          <span className="px-2 py-0.5 text-[10px] font-bold bg-[var(--clay-sunken)] text-muted-foreground rounded-md">
+          <span className="px-2 py-0.5 text-[10px] font-bold bg-[var(--muted)] text-muted-foreground rounded-md">
             Immutable Audit Trail (Demo)
           </span>
         </div>
@@ -33,7 +33,7 @@ export function MockDataViews({ section }: MockDataViewProps) {
           {MOCK_AUDIT_LOGS.map((log) => (
             <div
               key={log.id}
-              className="p-4 rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-[var(--clay-well-1)]"
+              className="p-4 rounded-xl border border-[var(--border)] bg-[var(--muted)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-[var(--shadow-xs)]"
             >
               <div>
                 <div className="flex items-center gap-2 font-bold text-foreground">
@@ -61,8 +61,8 @@ export function MockDataViews({ section }: MockDataViewProps) {
 
   if (section === "Settings") {
     return (
-      <div className="bg-card rounded-2xl p-6 border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] space-y-6">
-        <div className="flex items-center justify-between pb-4 border-b border-[var(--clay-line)]">
+      <div className="bg-card rounded-2xl p-6 border border-[var(--border)] shadow-[var(--shadow-xs)] space-y-6">
+        <div className="flex items-center justify-between pb-4 border-b border-[var(--border)]">
           <div>
             <h2 className="text-lg font-bold text-foreground">Platform Settings & Controls</h2>
             <p className="text-xs text-muted-foreground mt-0.5">
@@ -72,7 +72,7 @@ export function MockDataViews({ section }: MockDataViewProps) {
           <button
             type="button"
             onClick={() => toast.success("Settings saved (Demo)")}
-            className="px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold rounded-xl flex items-center gap-2 shadow-[var(--clay-elev-1)] cursor-pointer"
+            className="px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold rounded-xl flex items-center gap-2 shadow-[var(--shadow-xs)] cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" />
             <span>Save Changes</span>
@@ -80,7 +80,7 @@ export function MockDataViews({ section }: MockDataViewProps) {
         </div>
 
         <div className="space-y-5 text-xs text-foreground">
-          <div className="p-4 rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] space-y-2 shadow-[var(--clay-well-1)]">
+          <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--muted)] space-y-2 shadow-[var(--shadow-xs)]">
             <h3 className="font-bold text-sm text-foreground">Default AI Model</h3>
             <p className="text-muted-foreground">
               Mavly runs two models. Engineering work always routes to Claude Opus 5.5 and image
@@ -88,14 +88,14 @@ export function MockDataViews({ section }: MockDataViewProps) {
             </p>
             <select
               disabled
-              className="mt-2 h-9 px-3 rounded-xl border border-[var(--clay-line)] bg-card text-xs font-semibold text-foreground w-full sm:w-72 shadow-[var(--clay-elev-1)] disabled:opacity-70"
+              className="mt-2 h-9 px-3 rounded-xl border border-[var(--border)] bg-card text-xs font-semibold text-foreground w-full sm:w-72 shadow-[var(--shadow-xs)] disabled:opacity-70"
             >
               <option>Claude Opus 5.5 — Engineering &amp; Coding</option>
               <option>FLUX.2 Klein 4B — Image Generation</option>
             </select>
           </div>
 
-          <div className="p-4 rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] space-y-3 shadow-[var(--clay-well-1)]">
+          <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--muted)] space-y-3 shadow-[var(--shadow-xs)]">
             <h3 className="font-bold text-sm text-foreground">System Mode & Feature Flags</h3>
 
             <div className="flex items-center justify-between py-1">
@@ -108,7 +108,7 @@ export function MockDataViews({ section }: MockDataViewProps) {
               <input type="checkbox" defaultChecked className="w-4 h-4 accent-black" />
             </div>
 
-            <div className="flex items-center justify-between py-1 border-t border-[var(--clay-line)]">
+            <div className="flex items-center justify-between py-1 border-t border-[var(--border)]">
               <div>
                 <p className="font-semibold text-foreground">GitHub Synchronization Integration</p>
                 <p className="text-[11px] text-muted-foreground">
@@ -125,8 +125,8 @@ export function MockDataViews({ section }: MockDataViewProps) {
 
   // Fallback view for other tabs
   return (
-    <div className="bg-card rounded-2xl p-8 border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] text-center space-y-3">
-      <div className="w-12 h-12 rounded-2xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] mx-auto flex items-center justify-center text-foreground shadow-[var(--clay-well-1)]">
+    <div className="bg-card rounded-2xl p-8 border border-[var(--border)] shadow-[var(--shadow-xs)] text-center space-y-3">
+      <div className="w-12 h-12 rounded-2xl bg-[var(--muted)] border border-[var(--border)] mx-auto flex items-center justify-center text-foreground shadow-[var(--shadow-xs)]">
         <Sparkles className="w-6 h-6" />
       </div>
       <h2 className="text-lg font-bold text-foreground">{section} Control Panel</h2>
@@ -137,7 +137,7 @@ export function MockDataViews({ section }: MockDataViewProps) {
         <button
           type="button"
           onClick={() => toast.info(`Viewing ${section} analytics (Demo)`)}
-          className="px-4 py-2 text-xs font-semibold bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken-deep)] text-foreground rounded-xl transition-colors cursor-pointer"
+          className="px-4 py-2 text-xs font-semibold bg-[var(--muted)] hover:bg-black/[0.06] text-foreground rounded-xl transition-colors cursor-pointer"
         >
           Inspect {section} Metrics
         </button>

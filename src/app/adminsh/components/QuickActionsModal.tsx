@@ -42,10 +42,10 @@ export function QuickActionsModal({
         )} queued`;
 
   return (
-    <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] space-y-4">
-      <div className="flex items-center justify-between pb-3 border-b border-[var(--clay-line)]">
+    <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--border)] shadow-[var(--shadow-xs)] space-y-4">
+      <div className="flex items-center justify-between pb-3 border-b border-[var(--border)]">
         <div className="flex items-center gap-2">
-          <div className="p-1.5 rounded-lg bg-black text-white shadow-[var(--clay-elev-ink-1)]">
+          <div className="p-1.5 rounded-lg bg-black text-white shadow-[0 1px 2px rgba(0,8,18,0.12)]">
             <Sparkles className="w-4 h-4" />
           </div>
           <h2 className="text-base font-bold text-foreground">Administrative Shortcuts</h2>
@@ -97,7 +97,7 @@ function Shortcut({
   return (
     <Link
       href={href}
-      className="p-4 rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] hover:bg-primary hover:text-primary-foreground group transition-all text-left flex flex-col justify-between h-24 cursor-pointer shadow-[var(--clay-well-1)]"
+      className="p-4 rounded-xl border border-[var(--border)] bg-[var(--muted)] hover:bg-primary hover:text-primary-foreground group transition-all text-left flex flex-col justify-between h-24 cursor-pointer shadow-[var(--shadow-xs)]"
     >
       <div className="flex items-center justify-between w-full">
         {icon}

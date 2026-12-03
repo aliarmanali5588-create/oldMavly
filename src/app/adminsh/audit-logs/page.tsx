@@ -204,7 +204,7 @@ export default function AuditLogsPage() {
                   setSource(event.target.value);
                   setPage(0);
                 }}
-                className="h-8 px-2.5 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary shadow-[var(--clay-well-1)]"
+                className="h-8 px-2.5 text-xs rounded-lg bg-[var(--muted)] border border-[var(--border)] text-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary shadow-[var(--shadow-xs)]"
               >
                 <option value="all">All sources</option>
                 <option value="console">Admin console</option>
@@ -239,7 +239,7 @@ export default function AuditLogsPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs [&_th]:pr-4 [&_td]:pr-4 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
                 <thead>
-                  <tr className="border-b border-[var(--clay-line)] text-muted-foreground font-semibold uppercase text-[10px]">
+                  <tr className="border-b border-[var(--border)] text-muted-foreground font-semibold uppercase text-[10px]">
                     <th className="pb-3">Recorded</th>
                     <th className="pb-3">Actor</th>
                     <th className="pb-3">Action</th>
@@ -249,9 +249,9 @@ export default function AuditLogsPage() {
                     <th className="pb-3 text-right">Detail</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--clay-line)]">
+                <tbody className="divide-y divide-[var(--border)]">
                   {rows.map((row) => (
-                    <tr key={`${row.source}-${row.id}`} className="hover:bg-[var(--clay-sunken)] transition-colors">
+                    <tr key={`${row.source}-${row.id}`} className="hover:bg-[var(--muted)] transition-colors">
                       <td className="py-3 text-muted-foreground whitespace-nowrap">
                         {formatTimestamp(row.createdAt)}
                       </td>
@@ -292,7 +292,7 @@ export default function AuditLogsPage() {
                         <button
                           type="button"
                           onClick={() => setSelected(row)}
-                          className="px-2.5 py-1 text-[11px] font-medium text-foreground bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken-deep)] rounded-md transition-colors"
+                          className="px-2.5 py-1 text-[11px] font-medium text-foreground bg-[var(--muted)] hover:bg-black/[0.06] rounded-md transition-colors"
                         >
                           View
                         </button>
@@ -337,7 +337,7 @@ function AuditDetailModal({ row, onClose }: { row: AdminAuditRow; onClose: () =>
       icon={<FileText className="w-4 h-4 text-foreground" />}
       onClose={onClose}
     >
-      <div className="space-y-2 bg-[var(--clay-sunken)] p-4 rounded-xl border border-[var(--clay-line)] text-xs shadow-[var(--clay-well-1)]">
+      <div className="space-y-2 bg-[var(--muted)] p-4 rounded-xl border border-[var(--border)] text-xs shadow-[var(--shadow-xs)]">
         <DetailRow label="Recorded" value={formatTimestamp(row.createdAt)} />
         <DetailRow label="Action" value={row.action} mono />
         <DetailRow label="Actor" value={row.actorEmail ?? "unknown"} />
@@ -356,7 +356,7 @@ function AuditDetailModal({ row, onClose }: { row: AdminAuditRow; onClose: () =>
             This entry recorded no additional metadata.
           </p>
         ) : (
-          <div className="space-y-1 bg-[var(--clay-sunken)] p-3 rounded-xl border border-[var(--clay-line)] text-[11px]">
+          <div className="space-y-1 bg-[var(--muted)] p-3 rounded-xl border border-[var(--border)] text-[11px]">
             {entries.map(([key, value]) => (
               <div key={key} className="flex justify-between gap-3 py-0.5">
                 <span className="text-muted-foreground font-mono shrink-0">{key}</span>
@@ -377,7 +377,7 @@ function AuditDetailModal({ row, onClose }: { row: AdminAuditRow; onClose: () =>
         </UnavailableNote>
       )}
 
-      <div className="pt-2 flex justify-end border-t border-[var(--clay-line)]">
+      <div className="pt-2 flex justify-end border-t border-[var(--border)]">
         <SecondaryButton onClick={onClose}>Close</SecondaryButton>
       </div>
     </Modal>

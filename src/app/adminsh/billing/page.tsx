@@ -25,7 +25,7 @@ export default function BillingAdminPage() {
         {BILLING_METRICS.map((label, index) => (
           <div
             key={label}
-            className="p-5 rounded-2xl bg-card border border-[var(--clay-line)] shadow-[var(--clay-elev-2)]"
+            className="p-5 rounded-2xl bg-card border border-[var(--border)] shadow-[var(--shadow-sm)]"
           >
             <p className="text-xs font-semibold text-muted-foreground tracking-wide">{label}</p>
             <h3 className="text-2xl sm:text-3xl font-extrabold text-muted-foreground mt-1.5 font-mono">
@@ -44,7 +44,7 @@ export default function BillingAdminPage() {
           <RevenueChart live unavailable />
         </div>
 
-        <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] flex flex-col justify-between space-y-4">
+        <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--border)] shadow-[var(--shadow-xs)] flex flex-col justify-between space-y-4">
           <div>
             <h3 className="text-base font-bold text-foreground">Plan Distribution</h3>
             <p className="text-xs text-muted-foreground mt-0.5">
@@ -52,7 +52,7 @@ export default function BillingAdminPage() {
             </p>
           </div>
 
-          <div className="min-h-40 flex flex-col items-center justify-center px-4 text-center gap-2 rounded-xl border border-dashed border-[var(--clay-line)] bg-[var(--clay-sunken)]">
+          <div className="min-h-40 flex flex-col items-center justify-center px-4 text-center gap-2 rounded-xl border border-dashed border-[var(--border)] bg-[var(--muted)]">
             <Info className="w-5 h-5 text-muted-foreground" />
             <p className="text-sm font-semibold text-foreground">No platform subscription records</p>
             <p className="text-xs text-muted-foreground leading-relaxed">
@@ -60,18 +60,18 @@ export default function BillingAdminPage() {
             </p>
           </div>
 
-          <div className="p-3 rounded-xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-[11px] text-muted-foreground">
+          <div className="p-3 rounded-xl bg-[var(--muted)] border border-[var(--border)] text-[11px] text-muted-foreground">
             <strong>Payment source:</strong> None configured for Mavly platform billing. Customer
             application payments are separate and are not included here.
           </div>
         </div>
       </div>
 
-      <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--clay-line)] shadow-[var(--clay-elev-1)] space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-[var(--clay-line)]">
+      <div className="bg-card rounded-2xl p-5 sm:p-6 border border-[var(--border)] shadow-[var(--shadow-xs)] space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
           <div>
             <div className="flex items-center gap-2">
-              <div className="p-1.5 rounded-lg bg-[var(--clay-sunken)] text-muted-foreground border border-[var(--clay-line)]">
+              <div className="p-1.5 rounded-lg bg-[var(--muted)] text-muted-foreground border border-[var(--border)]">
                 <CreditCard className="w-4 h-4" />
               </div>
               <h2 className="text-base font-bold text-foreground">Payment Transactions Ledger</h2>
@@ -89,7 +89,7 @@ export default function BillingAdminPage() {
                 disabled
                 placeholder="No billing source to search"
                 aria-label="Billing search unavailable"
-                className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-muted-foreground placeholder:text-muted-foreground cursor-not-allowed shadow-[var(--clay-well-1)]"
+                className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--muted)] border border-[var(--border)] text-muted-foreground placeholder:text-muted-foreground cursor-not-allowed shadow-[var(--shadow-xs)]"
               />
             </div>
 
@@ -97,7 +97,7 @@ export default function BillingAdminPage() {
               value="unavailable"
               disabled
               title="Platform transaction statuses are unavailable"
-              className="h-8 px-2.5 text-xs font-medium bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-lg text-muted-foreground cursor-not-allowed shadow-[var(--clay-well-1)]"
+              className="h-8 px-2.5 text-xs font-medium bg-[var(--muted)] border border-[var(--border)] rounded-lg text-muted-foreground cursor-not-allowed shadow-[var(--shadow-xs)]"
             >
               <option value="unavailable">Statuses unavailable</option>
             </select>
@@ -106,7 +106,7 @@ export default function BillingAdminPage() {
               type="button"
               disabled
               title="There are no verified Mavly billing records to export"
-              className="h-8 px-3 rounded-lg border border-[var(--clay-line)] bg-card text-xs font-semibold text-muted-foreground flex items-center gap-1.5 cursor-not-allowed opacity-60"
+              className="h-8 px-3 rounded-lg border border-[var(--border)] bg-card text-xs font-semibold text-muted-foreground flex items-center gap-1.5 cursor-not-allowed opacity-60"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export CSV</span>
@@ -114,10 +114,10 @@ export default function BillingAdminPage() {
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-[var(--clay-line)] bg-card shadow-[var(--clay-elev-1)]">
+        <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-card shadow-[var(--shadow-xs)]">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-[var(--clay-sunken)] border-b border-[var(--clay-line)] text-muted-foreground font-bold uppercase tracking-wider text-[10px]">
+              <tr className="bg-[var(--muted)] border-b border-[var(--border)] text-muted-foreground font-bold uppercase tracking-wider text-[10px]">
                 <th className="py-2.5 px-4">Invoice ID</th>
                 <th className="py-2.5 px-4">Customer</th>
                 <th className="py-2.5 px-4">Plan Tier</th>

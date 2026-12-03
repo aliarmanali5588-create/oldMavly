@@ -241,7 +241,7 @@ export default function GenerationMonitorPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs [&_th]:pr-4 [&_td]:pr-4 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
                 <thead>
-                  <tr className="border-b border-[var(--clay-line)] text-muted-foreground font-semibold uppercase text-[10px]">
+                  <tr className="border-b border-[var(--border)] text-muted-foreground font-semibold uppercase text-[10px]">
                     <th className="pb-3">Run</th>
                     <th className="pb-3">Project</th>
                     <th className="pb-3">Owner</th>
@@ -253,9 +253,9 @@ export default function GenerationMonitorPage() {
                     <th className="pb-3 text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--clay-line)]">
+                <tbody className="divide-y divide-[var(--border)]">
                   {rows.map((row) => (
-                    <tr key={row.id} className="hover:bg-[var(--clay-sunken)] transition-colors">
+                    <tr key={row.id} className="hover:bg-[var(--muted)] transition-colors">
                       <td className="py-3 font-mono font-semibold text-foreground">
                         {row.id.slice(0, 8)}
                       </td>
@@ -297,7 +297,7 @@ export default function GenerationMonitorPage() {
                         <button
                           type="button"
                           onClick={() => setDetailId(row.id)}
-                          className="px-2.5 py-1 text-[11px] font-medium text-foreground bg-[var(--clay-sunken)] hover:bg-[var(--clay-sunken-deep)] rounded-md transition-colors"
+                          className="px-2.5 py-1 text-[11px] font-medium text-foreground bg-[var(--muted)] hover:bg-black/[0.06] rounded-md transition-colors"
                         >
                           Open
                         </button>
@@ -504,7 +504,7 @@ function RunDetailBody({
       </div>
 
       {/* Identity */}
-      <div className="space-y-2 bg-[var(--clay-sunken)] p-4 rounded-xl border border-[var(--clay-line)] text-xs shadow-[var(--clay-well-1)]">
+      <div className="space-y-2 bg-[var(--muted)] p-4 rounded-xl border border-[var(--border)] text-xs shadow-[var(--shadow-xs)]">
         <DetailRow
           label="Run ID"
           value={
@@ -528,7 +528,7 @@ function RunDetailBody({
       </div>
 
       {/* Timing */}
-      <div className="space-y-2 bg-[var(--clay-sunken)] p-4 rounded-xl border border-[var(--clay-line)] text-xs shadow-[var(--clay-well-1)]">
+      <div className="space-y-2 bg-[var(--muted)] p-4 rounded-xl border border-[var(--border)] text-xs shadow-[var(--shadow-xs)]">
         <DetailRow label="Started" value={formatTimestamp(detail.startedAt)} />
         <DetailRow label="Finished" value={formatTimestamp(detail.finishedAt)} />
         <DetailRow
@@ -555,7 +555,7 @@ function RunDetailBody({
       </div>
 
       {/* Progress */}
-      <div className="space-y-2 bg-[var(--clay-sunken)] p-4 rounded-xl border border-[var(--clay-line)] text-xs shadow-[var(--clay-well-1)]">
+      <div className="space-y-2 bg-[var(--muted)] p-4 rounded-xl border border-[var(--border)] text-xs shadow-[var(--shadow-xs)]">
         <DetailRow
           label="Job attempt"
           value={
@@ -572,7 +572,7 @@ function RunDetailBody({
       </div>
 
       {/* Tokens and cost */}
-      <div className="space-y-2 bg-[var(--clay-sunken)] p-4 rounded-xl border border-[var(--clay-line)] text-xs shadow-[var(--clay-well-1)]">
+      <div className="space-y-2 bg-[var(--muted)] p-4 rounded-xl border border-[var(--border)] text-xs shadow-[var(--shadow-xs)]">
         <DetailRow label="Prompt tokens" value={detail.promptTokens?.toLocaleString() ?? null} mono />
         <DetailRow
           label="Completion tokens"
@@ -598,13 +598,13 @@ function RunDetailBody({
 
       {/* Per-attempt provider evidence */}
       {attempts.length > 0 && (
-        <div className="space-y-2 bg-[var(--clay-sunken)] p-4 rounded-xl border border-[var(--clay-line)] text-xs shadow-[var(--clay-well-1)]">
+        <div className="space-y-2 bg-[var(--muted)] p-4 rounded-xl border border-[var(--border)] text-xs shadow-[var(--shadow-xs)]">
           <p className="text-[11px] font-semibold text-foreground">Provider attempts</p>
           <div className="space-y-1.5">
             {attempts.map((entry, index) => (
               <div
                 key={entry.id ?? `${entry.phase ?? "call"}-${index}`}
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--clay-line)] pb-1.5 last:border-0 last:pb-0"
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--border)] pb-1.5 last:border-0 last:pb-0"
               >
                 <span className="font-mono text-[11px] text-muted-foreground">
                   {entry.phase ?? "call"}
@@ -639,7 +639,7 @@ function RunDetailBody({
 
       {/* Failure */}
       {(detail.errorCode || detail.errorMessage || detail.lastErrorSummary) && (
-        <div className="space-y-1.5 p-4 rounded-xl border border-warning/30 bg-[var(--clay-sunken)]">
+        <div className="space-y-1.5 p-4 rounded-xl border border-warning/30 bg-[var(--muted)]">
           <p className="text-[11px] font-semibold text-foreground flex items-center gap-1.5">
             <AlertTriangle className="w-3.5 h-3.5 text-warning" />
             Failure
@@ -659,20 +659,20 @@ function RunDetailBody({
       {/* Prompt */}
       <div className="space-y-1.5">
         <p className="text-[11px] font-semibold text-foreground">Prompt</p>
-        <pre className="text-[11px] text-muted-foreground leading-relaxed whitespace-pre-wrap max-h-40 overflow-y-auto bg-[var(--clay-sunken)] p-3 rounded-xl border border-[var(--clay-line)]">
+        <pre className="text-[11px] text-muted-foreground leading-relaxed whitespace-pre-wrap max-h-40 overflow-y-auto bg-[var(--muted)] p-3 rounded-xl border border-[var(--border)]">
           {detail.prompt || "No prompt was recorded for this run."}
         </pre>
       </div>
 
       {actionError && (
-        <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-[var(--clay-sunken)] border border-warning/30 text-[11px] text-warning-subtle-foreground leading-relaxed">
+        <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-[var(--muted)] border border-warning/30 text-[11px] text-warning-subtle-foreground leading-relaxed">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
           <span>{actionError}</span>
         </div>
       )}
 
       {/* Actions */}
-      <div className="pt-3 border-t border-[var(--clay-line)] space-y-3">
+      <div className="pt-3 border-t border-[var(--border)] space-y-3">
         {confirmCancel ? (
           <div className="space-y-2">
             <p className="text-[11px] font-semibold text-foreground">
@@ -688,7 +688,7 @@ function RunDetailBody({
               onChange={(event) => onCancelReasonChange(event.target.value)}
               maxLength={500}
               placeholder="Reason (optional, recorded in the audit log)"
-              className="w-full px-3 py-2 text-xs bg-[var(--clay-sunken)] border border-[var(--clay-line)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--clay-well-1)]"
+              className="w-full px-3 py-2 text-xs bg-[var(--muted)] border border-[var(--border)] rounded-xl focus-visible:outline-none focus-visible:bg-card shadow-[var(--shadow-xs)]"
             />
             <div className="flex items-center justify-end gap-2">
               <SecondaryButton onClick={onDismissCancel} disabled={pending}>

@@ -14,7 +14,7 @@ function Menubar({
     <MenubarPrimitive.Root
       data-slot="menubar"
       className={cn(
-        "bg-[var(--clay-sunken)] flex h-9 items-center gap-1 rounded-xl border border-[var(--clay-line)] p-1 shadow-[var(--clay-well-1)]",
+        "bg-[var(--muted)] flex h-9 items-center gap-1 rounded-xl border border-[var(--border)] p-1 shadow-[var(--shadow-xs)]",
         className
       )}
       {...props}

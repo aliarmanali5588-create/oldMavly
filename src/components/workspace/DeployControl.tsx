@@ -560,7 +560,7 @@ export function DeployControl({
                             </div>
                             {typeof deploymentStatus.progress === "number" && !isPublished ? (
                                 <div
-                                    className="bg-[var(--clay-sunken)] mt-2 h-1.5 overflow-hidden rounded-full shadow-[var(--clay-well-1)]"
+                                    className="bg-[var(--muted)] mt-2 h-1.5 overflow-hidden rounded-full shadow-[var(--shadow-xs)]"
                                     role="progressbar"
                                     aria-valuemin={0}
                                     aria-valuemax={100}
@@ -579,11 +579,11 @@ export function DeployControl({
                                 </p>
                             ) : null}
                             {(deploymentStatus.history?.length ?? 0) > 1 ? (
-                                <details className="border-[var(--clay-line)] mt-3 rounded-lg border">
+                                <details className="border-[var(--border)] mt-3 rounded-lg border">
                                     <summary className="cursor-pointer list-none px-3 py-2 text-xs font-medium">
                                         Deployment history
                                     </summary>
-                                    <ol className="divide-[var(--clay-line)] divide-y">
+                                    <ol className="divide-[var(--border)] divide-y">
                                         {deploymentStatus.history?.map((entry) => (
                                             <li
                                                 key={entry.id}
@@ -639,7 +639,7 @@ export function DeployControl({
                                 onOpenDomain();
                             }}
                             className={cn(
-                                "group hover:border-[var(--clay-line-strong)] hover:bg-accent/40 focus-visible:ring-ring mt-2.5 flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none"
+                                "group hover:border-[var(--border-strong)] hover:bg-accent/40 focus-visible:ring-ring mt-2.5 flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none"
                             )}
                         >
                             <span
@@ -728,7 +728,7 @@ export function DeployControl({
                 onConfirm={handleRollback}
             >
                 {deploymentStatus?.previousLiveUrl ? (
-                    <div className="border-[var(--clay-line)] bg-card bg-surface-sunken rounded-xl border p-3 shadow-[var(--clay-elev-1)]">
+                    <div className="border-[var(--border)] bg-card bg-surface-sunken rounded-xl border p-3 shadow-[var(--shadow-xs)]">
                         <p className="text-muted-foreground text-2xs font-medium tracking-wider uppercase">
                             Currently serving
                         </p>
@@ -761,7 +761,7 @@ export function DeployControl({
                 confirmLabel={t("workspace.deploy.unpublishAction")}
                 onConfirm={handleUnpublish}
             >
-                <div className="border-[var(--clay-line)] bg-card bg-surface-sunken rounded-xl border p-3 shadow-[var(--clay-elev-1)]">
+                <div className="border-[var(--border)] bg-card bg-surface-sunken rounded-xl border p-3 shadow-[var(--shadow-xs)]">
                     <p className="text-muted-foreground text-2xs font-medium tracking-wider uppercase">
                         {t("workspace.deploy.publicAddress")}
                     </p>
@@ -817,7 +817,7 @@ function Fact({ icon, children }: { icon: React.ReactNode; children: React.React
         <li className="flex items-start gap-2.5">
             <span
                 aria-hidden
-                className="bg-[var(--clay-sunken)] text-muted-foreground mt-px grid size-6 shrink-0 place-items-center rounded-md shadow-[var(--clay-well-1)]"
+                className="bg-[var(--muted)] text-muted-foreground mt-px grid size-6 shrink-0 place-items-center rounded-md shadow-[var(--shadow-xs)]"
             >
                 {icon}
             </span>
