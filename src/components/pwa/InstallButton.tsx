@@ -1,134 +1,182 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Download } from "lucide-react";
+import { toast } from "sonner";
 
-/**
- * Mavly PWA install experience.
- *
- * States rendered honestly:
- *   • install available      -> "Install Mavly" button (shown only when beforeinstallprompt fires)
- *   • prompt opened          -> native install prompt triggered after explicit user action
- *   • installed successfully -> nothing (button hidden via display-mode / appinstalled)
- *   • dismissed              -> nothing (we do not re-prompt intrusively)
- *   • manual instructions    -> iOS Share → Add to Home Screen guidance
- *   • unsupported            -> nothing
- *
- * iOS Safari does not expose beforeinstallprompt, so we show a short, accessible
- * "Add to Home Screen" instruction instead of pretending the Chromium event works.
- */
+type InstallOutcome = "accepted" | "dismissed";
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: InstallOutcome; platform: string }>;
+}
+
+type NavigatorWithStandalone = Navigator & { standalone?: boolean };
 
 function isIOS(): boolean {
   if (typeof navigator === "undefined") return false;
-  const ua = navigator.userAgent || navigator.platform || "";
-  return /iPad|iPhone|iPod/.test(ua) || (navigator as any).standalone === true;
+  const userAgent = navigator.userAgent || "";
+  return (
+    /iPad|iPhone|iPod/.test(userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
 }
 
 function isInstalled(): boolean {
   if (typeof window === "undefined") return false;
-  // Chromium/Edge: standalone display-mode. iOS: navigator.standalone.
-  return (
-    window.matchMedia("(display-mode: standalone)").matches === true ||
-    (navigator as any).standalone === true
-  );
+  const standalone = typeof window.matchMedia === "function"
+    ? window.matchMedia("(display-mode: standalone)").matches
+    : false;
+  return standalone || (navigator as NavigatorWithStandalone).standalone === true;
+}
+
+function installationGuidance(): string {
+  const userAgent = navigator.userAgent || "";
+
+  if (isIOS()) {
+    return "In Safari, tap Share, then Add to Home Screen. If you are in an in-app browser, open Mavly in Safari first.";
+  }
+  if (/Android/i.test(userAgent)) {
+    return "Open your browser menu and choose Install app or Add to Home screen.";
+  }
+  if (/Safari/i.test(userAgent) && !/Chrome|Chromium|CriOS|Edg/i.test(userAgent)) {
+    return "In Safari on Mac, choose File, then Add to Dock.";
+  }
+  if (/Firefox/i.test(userAgent)) {
+    return "Desktop Firefox does not support installing websites as apps. Open Mavly in Chrome or Edge to install it.";
+  }
+  if (/Chrome|Chromium|Edg/i.test(userAgent)) {
+    return "Use the Install icon in your address bar, or open the browser menu and choose Install Mavly.";
+  }
+  return "Open your browser menu and choose Install app or Add to Home screen if available. Otherwise, use Chrome or Edge.";
 }
 
 interface InstallButtonProps {
-  /** Accessible label for the install action. */
   label?: string;
 }
 
 export function InstallButton({ label = "Install Mavly" }: InstallButtonProps = {}) {
-  const [deferredPrompt, setDeferredPrompt] = useState<Event | null>(null);
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installAvailable, setInstallAvailable] = useState(false);
   const [installed, setInstalled] = useState(false);
   const [ios, setIos] = useState(false);
-  const promptRef = useRef<Promise<{ outcome: string }> | null>(null);
+  const [ready, setReady] = useState(false);
+  const [prompting, setPrompting] = useState(false);
+  const [promptHandled, setPromptHandled] = useState(false);
+  const [installAccepted, setInstallAccepted] = useState(false);
 
-  // Already installed or on iOS (which needs manual guidance, not a button).
   useEffect(() => {
-    setInstalled(isInstalled());
-    setIos(isIOS());
-    // Re-check installed state when focus returns (user may have installed via the OS).
-    const onFocus = () => setInstalled(isInstalled());
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    const displayMode = typeof window.matchMedia === "function"
+      ? window.matchMedia("(display-mode: standalone)")
+      : null;
+    const updateState = () => {
+      setInstalled(isInstalled());
+      setIos(isIOS());
+      setReady(true);
+    };
+    const onDisplayModeChange = () => updateState();
+
+    updateState();
+    window.addEventListener("focus", updateState);
+    displayMode?.addEventListener?.("change", onDisplayModeChange);
+    if (displayMode && !displayMode.addEventListener) {
+      displayMode.addListener(onDisplayModeChange);
+    }
+
+    return () => {
+      window.removeEventListener("focus", updateState);
+      displayMode?.removeEventListener?.("change", onDisplayModeChange);
+      if (displayMode && !displayMode.removeEventListener) {
+        displayMode.removeListener(onDisplayModeChange);
+      }
+    };
   }, []);
 
   useEffect(() => {
-    if (installed || ios) return;
+    if (installed || ios || promptHandled) return;
 
     const onBeforeInstallPrompt = (event: Event) => {
-      // Only Chromium-based browsers fire this with a usable .prompt().
+      if (isInstalled() || isIOS()) return;
+      const installEvent = event as BeforeInstallPromptEvent;
+      if (typeof installEvent.prompt !== "function" || !installEvent.userChoice) return;
       event.preventDefault();
-      setDeferredPrompt(event);
+      setDeferredPrompt(installEvent);
       setInstallAvailable(true);
     };
+
+    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+    };
+  }, [installed, ios, promptHandled]);
+
+  useEffect(() => {
+    if (!ready || installed) return;
 
     const onAppInstalled = () => {
       setInstalled(true);
       setInstallAvailable(false);
       setDeferredPrompt(null);
+      toast.success("Mavly was installed successfully.");
     };
 
-    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
     window.addEventListener("appinstalled", onAppInstalled);
-
-    return () => {
-      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-      window.removeEventListener("appinstalled", onAppInstalled);
-    };
-  }, [installed, ios]);
+    return () => window.removeEventListener("appinstalled", onAppInstalled);
+  }, [installed, ready]);
 
   const handleInstall = useCallback(async () => {
-    const prompt = deferredPrompt;
-    if (!prompt || promptRef.current) return;
+    if (!deferredPrompt || prompting) return;
 
-    // Trigger the native installation prompt only after this explicit user action.
-    const promise = (prompt as any).prompt?.() ?? Promise.reject(new Error("no prompt"));
-    promptRef.current = promise;
-
+    setPrompting(true);
     try {
-      const result = await promise;
-      // result.outcome is "accepted" or "dismissed"
-      if (result.outcome === "accepted") {
-        setInstalled(true);
+      await deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      if (outcome === "accepted") {
+        setInstallAccepted(true);
+        toast.info("Follow your browser's confirmation to finish installing Mavly.");
       }
+    } catch {
+      toast.error("The installation prompt could not be opened. Use your browser's install menu instead.");
+    } finally {
+      setPromptHandled(true);
       setInstallAvailable(false);
       setDeferredPrompt(null);
-    } catch {
-      // Prompt failed or not supported — honest degradation, show nothing.
-    } finally {
-      promptRef.current = null;
+      setPrompting(false);
     }
-  }, [deferredPrompt]);
+  }, [deferredPrompt, prompting]);
 
-  // Already installed: hide the action entirely.
-  if (installed) return null;
+  if (!ready || installed) return null;
 
-  // iOS: manual Add to Home Screen guidance, not a Chromium-style button.
-  if (ios) {
+  if (installAccepted) {
     return (
-      <div className="text-xs text-muted-foreground leading-relaxed">
-        To install Mavly on this device, tap <strong>Share</strong>, then{" "}
-        <strong>Add to Home Screen</strong>.
-      </div>
+      <p role="status" className="text-xs text-muted-foreground">
+        Mavly is being installed. Complete the confirmation in your browser.
+      </p>
     );
   }
 
-  // Install not available on this platform/browser: show nothing (never a dead button).
-  if (!installAvailable) return null;
+  if (installAvailable && deferredPrompt) {
+    return (
+      <button
+        type="button"
+        onClick={handleInstall}
+        disabled={prompting}
+        className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 outline-none focus-visible:ring-2 focus-visible:ring-primary/35 disabled:opacity-60"
+        aria-label={label}
+      >
+        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+        {label}
+      </button>
+    );
+  }
 
   return (
-    <button
-      type="button"
-      onClick={handleInstall}
-      disabled={promptRef.current !== null}
-      className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-xs hover:bg-muted transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
-      aria-label={label}
-    >
-      <Download className="h-3.5 w-3.5" aria-hidden="true" />
-      {label}
-    </button>
+    <details className="text-xs text-muted-foreground">
+      <summary className="cursor-pointer list-none rounded-full border border-border bg-card px-3.5 py-2 font-medium text-foreground shadow-xs transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35">
+        {label}
+      </summary>
+      <p className="mt-2 max-w-64 leading-relaxed">{installationGuidance()}</p>
+    </details>
   );
 }

@@ -56,17 +56,17 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       {
-        url: "/lightlogo/lighicon.ico",
+        url: "/darklogo/darkicon.ico",
         type: "image/x-icon",
         media: "(prefers-color-scheme: light)",
       },
       {
-        url: "/darklogo/darkicon.ico",
+        url: "/lightlogo/lighicon.ico",
         type: "image/x-icon",
         media: "(prefers-color-scheme: dark)",
       },
     ],
-    apple: "/darklogo/MavlyDark.png",
+    apple: "/darklogo/darkicon.png",
   },
   openGraph: {
     title: "Mavly — AI App Builder",

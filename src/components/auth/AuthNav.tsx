@@ -78,12 +78,15 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
 
   if (!profile) {
     return (
-      <Link
-        href="/login"
-        className="text-xs text-foreground font-semibold px-4 py-2 rounded-full bg-card border border-border shadow-xs hover:bg-muted transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
-      >
-        Sign in
-      </Link>
+      <div className="flex items-center gap-2">
+        <InstallButton />
+        <Link
+          href="/login"
+          className="text-xs text-foreground font-semibold px-4 py-2 rounded-full bg-card border border-border shadow-xs hover:bg-muted transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
+        >
+          Sign in
+        </Link>
+      </div>
     );
   }
 

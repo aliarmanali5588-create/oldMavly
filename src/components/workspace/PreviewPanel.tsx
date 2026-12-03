@@ -265,10 +265,10 @@ export function PreviewPanel({ previewUrl, loading, viewport = "desktop", iframe
                 >
                   <span className="preview-frame-loading-mark">
                     <Image
-                      src="/darklogo/MavlyDark.png"
+                      src="/darklogo/darkicon.png"
                       alt=""
-                      width={1200}
-                      height={1200}
+                      width={1080}
+                      height={1080}
                       unoptimized
                       className="h-full w-full object-contain"
                     />

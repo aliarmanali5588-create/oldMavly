@@ -78,10 +78,10 @@ function RingLoader({ active }: { active: boolean }) {
         )}
       />
       <img
-        src="/darklogo/MavlyDark.png"
+        src="/darklogo/darkicon.png"
         alt=""
-        width={1200}
-        height={1200}
+        width={1080}
+        height={1080}
         className="size-8 select-none rounded-full bg-black object-contain"
       />
     </span>

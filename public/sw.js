@@ -7,7 +7,7 @@
 //  * Navigation requests fall back to /offline.html when the network is unavailable.
 //  * Cache is versioned; obsolete Mavly caches are purged on activate.
 
-const CACHE_STATIC = "mavly-static-v2";
+const CACHE_STATIC = "mavly-static-v3";
 const OFFLINE_URL = "/offline.html";
 
 // Branding / shell assets that are safe to cache (public, non-user-specific).
@@ -16,7 +16,7 @@ const SHELL_ASSETS = [
   "/offline.html",
   "/lightlogo/lighicon.ico",
   "/darklogo/darkicon.ico",
-  "/darklogo/MavlyDark.png",
+  "/darklogo/darkicon.png",
   "/mavly_wordmark_light.png",
   "/pricinglogo.svg",
   "/robots.txt",

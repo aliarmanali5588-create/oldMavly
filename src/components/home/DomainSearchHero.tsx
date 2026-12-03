@@ -1,66 +1,130 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Search } from "lucide-react";
+import { useReducedMotionSafe } from "@/components/workspace/generation/useReducedMotionSafe";
 
-const PLACEHOLDER_SUGGESTIONS = [
+const SAMPLE_DOMAINS = [
   "creativestudio.dev",
   "myaistartup.com",
   "coffeeshop.cafe",
-];
+  "techstartup.ai",
+  "buildsomething.io",
+  "nexthorizon.com",
+  "pixelstudio.design",
+  "launchyouridea.app",
+  "brightfuture.co",
+  "cloudnest.dev",
+  "digitalcraft.studio",
+  "innovatelabs.ai",
+  "smartbusiness.io",
+  "modernagency.co",
+  "startupvision.com",
+  "designflow.studio",
+  "futurestack.dev",
+  "craftyourbrand.com",
+  "nexgenlabs.ai",
+  "orbitcreative.co",
+  "thinkpixel.design",
+  "velocityapp.io",
+  "growyourbrand.com",
+  "studioverse.art",
+  "buildwithai.dev",
+] as const;
 
-const BORDER_GRADIENT =
-  "linear-gradient(135deg, #3385F9 0%, #7C3AED 36%, #F9266F 70%, #FB923C 100%)";
+const TYPE_SPEED_MS = 70;
+const DELETE_SPEED_MS = 36;
+const HOLD_MS = 1650;
+const PAUSE_MS = 280;
 
 const ELLIPSE_ARC_GRADIENT =
-  "radial-gradient(ellipse 50% 50% at 50% 50%, #FFFFFF 0%, #FFFFFF 22%, #F0F7FF 36%, #C3DDFF 48%, #8DBBFF 59%, #599DFB 68%, #3385F9 76%, #2052AD 85%, #142F70 92%, rgba(0, 8, 18, 0) 100%)";
+  "radial-gradient(ellipse 50% 50% at 50% 50%, #FFFFFF 0%, #FFFFFF 18%, #F0F7FF 30%, #C7DFFF 42%, #8DBBFF 53%, #599DFB 63%, #3385F9 71%, #1D4A9A 79%, rgba(20, 47, 112, 0.72) 86%, rgba(12, 29, 72, 0.32) 93%, rgba(0, 8, 18, 0) 100%)";
+
+const ELLIPSE_HALO_GRADIENT =
+  "radial-gradient(ellipse 50% 50% at 50% 50%, rgba(141, 187, 255, 0.22) 0%, rgba(51, 133, 249, 0.14) 55%, rgba(20, 47, 112, 0.06) 80%, rgba(0, 8, 18, 0) 100%)";
 
 /**
  * Full-width cinematic Domain Search hero section.
  *
- * Two independent oversized elliptical gradient arcs (an upper arc curving
- * downward and a lower inverted arc curving upward) surround an uninterrupted
- * deep-black (#000812) central region where the Domain Search content sits.
- *
- * Presentation only — no domain search API or registrar lookup.
+ * Two independent soft elliptical gradient arcs (upper downward curve and
+ * lower inverted upward curve) frame an uninterrupted #000812 central region.
+ * The domain showcase is strictly decorative and non-interactive, rotating
+ * through sample domains with a typewriter animation.
  */
 export function DomainSearchHero() {
-  const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const [value, setValue] = useState("");
-  const [focused, setFocused] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const reducedMotion = useReducedMotionSafe();
+  const [domainIndex, setDomainIndex] = useState(0);
+  const [charCount, setCharCount] = useState<number>(SAMPLE_DOMAINS[0].length);
+  const [phase, setPhase] = useState<"typing" | "holding" | "deleting" | "pausing">("holding");
 
   useEffect(() => {
-    if (paused) return;
+    if (reducedMotion) return;
 
-    const timer = window.setInterval(() => {
-      setIndex((current) => (current + 1) % PLACEHOLDER_SUGGESTIONS.length);
-    }, 2800);
+    const currentWord = SAMPLE_DOMAINS[domainIndex];
+    let delay = TYPE_SPEED_MS;
 
-    return () => window.clearInterval(timer);
-  }, [paused]);
+    if (phase === "holding") {
+      delay = HOLD_MS;
+    } else if (phase === "deleting") {
+      delay = DELETE_SPEED_MS;
+    } else if (phase === "pausing") {
+      delay = PAUSE_MS;
+    }
+
+    const timer = window.setTimeout(() => {
+      if (phase === "typing") {
+        if (charCount < currentWord.length) {
+          setCharCount((c) => c + 1);
+        } else {
+          setPhase("holding");
+        }
+      } else if (phase === "holding") {
+        setPhase("deleting");
+      } else if (phase === "deleting") {
+        if (charCount > 0) {
+          setCharCount((c) => c - 1);
+        } else {
+          setPhase("pausing");
+        }
+      } else {
+        setDomainIndex((i) => (i + 1) % SAMPLE_DOMAINS.length);
+        setPhase("typing");
+      }
+    }, delay);
+
+    return () => window.clearTimeout(timer);
+  }, [reducedMotion, domainIndex, charCount, phase]);
+
+  const displayedDomain = reducedMotion
+    ? SAMPLE_DOMAINS[0]
+    : SAMPLE_DOMAINS[domainIndex].slice(0, charCount);
 
   return (
-    <section className="relative flex min-h-[780px] w-full flex-col items-center justify-center overflow-hidden bg-[#000812] px-4 py-60 sm:min-h-[940px] sm:px-6 sm:py-72 lg:min-h-[1060px] lg:py-80">
+    <section className="relative flex min-h-[820px] w-full flex-col items-center justify-center overflow-hidden bg-[#000812] px-4 py-64 sm:min-h-[980px] sm:px-6 sm:py-76 lg:min-h-[1120px] lg:py-88">
       {/* ── Upper curved elliptical atmospheric arc ───────────────────── */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-[280px] overflow-hidden sm:h-[340px] lg:h-[400px]"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[340px] overflow-hidden sm:h-[410px] lg:h-[480px]"
       >
-        {/* Oversized upper ellipse curving downward into #000812 */}
+        {/* Wide atmospheric feathering halo */}
         <div
-          className="absolute left-1/2 -top-[390px] h-[620px] w-[175%] -translate-x-1/2 sm:-top-[440px] sm:h-[730px] sm:w-[150%] lg:-top-[520px] lg:h-[880px] lg:w-[136%]"
+          className="absolute left-1/2 -top-[400px] h-[720px] w-[206%] -translate-x-1/2 sm:-top-[470px] sm:h-[860px] sm:w-[178%] lg:-top-[560px] lg:h-[1020px] lg:w-[162%]"
+          style={{ backgroundImage: ELLIPSE_HALO_GRADIENT }}
+        />
+
+        {/* Oversized upper ellipse curving gently downward into #000812 */}
+        <div
+          className="absolute left-1/2 -top-[360px] h-[680px] w-[190%] -translate-x-1/2 sm:-top-[430px] sm:h-[820px] sm:w-[162%] lg:-top-[520px] lg:h-[980px] lg:w-[146%]"
           style={{ backgroundImage: ELLIPSE_ARC_GRADIENT }}
         />
 
-        {/* Soft seamless top edge anchor into pure white (elliptical, no horizontal stripe) */}
+        {/* Soft seamless top edge anchor into pure white */}
         <div
-          className="absolute inset-x-0 top-0 h-24 sm:h-28 lg:h-32"
+          className="absolute inset-x-0 top-0 h-28 sm:h-32 lg:h-36"
           style={{
             background:
-              "radial-gradient(ellipse 135% 100% at 50% 0%, #FFFFFF 0%, rgba(255, 255, 255, 0.92) 38%, rgba(240, 247, 255, 0.36) 68%, transparent 100%)",
+              "radial-gradient(ellipse 180% 100% at 50% 0%, #FFFFFF 0%, rgba(255, 255, 255, 0.85) 28%, rgba(240, 247, 255, 0.26) 58%, rgba(240, 247, 255, 0) 100%)",
           }}
         />
       </div>
@@ -68,20 +132,26 @@ export function DomainSearchHero() {
       {/* ── Lower inverted curved elliptical atmospheric arc ──────────── */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-[280px] overflow-hidden sm:h-[340px] lg:h-[400px]"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[340px] overflow-hidden sm:h-[410px] lg:h-[480px]"
       >
-        {/* Oversized lower ellipse curving upward from below into #000812 */}
+        {/* Wide atmospheric feathering halo */}
         <div
-          className="absolute left-1/2 -bottom-[390px] h-[620px] w-[175%] -translate-x-1/2 sm:-bottom-[440px] sm:h-[730px] sm:w-[150%] lg:-bottom-[520px] lg:h-[880px] lg:w-[136%]"
+          className="absolute left-1/2 -bottom-[400px] h-[720px] w-[206%] -translate-x-1/2 sm:-bottom-[470px] sm:h-[860px] sm:w-[178%] lg:-bottom-[560px] lg:h-[1020px] lg:w-[162%]"
+          style={{ backgroundImage: ELLIPSE_HALO_GRADIENT }}
+        />
+
+        {/* Oversized lower ellipse curving gently upward from below into #000812 */}
+        <div
+          className="absolute left-1/2 -bottom-[360px] h-[680px] w-[190%] -translate-x-1/2 sm:-bottom-[430px] sm:h-[820px] sm:w-[162%] lg:-bottom-[520px] lg:h-[980px] lg:w-[146%]"
           style={{ backgroundImage: ELLIPSE_ARC_GRADIENT }}
         />
 
-        {/* Soft seamless bottom edge anchor into pure white (elliptical, no horizontal stripe) */}
+        {/* Soft seamless bottom edge anchor into pure white */}
         <div
-          className="absolute inset-x-0 bottom-0 h-24 sm:h-28 lg:h-32"
+          className="absolute inset-x-0 bottom-0 h-28 sm:h-32 lg:h-36"
           style={{
             background:
-              "radial-gradient(ellipse 135% 100% at 50% 100%, #FFFFFF 0%, rgba(255, 255, 255, 0.92) 38%, rgba(240, 247, 255, 0.36) 68%, transparent 100%)",
+              "radial-gradient(ellipse 180% 100% at 50% 100%, #FFFFFF 0%, rgba(255, 255, 255, 0.85) 28%, rgba(240, 247, 255, 0.26) 58%, rgba(240, 247, 255, 0) 100%)",
           }}
         />
       </div>
@@ -96,87 +166,43 @@ export function DomainSearchHero() {
           Secure Your Own Domain Today
         </h2>
 
-        <div className="relative z-10 w-full max-w-[660px]">
-          {/* Restrained cool blue + warm pink/orange ambient shadows */}
+        {/* Non-interactive decorative domain showcase */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none relative z-10 w-full max-w-[660px] select-none cursor-default"
+        >
+          {/* Restrained outer ambient glow */}
           <div
-            aria-hidden="true"
-            className={`pointer-events-none absolute -inset-4 rounded-[28px] blur-xl transition-opacity duration-300 ${
-              focused ? "opacity-90" : "opacity-60"
-            }`}
+            className="absolute -inset-4 rounded-[28px] opacity-55 blur-xl"
             style={{
               backgroundImage:
-                "radial-gradient(58% 120% at 24% 50%, rgba(51, 133, 249, 0.28) 0%, transparent 72%), radial-gradient(58% 120% at 76% 50%, rgba(249, 38, 111, 0.16) 0%, rgba(251, 146, 60, 0.12) 45%, transparent 74%)",
+                "radial-gradient(58% 120% at 24% 50%, rgba(51, 133, 249, 0.26) 0%, transparent 72%), radial-gradient(58% 120% at 76% 50%, rgba(249, 38, 111, 0.14) 0%, rgba(251, 146, 60, 0.11) 45%, transparent 74%)",
             }}
           />
 
-          {/* Soft perimeter glow hugging the multicolor border */}
-          <div
-            aria-hidden="true"
-            className={`pointer-events-none absolute -inset-[1.5px] rounded-[20px] blur-[6px] transition-opacity duration-300 ${
-              focused ? "opacity-85" : "opacity-55"
-            }`}
-            style={{ backgroundImage: BORDER_GRADIENT }}
-          />
+          {/* Soft rotating neon perimeter glow */}
+          <div className="domain-neon-border absolute -inset-[2px] rounded-[20px] opacity-45 blur-[8px]" />
 
-          {/* Multicolor illuminated border wrapping full perimeter */}
-          <div
-            className="relative rounded-[20px] p-[2px] shadow-[0_18px_46px_-14px_rgba(51,133,249,0.3),0_10px_28px_-12px_rgba(249,38,111,0.16)]"
-            style={{ backgroundImage: BORDER_GRADIENT }}
-          >
-            <div
-              role="search"
-              className="relative flex h-14 items-center gap-3 rounded-[18px] bg-white px-4 sm:h-[60px] sm:px-5"
-            >
+          {/* Full-perimeter rotating multicolor border */}
+          <div className="domain-neon-border relative rounded-[20px] p-[2px] shadow-[0_14px_40px_-12px_rgba(51,133,249,0.28)]">
+            <div className="relative flex h-14 items-center gap-3 rounded-[18px] bg-white px-4 sm:h-[60px] sm:px-5">
               <Search
                 className="h-5 w-5 shrink-0 text-black/45"
                 strokeWidth={2.1}
-                aria-hidden="true"
               />
 
-              <div className="relative min-w-0 flex-1">
-                <input
-                  ref={inputRef}
-                  type="text"
-                  name="domain"
-                  aria-label="Search for a domain"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={value}
-                  onChange={(event) => {
-                    setValue(event.target.value);
-                    setPaused(true);
-                  }}
-                  onFocus={() => {
-                    setFocused(true);
-                    setPaused(true);
-                  }}
-                  onBlur={() => setFocused(false)}
-                  onMouseDown={() => setPaused(true)}
-                  className="h-10 w-full bg-transparent text-base font-medium text-black outline-none"
-                />
-
-                {value.length === 0 && (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 flex items-center text-base font-medium text-black/40 transition-opacity duration-500"
-                  >
-                    <span className="truncate">{PLACEHOLDER_SUGGESTIONS[index]}</span>
-                  </span>
-                )}
+              <div className="flex min-w-0 flex-1 items-center overflow-hidden text-left">
+                <span className="inline-flex max-w-full items-center whitespace-nowrap text-base font-medium leading-none text-black/75">
+                  <span className="truncate">{displayedDomain}</span>
+                  {!reducedMotion && (
+                    <span className="domain-caret ml-0.5 inline-block h-[1.15em] w-[2px] shrink-0 rounded-full bg-[#3385F9]" />
+                  )}
+                </span>
               </div>
 
-              <button
-                type="button"
-                aria-label="Search domains"
-                onClick={() => inputRef.current?.focus()}
-                className="group grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-xl text-[#000812] transition-colors hover:bg-[#F0F7FF] hover:text-[#3385F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3385F9] focus-visible:ring-offset-2"
-              >
-                <ArrowUpRight
-                  className="h-5 w-5 transition-transform duration-200 ease-out group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
-                  strokeWidth={2.25}
-                  aria-hidden="true"
-                />
-              </button>
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-[#000812]">
+                <ArrowUpRight className="h-5 w-5" strokeWidth={2.25} />
+              </span>
             </div>
           </div>
         </div>

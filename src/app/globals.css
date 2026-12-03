@@ -594,9 +594,50 @@ img {
   }
 }
 
+/* ── Domain showcase rotating perimeter border & typewriter cursor ── */
+@property --domain-border-angle {
+  syntax: "<angle>";
+  initial-value: 135deg;
+  inherits: false;
+}
+
+@keyframes domain-border-rotate {
+  to {
+    --domain-border-angle: 495deg;
+  }
+}
+
+@keyframes domain-caret-blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+.domain-neon-border {
+  background-image: conic-gradient(
+    from var(--domain-border-angle, 135deg),
+    #3385f9 0deg,
+    #8b5cf6 90deg,
+    #f9266f 180deg,
+    #fb923c 270deg,
+    #3385f9 360deg
+  );
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .domain-horizon-breathe {
     animation: domain-horizon-breathe 8s ease-in-out infinite;
+  }
+  .domain-neon-border {
+    animation: domain-border-rotate 7.5s linear infinite;
+  }
+  .domain-caret {
+    animation: domain-caret-blink 1.05s steps(1, end) infinite;
   }
 }
 
