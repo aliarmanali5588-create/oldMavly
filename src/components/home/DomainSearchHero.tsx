@@ -39,10 +39,10 @@ const HOLD_MS = 1650;
 const PAUSE_MS = 280;
 
 const ELLIPSE_ARC_GRADIENT =
-  "radial-gradient(ellipse 50% 50% at 50% 50%, #FFFFFF 0%, #FFFFFF 18%, #F0F7FF 30%, #C7DFFF 42%, #8DBBFF 53%, #599DFB 63%, #3385F9 71%, #1D4A9A 79%, rgba(20, 47, 112, 0.72) 86%, rgba(12, 29, 72, 0.32) 93%, rgba(0, 8, 18, 0) 100%)";
+  "radial-gradient(ellipse 50% 50% at 50% 50%, #FFFFFF 0%, #FFFFFF 10%, #F0F7FF 24%, #C7DFFF 36%, #8DBBFF 47%, #599DFB 56%, #3385F9 64%, #1D4A9A 73%, rgba(20, 47, 112, 0.7) 82%, rgba(12, 29, 72, 0.28) 91%, rgba(0, 8, 18, 0) 100%)";
 
 const ELLIPSE_HALO_GRADIENT =
-  "radial-gradient(ellipse 50% 50% at 50% 50%, rgba(141, 187, 255, 0.22) 0%, rgba(51, 133, 249, 0.14) 55%, rgba(20, 47, 112, 0.06) 80%, rgba(0, 8, 18, 0) 100%)";
+  "radial-gradient(ellipse 50% 50% at 50% 50%, rgba(141, 187, 255, 0.2) 0%, rgba(51, 133, 249, 0.12) 55%, rgba(20, 47, 112, 0.05) 80%, rgba(0, 8, 18, 0) 100%)";
 
 /**
  * Full-width cinematic Domain Search hero section.
@@ -101,30 +101,30 @@ export function DomainSearchHero() {
     : SAMPLE_DOMAINS[domainIndex].slice(0, charCount);
 
   return (
-    <section className="relative flex min-h-[820px] w-full flex-col items-center justify-center overflow-hidden bg-[#000812] px-4 py-64 sm:min-h-[980px] sm:px-6 sm:py-76 lg:min-h-[1120px] lg:py-88">
+    <section className="relative flex min-h-[720px] w-full flex-col items-center justify-center overflow-hidden bg-[#000812] px-4 py-52 sm:min-h-[820px] sm:px-6 sm:py-60 lg:min-h-[900px] lg:py-68">
       {/* ── Upper curved elliptical atmospheric arc ───────────────────── */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-[340px] overflow-hidden sm:h-[410px] lg:h-[480px]"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[260px] overflow-hidden sm:h-[310px] lg:h-[350px]"
       >
         {/* Wide atmospheric feathering halo */}
         <div
-          className="absolute left-1/2 -top-[400px] h-[720px] w-[206%] -translate-x-1/2 sm:-top-[470px] sm:h-[860px] sm:w-[178%] lg:-top-[560px] lg:h-[1020px] lg:w-[162%]"
+          className="absolute left-1/2 -top-[260px] h-[520px] w-[216%] -translate-x-1/2 sm:-top-[310px] sm:h-[620px] sm:w-[192%] lg:-top-[350px] lg:h-[700px] lg:w-[178%]"
           style={{ backgroundImage: ELLIPSE_HALO_GRADIENT }}
         />
 
         {/* Oversized upper ellipse curving gently downward into #000812 */}
         <div
-          className="absolute left-1/2 -top-[360px] h-[680px] w-[190%] -translate-x-1/2 sm:-top-[430px] sm:h-[820px] sm:w-[162%] lg:-top-[520px] lg:h-[980px] lg:w-[146%]"
+          className="absolute left-1/2 -top-[240px] h-[480px] w-[200%] -translate-x-1/2 sm:-top-[290px] sm:h-[580px] sm:w-[178%] lg:-top-[330px] lg:h-[660px] lg:w-[165%]"
           style={{ backgroundImage: ELLIPSE_ARC_GRADIENT }}
         />
 
-        {/* Soft seamless top edge anchor into pure white */}
+        {/* Thin edge feather ensuring a 100% seamless join with white section above */}
         <div
-          className="absolute inset-x-0 top-0 h-28 sm:h-32 lg:h-36"
+          className="absolute inset-x-0 top-0 h-12 sm:h-14 lg:h-16"
           style={{
             background:
-              "radial-gradient(ellipse 180% 100% at 50% 0%, #FFFFFF 0%, rgba(255, 255, 255, 0.85) 28%, rgba(240, 247, 255, 0.26) 58%, rgba(240, 247, 255, 0) 100%)",
+              "linear-gradient(180deg, #FFFFFF 0%, rgba(255, 255, 255, 0.72) 32%, rgba(255, 255, 255, 0) 100%)",
           }}
         />
       </div>
@@ -132,26 +132,26 @@ export function DomainSearchHero() {
       {/* ── Lower inverted curved elliptical atmospheric arc ──────────── */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-[340px] overflow-hidden sm:h-[410px] lg:h-[480px]"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[260px] overflow-hidden sm:h-[310px] lg:h-[350px]"
       >
         {/* Wide atmospheric feathering halo */}
         <div
-          className="absolute left-1/2 -bottom-[400px] h-[720px] w-[206%] -translate-x-1/2 sm:-bottom-[470px] sm:h-[860px] sm:w-[178%] lg:-bottom-[560px] lg:h-[1020px] lg:w-[162%]"
+          className="absolute left-1/2 -bottom-[260px] h-[520px] w-[216%] -translate-x-1/2 sm:-bottom-[310px] sm:h-[620px] sm:w-[192%] lg:-bottom-[350px] lg:h-[700px] lg:w-[178%]"
           style={{ backgroundImage: ELLIPSE_HALO_GRADIENT }}
         />
 
         {/* Oversized lower ellipse curving gently upward from below into #000812 */}
         <div
-          className="absolute left-1/2 -bottom-[360px] h-[680px] w-[190%] -translate-x-1/2 sm:-bottom-[430px] sm:h-[820px] sm:w-[162%] lg:-bottom-[520px] lg:h-[980px] lg:w-[146%]"
+          className="absolute left-1/2 -bottom-[240px] h-[480px] w-[200%] -translate-x-1/2 sm:-bottom-[290px] sm:h-[580px] sm:w-[178%] lg:-bottom-[330px] lg:h-[660px] lg:w-[165%]"
           style={{ backgroundImage: ELLIPSE_ARC_GRADIENT }}
         />
 
-        {/* Soft seamless bottom edge anchor into pure white */}
+        {/* Thin edge feather ensuring a 100% seamless join with white section below */}
         <div
-          className="absolute inset-x-0 bottom-0 h-28 sm:h-32 lg:h-36"
+          className="absolute inset-x-0 bottom-0 h-12 sm:h-14 lg:h-16"
           style={{
             background:
-              "radial-gradient(ellipse 180% 100% at 50% 100%, #FFFFFF 0%, rgba(255, 255, 255, 0.85) 28%, rgba(240, 247, 255, 0.26) 58%, rgba(240, 247, 255, 0) 100%)",
+              "linear-gradient(0deg, #FFFFFF 0%, rgba(255, 255, 255, 0.72) 32%, rgba(255, 255, 255, 0) 100%)",
           }}
         />
       </div>
