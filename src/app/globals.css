@@ -301,7 +301,7 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-black/20;
   }
 
   /* Native browser text selection — Signature Blue #3385F9 with Pure White text */
@@ -380,9 +380,6 @@ img {
 :where(
   button,
   a[href],
-  input,
-  select,
-  textarea,
   summary,
   [tabindex]:not([tabindex="-1"]),
   [role="button"],
@@ -392,8 +389,21 @@ img {
   [role="switch"],
   [role="checkbox"]
 ):not([class*="focus-visible:"]):focus-visible {
-  outline: 2px solid var(--brand-blue);
+  outline: 2px solid rgba(0, 8, 18, 0.36);
   outline-offset: 2px;
+}
+
+/* Form inputs outside Home keep clean neutral keyboard focus instead of bright blue rings */
+:where(
+  input,
+  select,
+  textarea,
+  [contenteditable]:not([contenteditable="false"]),
+  [role="textbox"]
+):not([data-home-hero] *):not([class*="focus-visible:"]):focus-visible {
+  outline: none;
+  border-color: rgba(0, 8, 18, 0.28);
+  box-shadow: 0 0 0 2px rgba(0, 8, 18, 0.06);
 }
 
 /* ══════════════════════════════════════════════════════════════════════

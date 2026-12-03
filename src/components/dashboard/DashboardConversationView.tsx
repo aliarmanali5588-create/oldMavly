@@ -573,7 +573,7 @@ export function DashboardConversationView({
           style={{ paddingBottom: "calc(1rem + env(safe-area-inset-bottom))" }}
         >
           <div className="mx-auto max-w-3xl">
-            <div className="overflow-hidden rounded-2xl border border-black/[0.09] bg-white shadow-[0_8px_28px_-12px_rgba(0,8,18,0.14)] transition-all duration-200 focus-within:border-[#3385F9]/50 focus-within:ring-3 focus-within:ring-[#3385F9]/12">
+            <div className="overflow-hidden rounded-2xl border border-black/[0.09] bg-white shadow-[0_8px_28px_-12px_rgba(0,8,18,0.14)] transition-all duration-200 focus-within:border-black/25 focus-within:ring-2 focus-within:ring-black/[0.06]">
               <textarea
                 ref={textareaRef}
                 value={prompt}

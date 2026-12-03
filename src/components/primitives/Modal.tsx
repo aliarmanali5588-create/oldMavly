@@ -107,21 +107,21 @@ export function Modal({
       <InlineModalContext.Provider value={false}>
         <section data-slot="modal-inline" aria-labelledby={title ? descriptionId + "t" : undefined} className={cn("mx-auto flex w-full max-w-4xl flex-col", !footer && "pb-8", className)}>
           {hasHeader ? (
-            <div className="flex items-start gap-3 pb-5">
-              <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="mb-6 flex items-start gap-3 border-b border-black/[0.06] pb-5">
+              <div className="min-w-0 flex-1 space-y-1">
                 {title ? (
-                  <h2 id={descriptionId + "t"} className="font-display text-lg font-semibold">
+                  <h2 id={descriptionId + "t"} className="text-xl font-semibold tracking-[-0.02em] text-[#000812]">
                     {title}
                   </h2>
                 ) : null}
-                {description ? <p className="text-muted-foreground text-sm">{description}</p> : null}
+                {description ? <p className="text-sm text-black/55">{description}</p> : null}
               </div>
               {headerAside ? <div className="shrink-0">{headerAside}</div> : null}
             </div>
           ) : null}
           <div className={cn("min-w-0", bodyClassName)}>{children}</div>
           {footer ? (
-            <div className="bg-card/95 border-border sticky bottom-0 mt-6 flex flex-col-reverse gap-2 border-t py-4 backdrop-blur-sm sm:flex-row sm:justify-end [&>*]:w-full sm:[&>*]:w-auto">
+            <div className="sticky bottom-0 mt-6 flex flex-col-reverse gap-2 border-t border-black/[0.06] bg-white/95 py-4 backdrop-blur-sm sm:flex-row sm:justify-end [&>*]:w-full sm:[&>*]:w-auto">
               {footer}
             </div>
           ) : null}

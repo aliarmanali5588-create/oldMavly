@@ -23,12 +23,12 @@ export function Disclosure({
     testId?: string;
 }) {
     return (
-        <details className={cn("group border-[var(--clay-line)] bg-card rounded-xl border shadow-[var(--clay-elev-1)]", className)} open={defaultOpen} data-testid={testId}>
-            <summary className="hover:bg-[var(--clay-sunken)] flex cursor-pointer list-none items-center gap-2 rounded-xl px-4 py-3 text-sm font-medium select-none transition-colors [&::-webkit-details-marker]:hidden">
-                <ChevronRightIcon className="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-90" aria-hidden />
+        <details className={cn("group rounded-2xl border border-black/[0.07] bg-white/95 shadow-[0_2px_10px_-4px_rgba(0,8,18,0.05)] backdrop-blur-sm", className)} open={defaultOpen} data-testid={testId}>
+            <summary className="hover:bg-black/[0.025] flex cursor-pointer list-none items-center gap-2 rounded-2xl px-4 py-3 text-sm font-medium select-none transition-colors [&::-webkit-details-marker]:hidden">
+                <ChevronRightIcon className="text-black/45 size-4 shrink-0 transition-transform group-open:rotate-90" aria-hidden />
                 <span className="min-w-0 flex-1">
                     {title}
-                    {hint ? <span className="text-muted-foreground block text-xs font-normal">{hint}</span> : null}
+                    {hint ? <span className="text-black/50 block text-xs font-normal">{hint}</span> : null}
                 </span>
             </summary>
             <div className="space-y-4 px-4 pt-1 pb-4">{children}</div>
@@ -74,13 +74,13 @@ export function Card({
     testId?: string;
 }) {
     return (
-        <section className={cn("border-[var(--clay-line)] bg-card space-y-3 rounded-xl border p-4 shadow-[var(--clay-elev-1)]", className)} data-testid={testId}>
+        <section className={cn("space-y-3 rounded-2xl border border-black/[0.07] bg-white/95 p-5 shadow-[0_2px_10px_-4px_rgba(0,8,18,0.05)] backdrop-blur-sm", className)} data-testid={testId}>
             {title || aside ? (
                 <div className="flex items-start gap-3">
-                    {icon ? <span className="border-[var(--clay-line)] bg-[var(--clay-sunken)] text-foreground flex size-9 shrink-0 items-center justify-center rounded-xl border shadow-[var(--clay-well-1)] [&_svg]:size-4.5">{icon}</span> : null}
+                    {icon ? <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-black/[0.06] bg-[#F7F8FA] text-[#000812] [&_svg]:size-4">{icon}</span> : null}
                     <div className="min-w-0 flex-1">
-                        {title ? <h3 className="text-sm font-semibold">{title}</h3> : null}
-                        {description ? <p className="text-muted-foreground mt-0.5 text-[13px] leading-relaxed">{description}</p> : null}
+                        {title ? <h3 className="text-sm font-semibold tracking-tight text-[#000812]">{title}</h3> : null}
+                        {description ? <p className="mt-0.5 text-[13px] leading-relaxed text-black/55">{description}</p> : null}
                     </div>
                     {aside ? <div className="flex shrink-0 items-center gap-2">{aside}</div> : null}
                 </div>
@@ -90,7 +90,7 @@ export function Card({
     );
 }
 
-/** A segmented choice (Total / Live / Dev …): one `group` of pressed buttons, as the database explorer's env switch. */
+/** A segmented choice (Total / Live / Dev …): clean neutral pill group. */
 export function Segmented<T extends string>({
     label,
     value,
@@ -103,7 +103,7 @@ export function Segmented<T extends string>({
     onChange: (value: T) => void;
 }) {
     return (
-        <div role="group" aria-label={label} className="border-[var(--clay-line)] bg-[var(--clay-sunken)] inline-flex rounded-xl border p-0.5 shadow-[var(--clay-well-1)]">
+        <div role="group" aria-label={label} className="inline-flex rounded-xl border border-black/[0.06] bg-[#F3F3F3] p-0.5">
             {options.map(option => (
                 <button
                     key={option.value}
@@ -111,8 +111,8 @@ export function Segmented<T extends string>({
                     aria-pressed={value === option.value}
                     onClick={() => onChange(option.value)}
                     className={cn(
-                        "rounded-lg px-3 py-1 text-xs font-medium transition-[box-shadow,background-color]",
-                        value === option.value ? "bg-card text-foreground shadow-[var(--clay-elev-1)]" : "text-muted-foreground hover:text-foreground",
+                        "rounded-lg px-3 py-1 text-xs font-medium transition-all duration-150",
+                        value === option.value ? "bg-white text-[#000812] font-semibold shadow-xs" : "text-black/55 hover:text-[#000812]",
                     )}
                 >
                     {option.label}

@@ -78,7 +78,7 @@ const IN_FLIGHT: ReadonlySet<BackendConnectionState> = new Set([
   "disconnecting",
 ]);
 
-/** The clay card shell. Static by default; interactive cards opt in. */
+/** Clean elevated surface card. */
 function ClayCard({
   children,
   interactive = false,
@@ -92,10 +92,10 @@ function ClayCard({
     <section
       aria-labelledby={labelledBy}
       className={[
-        "rounded-[var(--clay-r-xl)] border border-[var(--clay-line)] bg-card p-5 sm:p-6",
-        "shadow-[var(--clay-elev-2)] transition-[box-shadow,border-color] duration-200",
+        "rounded-2xl border border-black/[0.07] bg-white/95 p-5 shadow-[0_2px_10px_-4px_rgba(0,8,18,0.05)] backdrop-blur-sm sm:p-6",
+        "transition-[box-shadow,border-color] duration-200",
         interactive
-          ? "hover:border-[var(--clay-line-strong)] active:shadow-[var(--clay-well-2)]"
+          ? "hover:border-black/[0.14] hover:shadow-[0_10px_28px_-10px_rgba(0,8,18,0.1)]"
           : "",
       ]
         .filter(Boolean)
@@ -123,7 +123,7 @@ function CardHeading({
     <div className="flex items-start gap-3">
       <span
         aria-hidden="true"
-        className="grid size-11 shrink-0 place-items-center rounded-[var(--clay-r-md)] border border-[var(--clay-line)] bg-[var(--clay-sunken)] shadow-[var(--clay-well-1)]"
+        className="grid size-10 shrink-0 place-items-center rounded-xl border border-black/[0.06] bg-[#F7F8FA]"
       >
         {icon}
       </span>

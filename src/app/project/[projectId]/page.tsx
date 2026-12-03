@@ -6,10 +6,10 @@ import { vcaasApi } from "@/lib/vcaas";
 import { githubApi } from "@/lib/github-client";
 import { Button } from "@/components/ui/button";
 import {
-  Rocket, Loader2, Eye, LayoutGrid,
+  Rocket, Loader2, Eye, LayoutGrid, Share2,
   RefreshCw, Server, PanelLeftClose, PanelLeft, Smartphone, Tablet, Monitor, FileTerminal, X,
   ExternalLink, Sparkles, ChevronDown, FolderOpen, Plus,
-  Clock, Code2, ArrowLeft, Copy, MoreVertical, MessageSquare,
+  Clock, ArrowLeft, Copy, MoreVertical, MessageSquare,
 } from "lucide-react";
 import Link from "next/link";
 import { MavlyLogo } from "@/components/common/MavlyLogo";
@@ -23,9 +23,12 @@ import { useRunResume } from "@/components/workspace/generation/useRunResume";
 import { isRunOver } from "@/lib/run-progress";
 import { RuntimePanel } from "@/components/runtime-console/RuntimePanel";
 import { workspacePresentation } from "@/lib/workspace/presentation";
-import { WorkspaceMore } from "@/components/workspace/v2/WorkspaceMore";
+import {
+  WorkspaceDashboard,
+  type DashboardSectionId,
+} from "@/components/workspace/WorkspaceDashboard";
 import { V2Banner } from "@/components/workspace/v2/V2Banner";
-import { CodePanel, invalidateCodeCache } from "@/components/workspace/CodePanel";
+import { invalidateCodeCache } from "@/components/workspace/CodePanel";
 import { VersionsModal } from "@/components/workspace/VersionsModal";
 import { SecretsModal } from "@/components/workspace/SecretsModal";
 import { ProjectDomainPanel } from "@/components/workspace/v2/ProjectDomainPanel";
@@ -442,20 +445,15 @@ export default function WorkspacePage() {
   const visualLocked = visual.phase === "applying" || visual.phase === "rebuilding";
   const blocked = useServerBlocked();
 
-  const TABS = [
-    { id: "preview", label: "Preview", icon: Eye },
-    { id: "more", label: translate("more.tab"), icon: LayoutGrid },
-    { id: "code", label: "Code", icon: Code2 },
-  ];
-
-  // The errands, for the mobile menu: each opens a modal rather than a tab.
+  // The errands, for the mobile menu: each opens a modal rather than a section.
   const MODAL_ENTRIES: { id: WorkspaceModal; label: string; icon: typeof Clock }[] = [
     { id: "versions", label: "Versions", icon: Clock },
   ];
 
   const [project, setProject] = useState<VcaasProject | null>(null);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
-  const [activeTab, setActiveTab] = useState("preview");
+  const [workspaceMode, setWorkspaceMode] = useState<"preview" | "dashboard">("preview");
+  const [dashboardSection, setDashboardSection] = useState<DashboardSectionId>("analytics");
   const [prompt, setPrompt] = useState("");
   /**
    * ⭐ THE COMPOSER'S ATTACHMENTS LIVE HERE, NOT IN `ChatPanel`, FOR TWO REASONS.
@@ -1584,7 +1582,7 @@ export default function WorkspacePage() {
       blocked.show("starting");
       return;
     }
-    setActiveTab("preview");
+    setWorkspaceMode("preview");
     setVisualEditorOpen(true);
   }, [visualEditorOpen, visualEditBlockedReason, blocked]);
 
@@ -2048,58 +2046,59 @@ export default function WorkspacePage() {
    * how the banner behind the chat panel became visible through it. The two
    * surfaces the workspace actually needs are pinned to real light values here.
    */
-  const pageBg = "#fffcfb";
-  const cardBg = "#ffffff";
-  const btnBorder = "border-[var(--clay-line)]";
+  const pageBg = "#FFFFFF";
+  const cardBg = "#FFFFFF";
 
-  if (loading) return <div className="h-screen flex flex-col items-center justify-center gap-3 " style={{ background: pageBg }}><Loader2 className="w-7 h-7 animate-spin" /><p className="text-sm text-muted-foreground">{"Loading..."}</p></div>;
-  if (!project) return <div className="h-screen flex flex-col items-center justify-center gap-4 " style={{ background: pageBg }}><p className="text-muted-foreground">Project not found</p><Link href="/dashboard"><Button variant="outline">{"Back"}</Button></Link></div>;
-  if (project.projectId !== projectId) return <div className="h-screen flex items-center justify-center bg-[#fffcfb] text-sm text-muted-foreground">Loading project…</div>;
+  if (loading) return <div className="flex h-screen flex-col items-center justify-center gap-3 bg-white"><Loader2 className="h-7 w-7 animate-spin text-[#3385F9]" /><p className="text-sm text-black/55">{"Loading..."}</p></div>;
+  if (!project) return <div className="flex h-screen flex-col items-center justify-center gap-4 bg-white"><p className="text-black/60">Project not found</p><Link href="/dashboard"><Button variant="outline">{"Back"}</Button></Link></div>;
+  if (project.projectId !== projectId) return <div className="flex h-screen items-center justify-center bg-white text-sm text-black/55">Loading project…</div>;
   if (project.projectType === "android") return <AndroidWorkspace key={project.projectId} project={project} />;
 
-  // Popup menu content (shared between desktop and mobile)
+  // Popup menu content (shared across desktop header selector)
   const popupMenu = menuOpen && (
-    <div data-popup-menu className="absolute top-full left-0 mt-1.5 w-56 rounded-xl border border-[var(--clay-line)] bg-card shadow-[var(--clay-float)] z-[60] overflow-hidden" style={{ backgroundImage: "var(--clay-sheen)" }}>
-      <div className="px-3 py-2 border-b border-[var(--clay-line)]">
-        <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">{projectId}</p>
+    <div data-popup-menu className="absolute top-full left-0 z-[60] mt-1.5 w-60 overflow-hidden rounded-2xl border border-black/[0.08] bg-white shadow-[0_18px_48px_-14px_rgba(0,8,18,0.18)]">
+      <div className="border-b border-black/[0.06] px-3.5 py-2.5">
+        <p className="truncate font-mono text-[11px] font-medium tracking-wider text-black/45 uppercase">{projectId}</p>
       </div>
-      <div className="py-1">
-        <button onClick={() => { setMenuOpen(false); router.push("/dashboard"); }}
-          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm hover:bg-[var(--clay-sunken)] active:shadow-[var(--clay-well-1)] transition-[box-shadow,background-color] duration-200 text-foreground">
-          <FolderOpen className="w-4 h-4 text-muted-foreground" /> {"My projects"}
+      <div className="p-1.5">
+        <button onClick={() => { setMenuOpen(false); router.push("/dashboard/projects"); }}
+          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[#000812] transition-colors hover:bg-black/[0.04]">
+          <FolderOpen className="h-4 w-4 text-black/45" /> {"All Websites"}
         </button>
         <button onClick={() => { setMenuOpen(false); router.push("/dashboard"); }}
-          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm hover:bg-[var(--clay-sunken)] active:shadow-[var(--clay-well-1)] transition-[box-shadow,background-color] duration-200 text-foreground">
-          <Plus className="w-4 h-4 text-muted-foreground" /> {"New project"}
+          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[#000812] transition-colors hover:bg-black/[0.04]">
+          <Plus className="h-4 w-4 text-black/45" /> {"New website"}
         </button>
         <button onClick={() => { setMenuOpen(false); router.push("/upgrade"); }}
-          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm hover:bg-[var(--clay-sunken)] active:shadow-[var(--clay-well-1)] transition-[box-shadow,background-color] duration-200 text-foreground">
-          <Sparkles className="w-4 h-4 text-muted-foreground" /> {"Upgrade plan"}
+          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[#000812] transition-colors hover:bg-black/[0.04]">
+          <Sparkles className="h-4 w-4 text-black/45" /> {"Upgrade plan"}
         </button>
         <button onClick={() => { setMenuOpen(false); router.push("/credit-topup"); }}
-          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm hover:bg-[var(--clay-sunken)] active:shadow-[var(--clay-well-1)] transition-[box-shadow,background-color] duration-200 text-foreground">
-          <Sparkles className="w-4 h-4 text-muted-foreground" /> {"Top up credits"}
+          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[#000812] transition-colors hover:bg-black/[0.04]">
+          <Sparkles className="h-4 w-4 text-black/45" /> {"Top up credits"}
         </button>
       </div>
-      {/* Tabs - visible on mobile only */}
-      <div className="sm:hidden border-t border-[var(--clay-line)] py-1">
-        {TABS.map((tab) => (
-          <button key={tab.id} onClick={() => { setActiveTab(tab.id); setMobileTab("panel"); setMenuOpen(false); }}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-[box-shadow,background-color] duration-200 ${activeTab === tab.id ? "bg-[var(--clay-sunken)] shadow-[var(--clay-well-1)] text-foreground font-semibold" : "text-foreground hover:bg-[var(--clay-sunken)]"}`}>
-            <tab.icon className="w-4 h-4 text-muted-foreground" /> {tab.label}
-          </button>
-        ))}
+      {/* Mode switcher on compact screens */}
+      <div className="border-t border-black/[0.06] p-1.5 sm:hidden">
+        <button onClick={() => { setWorkspaceMode("preview"); setMobileTab("panel"); setMenuOpen(false); }}
+          className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors ${workspaceMode === "preview" ? "bg-[#F3F3F3] font-semibold text-[#000812]" : "text-[#000812] hover:bg-black/[0.04]"}`}>
+          <Eye className="h-4 w-4 text-black/45" /> Preview
+        </button>
+        <button onClick={() => { setWorkspaceMode("dashboard"); setMobileTab("panel"); setMenuOpen(false); }}
+          className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors ${workspaceMode === "dashboard" ? "bg-[#F3F3F3] font-semibold text-[#000812]" : "text-[#000812] hover:bg-black/[0.04]"}`}>
+          <LayoutGrid className="h-4 w-4 text-black/45" /> Dashboard
+        </button>
       </div>
-      {/* The errands — each opens a dialog over the workspace */}
-      <div className="border-t border-[var(--clay-line)] py-1">
+      {/* Quick project actions */}
+      <div className="border-t border-black/[0.06] p-1.5">
         {MODAL_ENTRIES.map((entry) => {
           const connected = (entry.id === "github" && githubConnected) || (entry.id === "figma" && figmaConnected);
           return (
             <button key={entry.id} onClick={() => { openEntry(entry.id); setMenuOpen(false); }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm hover:bg-[var(--clay-sunken)] active:shadow-[var(--clay-well-1)] transition-[box-shadow,background-color] duration-200 text-foreground">
+              className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[#000812] transition-colors hover:bg-black/[0.04]">
               <span className="relative flex items-center">
-                <entry.icon className="w-4 h-4 text-muted-foreground" />
-                {connected && <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-success ring-2 ring-white dark:ring-[#1e1e1e]" />}
+                <entry.icon className="h-4 w-4 text-black/45" />
+                {connected && <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-success ring-2 ring-white" />}
               </span>
               <span className="flex-1 text-left">{entry.label}</span>
               {connected && <span className="text-[10px] font-medium text-success">{"Connected"}</span>}
@@ -2107,16 +2106,14 @@ export default function WorkspacePage() {
           );
         })}
         <button onClick={() => { setMenuOpen(false); void openClone(); }}
-          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm hover:bg-[var(--clay-sunken)] active:shadow-[var(--clay-well-1)] transition-[box-shadow,background-color] duration-200 text-foreground">
-          <Copy className="w-4 h-4 text-muted-foreground" /> {"Duplicate project"}
+          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[#000812] transition-colors hover:bg-black/[0.04]">
+          <Copy className="h-4 w-4 text-black/45" /> {"Duplicate project"}
         </button>
       </div>
-      <div className="border-t border-[var(--clay-line)] py-1">
-      </div>
-      <div className="border-t border-[var(--clay-line)] py-1">
+      <div className="border-t border-black/[0.06] p-1.5">
         <button onClick={() => { handleRestartServer(); setMenuOpen(false); }}
-          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm hover:bg-[var(--clay-sunken)] active:shadow-[var(--clay-well-1)] transition-[box-shadow,background-color] duration-200 text-foreground">
-          <Server className="w-4 h-4 text-muted-foreground" /> {"Restart Agent Server"}
+          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[#000812] transition-colors hover:bg-black/[0.04]">
+          <Server className="h-4 w-4 text-black/45" /> {"Restart Agent Server"}
         </button>
       </div>
     </div>
@@ -2188,114 +2185,168 @@ export default function WorkspacePage() {
 
       {/* ═══ DESKTOP LAYOUT ═══ */}
       <div className="hidden sm:flex flex-col h-full min-h-0">
-        {/* Desktop header 48px */}
-        <header data-workspace-header className="flex items-stretch shrink-0 z-10 border-b border-[var(--clay-line)] bg-card" style={{ height: 48, backgroundImage: "var(--clay-sheen)", boxShadow: "var(--clay-elev-1)" }}>
-          {/* LEFT: aside width */}
-          <div ref={leftHeaderRef} className="flex items-center gap-1.5 px-3 shrink-0" style={{ width: typeof leftHeaderWidth === "number" ? leftHeaderWidth : undefined }}>
-            <button type="button" onClick={() => { setLeaveWorkspaceHref("/dashboard"); setLeaveWorkspaceOpen(true); }} title="Back to Mavly" aria-label="Back to Mavly" className="h-7 px-1.5 flex items-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-[var(--clay-sunken)] transition-[box-shadow,background-color,color] duration-200 shrink-0">
-              <ArrowLeft className="w-4 h-4" />
+        {/* Desktop header */}
+        <header data-workspace-header className="z-10 flex h-[52px] shrink-0 items-stretch border-b border-black/[0.06] bg-white">
+          {/* LEFT: project identity & sidebar visibility */}
+          <div ref={leftHeaderRef} className="flex shrink-0 items-center gap-1.5 border-r border-black/[0.05] px-3" style={{ width: typeof leftHeaderWidth === "number" ? leftHeaderWidth : undefined }}>
+            <button
+              type="button"
+              onClick={() => { setLeaveWorkspaceHref("/dashboard"); setLeaveWorkspaceOpen(true); }}
+              title="Back to Mavly"
+              aria-label="Back to Mavly"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-black/50 transition-colors hover:bg-black/[0.04] hover:text-[#000812]"
+            >
+              <ArrowLeft className="h-4 w-4" />
             </button>
-            <div className="relative flex-1 min-w-0" ref={menuRef}>
-              <button onClick={() => setMenuOpen(!menuOpen)} className="flex items-center gap-1.5 max-w-full rounded-lg px-1.5 py-1 hover:bg-[var(--clay-sunken)] transition-[box-shadow,background-color] duration-200">
+            <div className="relative min-w-0 flex-1" ref={menuRef}>
+              <button
+                onClick={() => setMenuOpen(!menuOpen)}
+                className="flex max-w-full items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-black/[0.04]"
+              >
                 <MavlyLogo size="xs" alt="Mavly" priority />
-                <span className="text-sm font-medium text-foreground truncate">{project.label || projectId}</span>
-                <ChevronDown className="w-3 h-3 text-muted-foreground shrink-0" />
+                <span className="truncate text-sm font-semibold tracking-tight text-[#000812]">
+                  {project.label || projectId}
+                </span>
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-black/45" />
               </button>
               {popupMenu}
             </div>
-            <button onClick={() => setOpenModal("versions")} className={`h-7 w-7 flex items-center justify-center rounded-lg transition-[box-shadow,background-color,color] duration-200 shrink-0 border ${btnBorder} bg-card text-muted-foreground shadow-[var(--clay-elev-1)] hover:text-foreground active:shadow-[var(--clay-well-1)]`} title={translate("workspace.versions.title")}>
-              <Clock className="w-3.5 h-3.5" />
+            <button
+              onClick={() => setOpenModal("versions")}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/[0.06] bg-white text-black/55 transition-colors hover:bg-black/[0.04] hover:text-[#000812]"
+              title={translate("workspace.versions.title")}
+              aria-label={translate("workspace.versions.title")}
+            >
+              <Clock className="h-3.5 w-3.5" />
             </button>
-            <button onClick={() => setChatCollapsed(!chatCollapsed)} className={`h-7 w-7 flex items-center justify-center rounded-lg bg-card text-muted-foreground border ${btnBorder} shadow-[var(--clay-elev-1)] hover:text-foreground active:shadow-[var(--clay-well-1)] transition-[box-shadow,background-color,color] duration-200 shrink-0`}>
-              {chatCollapsed ? <PanelLeft className="w-3.5 h-3.5" /> : <PanelLeftClose className="w-3.5 h-3.5" />}
+            <button
+              onClick={() => setChatCollapsed(!chatCollapsed)}
+              aria-label={chatCollapsed ? "Show AI assistant" : "Hide AI assistant"}
+              title={chatCollapsed ? "Show AI assistant" : "Hide AI assistant"}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/[0.06] bg-white text-black/55 transition-colors hover:bg-black/[0.04] hover:text-[#000812]"
+            >
+              {chatCollapsed ? <PanelLeft className="h-3.5 w-3.5" /> : <PanelLeftClose className="h-3.5 w-3.5" />}
             </button>
           </div>
-          {/* RIGHT: preview width */}
-          <div className="flex items-center flex-1 min-w-0 gap-1.5 px-3">
-            <div className="flex items-center gap-1 shrink-0">
-              {TABS.map((tab) => (
-                <button key={tab.id} onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-1 h-7 px-2.5 rounded-lg text-sm font-medium transition-[box-shadow,background-color,color] duration-200 border ${btnBorder} ${activeTab === tab.id ? "bg-[var(--clay-sunken)] text-foreground shadow-[var(--clay-well-2)] font-semibold" : "text-muted-foreground hover:text-foreground hover:bg-[var(--clay-sunken)] bg-transparent"}`}>
-                  <tab.icon className="w-3.5 h-3.5" /><span className="hidden lg:inline">{tab.label}</span>
-                </button>
-              ))}
-            </div>
-            <div className="flex-1 flex items-center justify-center min-w-0">
-              <div className={`flex items-center h-7 w-[320px] rounded-full border ${btnBorder} bg-[var(--clay-sunken)] px-1.5 gap-1 shadow-[var(--clay-well-1)]`}>
-                {/*
-                  ⚠️ `size-6` + `grid place-items-center`, NOT `p-1`. The glyph is
-                  14px, so `p-1` left a 22px hit area inside a 28px pill — the
-                  smallest target in the whole toolbar, and the one people miss.
-                  A fixed square also keeps the three controls optically aligned
-                  instead of letting each one's glyph decide its own box.
-                */}
-                <button
-                  onClick={() => setPreviewViewport((current) => nextPreviewViewport(current))}
-                  aria-label={`Preview device: ${PREVIEW_VIEWPORTS[previewViewport].label}. Switch to ${PREVIEW_VIEWPORTS[nextPreviewViewport(previewViewport)].label.toLowerCase()}`}
-                  title={`${PREVIEW_VIEWPORTS[previewViewport].label} · ${PREVIEW_VIEWPORTS[previewViewport].width} × ${PREVIEW_VIEWPORTS[previewViewport].height}`}
-                  aria-pressed={previewViewport !== "desktop"}
-                  className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-[var(--clay-sunken-deep)] hover:text-foreground"
-                >
-                  {previewViewport === "mobile" ? (
-                    <Smartphone className="w-3.5 h-3.5" />
-                  ) : previewViewport === "tablet" ? (
-                    <Tablet className="w-3.5 h-3.5" />
-                  ) : (
-                    <Monitor className="w-3.5 h-3.5" />
-                  )}
-                </button>
-                {/*
-                  ⭐ THE ADDRESS BOX LISTS THE PROJECT'S OWN PAGES. It was a bare text
-                  input, so reaching any page but `/` meant knowing its URL by heart.
-                  `PathPicker` (the platform's, copied) reads the file tree — free, not
-                  the charged source download — turns the route files into a list, and
-                  filters it as you type; picking one navigates the preview.
-                */}
-                <PathPicker
-                  projectId={projectId}
-                  path={iframePath}
-                  onPathChange={setIframePath}
-                  onRefresh={refreshPreview}
-                  className="flex-1 min-w-0"
+
+          {/* RIGHT: Preview / Dashboard segmented control + tools + Publish */}
+          <div className="flex min-w-0 flex-1 items-center gap-2 px-3">
+            {/* Prominent Preview | Dashboard segmented control */}
+            <div
+              role="tablist"
+              aria-label="Workspace mode"
+              className="inline-flex shrink-0 items-center rounded-xl border border-black/[0.06] bg-[#F3F3F3] p-0.5"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspaceMode === "preview"}
+                onClick={() => setWorkspaceMode("preview")}
+                className={`inline-flex h-7.5 items-center gap-1.5 rounded-[10px] px-3 text-xs transition-all duration-150 ${
+                  workspaceMode === "preview"
+                    ? "bg-white font-semibold text-[#000812] shadow-xs"
+                    : "font-medium text-black/55 hover:text-[#000812]"
+                }`}
+              >
+                <Eye
+                  className={`h-3.5 w-3.5 ${workspaceMode === "preview" ? "text-[#3385F9]" : "text-black/45"}`}
+                  aria-hidden="true"
                 />
-                <button
-                  className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-[var(--clay-sunken-deep)] hover:text-foreground"
-                  aria-label="Refresh preview"
-                  onClick={refreshPreview}
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                </button>
-                {previewUrl && (
-                  <a
-                    href={openPreviewPath ?? undefined}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="Open preview in a new tab"
-                    className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-[var(--clay-sunken-deep)] hover:text-foreground"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                )}
-              </div>
+                <span>Preview</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={workspaceMode === "dashboard"}
+                onClick={() => setWorkspaceMode("dashboard")}
+                className={`inline-flex h-7.5 items-center gap-1.5 rounded-[10px] px-3 text-xs transition-all duration-150 ${
+                  workspaceMode === "dashboard"
+                    ? "bg-white font-semibold text-[#000812] shadow-xs"
+                    : "font-medium text-black/55 hover:text-[#000812]"
+                }`}
+              >
+                <LayoutGrid
+                  className={`h-3.5 w-3.5 ${workspaceMode === "dashboard" ? "text-[#3385F9]" : "text-black/45"}`}
+                  aria-hidden="true"
+                />
+                <span>Dashboard</span>
+              </button>
             </div>
-            {/*
-              ⭐ PUBLISH — THE REAL CONTROL, NOT A PLACEHOLDER. It opens the deploy
-              dialog, sends `POST deployments/deploy` through the page's handler, and
-              owns the same authoritative status/unpublish flow as the rest of the
-              workspace. A deployment without a provider still shows the button: the
-              dialog explains that publishing is unavailable instead of the control
-              silently doing nothing.
-            */}
+
+            {/* Preview device + path bar (active when viewing Preview) */}
+            <div className="flex min-w-0 flex-1 items-center justify-center">
+              {workspaceMode === "preview" ? (
+                <div className="flex h-8 w-full max-w-[340px] items-center gap-1 rounded-full border border-black/[0.08] bg-[#F7F8FA] px-2 transition-[border-color,background-color] focus-within:border-black/25 focus-within:bg-white">
+                  <button
+                    onClick={() => setPreviewViewport((current) => nextPreviewViewport(current))}
+                    aria-label={`Preview device: ${PREVIEW_VIEWPORTS[previewViewport].label}. Switch to ${PREVIEW_VIEWPORTS[nextPreviewViewport(previewViewport)].label.toLowerCase()}`}
+                    title={`${PREVIEW_VIEWPORTS[previewViewport].label} · ${PREVIEW_VIEWPORTS[previewViewport].width} × ${PREVIEW_VIEWPORTS[previewViewport].height}`}
+                    aria-pressed={previewViewport !== "desktop"}
+                    className="grid size-6 shrink-0 place-items-center rounded-full text-black/55 transition-colors hover:bg-black/[0.05] hover:text-[#000812]"
+                  >
+                    {previewViewport === "mobile" ? (
+                      <Smartphone className="h-3.5 w-3.5" />
+                    ) : previewViewport === "tablet" ? (
+                      <Tablet className="h-3.5 w-3.5" />
+                    ) : (
+                      <Monitor className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <PathPicker
+                    projectId={projectId}
+                    path={iframePath}
+                    onPathChange={setIframePath}
+                    onRefresh={refreshPreview}
+                    className="min-w-0 flex-1"
+                  />
+                  <button
+                    className="grid size-6 shrink-0 place-items-center rounded-full text-black/55 transition-colors hover:bg-black/[0.05] hover:text-[#000812]"
+                    aria-label="Refresh preview"
+                    onClick={refreshPreview}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  </button>
+                  {previewUrl && (
+                    <a
+                      href={openPreviewPath ?? undefined}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="Open preview in a new tab"
+                      className="grid size-6 shrink-0 place-items-center rounded-full text-black/55 transition-colors hover:bg-black/[0.05] hover:text-[#000812]"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                </div>
+              ) : null}
+            </div>
+
+            {workspaceMode === "preview" && (
+              <button
+                type="button"
+                onClick={() => setLogsOpen((open) => !open)}
+                aria-label={logsOpen ? "Hide preview logs" : "Show preview logs"}
+                aria-pressed={logsOpen}
+                title={logsOpen ? "Hide preview logs" : "Show preview logs"}
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/[0.08] transition-colors ${
+                  logsOpen
+                    ? "bg-[#F3F3F3] text-[#000812]"
+                    : "bg-white text-black/55 hover:bg-black/[0.04] hover:text-[#000812]"
+                }`}
+              >
+                {logsOpen ? <X className="h-3.5 w-3.5" /> : <FileTerminal className="h-3.5 w-3.5" />}
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setLogsOpen((open) => !open)}
-              aria-label={logsOpen ? "Hide preview logs" : "Show preview logs"}
-              aria-pressed={logsOpen}
-              title={logsOpen ? "Hide preview logs" : "Show preview logs"}
-              className={`h-7 w-7 flex items-center justify-center rounded-lg border ${btnBorder} bg-card text-muted-foreground shadow-[var(--clay-elev-1)] hover:text-foreground active:shadow-[var(--clay-well-1)] transition-[box-shadow,background-color,color] duration-200 shrink-0 ${logsOpen ? "bg-[var(--clay-sunken)] text-foreground shadow-[var(--clay-well-2)]" : ""}`}
+              onClick={() => setOpenModal("share")}
+              className="hidden h-8 shrink-0 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-3 text-xs font-medium text-[#000812] transition-colors hover:bg-black/[0.04] lg:inline-flex"
             >
-              {logsOpen ? <X className="w-3.5 h-3.5" /> : <FileTerminal className="w-3.5 h-3.5" />}
+              <Share2 className="h-3.5 w-3.5 text-black/55" aria-hidden="true" />
+              <span>Share</span>
             </button>
+
             <DeployControl
               projectId={projectId}
               project={project}
@@ -2319,10 +2370,10 @@ export default function WorkspacePage() {
         <div className="flex-1 flex min-h-0 overflow-hidden">
           <div
             ref={chatColumnRef}
-            className={`flex flex-col min-h-0 shrink-0 ${isResizing ? "" : "transition-[width]"} ${chatCollapsed ? "w-0 overflow-hidden" : ""}`}
+            className={`min-h-0 shrink-0 flex flex-col border-r border-black/[0.06] ${isResizing ? "" : "transition-[width]"} ${chatCollapsed ? "w-0 overflow-hidden border-r-0" : ""}`}
             style={chatCollapsed ? {} : { width: liveChatWidth, background: cardBg }}
           >
-            <div className="relative flex min-h-0 flex-1 flex-col bg-card">
+            <div className="relative flex min-h-0 flex-1 flex-col bg-white">
               <div className="relative z-10 flex min-h-0 flex-1 flex-col">
                 <ChatPanel
                   messages={messages} isBuilding={isBuilding} prompt={prompt} setPrompt={setPrompt} onSend={handleSendPrompt} onRetryPrompt={(text, files) => { void sendPromptText(text, files); }} onStop={handleStopAgent} sending={sending} projectId={projectId} projectSecrets={project?.secrets}
@@ -2345,7 +2396,7 @@ export default function WorkspacePage() {
               aria-valuemax={typeof window !== "undefined" && window.innerWidth < TABLET_BREAKPOINT ? TABLET_CHAT_MAX_WIDTH : CHAT_MAX_WIDTH}
               aria-valuenow={chatWidth}
               tabIndex={0}
-              className="flex w-1 hover:w-1.5 bg-transparent hover:bg-[var(--clay-sunken-deep)] dark:hover:bg-[var(--clay-sunken-deep)] cursor-col-resize transition-colors items-center justify-center shrink-0 touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--clay-line)]"
+              className="flex w-1 cursor-col-resize touch-none items-center justify-center bg-transparent transition-colors hover:w-1.5 hover:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/15 shrink-0"
               onPointerDown={handleResizeStart}
               onPointerMove={handleResizeMove}
               onPointerUp={handleResizeEnd}
@@ -2353,35 +2404,24 @@ export default function WorkspacePage() {
               onLostPointerCapture={finishResize}
               onKeyDown={handleResizeKeyDown}
             >
-              <div className="w-0.5 h-8 bg-[var(--clay-sunken-deep)] rounded-full" />
+              <div className="h-8 w-0.5 rounded-full bg-black/15" />
             </div>
           )}
-          <div className="flex-1 flex flex-col min-h-0 min-w-0">
-            {/*
-              ⭐ THE OPERATION BANNER, ABOVE EVERYTHING IT AFFECTS. Publish, pull,
-              restore and restart all replace or take down the app the panel below is
-              showing, so the explanation belongs above that panel and not in a toast that
-              is gone before the work is.
-            */}
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
             {/* New-engine projects: paused / emergency stop / database move / last publish failed (renders nothing otherwise). */}
             <V2Banner project={project} onChanged={() => void fetchProject()} onAskFix={setPrompt} />
             {operation.kind && (
-              <div className="px-2 pt-2 sm:px-3">
+              <div className="px-3 pt-2">
                 <OperationBanner kind={operation.kind} elapsedMs={operation.elapsedMs} />
               </div>
             )}
-            {/*
-              ⭐ THE WAKE STRIP, ABOVE THE PANEL THAT OWNS THE ACTION. It is a strip in the
-              panel column, never an overlay, so the rest of the workspace stays usable
-              while the server comes up — the dialog is the interruption, this is the progress.
-            */}
             {(serverWake.waking || serverWake.failed) && (
-              <div className="px-2 pt-2 sm:px-3">
+              <div className="px-3 pt-2">
                 <ServerWakeNotice wake={serverWake} manualRetry={!serverWake.willRetry} />
               </div>
             )}
-            <div className={`flex-1 min-h-0 overflow-hidden ${activeTab === "preview" ? "rounded-none" : "m-2 sm:m-3 rounded-xl border border-[var(--clay-line)] shadow-[var(--clay-elev-2)]"}`} style={{ background: activeTab === "preview" ? "#fff" : cardBg }}>
-              {activeTab === "preview" && (
+            <div className="min-h-0 flex-1 overflow-hidden bg-white">
+              {workspaceMode === "preview" ? (
                 <LiveRuntimePreview
                   projectId={projectId}
                   surface="desktop"
@@ -2395,20 +2435,28 @@ export default function WorkspacePage() {
                   projectState={runtimeProjectState}
                   onRequestRepair={handleRuntimeRepair}
                 >
-                  <PreviewPanel key={previewKey} previewUrl={shownPreviewUrl} cached={previewCached} loading={showInitialGenerationLoader} buildStage={buildStage} buildRetrying={buildRetrying} previewReady={previewReady} emptyMessage={project?.previewUnavailableReason} previewState={project?.previewState} onResumeGeneration={handleResumeGeneration} resumingGeneration={resumingGeneration} viewport={previewViewport} iframePath={iframePath} frameRef={previewFrameRef} /* ⭐ Same-origin ONLY while the editor is open — and for the length of an apply, which outlives the panel: dropping the proxy mid-apply would reload the frame and throw away the preview-only edits the user is watching. */ proxiedSrc={visualEditorOpen || visualLocked ? `/api/preview/${encodeURIComponent(projectId)}` : null} />
+                  <PreviewPanel key={previewKey} previewUrl={shownPreviewUrl} cached={previewCached} loading={showInitialGenerationLoader} buildStage={buildStage} buildRetrying={buildRetrying} previewReady={previewReady} emptyMessage={project?.previewUnavailableReason} previewState={project?.previewState} onResumeGeneration={handleResumeGeneration} resumingGeneration={resumingGeneration} viewport={previewViewport} iframePath={iframePath} frameRef={previewFrameRef} proxiedSrc={visualEditorOpen || visualLocked ? `/api/preview/${encodeURIComponent(projectId)}` : null} />
                 </LiveRuntimePreview>
+              ) : (
+                <WorkspaceDashboard
+                  project={project}
+                  deploymentStatus={deploymentStatus}
+                  section={dashboardSection}
+                  onSelectSection={setDashboardSection}
+                  onProjectChanged={() => void fetchProject()}
+                  sourceRevision={sourceRevision}
+                  darkMode={darkMode}
+                  onAskAiEdit={handleAskAiEdit}
+                  wake={serverWake}
+                  githubConnected={githubConnected}
+                  onGithubStatusChange={setGithubConnected}
+                  onGithubProjectChanged={handleRestored}
+                  completionSoundsEnabled={completionSounds.enabled}
+                  completionSoundError={completionSounds.error}
+                  onEnableCompletionSounds={completionSounds.enable}
+                  onDisableCompletionSounds={completionSounds.disable}
+                />
               )}
-              {activeTab === "code" && <CodePanel key={`${projectId}:${sourceRevision}`} projectId={projectId} sourceRevision={sourceRevision} darkMode={darkMode} onAskAiEdit={handleAskAiEdit} wake={serverWake} />}
-              {activeTab === "more" && <WorkspaceMore
-                project={project}
-                onProjectChanged={() => void fetchProject()}
-                completionSoundsEnabled={completionSounds.enabled}
-                completionSoundError={completionSounds.error}
-                onEnableCompletionSounds={completionSounds.enable}
-                onDisableCompletionSounds={completionSounds.disable}
-                onOpenGithub={() => setOpenModal("github")}
-                githubConnected={githubConnected}
-              />}
             </div>
             {/* The unsaved-changes bar owns the whole batch: count, undo, discard and apply. */}
             <VisualChangesBar
@@ -2462,70 +2510,56 @@ export default function WorkspacePage() {
         </div>
       </div>
 
-      {/* ═══ MOBILE LAYOUT: header → content → fixed switch → fixed textarea ═══ */}
-      <div className="flex sm:hidden flex-col h-full min-h-0">
-        {/* Mobile header — three-dot on the LEFT, project identity, back on the right. */}
+      {/* ═══ MOBILE LAYOUT: header → content → fixed switch ═══ */}
+      <div className="flex h-full min-h-0 flex-col bg-white sm:hidden">
         <header
           data-workspace-header
-          className="flex items-center gap-1 px-2 shrink-0 z-10 border-b border-[var(--clay-line)] bg-card"
+          className="z-10 flex shrink-0 items-center gap-1 border-b border-black/[0.06] bg-white px-2"
           style={{
-            minHeight: 48,
+            minHeight: 50,
             paddingTop: "env(safe-area-inset-top)",
-            backgroundImage: "var(--clay-sheen)",
-            boxShadow: "var(--clay-elev-1)",
           }}
         >
-          {/* LEFT: the overflow menu. 44px touch target. */}
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Workspace menu"
             aria-haspopup="dialog"
-            className="h-10 w-10 -ml-1 flex items-center justify-center rounded-xl text-foreground active:shadow-[var(--clay-well-2)] transition-[box-shadow,background-color] duration-200 shrink-0"
+            className="-ml-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#000812] transition-colors hover:bg-black/[0.04]"
           >
-            <MoreVertical className="w-[18px] h-[18px]" />
+            <MoreVertical className="h-[18px] w-[18px]" />
           </button>
 
-          {/* CENTER: identity. `min-w-0` + `truncate` is what keeps the name from
-              ever pushing the controls off the edge. */}
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <MavlyLogo size="xs" alt="" priority />
-            <span className="text-sm font-semibold text-foreground truncate">
+            <span className="truncate text-sm font-semibold text-[#000812]">
               {project.label || projectId}
             </span>
           </div>
 
-          {/* RIGHT: publish, then leave the workspace. This opens the same controlled
-              deploy dialog the desktop header's `DeployControl` owns. */}
           <button
             type="button"
             title={translate("workspace.deploy.publish")}
             aria-label={translate("workspace.deploy.publish")}
             disabled={isBuilding || deploying || unpublishing}
             onClick={() => setPublishDialogOpen(true)}
-            className="h-8 px-2.5 mr-1 flex items-center gap-1 rounded-lg bg-primary text-primary-foreground shadow-[var(--clay-elev-ink-1)] active:shadow-[var(--clay-press-ink)] disabled:opacity-50 disabled:cursor-not-allowed transition-[box-shadow,background-color] duration-200 shrink-0 text-xs font-semibold"
+            className="mr-1 flex h-8 shrink-0 items-center gap-1 rounded-full bg-[#000812] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#3385F9] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Rocket className="w-3.5 h-3.5" />
+            <Rocket className="h-3.5 w-3.5" />
             <span>{translate("workspace.deploy.publish")}</span>
           </button>
           <CreditsIndicator refreshKey={isBuilding ? "running" : "idle"} />
           <button
             type="button"
-            onClick={() => { setLeaveWorkspaceHref("/"); setLeaveWorkspaceOpen(true); }}
+            onClick={() => { setLeaveWorkspaceHref("/dashboard"); setLeaveWorkspaceOpen(true); }}
             title="Back to Mavly"
             aria-label="Back to Mavly"
-            className="h-10 w-10 -mr-1 flex items-center justify-center rounded-xl text-muted-foreground active:shadow-[var(--clay-well-2)] transition-[box-shadow,color] duration-200 shrink-0"
+            className="-mr-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-black/55 transition-colors hover:bg-black/[0.04]"
           >
-            <ArrowLeft className="w-[18px] h-[18px]" />
+            <ArrowLeft className="h-[18px] h-[18px]" />
           </button>
         </header>
 
-        {/*
-          ⭐ THE WAKE STRIP ON MOBILE, ABOVE BOTH TABS. The desktop strip lives in the
-          panel column, which on a phone is a SEPARATE VIEW from the chat — so a server
-          started from the composer came up with no visible sign of it anywhere. Here it
-          sits above the switch, so the wait is on screen whichever tab is open.
-        */}
         {(serverWake.waking || serverWake.failed) && (
           <div className="shrink-0 px-2 pt-2">
             <ServerWakeNotice wake={serverWake} manualRetry={!serverWake.willRetry} />
@@ -2535,79 +2569,88 @@ export default function WorkspacePage() {
         <V2Banner project={project} onChanged={() => void fetchProject()} onAskFix={(text) => { setPrompt(text); setMobileTab("chat"); }} />
 
         {/* Mobile content area */}
-        <div className="flex-1 min-h-0 overflow-hidden" style={{ background: cardBg }}>
+        <div className="min-h-0 flex-1 overflow-hidden bg-white">
           {mobileTab === "chat" ? (
-            <div className="relative flex flex-col h-full min-h-0 bg-card">
-              <div className="relative z-10 flex flex-col h-full min-h-0">
-                {/* ⚠️ No pencil here: the visual editor is a desktop surface (see the frame-ref note). */}
+            <div className="relative flex h-full min-h-0 flex-col bg-white">
+              <div className="relative z-10 flex h-full min-h-0 flex-col">
                 <ChatPanel messages={messages} isBuilding={isBuilding} prompt={prompt} setPrompt={setPrompt} onSend={handleSendPrompt} onRetryPrompt={(text, files) => { void sendPromptText(text, files); }} onStop={handleStopAgent} sending={sending} projectId={projectId} projectSecrets={project?.secrets} runStartedAt={runStartedAt} {...composerProps} />
               </div>
             </div>
           ) : (
-            <div className="h-full min-h-0 overflow-hidden">
-              {activeTab === "preview" && (
+            <div className="h-full min-h-0 overflow-hidden bg-white">
+              {workspaceMode === "preview" ? (
                 <LiveRuntimePreview projectId={projectId} surface="mobile" refreshKey={previewKey + sourceRevision + runtimeStatusKey} viewport={previewViewport} iframePath={iframePath} reloadKey={previewReloadKey} logsOpen={logsOpen} onLogsOpenChange={setLogsOpen} generationInProgress={isBuilding || buildStage !== null} projectState={runtimeProjectState} onRequestRepair={handleRuntimeRepair}>
                   <PreviewPanel key={previewKey} previewUrl={shownPreviewUrl} cached={previewCached} loading={showInitialGenerationLoader} buildStage={buildStage} buildRetrying={buildRetrying} previewReady={previewReady} emptyMessage={project?.previewUnavailableReason} previewState={project?.previewState} onResumeGeneration={handleResumeGeneration} resumingGeneration={resumingGeneration} viewport={previewViewport} iframePath={iframePath} />
                 </LiveRuntimePreview>
+              ) : (
+                <WorkspaceDashboard
+                  project={project}
+                  deploymentStatus={deploymentStatus}
+                  section={dashboardSection}
+                  onSelectSection={setDashboardSection}
+                  onProjectChanged={() => void fetchProject()}
+                  sourceRevision={sourceRevision}
+                  darkMode={darkMode}
+                  onAskAiEdit={handleAskAiEdit}
+                  wake={serverWake}
+                  githubConnected={githubConnected}
+                  onGithubStatusChange={setGithubConnected}
+                  onGithubProjectChanged={handleRestored}
+                  completionSoundsEnabled={completionSounds.enabled}
+                  completionSoundError={completionSounds.error}
+                  onEnableCompletionSounds={completionSounds.enable}
+                  onDisableCompletionSounds={completionSounds.disable}
+                />
               )}
-              {activeTab === "code" && <CodePanel key={`${projectId}:${sourceRevision}`} projectId={projectId} sourceRevision={sourceRevision} darkMode={darkMode} onAskAiEdit={handleAskAiEdit} wake={serverWake} />}
-              {activeTab === "more" && <WorkspaceMore
-                project={project}
-                onProjectChanged={() => void fetchProject()}
-                completionSoundsEnabled={completionSounds.enabled}
-                completionSoundError={completionSounds.error}
-                onEnableCompletionSounds={completionSounds.enable}
-                onDisableCompletionSounds={completionSounds.disable}
-                onOpenGithub={() => setOpenModal("github")}
-                githubConnected={githubConnected}
-              />}
             </div>
           )}
         </div>
 
-        {/* Fixed switch: Preview / Chat. Sits above the home indicator. */}
+        {/* Fixed switch: Preview/Dashboard | Chat */}
         <div
-          className="shrink-0 px-4 pt-2"
-          style={{ background: pageBg, paddingBottom: "calc(0.5rem + env(safe-area-inset-bottom))" }}
+          className="shrink-0 border-t border-black/[0.06] bg-white px-4 pt-2"
+          style={{ paddingBottom: "calc(0.5rem + env(safe-area-inset-bottom))" }}
         >
-          <div className="flex rounded-full border border-[var(--clay-line)] bg-[var(--clay-sunken)] p-1 w-full max-w-xs mx-auto shadow-[var(--clay-well-2)]">
+          <div className="mx-auto flex w-full max-w-xs rounded-full border border-black/[0.06] bg-[#F3F3F3] p-1">
             <button
               type="button"
               onClick={() => setMobileTab("panel")}
               aria-pressed={mobileTab === "panel"}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-full text-sm font-semibold transition-[box-shadow,color] duration-200 ${
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-xs font-semibold transition-all duration-150 ${
                 mobileTab === "panel"
-                  ? "bg-card text-foreground shadow-[var(--clay-elev-1)]"
-                  : "text-muted-foreground"
+                  ? "bg-white text-[#000812] shadow-xs"
+                  : "text-black/55"
               }`}
             >
-              <Eye className="w-4 h-4 shrink-0" />
-              <span>Preview</span>
+              {workspaceMode === "preview" ? <Eye className="h-3.5 w-3.5 shrink-0" /> : <LayoutGrid className="h-3.5 w-3.5 shrink-0" />}
+              <span>{workspaceMode === "preview" ? "Preview" : "Dashboard"}</span>
             </button>
             <button
               type="button"
               onClick={() => setMobileTab("chat")}
               aria-pressed={mobileTab === "chat"}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-full text-sm font-semibold transition-[box-shadow,color] duration-200 ${
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-xs font-semibold transition-all duration-150 ${
                 mobileTab === "chat"
-                  ? "bg-card text-foreground shadow-[var(--clay-elev-1)]"
-                  : "text-muted-foreground"
+                  ? "bg-white text-[#000812] shadow-xs"
+                  : "text-black/55"
               }`}
             >
-              <MessageSquare className="w-4 h-4 shrink-0" />
+              <MessageSquare className="h-3.5 w-3.5 shrink-0" />
               <span>Chat</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* The mobile overflow sheet. Every action it lists is the page's own. */}
+      {/* The mobile overflow sheet */}
       <MobileWorkspaceMenu
         open={mobileMenuOpen}
         onOpenChange={setMobileMenuOpen}
         projectName={project.label || projectId}
-        activeTab={activeTab}
-        onSelectTab={(id) => { setActiveTab(id); setMobileTab("panel"); }}
+        workspaceMode={workspaceMode}
+        dashboardSection={dashboardSection}
+        onSelectPreview={() => { setWorkspaceMode("preview"); setMobileTab("panel"); }}
+        onSelectDashboardSection={(section) => { setWorkspaceMode("dashboard"); setDashboardSection(section); setMobileTab("panel"); }}
         onOpenVersions={() => openEntry("versions")}
         onDuplicate={() => void openClone()}
         onRestartServer={() => void handleRestartServer()}

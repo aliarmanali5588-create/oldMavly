@@ -2,50 +2,41 @@
 
 import * as React from "react";
 import {
-  Eye,
-  Code2,
-  LayoutGrid,
-  Clock,
-  Copy,
-  Server,
-  FolderOpen,
-  Plus,
-  Sparkles,
-  RefreshCw,
-  Github,
-  Figma,
+  ChartColumn,
   ChevronRight,
+  Clock,
+  Code2,
+  Copy,
+  CreditCard,
+  Database,
+  Eye,
+  Figma,
+  FolderOpen,
+  Github,
+  Globe,
+  Plus,
+  RefreshCw,
+  Server,
+  Settings,
+  Sparkles,
 } from "lucide-react";
 import {
   Sheet,
   SheetContent,
+  SheetDescription,
   SheetHeader,
   SheetTitle,
-  SheetDescription,
 } from "@/components/ui/sheet";
-
-/**
- * ═══ THE MOBILE WORKSPACE MENU ═══════════════════════════════════════════════
- *
- * A clay bottom sheet holding the workspace actions that do not fit in a 44px
- * phone header. Every entry here is an action the desktop workspace already
- * owns — this component calls the page's own handlers and never reimplements
- * one. Nothing is listed that does not exist: there is no "Project Settings"
- * and no "File Browser" in this workspace, so neither appears here.
- *
- * The sheet is a sibling of the page's dialogs, not a replacement for them:
- * picking "Versions" closes the sheet and opens the same `VersionsModal` the
- * desktop header's clock button opens.
- */
+import type { DashboardSectionId } from "./WorkspaceDashboard";
 
 export interface MobileWorkspaceMenuProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The project's own label, shown as the sheet's subtitle. */
   projectName: string;
-  /** Which panel tab is currently showing, so the view group can mark it. */
-  activeTab: string;
-  onSelectTab: (id: string) => void;
+  workspaceMode: "preview" | "dashboard";
+  dashboardSection: DashboardSectionId;
+  onSelectPreview: () => void;
+  onSelectDashboardSection: (section: DashboardSectionId) => void;
   onOpenVersions: () => void;
   onDuplicate: () => void;
   onRestartServer: () => void;
@@ -63,7 +54,6 @@ type RowProps = {
   detail?: string;
   active?: boolean;
   onClick: () => void;
-  /** A small live dot for a connection that is already established. */
   connected?: boolean;
 };
 
@@ -72,23 +62,21 @@ function MenuRow({ icon: Icon, label, detail, active, onClick, connected }: RowP
     <button
       type="button"
       onClick={onClick}
-      className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl text-left transition-[box-shadow,background-color,color] duration-200 ${
+      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors duration-150 ${
         active
-          ? "bg-[var(--clay-sunken)] shadow-[var(--clay-well-2)] text-foreground font-semibold"
-          : "text-foreground hover:bg-[var(--clay-sunken)] active:shadow-[var(--clay-well-1)]"
+          ? "bg-[#F3F3F3] font-semibold text-[#000812]"
+          : "text-[#000812] hover:bg-black/[0.04]"
       }`}
     >
-      <span className="relative flex items-center shrink-0">
-        <Icon className="w-[18px] h-[18px] text-muted-foreground" />
+      <span className="relative flex shrink-0 items-center">
+        <Icon className={`h-[17px] w-[17px] ${active ? "text-[#3385F9]" : "text-black/50"}`} />
         {connected && (
-          <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-success ring-2 ring-[var(--clay-surface)]" />
+          <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-success ring-2 ring-white" />
         )}
       </span>
-      <span className="flex-1 min-w-0 text-sm truncate">{label}</span>
-      {detail && (
-        <span className="text-[11px] text-muted-foreground shrink-0">{detail}</span>
-      )}
-      <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+      <span className="min-w-0 flex-1 truncate text-sm">{label}</span>
+      {detail && <span className="shrink-0 text-[11px] text-black/45">{detail}</span>}
+      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-black/35" />
     </button>
   );
 }
@@ -96,7 +84,7 @@ function MenuRow({ icon: Icon, label, detail, active, onClick, connected }: RowP
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="px-2">
-      <p className="px-3 pt-3 pb-1.5 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+      <p className="px-3 pt-3 pb-1.5 text-[10px] font-semibold tracking-widest text-black/40 uppercase">
         {title}
       </p>
       <div className="space-y-0.5">{children}</div>
@@ -104,12 +92,28 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
+const MOBILE_DASHBOARD_ROWS: {
+  id: DashboardSectionId;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: "analytics", label: "Analytics", icon: ChartColumn },
+  { id: "database", label: "Database", icon: Database },
+  { id: "domains", label: "Domains", icon: Globe },
+  { id: "payments", label: "Payments", icon: CreditCard },
+  { id: "settings", label: "Site Settings", icon: Settings },
+  { id: "code", label: "Code", icon: Code2 },
+  { id: "github", label: "GitHub", icon: Github },
+];
+
 export function MobileWorkspaceMenu({
   open,
   onOpenChange,
   projectName,
-  activeTab,
-  onSelectTab,
+  workspaceMode,
+  dashboardSection,
+  onSelectPreview,
+  onSelectDashboardSection,
   onOpenVersions,
   onDuplicate,
   onRestartServer,
@@ -120,10 +124,6 @@ export function MobileWorkspaceMenu({
   githubConnected,
   figmaConnected,
 }: MobileWorkspaceMenuProps) {
-  /**
-   * Every row closes the sheet first and then acts, so the action's own dialog
-   * is never fighting the sheet for the same focus trap.
-   */
   const run = (action: () => void) => () => {
     onOpenChange(false);
     action();
@@ -133,43 +133,43 @@ export function MobileWorkspaceMenu({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="bottom"
-        className="rounded-t-3xl border-t border-[var(--clay-line)] bg-card p-0 gap-0 max-h-[82dvh] flex flex-col"
+        className="flex max-h-[84dvh] flex-col gap-0 rounded-t-3xl border-t border-black/[0.08] bg-white p-0"
       >
-        <SheetHeader className="shrink-0 px-5 pr-12 pt-3 pb-3 border-b border-[var(--clay-line)]">
-          {/* The grab handle: this is a sheet, and it says so. */}
-          <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--clay-line-strong)]" />
-          <SheetTitle className="text-base font-bold tracking-tight text-foreground text-left">
+        <SheetHeader className="shrink-0 border-b border-black/[0.06] px-5 pt-3 pr-12 pb-3">
+          <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-black/15" />
+          <SheetTitle className="text-left text-base font-semibold tracking-tight text-[#000812]">
             Workspace
           </SheetTitle>
-          <SheetDescription className="text-xs text-muted-foreground text-left truncate">
+          <SheetDescription className="truncate text-left text-xs text-black/55">
             {projectName}
           </SheetDescription>
         </SheetHeader>
 
-        {/* Long menus scroll inside the sheet; the header stays put. */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-1">
-          <Group title="Workspace view">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
+          <Group title="Mode">
             <MenuRow
               icon={Eye}
               label="Preview"
-              active={activeTab === "preview"}
-              onClick={run(() => onSelectTab("preview"))}
-            />
-            <MenuRow
-              icon={Code2}
-              label="Code Explorer"
-              active={activeTab === "code"}
-              onClick={run(() => onSelectTab("code"))}
-            />
-            <MenuRow
-              icon={LayoutGrid}
-              label="Project overview"
-              active={activeTab === "more"}
-              onClick={run(() => onSelectTab("more"))}
+              active={workspaceMode === "preview"}
+              onClick={run(onSelectPreview)}
             />
           </Group>
 
-          <div className="mx-5 my-2 clay-divider" />
+          <Group title="Dashboard">
+            {MOBILE_DASHBOARD_ROWS.map((row) => (
+              <MenuRow
+                key={row.id}
+                icon={row.icon}
+                label={row.label}
+                detail={row.id === "github" && githubConnected ? "Connected" : undefined}
+                connected={row.id === "github" ? githubConnected : undefined}
+                active={workspaceMode === "dashboard" && dashboardSection === row.id}
+                onClick={run(() => onSelectSectionOrGithub(row.id))}
+              />
+            ))}
+          </Group>
+
+          <div className="mx-5 my-2 border-t border-black/[0.06]" />
 
           <Group title="Preview">
             <MenuRow
@@ -179,14 +179,14 @@ export function MobileWorkspaceMenu({
             />
           </Group>
 
-          <div className="mx-5 my-2 clay-divider" />
+          <div className="mx-5 my-2 border-t border-black/[0.06]" />
 
           <Group title="Project">
             <MenuRow icon={Clock} label="Build history" onClick={run(onOpenVersions)} />
             <MenuRow icon={Copy} label="Duplicate project" onClick={run(onDuplicate)} />
             <MenuRow
               icon={Github}
-              label="GitHub"
+              label="GitHub Sync Dialog"
               detail={githubConnected ? "Connected" : undefined}
               connected={githubConnected}
               onClick={run(onOpenGithub)}
@@ -200,17 +200,17 @@ export function MobileWorkspaceMenu({
             />
           </Group>
 
-          <div className="mx-5 my-2 clay-divider" />
+          <div className="mx-5 my-2 border-t border-black/[0.06]" />
 
           <Group title="Account">
             <MenuRow
               icon={FolderOpen}
-              label="My projects"
-              onClick={run(() => onNavigate("/dashboard"))}
+              label="All Websites"
+              onClick={run(() => onNavigate("/dashboard/projects"))}
             />
             <MenuRow
               icon={Plus}
-              label="New project"
+              label="New website"
               onClick={run(() => onNavigate("/dashboard"))}
             />
             <MenuRow
@@ -225,7 +225,7 @@ export function MobileWorkspaceMenu({
             />
           </Group>
 
-          <div className="mx-5 my-2 clay-divider" />
+          <div className="mx-5 my-2 border-t border-black/[0.06]" />
 
           <Group title="Server">
             <MenuRow
@@ -236,7 +236,6 @@ export function MobileWorkspaceMenu({
           </Group>
         </div>
 
-        {/* Safe area under the last row, so a home indicator never covers it. */}
         <div
           aria-hidden
           className="shrink-0"
@@ -245,4 +244,8 @@ export function MobileWorkspaceMenu({
       </SheetContent>
     </Sheet>
   );
+
+  function onSelectSectionOrGithub(id: DashboardSectionId) {
+    onSelectDashboardSection(id);
+  }
 }

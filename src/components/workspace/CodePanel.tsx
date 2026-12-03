@@ -902,63 +902,63 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, sourceRevisi
   const selectedSize = selectedBytes ? selectedBytes.length : (selected && textFiles[selected] ? new Blob([textFiles[selected]]).size : 0);
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="flex h-full flex-col bg-white text-[#000812]">
       {/* Header */}
-      <div className="px-3 py-2 border-b border-[var(--clay-line)] flex items-center gap-2 shrink-0">
-        <FileCode2 className="w-4 h-4 text-foreground" />
-        <span className="text-sm font-medium text-foreground ">{"Code Explorer"}</span>
-        <span className="text-[11px] text-muted-foreground">· {filesCount} {"files"}</span>
+      <div className="flex shrink-0 items-center gap-2 border-b border-black/[0.06] bg-white px-4 py-2.5">
+        <FileCode2 className="h-4 w-4 text-black/65" />
+        <span className="text-sm font-semibold tracking-tight text-[#000812]">{"Code Explorer"}</span>
+        <span className="text-[11px] text-black/45">· {filesCount} {"files"}</span>
         <div className="ml-auto flex items-center gap-2">
           {/* Ask-AI-to-edit — only meaningful once a file is open */}
           {selected && onAskAiEdit && (
             <Button
               size="sm"
               onClick={() => onAskAiEdit(selected)}
-              className="h-7 px-2.5 text-xs shadow-[var(--clay-elev-1)] gap-1.5"
+              className="h-7 gap-1.5 rounded-full bg-[#000812] px-3 text-xs text-white hover:bg-[#3385F9]"
               title={"Ask AI to edit this file"}
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              <Sparkles className="h-3.5 w-3.5" />
               <span className="hidden md:inline">{"Ask AI to edit this file"}</span>
             </Button>
           )}
           <button
             onClick={() => fetchCode(true)}
-            className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs font-medium text-muted-foreground border border-[var(--clay-line)] hover:bg-[var(--clay-sunken)] transition-colors shadow-[var(--clay-well-1)]"
+            className="flex h-7 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-2.5 text-xs font-medium text-black/65 transition-colors hover:bg-black/[0.03] hover:text-[#000812]"
             title={"Refresh"}
           >
-            <RefreshCw className="w-3.5 h-3.5" /> {"Refresh"}
+            <RefreshCw className="h-3.5 w-3.5" /> {"Refresh"}
           </button>
         </div>
       </div>
 
       {/* Body: tree + viewer. On a phone these are two views, not two columns. */}
-      <div className="flex-1 flex min-h-0">
+      <div className="flex min-h-0 flex-1">
         {/* Tree sidebar — the whole view on mobile until a file is picked. */}
-        <div className={`${selected ? "hidden md:flex" : "flex"} w-full md:w-64 shrink-0 md:border-r border-[var(--clay-line)] flex-col bg-[var(--clay-sunken)]`}>
+        <div className={`${selected ? "hidden md:flex" : "flex"} w-full shrink-0 flex-col bg-[#FAFAFB] md:w-64 md:border-r md:border-black/[0.06]`}>
           {/* Search by file name or content */}
-          <div className="p-2 border-b border-[var(--clay-line)] shrink-0">
+          <div className="shrink-0 border-b border-black/[0.06] p-2.5">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-black/40" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={"Search by file name or content..."}
-                className="w-full h-8 pl-8 pr-7 rounded-lg text-xs bg-[var(--clay-sunken)] border border-[var(--clay-line)] text-foreground placeholder:text-muted-foreground shadow-[var(--clay-well-1)] outline-none focus-visible:shadow-[var(--clay-well-1),var(--clay-focus)] transition-shadow"
+                className="h-8 w-full rounded-lg border border-black/[0.08] bg-white pr-7 pl-8 text-xs text-[#000812] placeholder:text-black/40 outline-none transition-[border-color,box-shadow] focus:border-black/25 focus:ring-2 focus:ring-black/[0.06]"
               />
               {search && (
                 <button
                   onClick={() => setSearch("")}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-muted-foreground hover:text-foreground transition-colors"
+                  className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-black/40 transition-colors hover:text-[#000812]"
                   title="Clear"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
           </div>
-          <div className="flex-1 overflow-y-auto py-1.5 px-1.5">
+          <div className="flex-1 overflow-y-auto px-1.5 py-1.5">
             {tree.children.length === 0 ? (
-              <p className="text-xs text-muted-foreground p-3">{query ? "No files match your search" : "Failed to load source code"}</p>
+              <p className="p-3 text-xs text-black/50">{query ? "No files match your search" : "Failed to load source code"}</p>
             ) : (
               tree.children.map((child) => (
                 <TreeRow
@@ -976,28 +976,28 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, sourceRevisi
         </div>
 
         {/* Viewer — hidden on mobile until a file is selected. */}
-        <div className={`${selected ? "flex" : "hidden md:flex"} flex-1 min-w-0 flex-col`}>
+        <div className={`${selected ? "flex" : "hidden md:flex"} min-w-0 flex-1 flex-col bg-white`}>
           {!selected ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 px-6">
-              <div className="w-14 h-14 rounded-2xl bg-[var(--clay-sunken)] border border-dashed border-[var(--clay-line)] flex items-center justify-center shadow-[var(--clay-well-1)]">
-                <FileCode2 className="w-6 h-6 text-muted-foreground " />
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-black/[0.06] bg-[#FAFAFB]">
+                <FileCode2 className="h-5 w-5 text-black/45" />
               </div>
-              <p className="text-sm text-muted-foreground">{"Select a file to view its contents"}</p>
+              <p className="text-sm text-black/55">{"Select a file to view its contents"}</p>
             </div>
           ) : (
             <>
               {/* Breadcrumb + the save control */}
-              <div className="px-3 py-1.5 border-b border-[var(--clay-line)] flex items-center gap-2 shrink-0">
+              <div className="flex shrink-0 items-center gap-2 border-b border-black/[0.06] px-4 py-2">
                 {/* On a phone the file list is a previous screen, so it needs a way back. */}
                 <button
                   type="button"
                   onClick={() => setSelected(null)}
                   aria-label="Back to file list"
-                  className="md:hidden shrink-0 -ml-1 h-7 w-7 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground active:shadow-[var(--clay-well-1)] transition-[box-shadow,color] duration-200"
+                  className="-ml-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-black/50 transition-colors hover:bg-black/[0.04] hover:text-[#000812] md:hidden"
                 >
-                  <ChevronRight className="w-4 h-4 rotate-180" />
+                  <ChevronRight className="h-4 w-4 rotate-180" />
                 </button>
-                <code className="text-xs font-mono text-muted-foreground truncate">{selected}</code>
+                <code className="truncate font-mono text-xs text-black/65">{selected}</code>
                 {/* ⭐ The dot is the whole "unsaved" signal — see the `drafts` note. */}
                 {isDirty(selected) && (
                   <span className="shrink-0 text-[10px] font-medium text-warning">

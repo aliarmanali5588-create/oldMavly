@@ -239,13 +239,13 @@ function UserMessage({ text, files }: { text: string; files?: AgentInputFile[] }
 
   return (
     <div className="flex justify-end">
-      <div className="max-w-[88%] rounded-2xl rounded-br-sm px-4 py-2.5" style={{ background: "var(--user-bubble, #f7f2f0)" }}>
+      <div className="max-w-[88%] rounded-2xl rounded-br-sm bg-[#000812] px-4 py-2.5 text-white shadow-xs">
         {text.trim() && (
-          <p className="text-[15px] leading-relaxed whitespace-pre-wrap break-words text-foreground ">
+          <p className="text-[14.5px] leading-relaxed whitespace-pre-wrap break-words text-white">
             {isLong && !expanded ? (
               <>
                 {preview}
-                <span className="text-muted-foreground">…</span>
+                <span className="text-white/60">…</span>
               </>
             ) : (
               text
@@ -256,7 +256,7 @@ function UserMessage({ text, files }: { text: string; files?: AgentInputFile[] }
         {isLong && (
           <button
             onClick={() => setExpanded((v) => !v)}
-            className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground dark:hover:text-white/80 transition-colors"
+            className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-white/75 transition-colors hover:text-white"
           >
             {expanded ? (
               <>
@@ -265,7 +265,7 @@ function UserMessage({ text, files }: { text: string; files?: AgentInputFile[] }
             ) : (
               <>
                 <ChevronDown className="w-3 h-3" /> {"See all"}
-                <span className="text-muted-foreground">· {text.length.toLocaleString()} {"characters"}</span>
+                <span className="text-white/60">· {text.length.toLocaleString()} {"characters"}</span>
               </>
             )}
           </button>
@@ -451,7 +451,7 @@ function SecretKeysForm({ secretKeysNeeded, projectId, onTellAi, projectSecrets 
                       value={entry.value}
                       onChange={(e) => updateEntry(si, ei, "value", e.target.value)}
                       placeholder={"Enter value..."}
-                      className="w-full h-8 px-2.5 pr-8 text-xs rounded-lg border border-[var(--clay-line)] bg-[var(--clay-sunken)] text-foreground shadow-[var(--clay-well-1)] outline-none focus-visible:shadow-[var(--clay-well-1),var(--clay-focus)] font-mono"
+                      className="h-8 w-full rounded-lg border border-black/[0.1] bg-white px-2.5 pr-8 font-mono text-xs text-[#000812] outline-none transition-[border-color,box-shadow] focus-visible:border-black/30 focus-visible:ring-2 focus-visible:ring-black/[0.06]"
                     />
                     <button
                       onClick={() => updateEntry(si, ei, "showValue", !entry.showValue)}
@@ -463,7 +463,7 @@ function SecretKeysForm({ secretKeysNeeded, projectId, onTellAi, projectSecrets 
                   <select
                     value={entry.environment}
                     onChange={(e) => updateEntry(si, ei, "environment", e.target.value)}
-                    className="h-8 px-2 text-[11px] rounded-lg border border-[var(--clay-line)] bg-[var(--clay-sunken)] text-foreground shadow-[var(--clay-well-1)] outline-none focus-visible:shadow-[var(--clay-well-1),var(--clay-focus)] min-w-[90px]"
+                    className="h-8 min-w-[90px] rounded-lg border border-black/[0.1] bg-white px-2 text-[11px] text-[#000812] outline-none transition-[border-color,box-shadow] focus-visible:border-black/30 focus-visible:ring-2 focus-visible:ring-black/[0.06]"
                   >
                     <option value="both">Dev + Prod</option>
                     <option value="development">Dev only</option>
@@ -508,28 +508,30 @@ function BuildGroup({ group, projectId, onTellAi, projectSecrets, onRestored }: 
   const isComplete = !!group.finishMsg;
 
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
       {hasBuildMsgs && (
-        <button onClick={() => setExpanded(!expanded)} className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground py-0.5 transition-colors">
+        <button
+          onClick={() => setExpanded(!expanded)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-black/[0.06] bg-[#FAFAFB] px-2.5 py-1 text-xs font-medium text-black/60 transition-colors hover:bg-black/[0.04] hover:text-[#000812]"
+        >
           {expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
           {isComplete ? `${group.buildMsgs!.length} ${"build steps"}` : `${"Building..."} (${group.buildMsgs!.length})`}
-          {!isComplete && <Loader2 className="w-3 h-3 animate-spin text-muted-foreground" />}
+          {!isComplete && <Loader2 className="w-3 h-3 animate-spin text-[#3385F9]" />}
         </button>
       )}
       {expanded && group.buildMsgs?.map((msg, idx) => (
-        <div key={idx} className="text-xs text-muted-foreground pl-4 py-0.5 border-l-2 border-[var(--clay-line)] ">{msg.message}</div>
+        <div key={idx} className="border-l-2 border-black/10 py-0.5 pl-3.5 text-xs text-black/55">{msg.message}</div>
       ))}
 
-      {/* Live current build step — always visible while the run is in progress,
-          shows ONLY the latest step so the user sees progress without expanding. */}
+      {/* Live current build step */}
       {!isComplete && hasBuildMsgs && !expanded && (
-        <div className="flex items-start gap-1.5 text-xs text-muted-foreground pl-4 py-0.5">
-          <Loader2 className="w-3 h-3 animate-spin text-muted-foreground mt-0.5 shrink-0" />
+        <div className="flex items-start gap-1.5 py-0.5 pl-3 text-xs text-black/60">
+          <Loader2 className="mt-0.5 h-3 w-3 shrink-0 animate-spin text-[#3385F9]" />
           <span className="min-w-0 break-words">{group.buildMsgs![group.buildMsgs!.length - 1].message}</span>
         </div>
       )}
 
-      {/* Finish message - NO background at all */}
+      {/* Finish message */}
       {group.finishMsg && (
         <div className="py-1">
           {group.finishMsg.messageType === "error" ? (
@@ -540,10 +542,9 @@ function BuildGroup({ group, projectId, onTellAi, projectSecrets, onRestored }: 
           ) : (
             <div>
               <FormattedText text={group.finishMsg.message} />
-              {/* Checkmark + Completed at the end */}
-              <div className="flex items-center gap-1.5 mt-3 text-sm text-success">
-                <Check className="w-4 h-4" />
-                <span className="font-medium">{"Completed"}</span>
+              <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-success-subtle px-2.5 py-0.5 text-xs font-medium text-success">
+                <Check className="w-3.5 h-3.5" />
+                <span>{"Completed"}</span>
               </div>
             </div>
           )}
@@ -792,13 +793,15 @@ export function ChatPanel({
   };
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-inherit">
-      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-4">
+    <div className="flex h-full min-h-0 flex-col bg-white">
+      <div ref={scrollRef} className="flex-1 min-h-0 space-y-5 overflow-y-auto px-4 py-5">
         {messages.length === 0 && !isBuilding && (
-          <div className="flex flex-col items-center justify-center h-full text-center px-4">
-            <div className="w-11 h-11 rounded-2xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] shadow-[var(--clay-well-2)] flex items-center justify-center mb-3"><Bot className="w-5 h-5 text-muted-foreground" /></div>
-            <p className="text-[15px] text-muted-foreground mb-1">{"What do you want to build?"}</p>
-            <p className="text-sm text-muted-foreground">{"Describe your idea below"}</p>
+          <div className="flex h-full flex-col items-center justify-center px-4 text-center">
+            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-[#3385F9]/20 bg-[#F0F7FF] text-[#3385F9]">
+              <Bot className="h-5 w-5" />
+            </div>
+            <p className="mb-1 text-[15px] font-semibold text-[#000812]">{"What do you want to build?"}</p>
+            <p className="text-sm text-black/50">{"Describe your idea or request an edit below"}</p>
           </div>
         )}
 
@@ -806,11 +809,11 @@ export function ChatPanel({
           <div className="flex justify-center pb-1">
             <button
               onClick={handleLoadEarlier}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-muted-foreground bg-[var(--clay-sunken)] border border-[var(--clay-line)] shadow-[var(--clay-well-1)] transition-[box-shadow] duration-200"
+              className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-[#FAFAFB] px-3 py-1.5 text-xs font-medium text-black/65 transition-colors hover:bg-black/[0.04] hover:text-[#000812]"
             >
               <ChevronUp className="w-3.5 h-3.5" />
               {"Load earlier messages"}
-              <span className="text-muted-foreground">· {hiddenCount}</span>
+              <span className="text-black/45">· {hiddenCount}</span>
             </button>
           </div>
         )}
@@ -940,13 +943,21 @@ export function ChatPanel({
         onRemove={(index) => setAttachedFiles((prev) => prev.filter((_, j) => j !== index))}
       />
 
-      <div className="shrink-0 px-3 pb-3 pt-2">
-        <div className="rounded-2xl overflow-hidden transition-all focus-within:ring-2 focus-within:ring-[var(--clay-line)] dark:focus-within:ring-[var(--clay-line-strong)]" style={{ background: "var(--textarea-bg, #f7f2f0)" }}>
-          <textarea data-chat-input ref={textareaRef} value={prompt} onChange={(e) => setPrompt(e.target.value)} onKeyDown={handleKeyDown} onPaste={handlePaste}
-            placeholder={isBuilding ? "Agent is working..." : "Ask anything..."}
-            className="w-full bg-transparent border-0 resize-none text-base outline-none placeholder:text-muted-foreground min-h-[48px] max-h-[200px] px-4 pt-3.5 pb-1 leading-relaxed "
-            disabled={isBuilding} rows={1} />
-          <div className="flex items-center justify-between px-2 pb-2">
+      <div className="shrink-0 border-t border-black/[0.05] bg-white px-3 pt-2.5 pb-3">
+        <div className="overflow-hidden rounded-2xl border border-black/[0.09] bg-white shadow-[0_6px_20px_-10px_rgba(0,8,18,0.1)] transition-[border-color,box-shadow] duration-150 focus-within:border-black/25 focus-within:ring-2 focus-within:ring-black/[0.05]">
+          <textarea
+            data-chat-input
+            ref={textareaRef}
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
+            placeholder={isBuilding ? "Agent is working..." : "Ask anything or describe a change..."}
+            className="min-h-[48px] max-h-[200px] w-full resize-none border-0 bg-transparent px-4 pt-3.5 pb-1.5 text-[14.5px] leading-relaxed text-[#000812] outline-none placeholder:text-black/35"
+            disabled={isBuilding}
+            rows={1}
+          />
+          <div className="flex items-center justify-between px-2.5 pb-2.5 pt-1">
             {/*
               ⭐ THE TOOL TRAY, in the platform's order: attach · Figma · GitHub · edit
               visually. Same footprint for every button (`size-8`) so a connection changing
@@ -955,7 +966,7 @@ export function ChatPanel({
             <div className="flex items-center gap-0.5">
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <label className="cursor-pointer size-10 sm:size-8 inline-flex items-center justify-center rounded-lg hover:bg-[var(--clay-sunken)] active:shadow-[var(--clay-well-1)] transition-[box-shadow,background-color] duration-200">
+                  <label className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full text-black/55 transition-colors hover:bg-black/[0.05] hover:text-[#000812] sm:size-8">
                     <input type="file" multiple className="hidden" onChange={handleFileUpload} accept={ATTACHMENT_ACCEPT} disabled={isBuilding || uploading || hasPendingUpload} />
                     {uploading ? <Loader2 className="w-4 h-4 text-muted-foreground animate-spin" /> : <Paperclip className="w-4 h-4 text-muted-foreground" />}
                     <span className="sr-only">{t("prompt.attachments.attach")}</span>
@@ -1016,8 +1027,11 @@ export function ChatPanel({
                 {stopping ? <Loader2 className="w-3.5 h-3.5 animate-spin text-white" /> : <Square className="w-3 h-3 text-white" />}
               </button>
             ) : (
-              <button onClick={handleSend} disabled={uploading || hasPendingUpload || (!prompt.trim() && attachedFiles.length === 0) || sending}
-                className="size-10 sm:size-8 rounded-full bg-primary text-primary-foreground shadow-[var(--clay-elev-2)] active:shadow-[var(--clay-well-2)] disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center transition-[box-shadow] duration-200">
+              <button
+                onClick={handleSend}
+                disabled={uploading || hasPendingUpload || (!prompt.trim() && attachedFiles.length === 0) || sending}
+                className="flex size-9 items-center justify-center rounded-full bg-[#000812] text-white shadow-xs transition-colors duration-150 hover:bg-[#3385F9] disabled:pointer-events-none disabled:opacity-35 sm:size-8"
+              >
                 {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin text-current" /> : <Send className="w-3.5 h-3.5 text-current" />}
               </button>
             )}

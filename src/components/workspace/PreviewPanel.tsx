@@ -146,7 +146,12 @@ export function PreviewPanel({ previewUrl, loading, viewport = "desktop", iframe
   return (
     <div className="h-full min-h-0 flex flex-col overflow-hidden">
       {/* iframe - no URL bar here, it's in the header now */}
-      <div ref={shellRef} className={`flex-1 min-h-0 flex items-center justify-center overflow-hidden relative ${viewport === "desktop" ? "p-0" : "p-3"}`} style={{ background: "var(--clay-surface)" }}>
+      <div
+        ref={shellRef}
+        className={`relative flex min-h-0 flex-1 items-center justify-center overflow-hidden ${
+          viewport === "desktop" ? "bg-white p-0" : "bg-[#F5F6F8] p-4 sm:p-6"
+        }`}
+      >
         {/* Cached snapshot indicator: shown when the dev server is not active and
             we're displaying the cachedDevelopmentUrl static snapshot */}
         {previewUrl && cached && (
@@ -206,10 +211,10 @@ export function PreviewPanel({ previewUrl, loading, viewport = "desktop", iframe
           )
         ) : (
           <div
-            className={`preview-panel-enter relative overflow-hidden bg-card transition-[width,height] duration-200 ${
+            className={`preview-panel-enter relative overflow-hidden bg-white transition-[width,height] duration-200 ${
               viewport === "desktop"
                 ? "h-full w-full"
-                : "rounded-[2rem] border-[8px] border-white/10 shadow-[var(--clay-float)]"
+                : "rounded-[2rem] border-[8px] border-[#000812]/10 shadow-[0_24px_60px_-16px_rgba(0,8,18,0.18)]"
             }`}
             style={
               viewport === "desktop"

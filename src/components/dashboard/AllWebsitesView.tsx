@@ -249,7 +249,7 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search websites by name or description..."
                 aria-label="Search websites"
-                className="h-9.5 w-full rounded-xl border border-black/[0.08] bg-white pr-8 pl-9 text-xs text-[#000812] shadow-xs outline-none placeholder:text-black/40 focus:border-[#3385F9]/50 focus:ring-2 focus:ring-[#3385F9]/12"
+                className="h-9.5 w-full rounded-xl border border-black/[0.08] bg-white pr-8 pl-9 text-xs text-[#000812] shadow-xs outline-none placeholder:text-black/40 focus:border-black/25 focus:ring-2 focus:ring-black/[0.06]"
               />
               {search && (
                 <button
@@ -273,7 +273,7 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
                   value={sortKey}
                   onChange={(e) => setSortKey(e.target.value as SortKey)}
                   aria-label="Sort websites"
-                  className="h-9.5 cursor-pointer appearance-none rounded-xl border border-black/[0.08] bg-white pr-7 pl-8.5 text-xs font-medium text-[#000812] shadow-xs outline-none focus:border-[#3385F9]/50"
+                  className="h-9.5 cursor-pointer appearance-none rounded-xl border border-black/[0.08] bg-white pr-7 pl-8.5 text-xs font-medium text-[#000812] shadow-xs outline-none focus:border-black/25 focus:ring-2 focus:ring-black/[0.06]"
                 >
                   <option value="date-desc">Newest first</option>
                   <option value="date-asc">Oldest first</option>
