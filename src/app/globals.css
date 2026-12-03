@@ -555,6 +555,45 @@ img {
     box-shadow: var(--shadow-lg) !important;
     color: var(--foreground) !important;
   }
+
+  /* ── Skeleton loading surface ──
+   * A calm hairline block with a single restrained shimmer sweep. The sweep is
+   * gated behind `prefers-reduced-motion: no-preference` below, so reduced-motion
+   * users get a quiet pulse instead of movement. */
+  .mavly-skeleton {
+    position: relative;
+    overflow: hidden;
+  }
+  .mavly-skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in oklab, var(--foreground) 7%, transparent) 50%,
+      transparent 100%
+    );
+    transform: translateX(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mavly-skeleton::after {
+    animation: mavly-skeleton-sweep 1.6s var(--ease-in-out-soft) infinite;
+  }
+  @keyframes mavly-skeleton-sweep {
+    to {
+      transform: translateX(100%);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mavly-skeleton::after {
+    animation: none !important;
+    display: none;
+  }
 }
 
 /* ── Animated keyword transition ── */

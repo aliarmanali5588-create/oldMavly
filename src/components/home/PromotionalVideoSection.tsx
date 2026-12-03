@@ -35,7 +35,7 @@ export function PromotionalVideoSection() {
           </p>
         </div>
 
-        <div className="rounded-[28px] border border-border bg-[#F3F3F3] p-2.5 shadow-md sm:p-4">
+        <div className="rounded-[28px] border border-border bg-muted p-2.5 shadow-md sm:p-4">
           <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-[var(--brand-dark-navy)] sm:rounded-[20px]">
             <iframe
               src={EMBED_URL}

@@ -118,7 +118,7 @@ export default function ContactPage() {
                     <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--brand-pale-blue)] text-[var(--brand-blue)]">
                       <Icon className="h-5 w-5" aria-hidden="true" />
                     </div>
-                    <span className="rounded-full bg-[#F3F3F3] px-3 py-1 text-[11px] font-semibold text-muted-foreground">
+                    <span className="rounded-full bg-muted px-3 py-1 text-[11px] font-semibold text-muted-foreground">
                       {ch.category}
                     </span>
                   </div>
@@ -128,7 +128,7 @@ export default function ContactPage() {
                 </div>
 
                 <div className="space-y-3 border-t border-border pt-5">
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-[#F3F3F3]/60 p-3">
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/60 p-3">
                     <div className="min-w-0 flex-1 pl-1">
                       <span className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                         Email Address
@@ -180,7 +180,7 @@ export default function ContactPage() {
           })}
         </div>
 
-        <div className="mx-auto max-w-2xl space-y-2 rounded-2xl border border-border bg-[#F3F3F3] p-6 text-center text-xs">
+        <div className="mx-auto max-w-2xl space-y-2 rounded-2xl border border-border bg-muted p-6 text-center text-xs">
           <div className="flex items-center justify-center gap-2 font-bold text-foreground">
             <Clock className="h-4 w-4 text-[var(--brand-blue)]" aria-hidden="true" />
             <span>Response Commitments</span>

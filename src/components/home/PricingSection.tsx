@@ -182,7 +182,7 @@ export function PricingSection({
                 aria-label="Billing frequency"
                 tabIndex={0}
                 onKeyDown={handleKeyDown}
-                className="relative inline-flex select-none items-center gap-1 rounded-full border border-black/[0.08] bg-[#F3F3F3] p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-[#3385F9]/40"
+                className="relative inline-flex select-none items-center gap-1 rounded-full border border-black/[0.08] bg-muted p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-[#3385F9]/40"
               >
                 <button
                   type="button"
@@ -252,7 +252,7 @@ export function PricingSection({
             return (
               <article
                 key={plan.id}
-                className="relative flex flex-col rounded-3xl border border-black/[0.06] bg-[#F3F3F3] p-3 text-black transition-[border-color,box-shadow] duration-200 hover:border-black/[0.12] hover:shadow-md sm:p-3.5 last:md:col-span-2 last:md:mx-auto last:md:w-full last:md:max-w-[calc(50%-0.75rem)] lg:last:col-span-1 lg:last:max-w-none"
+                className="relative flex flex-col rounded-3xl border border-black/[0.06] bg-muted p-3 text-black transition-[border-color,box-shadow] duration-200 hover:border-black/[0.12] hover:shadow-md sm:p-3.5 last:md:col-span-2 last:md:mx-auto last:md:w-full last:md:max-w-[calc(50%-0.75rem)] lg:last:col-span-1 lg:last:max-w-none"
               >
                 {/* ── Upper pricing panel (blue gradient on Business only) ── */}
                 <div

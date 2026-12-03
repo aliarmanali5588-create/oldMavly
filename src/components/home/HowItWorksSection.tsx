@@ -60,7 +60,7 @@ const STEPS = [
     body: "Publish on a free Mavly subdomain or connect your own custom domain with SSL automatically configured.",
     preview: (
       <div className="flex h-full w-full flex-col justify-between rounded-xl border border-black/[0.06] bg-white p-4 shadow-xs">
-        <div className="flex items-center gap-2 rounded-lg bg-[#F3F3F3] px-2.5 py-1.5 text-[11px] font-medium text-foreground">
+        <div className="flex items-center gap-2 rounded-lg bg-muted px-2.5 py-1.5 text-[11px] font-medium text-foreground">
           <Globe className="h-3.5 w-3.5 text-[var(--brand-blue)]" aria-hidden="true" />
           <span className="truncate">https://yourbrand.com</span>
         </div>
@@ -74,7 +74,7 @@ const STEPS = [
             Published
           </span>
         </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#F3F3F3]">
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
           <div className="h-full w-full rounded-full bg-[var(--brand-blue)]" />
         </div>
       </div>
@@ -84,7 +84,7 @@ const STEPS = [
 
 export function HowItWorksSection() {
   return (
-    <section className="bg-[#F3F3F3] py-20 sm:py-24 md:py-28">
+    <section className="bg-muted py-20 sm:py-24 md:py-28">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mx-auto mb-12 max-w-2xl text-center sm:mb-16">
           <span className="inline-flex items-center rounded-full bg-white px-3.5 py-1 text-xs font-semibold tracking-wide text-foreground shadow-xs">

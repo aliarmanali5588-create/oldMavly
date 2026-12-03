@@ -24,7 +24,7 @@ export default function CreditTopupLoading() {
 
           <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl mx-auto text-left">
             {[1, 2].map((i) => (
-              <div key={i} className="p-4 rounded-2xl bg-[#F3F3F3]/70 border border-border">
+              <div key={i} className="p-4 rounded-2xl bg-muted/70 border border-border">
                 <Skeleton className="w-32 h-4 rounded-md mb-2.5" />
                 <Skeleton className="w-full h-3.5 rounded-md mb-2" />
                 <Skeleton className="w-4/5 h-3.5 rounded-md mb-2" />

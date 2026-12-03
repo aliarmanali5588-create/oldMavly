@@ -144,7 +144,7 @@ export function WorkspaceDashboard({
               className={cn(
                 "flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13.5px] whitespace-nowrap transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-black/15",
                 active
-                  ? "bg-[#F3F3F3] font-semibold text-[#000812]"
+                  ? "bg-muted font-semibold text-[#000812]"
                   : "font-medium text-black/60 hover:bg-black/[0.03] hover:text-[#000812]",
               )}
             >
@@ -406,7 +406,7 @@ export function WorkspaceDashboard({
                       <div
                         role="group"
                         aria-label="Site settings categories"
-                        className="flex flex-wrap gap-1 rounded-xl border border-black/[0.06] bg-[#F3F3F3] p-0.5"
+                        className="flex flex-wrap gap-1 rounded-xl border border-black/[0.06] bg-muted p-0.5"
                       >
                         {(
                           [

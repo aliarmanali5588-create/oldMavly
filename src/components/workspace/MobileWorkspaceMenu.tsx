@@ -64,7 +64,7 @@ function MenuRow({ icon: Icon, label, detail, active, onClick, connected }: RowP
       onClick={onClick}
       className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors duration-150 ${
         active
-          ? "bg-[#F3F3F3] font-semibold text-[#000812]"
+          ? "bg-muted font-semibold text-[#000812]"
           : "text-[#000812] hover:bg-black/[0.04]"
       }`}
     >

@@ -192,7 +192,7 @@ export default function LoginScreen({
                   type="button"
                   disabled={!!loadingProvider}
                   onClick={() => void beginOAuth("github")}
-                  className="flex h-12 w-full cursor-pointer select-none items-center justify-center gap-3 rounded-xl border border-border bg-white px-4 text-sm font-semibold text-foreground shadow-xs transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[#F3F3F3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-65"
+                  className="flex h-12 w-full cursor-pointer select-none items-center justify-center gap-3 rounded-xl border border-border bg-white px-4 text-sm font-semibold text-foreground shadow-xs transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-65"
                 >
                   {loadingProvider === "github" ? (
                     <Loader2 className="h-4 w-4 animate-spin text-foreground" />

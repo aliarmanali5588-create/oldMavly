@@ -10,7 +10,7 @@ import type { ProfileSummary } from "@/lib/user-profile";
 export function DashboardTemplatesView({ profile }: { profile: ProfileSummary }) {
   return (
     <DashboardShell profile={profile}>
-      <div className="min-h-full bg-[#FCFCFD]">
+      <div className="min-h-full bg-[var(--surface-subtle)]">
         <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
           <div className="flex flex-col gap-5 border-b border-black/[0.06] pb-8 sm:flex-row sm:items-end sm:justify-between">
             <div className="max-w-2xl">

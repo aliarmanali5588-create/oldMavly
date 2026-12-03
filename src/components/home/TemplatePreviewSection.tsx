@@ -12,7 +12,7 @@ const STARTER_PREVIEWS = [
     title: "Creative Studio",
     category: "Agency & Portfolio",
     accent: "bg-[var(--brand-deep-navy)]",
-    tint: "bg-[#F3F3F3]",
+    tint: "bg-muted",
   },
   {
     title: "Modern Storefront",
@@ -24,7 +24,7 @@ const STARTER_PREVIEWS = [
     title: "Editorial Journal",
     category: "Publishing & Media",
     accent: "bg-black",
-    tint: "bg-[#F3F3F3]",
+    tint: "bg-muted",
   },
   {
     title: "Local Business",
@@ -73,9 +73,9 @@ export function TemplatePreviewSection() {
                     <div className="h-1.5 w-1/2 rounded-full bg-black/15" />
                   </div>
                   <div className="mt-auto grid grid-cols-3 gap-1.5">
-                    <div className="h-7 rounded-md bg-[#F3F3F3]" />
-                    <div className="h-7 rounded-md bg-[#F3F3F3]" />
-                    <div className="h-7 rounded-md bg-[#F3F3F3]" />
+                    <div className="h-7 rounded-md bg-muted" />
+                    <div className="h-7 rounded-md bg-muted" />
+                    <div className="h-7 rounded-md bg-muted" />
                   </div>
                 </div>
               </div>

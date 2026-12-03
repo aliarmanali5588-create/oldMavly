@@ -33,7 +33,7 @@ export function DashboardShell({
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <div className="h-[100dvh] w-full overflow-hidden bg-white text-[#000812]">
+    <div className="h-[100dvh] w-full overflow-hidden bg-background text-foreground">
       <div className="flex h-full w-full">
         <DashboardSidebar
           profile={profile}
@@ -42,14 +42,14 @@ export function DashboardShell({
         />
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="z-40 h-14 shrink-0 border-b border-black/[0.06] bg-white/90 backdrop-blur-xl">
+          <header className="z-40 h-14 shrink-0 border-b border-black/[0.06] bg-background/90 backdrop-blur-xl">
             <div className="flex h-full w-full items-center justify-between gap-3 px-4 sm:px-6">
               <div className="flex min-w-0 items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => setMobileOpen(true)}
                   aria-label="Open navigation menu"
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-black/[0.08] bg-white text-[#000812] shadow-xs transition-colors hover:bg-black/[0.04] md:hidden"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-black/[0.08] bg-background text-foreground shadow-xs transition-colors hover:bg-black/[0.04] md:hidden"
                 >
                   <Menu className="h-4 w-4" aria-hidden="true" />
                 </button>

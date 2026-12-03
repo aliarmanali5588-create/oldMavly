@@ -37,7 +37,7 @@ export function WorkspaceModeToggle({
         role="radiogroup"
         aria-label="Workspace mode"
         className={cn(
-          "relative inline-flex shrink-0 select-none items-center gap-1 rounded-full border border-black/[0.08] bg-[#F3F3F3] p-1.5 outline-none focus-within:ring-2 focus-within:ring-[#3385F9]/40",
+          "relative inline-flex shrink-0 select-none items-center gap-1 rounded-full border border-black/[0.08] bg-muted p-1.5 outline-none focus-within:ring-2 focus-within:ring-[#3385F9]/40",
           className,
         )}
       >

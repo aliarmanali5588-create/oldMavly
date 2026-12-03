@@ -9,7 +9,7 @@ export function ProductShowcaseSection() {
   return (
     <section
       id="showcase"
-      className="relative overflow-hidden bg-[#F3F3F3] py-20 sm:py-24 md:py-28"
+      className="relative overflow-hidden bg-muted py-20 sm:py-24 md:py-28"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="mx-auto mb-14 max-w-2xl text-center sm:mb-18">

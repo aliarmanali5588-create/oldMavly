@@ -123,7 +123,7 @@ function CardHeading({
     <div className="flex items-start gap-3">
       <span
         aria-hidden="true"
-        className="grid size-10 shrink-0 place-items-center rounded-xl border border-black/[0.06] bg-[#F7F8FA]"
+        className="grid size-10 shrink-0 place-items-center rounded-xl border border-black/[0.06] bg-[var(--surface-subtle)]"
       >
         {icon}
       </span>

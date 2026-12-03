@@ -197,7 +197,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
           {/* User Account / Credit Status Banner */}
           <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl mx-auto text-left">
             {/* Account Status / Actual Balance Notice */}
-            <div className="p-5 rounded-2xl bg-[#F3F3F3]/70 border border-border">
+            <div className="p-5 rounded-2xl bg-muted/70 border border-border">
               <div className="flex items-center gap-2 mb-1.5">
                 <Coins className="w-4 h-4 text-[var(--brand-blue)]" aria-hidden="true" />
                 <span className="text-xs font-bold text-foreground uppercase tracking-wide">
@@ -231,7 +231,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
             </div>
 
             {/* Provisional Pricing Disclosure */}
-            <div className="p-5 rounded-2xl bg-[#F3F3F3]/70 border border-border">
+            <div className="p-5 rounded-2xl bg-muted/70 border border-border">
               <div className="flex items-center gap-2 mb-1.5">
                 <Info className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
                 <span className="text-xs font-bold text-foreground uppercase tracking-wide">
@@ -408,7 +408,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
 
           {/* Checkout Status Notice */}
           <div className="mt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="rounded-xl border border-border bg-[#F3F3F3]/70 flex items-start gap-2.5 max-w-lg p-3.5">
+            <div className="rounded-xl border border-border bg-muted/70 flex items-start gap-2.5 max-w-lg p-3.5">
               <Info className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" aria-hidden="true" />
               <p className="text-xs text-muted-foreground leading-relaxed">
                 <strong className="text-foreground">Checkout status:</strong> Automated payment gateway integration (Razorpay / Stripe) is currently in development. You will not be charged.

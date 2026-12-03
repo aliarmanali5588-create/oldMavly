@@ -406,7 +406,7 @@ export function DashboardConversationView({
       headerActions={headerActions}
       lockViewportHeight
     >
-      <div className="flex min-h-0 flex-1 flex-col bg-[#FCFCFD]">
+      <div className="flex min-h-0 flex-1 flex-col bg-[var(--surface-subtle)]">
         {error && (
           <div
             role="alert"
@@ -569,7 +569,7 @@ export function DashboardConversationView({
 
         {/* Sticky Floating Composer */}
         <div
-          className="shrink-0 border-t border-black/[0.05] bg-[#FCFCFD]/95 px-4 pt-3 backdrop-blur-md sm:px-6"
+          className="shrink-0 border-t border-black/[0.05] bg-[var(--surface-subtle)]/95 px-4 pt-3 backdrop-blur-md sm:px-6"
           style={{ paddingBottom: "calc(1rem + env(safe-area-inset-bottom))" }}
         >
           <div className="mx-auto max-w-3xl">

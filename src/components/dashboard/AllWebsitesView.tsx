@@ -210,7 +210,7 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
 
   return (
     <DashboardShell profile={profile}>
-      <div className="min-h-full bg-[#FCFCFD]">
+      <div className="min-h-full bg-[var(--surface-subtle)]">
         <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
           {/* Header */}
           <div className="flex flex-col gap-4 border-b border-black/[0.06] pb-6 sm:flex-row sm:items-end sm:justify-between">

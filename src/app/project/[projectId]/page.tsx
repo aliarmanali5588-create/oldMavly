@@ -2081,11 +2081,11 @@ export default function WorkspacePage() {
       {/* Mode switcher on compact screens */}
       <div className="border-t border-black/[0.06] p-1.5 sm:hidden">
         <button onClick={() => { setWorkspaceMode("preview"); setMobileTab("panel"); setMenuOpen(false); }}
-          className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors ${workspaceMode === "preview" ? "bg-[#F3F3F3] font-semibold text-[#000812]" : "text-[#000812] hover:bg-black/[0.04]"}`}>
+          className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors ${workspaceMode === "preview" ? "bg-muted font-semibold text-[#000812]" : "text-[#000812] hover:bg-black/[0.04]"}`}>
           <Eye className="h-4 w-4 text-black/45" /> Preview
         </button>
         <button onClick={() => { setWorkspaceMode("dashboard"); setMobileTab("panel"); setMenuOpen(false); }}
-          className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors ${workspaceMode === "dashboard" ? "bg-[#F3F3F3] font-semibold text-[#000812]" : "text-[#000812] hover:bg-black/[0.04]"}`}>
+          className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors ${workspaceMode === "dashboard" ? "bg-muted font-semibold text-[#000812]" : "text-[#000812] hover:bg-black/[0.04]"}`}>
           <LayoutGrid className="h-4 w-4 text-black/45" /> Dashboard
         </button>
       </div>
@@ -2241,7 +2241,7 @@ export default function WorkspacePage() {
             {/* Preview device + path bar (active when viewing Preview) */}
             <div className="flex min-w-0 flex-1 items-center justify-center">
               {workspaceMode === "preview" ? (
-                <div className="flex h-8 w-full max-w-[340px] items-center gap-1 rounded-full border border-black/[0.08] bg-[#F7F8FA] px-2 transition-[border-color,background-color] focus-within:border-black/25 focus-within:bg-white">
+                <div className="flex h-8 w-full max-w-[340px] items-center gap-1 rounded-full border border-black/[0.08] bg-[var(--surface-subtle)] px-2 transition-[border-color,background-color] focus-within:border-black/25 focus-within:bg-white">
                   <button
                     onClick={() => setPreviewViewport((current) => nextPreviewViewport(current))}
                     aria-label={`Preview device: ${PREVIEW_VIEWPORTS[previewViewport].label}. Switch to ${PREVIEW_VIEWPORTS[nextPreviewViewport(previewViewport)].label.toLowerCase()}`}
@@ -2295,7 +2295,7 @@ export default function WorkspacePage() {
                 title={logsOpen ? "Hide preview logs" : "Show preview logs"}
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/[0.08] transition-colors ${
                   logsOpen
-                    ? "bg-[#F3F3F3] text-[#000812]"
+                    ? "bg-muted text-[#000812]"
                     : "bg-white text-black/55 hover:bg-black/[0.04] hover:text-[#000812]"
                 }`}
               >
@@ -2576,7 +2576,7 @@ export default function WorkspacePage() {
           className="shrink-0 border-t border-black/[0.06] bg-white px-4 pt-2"
           style={{ paddingBottom: "calc(0.5rem + env(safe-area-inset-bottom))" }}
         >
-          <div className="mx-auto flex w-full max-w-xs rounded-full border border-black/[0.06] bg-[#F3F3F3] p-1">
+          <div className="mx-auto flex w-full max-w-xs rounded-full border border-black/[0.06] bg-muted p-1">
             <button
               type="button"
               onClick={() => setMobileTab("panel")}

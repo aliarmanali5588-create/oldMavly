@@ -196,7 +196,7 @@ export function SupportClient({ profile }: SupportClientProps) {
                     <div className="w-11 h-11 rounded-2xl bg-[var(--brand-pale-blue)] flex items-center justify-center text-[var(--brand-blue)] shrink-0">
                       <Icon className="w-5 h-5" aria-hidden="true" />
                     </div>
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#F3F3F3] text-muted-foreground">
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-muted text-muted-foreground">
                       {channel.category}
                     </span>
                   </div>
@@ -214,7 +214,7 @@ export function SupportClient({ profile }: SupportClientProps) {
                 </div>
 
                 <div className="pt-5 border-t border-border space-y-3.5">
-                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F3F3F3]/60 border border-border">
+                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-muted/60 border border-border">
                     <div className="min-w-0 flex-1 pl-1">
                       <span className="block text-[10px] uppercase font-bold tracking-wider text-muted-foreground">
                         Recipient Address
@@ -319,7 +319,7 @@ export function SupportClient({ profile }: SupportClientProps) {
         </div>
 
         {/* Return to Dashboard / Return to Mavly Banner */}
-        <div className="rounded-2xl bg-[#F3F3F3] border border-border p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-6">
+        <div className="rounded-2xl bg-muted border border-border p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-6">
           <div>
             <h3 className="text-base font-bold text-foreground tracking-tight">
               {isAuthenticated ? "Ready to continue building?" : "Ready to start building with Mavly?"}

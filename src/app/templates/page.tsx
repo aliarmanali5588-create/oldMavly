@@ -13,11 +13,11 @@ export const metadata: Metadata = {
 
 const TEMPLATE_SLOTS = [
   { title: "SaaS Landing", tag: "Software", tint: "bg-[var(--brand-pale-blue)]", accent: "bg-[var(--brand-blue)]" },
-  { title: "Design Agency", tag: "Portfolio", tint: "bg-[#F3F3F3]", accent: "bg-[var(--brand-deep-navy)]" },
+  { title: "Design Agency", tag: "Portfolio", tint: "bg-muted", accent: "bg-[var(--brand-deep-navy)]" },
   { title: "Boutique Store", tag: "Ecommerce", tint: "bg-[#FEF1F5]", accent: "bg-[var(--brand-pink)]" },
-  { title: "Editorial Blog", tag: "Content", tint: "bg-[#F3F3F3]", accent: "bg-black" },
+  { title: "Editorial Blog", tag: "Content", tint: "bg-muted", accent: "bg-black" },
   { title: "Booking Studio", tag: "Services", tint: "bg-[var(--brand-pale-blue)]", accent: "bg-[var(--brand-blue)]" },
-  { title: "Waitlist Launch", tag: "Startup", tint: "bg-[#F3F3F3]", accent: "bg-[var(--brand-deep-navy)]" },
+  { title: "Waitlist Launch", tag: "Startup", tint: "bg-muted", accent: "bg-[var(--brand-deep-navy)]" },
 ] as const;
 
 export default function TemplatesPage() {
@@ -58,9 +58,9 @@ export default function TemplatesPage() {
                     <div className="h-2 w-1/2 rounded-full bg-black/15" />
                   </div>
                   <div className="mt-auto grid grid-cols-3 gap-2">
-                    <div className="h-10 rounded-lg bg-[#F3F3F3]" />
-                    <div className="h-10 rounded-lg bg-[#F3F3F3]" />
-                    <div className="h-10 rounded-lg bg-[#F3F3F3]" />
+                    <div className="h-10 rounded-lg bg-muted" />
+                    <div className="h-10 rounded-lg bg-muted" />
+                    <div className="h-10 rounded-lg bg-muted" />
                   </div>
                 </div>
               </div>

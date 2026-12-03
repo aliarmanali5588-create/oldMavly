@@ -80,7 +80,7 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
 
         {/* On-demand Credit Top-up Banner */}
         <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-20">
-          <div className="p-6 sm:p-8 rounded-2xl bg-[#F3F3F3] border border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+          <div className="p-6 sm:p-8 rounded-2xl bg-muted border border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
             <div className="max-w-xl">
               <div className="flex items-center gap-2 mb-2">
                 <Sparkles className="w-4 h-4 text-[var(--brand-blue)]" aria-hidden="true" />

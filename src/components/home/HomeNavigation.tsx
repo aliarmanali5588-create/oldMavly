@@ -307,7 +307,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                   className={`grid size-9 place-items-center rounded-full border transition-colors duration-150 md:hidden ${
                     heroTopMode
                       ? "border-white/30 bg-white/15 text-white backdrop-blur-md hover:bg-white/25"
-                      : "border-black/15 bg-white/90 text-black hover:bg-[#F3F3F3]"
+                      : "border-black/15 bg-white/90 text-black hover:bg-muted"
                   }`}
                 >
                   <Menu className="size-4" aria-hidden="true" />
@@ -337,7 +337,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                               [menu.label]: !prev[menu.label],
                             }))
                           }
-                          className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs font-bold uppercase tracking-wider text-black/60 transition-colors hover:bg-[#F3F3F3]"
+                          className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs font-bold uppercase tracking-wider text-black/60 transition-colors hover:bg-muted"
                         >
                           <span>{menu.label}</span>
                           <ChevronDown
@@ -384,7 +384,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                       <a
                         href={`/#${PRICING_ANCHOR}`}
                         onClick={scrollToSection(PRICING_ANCHOR)}
-                        className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-[#F3F3F3]"
+                        className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted"
                       >
                         <span>Pricing</span>
                         <ArrowRight className="size-3.5 shrink-0 opacity-40" aria-hidden="true" />
@@ -393,7 +393,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                     <SheetClose asChild>
                       <Link
                         href="/login"
-                        className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-[#F3F3F3]"
+                        className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted"
                       >
                         <span>Log in</span>
                         <ArrowRight className="size-3.5 shrink-0 opacity-40" aria-hidden="true" />
@@ -569,7 +569,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                             <Link
                               href="/support"
                               onClick={() => setOpenMenu(null)}
-                              className="inline-flex items-center gap-1.5 rounded-full border border-black/10 bg-white px-4 py-2 text-xs font-semibold text-black transition-colors hover:bg-[#F3F3F3]"
+                              className="inline-flex items-center gap-1.5 rounded-full border border-black/10 bg-white px-4 py-2 text-xs font-semibold text-black transition-colors hover:bg-muted"
                             >
                               <span>Contact Support</span>
                             </Link>

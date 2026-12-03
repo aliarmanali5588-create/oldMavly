@@ -67,7 +67,7 @@ export function FAQSection() {
   ];
 
   return (
-    <section id="faqs" className="relative bg-[#F3F3F3] py-20 sm:py-24 md:py-28">
+    <section id="faqs" className="relative bg-muted py-20 sm:py-24 md:py-28">
       <div className="mx-auto max-w-4xl px-4 sm:px-6">
         <div className="mx-auto mb-14 max-w-2xl text-center">
           <span className="inline-flex items-center rounded-full bg-white px-3.5 py-1 text-xs font-semibold tracking-wide text-foreground shadow-xs">
@@ -103,7 +103,7 @@ export function FAQSection() {
                     aria-expanded={isOpen}
                     aria-controls={panelId}
                     onClick={() => toggleItem(idx)}
-                    className="flex w-full cursor-pointer select-none items-center justify-between gap-4 px-6 py-5 text-left text-sm font-semibold text-foreground transition-colors hover:bg-[#F3F3F3]/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:text-base"
+                    className="flex w-full cursor-pointer select-none items-center justify-between gap-4 px-6 py-5 text-left text-sm font-semibold text-foreground transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:text-base"
                   >
                     <span className="pr-2">{faq.q}</span>
                     <span
@@ -111,7 +111,7 @@ export function FAQSection() {
                       className={`grid size-8 shrink-0 place-items-center rounded-full border transition-colors duration-150 ${
                         isOpen
                           ? "border-[var(--brand-blue)] bg-[var(--brand-pale-blue)] text-[var(--brand-blue)]"
-                          : "border-border bg-[#F3F3F3] text-muted-foreground"
+                          : "border-border bg-muted text-muted-foreground"
                       }`}
                     >
                       {isOpen ? (

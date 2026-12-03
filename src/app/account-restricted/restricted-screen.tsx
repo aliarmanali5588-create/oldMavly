@@ -64,7 +64,7 @@ export function RestrictedScreen({
   };
 
   return (
-    <div className="min-h-screen bg-[#F3F3F3] text-foreground font-sans flex items-center justify-center p-4 antialiased">
+    <div className="min-h-screen bg-muted text-foreground font-sans flex items-center justify-center p-4 antialiased">
       <main className="w-full max-w-lg bg-card rounded-3xl border border-border shadow-lg p-6 sm:p-8 space-y-5">
         <header className="flex items-start gap-3.5">
           <div className="w-11 h-11 rounded-2xl bg-destructive-subtle text-destructive flex items-center justify-center shrink-0">

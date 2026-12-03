@@ -166,19 +166,19 @@ function SidebarBody({
   const primaryClass = (active: boolean) =>
     `group relative flex h-9.5 items-center gap-2.5 rounded-xl px-2.5 text-[13.5px] tracking-[-0.01em] transition-all duration-150 ${
       active
-        ? "bg-[#F3F4F6] font-semibold text-[#000812]"
-        : "font-medium text-black/65 hover:bg-black/[0.035] hover:text-[#000812]"
+        ? "bg-muted font-semibold text-foreground"
+        : "font-medium text-muted-foreground hover:bg-black/[0.035] hover:text-foreground"
     } ${collapsed ? "justify-center px-0" : ""}`;
 
   const subItemClass = (active: boolean) =>
     `group flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] tracking-[-0.005em] transition-colors duration-150 ${
       active
-        ? "bg-[#F0F7FF] font-medium text-[#000812]"
-        : "font-normal text-black/65 hover:bg-black/[0.035] hover:text-[#000812]"
+        ? "bg-[var(--primary-subtle)] font-medium text-foreground"
+        : "font-normal text-muted-foreground hover:bg-black/[0.035] hover:text-foreground"
     }`;
 
   return (
-    <div className="flex h-full flex-col bg-[#FCFCFD] text-[#000812]">
+    <div className="flex h-full flex-col bg-[var(--surface-subtle)] text-foreground">
       {/* Brand header */}
       <div
         className={`flex h-14 shrink-0 items-center ${
@@ -378,7 +378,7 @@ function SidebarBody({
               <Link
                 href="/upgrade"
                 onClick={onNavigate}
-                className="mt-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-[#000812] px-3 text-xs font-semibold text-white transition-all duration-150 hover:bg-[#142F70]"
+                className="mt-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--brand-black)] px-3 text-xs font-semibold text-white transition-all duration-150 hover:bg-[var(--brand-blue)]"
               >
                 <Sparkles className="h-3.5 w-3.5 text-[#3385F9]" aria-hidden="true" />
                 <span>Upgrade</span>
@@ -402,8 +402,8 @@ function SidebarBody({
                 title={collapsed ? item.label : undefined}
                 className={`flex h-8.5 items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors duration-150 ${
                   active
-                    ? "bg-[#F3F4F6] font-medium text-[#000812]"
-                    : "text-black/55 hover:bg-black/[0.035] hover:text-[#000812]"
+                    ? "bg-muted font-medium text-foreground"
+                    : "text-muted-foreground hover:bg-black/[0.035] hover:text-foreground"
                 } ${collapsed ? "justify-center px-0" : ""}`}
               >
                 <Icon className="h-4 w-4 shrink-0 text-black/45" aria-hidden="true" />
@@ -518,7 +518,7 @@ export function DashboardSidebar({
     <>
       <aside
         aria-label="Dashboard navigation"
-        className={`sticky top-0 hidden h-[100dvh] shrink-0 flex-col border-r border-black/[0.06] bg-[#FCFCFD] transition-[width] duration-300 ease-out md:flex ${
+        className={`sticky top-0 hidden h-[100dvh] shrink-0 flex-col border-r border-black/[0.06] bg-[var(--surface-subtle)] transition-[width] duration-300 ease-out md:flex ${
           collapsed ? "w-[74px]" : "w-[260px]"
         }`}
       >
@@ -537,7 +537,7 @@ export function DashboardSidebar({
         <Sheet open={mobileOpen} onOpenChange={onMobileOpenChange}>
           <SheetContent
             side="left"
-            className="w-[280px] border-r border-black/[0.08] bg-[#FCFCFD] p-0 sm:max-w-[280px] md:hidden"
+            className="w-[280px] border-r border-black/[0.08] bg-[var(--surface-subtle)] p-0 sm:max-w-[280px] md:hidden"
           >
             <SheetTitle className="sr-only">Dashboard navigation</SheetTitle>
             <SidebarBody
