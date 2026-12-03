@@ -10,12 +10,20 @@ const PLACEHOLDER_SUGGESTIONS = [
   "coffeeshop.cafe",
 ];
 
+const BORDER_GRADIENT =
+  "linear-gradient(135deg, #3385F9 0%, #7C3AED 36%, #F9266F 70%, #FB923C 100%)";
+
+const ELLIPSE_ARC_GRADIENT =
+  "radial-gradient(ellipse 50% 50% at 50% 50%, #FFFFFF 0%, #FFFFFF 22%, #F0F7FF 36%, #C3DDFF 48%, #8DBBFF 59%, #599DFB 68%, #3385F9 76%, #2052AD 85%, #142F70 92%, rgba(0, 8, 18, 0) 100%)";
+
 /**
- * Full-width dark-to-light domain showcase section.
+ * Full-width cinematic Domain Search hero section.
  *
- * Uses Mavly's official palette (#000000, #000812, #1E2454, #3385F9, #F0F7FF,
- * #FFFFFF) to frame the domain input visual above a smooth luminous bottom
- * gradient transition. Presentation only — no domain API or registrar lookup.
+ * Two independent oversized elliptical gradient arcs (an upper arc curving
+ * downward and a lower inverted arc curving upward) surround an uninterrupted
+ * deep-black (#000812) central region where the Domain Search content sits.
+ *
+ * Presentation only — no domain search API or registrar lookup.
  */
 export function DomainSearchHero() {
   const [index, setIndex] = useState(0);
@@ -35,66 +43,89 @@ export function DomainSearchHero() {
   }, [paused]);
 
   return (
-    <section className="w-full bg-white">
+    <section className="relative flex min-h-[780px] w-full flex-col items-center justify-center overflow-hidden bg-[#000812] px-4 py-60 sm:min-h-[940px] sm:px-6 sm:py-72 lg:min-h-[1060px] lg:py-80">
+      {/* ── Upper curved elliptical atmospheric arc ───────────────────── */}
       <div
-        className="relative flex min-h-[680px] w-full flex-col items-center justify-center overflow-hidden rounded-[44px] bg-[#000812] px-6 pt-28 pb-36 shadow-[0_22px_54px_-24px_rgba(51,133,249,0.24)] sm:min-h-[760px] sm:rounded-[64px] sm:pt-32 sm:pb-44 lg:rounded-[84px]"
-        style={{
-          backgroundImage:
-            "linear-gradient(180deg, #000000 0%, #000812 36%, #0B1636 58%, #1E2454 73%, #3385F9 88%, #D8E9FF 96%, #F0F7FF 100%)",
-        }}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[280px] overflow-hidden sm:h-[340px] lg:h-[400px]"
       >
-        {/* Subtle upper deep-navy ambient lighting */}
+        {/* Oversized upper ellipse curving downward into #000812 */}
         <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(72%_52%_at_50%_38%,rgba(30,36,84,0.42)_0%,rgba(51,133,249,0.1)_48%,transparent_78%)]"
+          className="absolute left-1/2 -top-[390px] h-[620px] w-[175%] -translate-x-1/2 sm:-top-[440px] sm:h-[730px] sm:w-[150%] lg:-top-[520px] lg:h-[880px] lg:w-[136%]"
+          style={{ backgroundImage: ELLIPSE_ARC_GRADIENT }}
         />
 
-        {/* Large soft signature blue glow near the bottom (clipped to curved boundary) */}
+        {/* Soft seamless top edge anchor into pure white (elliptical, no horizontal stripe) */}
         <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-20 left-1/2 h-[400px] w-[min(1440px,150vw)] -translate-x-1/2 rounded-[100%] blur-[64px]"
+          className="absolute inset-x-0 top-0 h-24 sm:h-28 lg:h-32"
           style={{
             background:
-              "radial-gradient(closest-side, rgba(240, 247, 255, 0.92) 0%, rgba(51, 133, 249, 0.64) 48%, rgba(30, 36, 84, 0.28) 76%, transparent 100%)",
+              "radial-gradient(ellipse 135% 100% at 50% 0%, #FFFFFF 0%, rgba(255, 255, 255, 0.92) 38%, rgba(240, 247, 255, 0.36) 68%, transparent 100%)",
           }}
         />
+      </div>
 
-        {/* Smooth blue-to-pale-blue bottom transition inside the curved edge */}
+      {/* ── Lower inverted curved elliptical atmospheric arc ──────────── */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[280px] overflow-hidden sm:h-[340px] lg:h-[400px]"
+      >
+        {/* Oversized lower ellipse curving upward from below into #000812 */}
         <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-40 sm:h-48"
+          className="absolute left-1/2 -bottom-[390px] h-[620px] w-[175%] -translate-x-1/2 sm:-bottom-[440px] sm:h-[730px] sm:w-[150%] lg:-bottom-[520px] lg:h-[880px] lg:w-[136%]"
+          style={{ backgroundImage: ELLIPSE_ARC_GRADIENT }}
+        />
+
+        {/* Soft seamless bottom edge anchor into pure white (elliptical, no horizontal stripe) */}
+        <div
+          className="absolute inset-x-0 bottom-0 h-24 sm:h-28 lg:h-32"
           style={{
             background:
-              "linear-gradient(180deg, transparent 0%, rgba(51, 133, 249, 0.22) 38%, rgba(216, 233, 255, 0.72) 76%, #F0F7FF 100%)",
+              "radial-gradient(ellipse 135% 100% at 50% 100%, #FFFFFF 0%, rgba(255, 255, 255, 0.92) 38%, rgba(240, 247, 255, 0.36) 68%, transparent 100%)",
           }}
         />
+      </div>
 
-        {/* ── Centered content over dark/deep-navy core ─────────────────── */}
-        <div className="relative z-10 mx-auto flex w-full max-w-3xl flex-col items-center text-center">
-          <p className="mb-3 text-sm font-semibold tracking-wide text-[#3385F9] sm:text-base">
-            Find the perfect domain
-          </p>
+      {/* ── Centered Domain Search content in the deep-black central region ─ */}
+      <div className="relative z-10 mx-auto flex w-full max-w-3xl flex-col items-center text-center">
+        <p className="mb-3 text-sm font-semibold tracking-wide text-[#3385F9] sm:text-base">
+          Find the perfect domain
+        </p>
 
-          <h2 className="mb-9 text-4xl font-bold leading-[1.1] tracking-tight text-white sm:text-5xl md:text-[3.25rem]">
-            Secure Your Own Domain Today
-          </h2>
+        <h2 className="mb-8 text-3xl font-bold leading-[1.12] tracking-tight text-white sm:mb-10 sm:text-5xl md:text-[3.25rem]">
+          Secure Your Own Domain Today
+        </h2>
 
-          <div className="relative z-10 w-full max-w-[660px]">
-            {/* Soft blue glow behind input (intensifies smoothly on focus) */}
-            <div
-              aria-hidden="true"
-              className={`pointer-events-none absolute -inset-3 rounded-3xl bg-[radial-gradient(70%_115%_at_50%_50%,rgba(51,133,249,0.34)_0%,rgba(30,36,84,0.18)_52%,transparent_80%)] blur-xl transition-opacity duration-300 ${
-                focused ? "opacity-100" : "opacity-65"
-              }`}
-            />
+        <div className="relative z-10 w-full max-w-[660px]">
+          {/* Restrained cool blue + warm pink/orange ambient shadows */}
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute -inset-4 rounded-[28px] blur-xl transition-opacity duration-300 ${
+              focused ? "opacity-90" : "opacity-60"
+            }`}
+            style={{
+              backgroundImage:
+                "radial-gradient(58% 120% at 24% 50%, rgba(51, 133, 249, 0.28) 0%, transparent 72%), radial-gradient(58% 120% at 76% 50%, rgba(249, 38, 111, 0.16) 0%, rgba(251, 146, 60, 0.12) 45%, transparent 74%)",
+            }}
+          />
 
+          {/* Soft perimeter glow hugging the multicolor border */}
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute -inset-[1.5px] rounded-[20px] blur-[6px] transition-opacity duration-300 ${
+              focused ? "opacity-85" : "opacity-55"
+            }`}
+            style={{ backgroundImage: BORDER_GRADIENT }}
+          />
+
+          {/* Multicolor illuminated border wrapping full perimeter */}
+          <div
+            className="relative rounded-[20px] p-[2px] shadow-[0_18px_46px_-14px_rgba(51,133,249,0.3),0_10px_28px_-12px_rgba(249,38,111,0.16)]"
+            style={{ backgroundImage: BORDER_GRADIENT }}
+          >
             <div
               role="search"
-              className={`relative flex h-14 items-center gap-3 rounded-2xl border bg-white px-5 transition-[border-color,box-shadow] duration-200 sm:h-[60px] ${
-                focused
-                  ? "border-[#3385F9]/45 shadow-[0_18px_46px_-8px_rgba(51,133,249,0.45)]"
-                  : "border-white/90 shadow-[0_14px_38px_-10px_rgba(51,133,249,0.3)]"
-              }`}
+              className="relative flex h-14 items-center gap-3 rounded-[18px] bg-white px-4 sm:h-[60px] sm:px-5"
             >
               <Search
                 className="h-5 w-5 shrink-0 text-black/45"
@@ -127,9 +158,9 @@ export function DomainSearchHero() {
                 {value.length === 0 && (
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 left-0 flex items-center text-base font-medium text-black/40 transition-opacity duration-500"
+                    className="pointer-events-none absolute inset-0 flex items-center text-base font-medium text-black/40 transition-opacity duration-500"
                   >
-                    {PLACEHOLDER_SUGGESTIONS[index]}
+                    <span className="truncate">{PLACEHOLDER_SUGGESTIONS[index]}</span>
                   </span>
                 )}
               </div>
@@ -148,14 +179,14 @@ export function DomainSearchHero() {
               </button>
             </div>
           </div>
-
-          <Link
-            href="/dashboard"
-            className="mt-4 cursor-pointer text-xs font-medium text-white/75 transition-colors hover:text-white"
-          >
-            Already Have One? Transfer Your Domain
-          </Link>
         </div>
+
+        <Link
+          href="/dashboard"
+          className="mt-4 cursor-pointer text-xs font-medium text-[#cbd5e1] transition-colors hover:text-white"
+        >
+          Already Have One? Transfer Your Domain
+        </Link>
       </div>
     </section>
   );
