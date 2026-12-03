@@ -112,7 +112,6 @@ const MENUS: NavMenu[] = [
 
 const PRICING_ANCHOR = "pricing";
 const VIDEO_ANCHOR = "discover-mavly";
-const HOVER_CLOSE_DELAY_MS = 175;
 
 export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
   const pathname = usePathname();
@@ -127,34 +126,6 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
   });
 
   const headerRef = useRef<HTMLElement | null>(null);
-  const closeTimerRef = useRef<number | null>(null);
-
-  const clearCloseTimer = useCallback(() => {
-    if (closeTimerRef.current !== null) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-  }, []);
-
-  const openMenuImmediate = useCallback(
-    (label: MenuKey) => {
-      clearCloseTimer();
-      setOpenMenu(label);
-    },
-    [clearCloseTimer],
-  );
-
-  const scheduleCloseMenu = useCallback(() => {
-    clearCloseTimer();
-    closeTimerRef.current = window.setTimeout(() => {
-      setOpenMenu(null);
-      closeTimerRef.current = null;
-    }, HOVER_CLOSE_DELAY_MS);
-  }, [clearCloseTimer]);
-
-  useEffect(() => {
-    return () => clearCloseTimer();
-  }, [clearCloseTimer]);
 
   useEffect(() => {
     const updateForeground = () => {
@@ -179,23 +150,20 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
   }, [isHeroRoute]);
 
   useEffect(() => {
-    clearCloseTimer();
     setMenuOpen(false);
     setOpenMenu(null);
-  }, [pathname, clearCloseTimer]);
+  }, [pathname]);
 
   useEffect(() => {
     if (!openMenu) return;
 
     const onPointerDown = (event: MouseEvent | TouchEvent) => {
       if (!headerRef.current?.contains(event.target as Node)) {
-        clearCloseTimer();
         setOpenMenu(null);
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        clearCloseTimer();
         setOpenMenu(null);
       }
     };
@@ -208,11 +176,10 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
       document.removeEventListener("touchstart", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [openMenu, clearCloseTimer]);
+  }, [openMenu]);
 
   const scrollToSection = useCallback(
     (anchor: string) => (event: React.MouseEvent<HTMLAnchorElement>) => {
-      clearCloseTimer();
       setOpenMenu(null);
       setMenuOpen(false);
 
@@ -229,7 +196,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
       });
       window.history.replaceState(null, "", `#${anchor}`);
     },
-    [pathname, clearCloseTimer],
+    [pathname],
   );
 
   const heroTopMode = isHeroRoute && heroBackdropVisible && openMenu === null;
@@ -248,34 +215,19 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
     >
       <AnnouncementBanner />
 
-      <div
-        className="relative"
-        onPointerEnter={(event) => {
-          if (event.pointerType !== "touch" && openMenu) {
-            clearCloseTimer();
-          }
-        }}
-        onPointerLeave={(event) => {
-          if (event.pointerType !== "touch" && openMenu) {
-            scheduleCloseMenu();
-          }
-        }}
-      >
+      <div className="relative">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:h-[72px] sm:px-8">
           {/* Left: Transparent Mavly Wordmark directly on navbar background */}
           <Link
             href="/"
-            onClick={() => {
-              clearCloseTimer();
-              setOpenMenu(null);
-            }}
+            onClick={() => setOpenMenu(null)}
             className="group flex shrink-0 items-center select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3385F9] focus-visible:rounded-lg"
             aria-label="Mavly Home"
           >
             <MavlyLogo size="nav" alt="Mavly Logo" priority />
           </Link>
 
-          {/* Centre: Desktop Hover & Click Navigation */}
+          {/* Centre: Desktop Click-Based Navigation */}
           <nav className="hidden items-center gap-1.5 md:flex" aria-label="Main navigation">
             {MENUS.map((menu) => {
               const isOpen = openMenu === menu.label;
@@ -285,18 +237,12 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                   type="button"
                   aria-expanded={isOpen}
                   aria-haspopup="menu"
-                  onPointerEnter={(event) => {
-                    if (event.pointerType !== "touch") {
-                      openMenuImmediate(menu.label);
-                    }
-                  }}
-                  onClick={() => {
-                    clearCloseTimer();
-                    setOpenMenu(isOpen ? null : menu.label);
-                  }}
+                  onClick={() => setOpenMenu(isOpen ? null : menu.label)}
                   className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium tracking-[-0.01em] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3385F9] ${
                     heroTopMode
-                      ? "text-white/95 hover:bg-white/15 hover:text-white"
+                      ? isOpen
+                        ? "bg-white/20 text-white"
+                        : "text-white/95 hover:bg-white/15 hover:text-white"
                       : isOpen
                         ? "bg-[#F0F7FF] text-[#3385F9]"
                         : "text-black/75 hover:bg-black/[0.04] hover:text-black"
@@ -315,11 +261,6 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
 
             <a
               href={`/#${PRICING_ANCHOR}`}
-              onPointerEnter={(event) => {
-                if (event.pointerType !== "touch" && openMenu) {
-                  scheduleCloseMenu();
-                }
-              }}
               onClick={scrollToSection(PRICING_ANCHOR)}
               className={`inline-flex items-center rounded-full px-4 py-2 text-sm font-medium tracking-[-0.01em] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3385F9] ${
                 heroTopMode
@@ -335,10 +276,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
           <div className="flex items-center gap-2 sm:gap-2.5">
             <Link
               href="/login"
-              onClick={() => {
-                clearCloseTimer();
-                setOpenMenu(null);
-              }}
+              onClick={() => setOpenMenu(null)}
               className={`hidden items-center rounded-full px-4 py-2 text-sm font-medium tracking-[-0.01em] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3385F9] sm:inline-flex ${
                 heroTopMode
                   ? "text-white/95 hover:bg-white/15 hover:text-white"
@@ -350,10 +288,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
 
             <Link
               href="/login"
-              onClick={() => {
-                clearCloseTimer();
-                setOpenMenu(null);
-              }}
+              onClick={() => setOpenMenu(null)}
               className="group inline-flex items-center justify-center gap-1.5 rounded-full bg-[#3385F9] px-4 py-2 text-xs font-semibold tracking-[-0.01em] text-white shadow-[0_4px_14px_-2px_rgba(51,133,249,0.42)] transition-all duration-150 hover:bg-[#2476EB] hover:brightness-105 hover:shadow-[0_6px_18px_-2px_rgba(51,133,249,0.5)] active:translate-y-[0.5px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3385F9] focus-visible:ring-offset-2 sm:px-5 sm:py-2.5 sm:text-sm"
             >
               <span>Get started</span>
@@ -490,9 +425,6 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
               key="mega-menu-shell"
               role="menu"
               aria-label={activeMenuData.label}
-              onPointerEnter={(event) => {
-                if (event.pointerType !== "touch") clearCloseTimer();
-              }}
               initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
@@ -542,10 +474,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                                 key={item.label}
                                 href={item.href}
                                 role="menuitem"
-                                onClick={() => {
-                                  clearCloseTimer();
-                                  setOpenMenu(null);
-                                }}
+                                onClick={() => setOpenMenu(null)}
                                 className="group flex items-start gap-3.5 rounded-2xl border border-black/[0.05] bg-white/75 p-4 transition-all duration-150 hover:border-[#3385F9]/25 hover:bg-[#F0F7FF]/90 hover:shadow-[0_8px_20px_-10px_rgba(51,133,249,0.22)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3385F9]"
                               >
                                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#3385F9]/15 bg-[#F0F7FF] text-[#3385F9] transition-all duration-150 group-hover:scale-105 group-hover:bg-[#3385F9] group-hover:text-white">
@@ -631,10 +560,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                           <div className="mt-5 flex flex-wrap items-center gap-2.5">
                             <Link
                               href="/docs"
-                              onClick={() => {
-                                clearCloseTimer();
-                                setOpenMenu(null);
-                              }}
+                              onClick={() => setOpenMenu(null)}
                               className="inline-flex items-center gap-1.5 rounded-full bg-black px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1E2454]"
                             >
                               <span>Browse Docs</span>
@@ -642,10 +568,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                             </Link>
                             <Link
                               href="/support"
-                              onClick={() => {
-                                clearCloseTimer();
-                                setOpenMenu(null);
-                              }}
+                              onClick={() => setOpenMenu(null)}
                               className="inline-flex items-center gap-1.5 rounded-full border border-black/10 bg-white px-4 py-2 text-xs font-semibold text-black transition-colors hover:bg-[#F3F3F3]"
                             >
                               <span>Contact Support</span>

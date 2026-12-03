@@ -1,21 +1,16 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { vcaasApi } from "@/lib/vcaas";
-import {
-  CloneProjectDialog,
-  ExportProjectDialog,
-} from "@/components/workspace/ProjectTransferDialogs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FigmaModal } from "@/components/workspace/FigmaModal";
 import { GithubModal } from "@/components/workspace/GithubModal";
-import { AuthNav } from "@/components/auth/AuthNav";
-import { DashboardSidebar } from "@/components/dashboard/DashboardSidebar";
-import { CreditsIndicator } from "@/components/workspace/CreditsIndicator";
+import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { AnimatedPlaceholder } from "@/components/builder/AnimatedPlaceholder";
 import {
   ANDROID_ANIMATED_PROMPTS,
@@ -28,322 +23,42 @@ import { AttachmentPreviews } from "@/components/workspace/AttachmentPreview";
 import { ATTACHMENT_ACCEPT, filesFromClipboard } from "@/lib/attachments";
 import { splitBySize, MAX_UPLOAD_MB, TOO_LARGE_ADVICE } from "@/lib/upload";
 import { t } from "@/i18n";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ThreeDModeButton } from "@/components/prompt/ThreeDModeButton";
 import {
-  Plus, Loader2, Trash2, Send, Paperclip, X, ArrowRight, Copy, Upload,
-  Search, LayoutGrid, Table as TableIcon, ArrowUpDown, ChevronLeft, ChevronRight,
-  AlertCircle, MoreVertical, AlertTriangle, Monitor, Globe, Smartphone,
-  MessageSquare, Clock3, RefreshCw,
+  Loader2,
+  Send,
+  Paperclip,
+  ArrowRight,
+  AlertCircle,
+  Globe,
+  Smartphone,
+  LayoutGrid,
 } from "lucide-react";
-import {
-  DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
-} from "@/components/ui/dropdown-menu";
-import Link from "next/link";
 import { toast } from "sonner";
-import { MavlyLogo } from "@/components/common/MavlyLogo";
 import { routeInitialMessage } from "@/lib/workspace/initial-route";
-import type { AgentInputFile, ProjectType, VcaasProjectSummary } from "@/lib/vcaas-types";
+import { notifyDashboardRefresh } from "@/lib/dashboard/project-display";
+import { DASHBOARD_STARTER_TEMPLATES } from "@/lib/dashboard/templates-data";
+import type { ProjectType } from "@/lib/vcaas-types";
 import type { ProfileSummary } from "@/lib/user-profile";
-import type { ConversationRow, ConversationList } from "@/lib/conversations/store";
 
-type ViewMode = "cards" | "table";
-type SortKey = "date-desc" | "date-asc" | "name-asc" | "name-desc";
-
-const PAGE_SIZE = 20;
-const VIEW_MODE_KEY = "vibebuild:dashboard-view";
 const PROJECT_TYPE_MODE_KEY = "mavly:dashboard-project-type";
+const DRAFT_PROMPT_KEY = "vibebuild:draftPrompt";
 
-// --- The project tile: the real preview, or an honest placeholder -------------
-const PREVIEW_BASE_WIDTH = 1280;
-const PREVIEW_BASE_HEIGHT = 800;
-
-type PreviewStatus = "idle" | "checking" | "available" | "missing" | "error";
-
-/**
- * Session-lifetime availability cache.
- *
- * Mavly does not generate screenshots and the list response carries no thumbnail
- * field, so a card asks the existing sandboxed preview route whether it has a
- * `preview.html` at all. The answer is remembered for the tab, so paging back and
- * changing sort/search does not repeat the check. Network failures are not cached,
- * so a transient error can recover on the next visit.
- */
-const previewAvailability = new Map<string, "available" | "missing">();
-
-/**
- * A real label when one exists, otherwise the slug made readable.
- *
- * The local store writes a slug into `label` when the user did not type a separate
- * name, so a label that still looks like a slug is formatted rather than shown raw:
- * `my-app` → `My App`. Anything with spaces or capitals is treated as a real name
- * and left exactly as the user wrote it. The stored id and route never change.
- */
-function displayProjectName(project: { projectId: string; label?: string | null }): string {
-  const raw = project.label?.trim() || project.projectId;
-  if (!/^[a-z0-9][a-z0-9_-]*$/.test(raw)) return raw;
-  const words = raw.replace(/[-_]+/g, " ").trim();
-  if (!words) return raw;
-  return words.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
-}
-
-/** Last change when the store has it, else creation. */
-function projectTimestamp(project: { createdAt: string; lastModifiedAt?: string }): number {
-  const value = Date.parse(project.lastModifiedAt || project.createdAt);
-  return Number.isFinite(value) ? value : 0;
-}
-
-function formatProjectDate(project: { createdAt: string; lastModifiedAt?: string }): string {
-  const value = Date.parse(project.lastModifiedAt || project.createdAt);
-  if (!Number.isFinite(value)) return "";
-  return new Date(value).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
-
-function formatConversationDate(value: string | null): string {
-  if (!value) return "";
-  const parsed = Date.parse(value);
-  if (!Number.isFinite(parsed)) return "";
-  return new Date(parsed).toLocaleDateString(undefined, {
-    month: "short", day: "numeric", year: "numeric",
-  });
-}
-
-function formatConversationActivity(value: string | null): string {
-  if (!value) return "";
-  const parsed = Date.parse(value);
-  if (!Number.isFinite(parsed)) return "";
-  const minutes = Math.max(0, Math.floor((Date.now() - parsed) / 60_000));
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  return formatConversationDate(value);
-}
-
-function PreviewPlaceholder({ name, text, isRow }: { name: string; text: string; isRow: boolean }) {
-  return (
-    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1.5 bg-[var(--clay-sunken)] px-3 text-center">
-      <div className={`rounded-lg border border-[var(--clay-line)] bg-card flex items-center justify-center shadow-[var(--clay-elev-1)] ${isRow ? "w-5 h-5" : "w-8 h-8"}`}>
-        <Monitor className={`text-muted-foreground ${isRow ? "w-3 h-3" : "w-4 h-4"}`} />
-      </div>
-      <span className={`font-medium text-muted-foreground line-clamp-2 leading-snug ${isRow ? "text-[8px]" : "text-[11px]"}`} title={name}>
-        {name}
-      </span>
-      <span className={`uppercase tracking-[0.12em] text-muted-foreground ${isRow ? "hidden" : "text-[8px]"}`}>{text}</span>
-    </div>
-  );
-}
-
-function AndroidProjectPlaceholder({ isRow }: { isRow: boolean }) {
-  return (
-    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1.5 bg-[var(--clay-sunken)] px-3 text-center">
-      <div className={`rounded-lg border border-[var(--clay-line)] bg-card flex items-center justify-center shadow-[var(--clay-elev-1)] ${isRow ? "w-5 h-5" : "w-8 h-8"}`}>
-        <Smartphone className={`text-muted-foreground ${isRow ? "w-3 h-3" : "w-4 h-4"}`} aria-hidden="true" />
-      </div>
-      <span className={`font-medium text-muted-foreground ${isRow ? "text-[8px]" : "text-[11px]"}`}>Android app</span>
-      <span className={`text-muted-foreground ${isRow ? "hidden" : "text-[8px]"}`}>Kotlin/Compose source</span>
-    </div>
-  );
-}
-
-/**
- * ═══⭐⭐⭐ THE PROJECT TILE — THE ACTUAL PREVIEW, LAZILY ═════════════════════
- *
- * The local builder's only visual artifact is the generated `preview.html`, served
- * same-origin by `/api/preview/{id}/` behind the normal session and ownership checks.
- * There is no stored screenshot and no screenshot service in this repository, so the
- * tile embeds that static preview directly rather than inventing an image URL.
- *
- * ⚠️ NOTHING LOADS UNTIL THE CARD IS NEAR THE VIEWPORT. An IntersectionObserver mounts
- * the frame only then, and a HEAD request first asks whether `preview.html` exists.
- * A project that has never finished a build never mounts a frame at all and shows the
- * neutral placeholder below.
- *
- * ⚠️ THE FRAME IS DECORATION, NOT A MINI APP. It is inert (`pointer-events-none`),
- * skipped by the keyboard and hidden from assistive tech, so the card remains one
- * link. The preview route's CSP sandbox keeps the document in an opaque origin: it
- * cannot read Mavly's cookies or call the API as the signed-in user.
- *
- * ⚠️ THE PREVIEW RENDERS AT 1280×800 AND IS SCALED, so a desktop layout stays desktop
- * in a 300px card instead of reflowing into a cramped mobile view. Scaling is measured
- * from the card, so the 16:10 crop stays exact at every breakpoint.
- */
-function ProjectPreview({
-  project,
-  variant = "card",
-}: {
-  project: { projectId: string; label?: string | null };
-  variant?: "card" | "row";
-}) {
-  const { projectId } = project;
-  const name = displayProjectName(project);
-  const isRow = variant === "row";
-  const hostRef = useRef<HTMLDivElement>(null);
-  const [shouldLoad, setShouldLoad] = useState(false);
-  const [status, setStatus] = useState<PreviewStatus>("idle");
-  const [scale, setScale] = useState(0.25);
-  const [frameLoaded, setFrameLoaded] = useState(false);
-
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setShouldLoad(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setShouldLoad(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "200px 0px" },
-    );
-    observer.observe(host);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    const update = () => {
-      const width = host.clientWidth;
-      if (width > 0) setScale(width / PREVIEW_BASE_WIDTH);
-    };
-    update();
-    if (typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", update);
-      return () => window.removeEventListener("resize", update);
-    }
-    const observer = new ResizeObserver(update);
-    observer.observe(host);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!shouldLoad) return;
-    const cached = previewAvailability.get(projectId);
-    if (cached) {
-      setStatus(cached);
-      return;
-    }
-    let cancelled = false;
-    const controller = new AbortController();
-    setStatus("checking");
-    fetch(`/api/preview/${encodeURIComponent(projectId)}/`, {
-      method: "HEAD",
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then((response) => {
-        const next = response.ok ? "available" : "missing";
-        previewAvailability.set(projectId, next);
-        if (!cancelled) setStatus(next);
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        if (error instanceof Error && error.name === "AbortError") return;
-        setStatus("error");
-      });
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [projectId, shouldLoad]);
-
-  const hasPreview = status === "available";
-  const unavailable = status === "missing" || status === "error";
-  const statusText = unavailable
-    ? status === "missing"
-      ? "Preview not available yet"
-      : "Preview unavailable"
-    : "Loading preview";
-
-  return (
-    <div
-      ref={hostRef}
-      className="w-full h-full relative overflow-hidden bg-[var(--clay-sunken)]"
-      aria-busy={!hasPreview && !unavailable}
-    >
-      {hasPreview && (
-        <iframe
-          src={`/api/preview/${encodeURIComponent(projectId)}/`}
-          title={`Preview of ${name}`}
-          aria-hidden="true"
-          tabIndex={-1}
-          sandbox="allow-scripts"
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          onLoad={() => setFrameLoaded(true)}
-          className="absolute top-0 left-0 border-0 bg-white pointer-events-none"
-          style={{
-            width: PREVIEW_BASE_WIDTH,
-            height: PREVIEW_BASE_HEIGHT,
-            transform: `scale(${scale})`,
-            transformOrigin: "top left",
-          }}
-        />
-      )}
-      {(!hasPreview || !frameLoaded) && (
-        <PreviewPlaceholder
-          name={name}
-          text={hasPreview ? "Loading preview" : statusText}
-          isRow={isRow}
-        />
-      )}
-    </div>
-  );
-}
-
-export default function DashboardPage({ profile }: { profile: ProfileSummary }) {
+export default function BuilderDashboard({ profile }: { profile: ProfileSummary }) {
   const router = useRouter();
   const headingName = profile.name?.replace(/[.,!?;:]+$/u, "").trim() || null;
-  const [projects, setProjects] = useState<VcaasProjectSummary[]>([]);
-  const [loading, setLoading] = useState(true);
 
   // First-prompt "Build" flow
   const [firstPrompt, setFirstPrompt] = useState("");
   const [promptMode, setPromptMode] = useState<ProjectType>("website");
-  const [projectTypeModeReady, setProjectTypeModeReady] = useState(false);
-  const projectListRequestRef = useRef(0);
-  const [projectLoadError, setProjectLoadError] = useState<string | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<{ name: string; imageDescription: string; file: File }[]>([]);
-  const [uploading, setUploading] = useState(false);
+  const [uploading] = useState(false);
 
-  /**
-   * ═══⭐ "3D" — EXPLICIT PREMIUM GENERATION MODE ═══════════════════════════════
-   *
-   * The chip beside Attach selects the validated `generationMode` sent with the
-   * launch/start request. It defaults to false (Standard), is websites-only, and
-   * is cleared when switching to Android Apps. The server re-validates it.
-   */
+  // Explicit 3D generation mode chip (websites only)
   const [threeDMode, setThreeDMode] = useState(false);
   const heroTextareaRef = useRef<HTMLTextAreaElement>(null);
-
-  /**
-   * ⭐ THE BOX IS FOCUSED — the animated placeholder gives way to the browser's
-   * own hint, so there is never a second caret in the field.
-   */
   const [heroFocused, setHeroFocused] = useState(false);
 
-  /**
-   * ⭐ THE DRAFT SURVIVES A SIGN-IN REDIRECT.
-   *
-   * `/dashboard` is behind the session gate, so a visitor who is signed out
-   * lands on `/login?redirect=%2Fdashboard` instead of the builder. A prompt
-   * that was half-written before that must not be lost, so it is kept in
-   * `sessionStorage` (the same place the pending prompt is stashed on the way
-   * to the workspace) and put back when the builder comes up again.
-   */
-  const DRAFT_PROMPT_KEY = "vibebuild:draftPrompt";
   const draftRestored = useRef(false);
   const hadDraft = useRef(false);
 
@@ -354,7 +69,7 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
       const draft = window.sessionStorage.getItem(DRAFT_PROMPT_KEY);
       if (draft) setFirstPrompt((current) => (current ? current : draft));
     } catch {
-      /* private mode, storage disabled — the draft is a convenience, not a feature */
+      /* private mode / blocked storage */
     }
   }, []);
 
@@ -364,7 +79,6 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
         hadDraft.current = true;
         window.sessionStorage.setItem(DRAFT_PROMPT_KEY, firstPrompt);
       } else if (hadDraft.current) {
-        // The user cleared the box on purpose — do not bring it back later.
         hadDraft.current = false;
         window.sessionStorage.removeItem(DRAFT_PROMPT_KEY);
       }
@@ -373,67 +87,24 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
     }
   }, [firstPrompt]);
 
-  /** Android stays animated while empty; Website keeps its original focus behavior. */
-  const heroAnimated = promptMode === "website"
-    ? shouldAnimatePlaceholder(firstPrompt, heroFocused)
-    : shouldAnimateAndroidPlaceholder(firstPrompt);
-
-  /**
-   * ═══⭐ "NEW PROJECT" FOCUSES THE BOX — IT DOES NOT OPEN A FORM ═══════════════
-   *
-   * The hero composer is the create form: the prompt supplies both the first task
-   * and a validated project slug, so there is no separate naming step.
-   */
-  const focusComposer = useCallback(() => {
-    const el = heroTextareaRef.current;
-    if (!el) return;
-    el.focus({ preventScroll: true });
-    el.scrollIntoView({
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-      block: "center",
-    });
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(PROJECT_TYPE_MODE_KEY);
+      if (stored === "website") setPromptMode(stored);
+    } catch {
+      /* ignore */
+    }
   }, []);
 
-  /**
-   * ═══⭐ FIGMA BEFORE THE PROJECT EXISTS — "PENDING MODE" ═══════════════════════
-   *
-   * The Figma button sits in the hero's tool tray, exactly as in totalum-platform, but
-   * there is no project to store a token on yet. So `FigmaModal` (with no `projectId`)
-   * only asks Figma whether the token is good and hands it back; it is held HERE, in
-   * memory, and connected the moment the project exists — before the first prompt runs,
-   * because a design link in that prompt would otherwise be read by an agent that cannot
-   * reach Figma.
-   *
-   * ⚠️ A LIVE CREDENTIAL IN COMPONENT STATE. Used once, then dropped: never a store, never
-   * a cookie, never a log. "Forgetting" it is the only disconnect there can be at this
-   * point, and that is what the popover's disconnect does.
-   *
-   * ⚠️ NO LONGER OPENED FROM THIS SCREEN. The hero composer's Figma button was removed
-   * (the "3D" chip replaced it) and Figma connection now lives in the project workspace.
-   * The pending-token path below is kept intact, not deleted: `submitBuild` still attaches
-   * a pending token to `projects.launch`, so re-surfacing the popover is a one-line change
-   * and the workspace integration is untouched.
-   */
-  const [figmaToken, setFigmaToken] = useState<string | null>(null);
+  const heroAnimated =
+    promptMode === "website"
+      ? shouldAnimatePlaceholder(firstPrompt, heroFocused)
+      : shouldAnimateAndroidPlaceholder(firstPrompt);
+
+  // Pending Figma/GitHub flows retained intact for future entry points
+  const [, setFigmaToken] = useState<string | null>(null);
   const [figmaModalOpen, setFigmaModalOpen] = useState(false);
 
-  /**
-   * ═══⭐ GITHUB IMPORT BEFORE A PROJECT EXISTS ═══════════════════════════════
-   *
-   * `GithubModal` connects a repository to a project, so the dashboard needs a
-   * project first. A small name step creates one through the same `projects.create`
-   * API the Build flow uses, then hands it to the existing modal. The modal still
-   * owns authorization, repository selection, the import plan, recovery points and
-   * every safety check.
-   *
-   * ⚠️ THE PROJECT OUTLIVES A CANCELLED MODAL. It is a real, empty project, not a
-   * fake id; closing the dialog before importing leaves it available in the list.
-   *
-   * ⚠️ NO LONGER OPENED FROM THIS SCREEN. The hero composer's GitHub button was removed
-   * along with the Figma one. Import, connect and every safety check still run from the
-   * project workspace (`ChatPanel`), and this dialog is kept so the flow can be
-   * re-surfaced from the hero without rewriting it.
-   */
   const [githubProjectId, setGithubProjectId] = useState<string | null>(null);
   const [githubModalOpen, setGithubModalOpen] = useState(false);
   const [githubNameModalOpen, setGithubNameModalOpen] = useState(false);
@@ -442,249 +113,31 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
   const [githubNameCreating, setGithubNameCreating] = useState(false);
   const githubCreateRequestRef = useRef<{ fingerprint: string; requestId: string } | null>(null);
 
-  // First-prompt project creation
   const [buildError, setBuildError] = useState<string | null>(null);
   const [buildCreating, setBuildCreating] = useState(false);
   const buildCreatingRef = useRef(false);
-  const androidCreateRequestRef = useRef<{ fingerprint: string; requestId: string } | null>(null);
-  /**
-   * A retried website launch must be the SAME logical request. The id is stable
-   * for one (slug, prompt, type) attempt and survives a reload, so a double
-   * click, a timeout or a browser retry cannot create a second run or charge the
-   * generation twice.
-   */
-  const launchRequestRef = useRef<{ fingerprint: string; requestId: string } | null>(null);
-
-  // Delete confirmation modal
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
-
-  // List controls
-  const [search, setSearch] = useState("");
-  const [sortKey, setSortKey] = useState<SortKey>("date-desc");
-  const [viewMode, setViewMode] = useState<ViewMode | null>(null);
-  const [page, setPage] = useState(1);
-
-  // Conversations are a separate collection. Their list never loads messages.
-  const [conversations, setConversations] = useState<ConversationRow[]>([]);
-  const [conversationCursor, setConversationCursor] = useState<string | null>(null);
-  const [conversationSearch, setConversationSearch] = useState("");
-  const [conversationLoading, setConversationLoading] = useState(true);
-  const [conversationError, setConversationError] = useState<string | null>(null);
-  const conversationRequestRef = useRef(0);
-
-  /*
-    ⚠️ THE PER-TILE `GET /projects/{id}` CACHE THAT LIVED HERE IS STILL GONE. The tile
-    does not fetch project detail to decide what to draw. It asks the existing
-    `/api/preview/{id}/` route (a HEAD, only once the card is near the viewport) whether
-    the generated `preview.html` exists, then embeds that already-authorised preview.
-    The list request stays the only source of names, descriptions and timestamps.
-  */
-
-  /**
-   * ═══⭐⭐ MOVING A PROJECT AROUND — EXPORT · IMPORT · DUPLICATE ════════════
-   *
-   * The three dialogs are totalum-platform's, copied whole, and so is the model behind
-   * them (`src/lib/project-transfer.ts`):
-   *
-   *  · EXPORT packages the database and a source reference into a secret `importCode`.
-   *    The code never expires — but it dies with its source project, because what it
-   *    points at is that project's files.
-   *  · IMPORT restores a code INTO a project, and is DESTRUCTIVE: whatever is in the
-   *    target is dropped first, and upstream refuses a target that is not nearly empty.
-   *    So the dialog creates a fresh project and imports into that.
-   *  · DUPLICATE is those two behind one button — export, create, import — which is why
-   *    it shows three steps and costs the sum of both.
-   *
-   * ⚠️ THEY COST CREDITS AND ARE RATE-LIMITED (1 per minute, 5 per hour, per account).
-   * A retry loop without a backoff turns one failure into an hour of them.
-   */
-  const [exportTarget, setExportTarget] = useState<string | null>(null);
-  const [cloneTarget, setCloneTarget] = useState<string | null>(null);
-  /** The availability check the dialogs run before creating: names already in use here. */
-  const takenNames = useMemo(
-    () => new Set(projects.map((p) => p.projectId)),
-    [projects]
-  );
-
-  const fetchData = useCallback(async (projectType: ProjectType) => {
-    const requestId = ++projectListRequestRef.current;
-    setLoading(true);
-    setProjects([]);
-    setProjectLoadError(null);
-    try {
-      const res = await vcaasApi.projects.list({ projectType });
-      if (requestId !== projectListRequestRef.current) return;
-      if (res.ok && res.data) {
-        const list = Array.isArray(res.data) ? res.data : [];
-        list.sort((a, b) => projectTimestamp(b) - projectTimestamp(a));
-        setProjects(list);
-      } else {
-        setProjectLoadError(res.error || "Could not load projects.");
-      }
-    } catch (err) {
-      if (requestId === projectListRequestRef.current) {
-        console.error("Failed to load projects:", err);
-        setProjectLoadError(err instanceof Error ? err.message : "Could not load projects.");
-      }
-    } finally {
-      if (requestId === projectListRequestRef.current) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem(PROJECT_TYPE_MODE_KEY);
-      // With the mode switcher hidden, the builder always defaults to websites.
-      if (stored === "website") setPromptMode(stored);
-    } catch {
-      // The dashboard remains usable when browser storage is unavailable.
-    } finally {
-      setProjectTypeModeReady(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!projectTypeModeReady) return;
-    void fetchData(promptMode);
-    return () => {
-      projectListRequestRef.current += 1;
-    };
-  }, [fetchData, projectTypeModeReady, promptMode]);
 
   const chooseProjectType = (projectType: ProjectType) => {
     if (projectType === promptMode) return;
     setPromptMode(projectType);
-    /**
-     * ⭐ "3D" IS A WEBSITE-ONLY CHOICE. Switching to Android Apps must not carry
-     * a 3D selection into app generation, so the local toggle is cleared here.
-     */
     if (projectType === "android") setThreeDMode(false);
-    setProjects([]);
-    setLoading(true);
-    setProjectLoadError(null);
     try {
       localStorage.setItem(PROJECT_TYPE_MODE_KEY, projectType);
     } catch {
-      // Persisting the preference is optional.
+      /* ignore */
     }
   };
 
-  const refreshProjects = useCallback(
-    () => fetchData(promptMode),
-    [fetchData, promptMode],
-  );
-
-  /** Refresh the conversation collection on mount and after returning from a workspace. */
-  const fetchConversations = useCallback(async (reset: boolean) => {
-    const requestId = ++conversationRequestRef.current;
-    setConversationLoading(true);
-    setConversationError(null);
-    try {
-      const params = new URLSearchParams({ limit: "20" });
-      if (!reset && conversationCursor) params.set("cursor", conversationCursor);
-      const q = conversationSearch.trim();
-      if (q) params.set("search", q);
-      const res = await fetch(`/api/conversations?${params.toString()}`, { cache: "no-store" });
-      const body = await res.json().catch(() => ({}));
-      if (requestId !== conversationRequestRef.current) return;
-      if (!res.ok || body?.ok !== true) {
-        setConversationError(body?.error || "Could not load conversations.");
-        return;
-      }
-      const pageData = body.data as ConversationList;
-      setConversations((current) => reset ? pageData.conversations : [...current, ...pageData.conversations]);
-      setConversationCursor(pageData.nextCursor);
-    } catch {
-      if (requestId === conversationRequestRef.current) {
-        setConversationError("Could not load conversations.");
-      }
-    } finally {
-      if (requestId === conversationRequestRef.current) setConversationLoading(false);
-    }
-  }, [conversationCursor, conversationSearch]);
-
-  useEffect(() => {
-    void fetchConversations(true);
-    return () => { conversationRequestRef.current += 1; };
-  }, []);
-
-  useEffect(() => {
-    const onFocus = () => void fetchConversations(true);
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [fetchConversations]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => void fetchConversations(true), 250);
-    return () => window.clearTimeout(timer);
-  }, [conversationSearch]);
-
-  const filteredConversations = useMemo(() => {
-    const q = conversationSearch.trim().toLowerCase();
-    if (!q) return conversations;
-    return conversations.filter((c) =>
-      c.title.toLowerCase().includes(q) ||
-      (c.lastMessagePreview ?? "").toLowerCase().includes(q)
-    );
-  }, [conversations, conversationSearch]);
-
-  // Load persisted view mode once on mount.
-  useEffect(() => {
-    const stored = typeof window !== "undefined" ? localStorage.getItem(VIEW_MODE_KEY) : null;
-    if (stored === "cards" || stored === "table") setViewMode(stored);
-  }, []);
-
-  // If the user hasn't chosen a view yet, default to table when there are many
-  // projects (>20), otherwise cards.
-  useEffect(() => {
-    if (loading || viewMode !== null) return;
-    const stored = typeof window !== "undefined" ? localStorage.getItem(VIEW_MODE_KEY) : null;
-    if (stored === "cards" || stored === "table") { setViewMode(stored); return; }
-    setViewMode(projects.length > 20 ? "table" : "cards");
-  }, [loading, viewMode, projects.length]);
-
-  const chooseView = (mode: ViewMode) => {
-    setViewMode(mode);
-    try { localStorage.setItem(VIEW_MODE_KEY, mode); } catch { /* ignore */ }
-  };
-
-  // Reset to first page whenever filters/sort change.
-  useEffect(() => { setPage(1); }, [search, sortKey, viewMode, promptMode]);
-
-  // --- Derived: filtered → sorted → paginated ---
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    let list = projects;
-    if (q) list = projects.filter((p) =>
-      p.projectId.toLowerCase().includes(q) ||
-      displayProjectName(p).toLowerCase().includes(q) ||
-      (p.description || "").toLowerCase().includes(q)
-    );
-    const sorted = [...list].sort((a, b) => {
-      switch (sortKey) {
-        case "date-asc": return projectTimestamp(a) - projectTimestamp(b);
-        case "name-asc": return displayProjectName(a).localeCompare(displayProjectName(b));
-        case "name-desc": return displayProjectName(b).localeCompare(displayProjectName(a));
-        case "date-desc":
-        default: return projectTimestamp(b) - projectTimestamp(a);
-      }
-    });
-    return sorted;
-  }, [projects, search, sortKey]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const pageItems = useMemo(
-    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
-    [filtered, safePage]
-  );
-
-  const resolvedView: ViewMode = viewMode ?? (projects.length > 20 ? "table" : "cards");
-
-  // --- Create helpers ---
   const normalizeId = (raw: string) =>
-    raw.trim().toLowerCase().replace(/[^a-z0-9\s-]/g, "").replace(/\s+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "").replace(/^[^a-z]/, "a").slice(0, PROJECT_SLUG_MAX_LENGTH);
+    raw
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, "")
+      .replace(/\s+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .replace(/^[^a-z]/, "a")
+      .slice(0, PROJECT_SLUG_MAX_LENGTH);
 
   const confirmGithubProject = async () => {
     const id = normalizeId(githubName);
@@ -731,11 +184,9 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
     setGithubNameModalOpen(false);
     setGithubNameCreating(false);
     setGithubModalOpen(true);
+    notifyDashboardRefresh();
   };
 
-  /**
-   * The prompt is on its way to the project — the draft has done its job.
-   */
   const clearDraftPrompt = useCallback(() => {
     try {
       window.sessionStorage.removeItem(DRAFT_PROMPT_KEY);
@@ -753,21 +204,23 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
     }
 
     /**
-     * ═══ ONE ENTRY POINT FOR EVERY PROMPT ═══════════════════════════════════
-     * Websites mode and Android mode both open the same unified Builder
-     * Workspace. The first message is persisted atomically before navigation;
-     * the server-side intent router decides CHAT/CLARIFY/CREATE_PROJECT and
-     * chooses the project type. The selected mode is a preference carried as
-     * metadata, never permission to generate automatically.
+     * All prompts create a durable conversation first and hand off inside the
+     * dashboard conversation workspace, where server-side intent routing decides
+     * whether to reply conversationally or launch a project build.
      */
-    const initialRoute = routeInitialMessage(prompt, typeof navigator !== "undefined" ? navigator.language : "en");
+    const initialRoute = routeInitialMessage(
+      prompt,
+      typeof navigator !== "undefined" ? navigator.language : "en",
+    );
     let navigating = false;
     buildCreatingRef.current = true;
     setBuildCreating(true);
     setBuildError(null);
-    const clientRequestId = typeof crypto !== "undefined" && "randomUUID" in crypto
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const clientRequestId =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
     try {
       const created = await fetch("/api/conversations", {
         method: "POST",
@@ -782,16 +235,21 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
         }),
       });
       const body = await created.json().catch(() => ({}));
-      if (!created.ok || body?.ok !== true || !body?.data?.conversation?.id || !body?.data?.message?.id) {
+      if (
+        !created.ok ||
+        body?.ok !== true ||
+        !body?.data?.conversation?.id ||
+        !body?.data?.message?.id
+      ) {
         setBuildError(body?.error || "Could not save the conversation. Please try again.");
         return;
       }
       const conversationId = body.data.conversation.id as string;
-      // The first message is already durable. The workspace loads it from the
-      // server; no sessionStorage handoff and no second send is required.
       clearDraftPrompt();
-      setConversations((current) => [body.data.conversation as ConversationRow, ...current]);
-      router.push(`/conversation/${conversationId}${promptMode === "android" ? "?mode=android" : ""}`);
+      notifyDashboardRefresh();
+      router.push(
+        `/dashboard/conversation/${conversationId}${promptMode === "android" ? "?mode=android" : ""}`,
+      );
       navigating = true;
       return;
     } catch {
@@ -803,24 +261,28 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
         setBuildCreating(false);
       }
     }
-
   };
 
-  /**
-   * Attachments stay local until the conversation is durable: the dashboard
-   * never uploads to a project that does not exist yet.
-   */
   const attachLocalFiles = useCallback((files: File[]) => {
     if (files.length === 0) return;
     const { allowed, tooLarge } = splitBySize(files);
     if (tooLarge.length === 1) {
-      toast.error(t("prompt.attachments.tooLarge", { name: tooLarge[0].name, size: MAX_UPLOAD_MB }), { description: TOO_LARGE_ADVICE });
+      toast.error(
+        t("prompt.attachments.tooLarge", { name: tooLarge[0].name, size: MAX_UPLOAD_MB }),
+        { description: TOO_LARGE_ADVICE },
+      );
     } else if (tooLarge.length > 1) {
-      toast.error(t("prompt.attachments.tooLargeMany", { count: tooLarge.length, size: MAX_UPLOAD_MB }), { description: TOO_LARGE_ADVICE });
+      toast.error(
+        t("prompt.attachments.tooLargeMany", { count: tooLarge.length, size: MAX_UPLOAD_MB }),
+        { description: TOO_LARGE_ADVICE },
+      );
     }
     if (allowed.length === 0) return;
-    setAttachedFiles((prev) => [...prev, ...allowed.map((file) => ({ name: file.name, imageDescription: file.name, file }))]);
-  }, [t]);
+    setAttachedFiles((prev) => [
+      ...prev,
+      ...allowed.map((file) => ({ name: file.name, imageDescription: file.name, file })),
+    ]);
+  }, []);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files ? Array.from(e.target.files) : [];
@@ -828,115 +290,54 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
     e.target.value = "";
   };
 
-
-  /**
-   * ⭐ ⌘/Ctrl+V ATTACHES WHAT IS ON THE CLIPBOARD — a screenshot, or a file copied in
-   * the file manager. Same rule as the workspace chat: `filesFromClipboard` refuses when
-   * the clipboard carries real text, so a Word or Excel paste stays text.
-   */
-  const handleHeroPaste = useCallback((event: React.ClipboardEvent) => {
-    const pasted = filesFromClipboard(event.clipboardData);
-    if (!pasted.length) return;
-    event.preventDefault();
-    attachLocalFiles(pasted);
-  }, [attachLocalFiles]);
-
-  // Perform the actual deletion once the user confirms in the modal.
-  const confirmDelete = async () => {
-    const projectId = deleteTarget;
-    if (!projectId) return;
-    setDeleting(true);
-    const res = await vcaasApi.projects.remove(projectId);
-    if (res.ok) {
-      toast.success("Project deleted");
-      setProjects((prev) => prev.filter((p) => p.projectId !== projectId));
-      setDeleteTarget(null);
-    } else {
-      toast.error(res.error || "Failed to delete project");
-    }
-    setDeleting(false);
-  };
+  const handleHeroPaste = useCallback(
+    (event: React.ClipboardEvent) => {
+      const pasted = filesFromClipboard(event.clipboardData);
+      if (!pasted.length) return;
+      event.preventDefault();
+      attachLocalFiles(pasted);
+    },
+    [attachLocalFiles],
+  );
 
   return (
-    <div className="min-h-screen relative overflow-hidden mavly-page-enter">
-      {/*
-        ⚠️ `--clay-base` is not defined in this stylesheet, so `var(--clay-base)` painted
-        nothing here — the page fell through to the body's white. Pinned to the same
-        #fffcfb the rest of the light theme uses, so the banner band and the content
-        below it sit on one surface.
-      */}
-      <div className="fixed inset-0 -z-10" style={{ background: "#fffcfb" }} />
-
-      {/*
-        The dashboard shell: the new left navigation beside the existing page.
-        The page column owns the scroll, so the sticky header and every existing
-        control keep working exactly as before.
-      */}
-      <div className="flex h-[100dvh]">
-        <DashboardSidebar profile={profile} />
-        <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-
-      {/* Header */}
-      <header className="sticky top-0 z-50 bg-[#fffcfb]/86 backdrop-blur-xl border-b border-[var(--clay-line)]">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
-          <Link href="/dashboard" className="flex items-center group select-none" aria-label="Mavly Dashboard">
-            <MavlyLogo size="sm" alt="Mavly Logo" priority />
-          </Link>
-          <div className="flex items-center gap-3">
-            <CreditsIndicator className="ml-[-12px]" />
-            <AuthNav profile={profile} />
-          </div>
-        </div>
-      </header>
-
-      {/*
-        ⭐ THE PROMPT AREA, FULL-BLEED.
-
-        The banner is no longer a rounded card with margins around it. It is the
-        backdrop of the whole hero band: `w-full` across the content column, tall
-        enough to read as a canvas, with the heading and prompt box sitting on it.
-        `object-cover` + `object-center` fills the band at any width, so collapsing
-        the sidebar widens the image instead of leaving a narrow framed box.
-
-        The wash is a vertical gradient, not a flat tint: light at the top so the
-        heading stays crisp over the busy part of the image, clearing toward the
-        bottom so the picture is actually visible around the prompt box.
-      */}
-      <div className="relative w-full overflow-hidden">
-        <div aria-hidden className="pointer-events-none absolute inset-0 z-0">
+    <DashboardShell profile={profile}>
+      {/* Scenic Landscape Hero + Centered AI Prompt Composer */}
+      <section className="relative w-full overflow-hidden border-b border-[var(--clay-line)]">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
           <img
             src="/homebanner.avif"
             alt=""
             className="h-full w-full object-cover object-center"
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-white/70 via-white/40 to-[#fffcfb]/90" />
+          {/* Light 20% wash preserves vivid sky and meadow while lifting foreground contrast */}
+          <div className="absolute inset-0 bg-white/20" />
+          <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-b from-transparent to-[#fffcfb]/90" />
         </div>
 
-        <div className="relative z-10 mx-auto flex min-h-[calc(100dvh-3.5rem)] w-full max-w-3xl flex-col justify-center px-4 py-12 sm:px-6 sm:py-16">
-          <div className="text-center mb-5">
-            <h1 className="break-words text-center text-[2rem] font-bold leading-[1.12] tracking-tight text-foreground sm:text-[2.5rem] lg:text-[3.25rem]">
+        <div className="relative z-10 mx-auto flex min-h-[calc(100dvh-11rem)] w-full max-w-3xl flex-col justify-center px-4 py-14 sm:px-6 sm:py-20">
+          <div className="mb-6 text-center">
+            <h1 className="break-words text-center text-[2rem] font-bold leading-[1.12] tracking-tight text-[#000812] [text-shadow:0_2px_18px_rgba(255,255,255,0.75)] sm:text-[2.6rem] lg:text-[3.25rem]">
               What do you want to build{headingName ? `, ${headingName}` : ""}?
             </h1>
-            <p className="text-muted-foreground max-w-md mx-auto mt-3 text-sm">Describe your app and AI will build it in minutes.</p>
+            <p className="mx-auto mt-3 max-w-md text-sm font-medium text-[#0f172a]/85 [text-shadow:0_1px_10px_rgba(255,255,255,0.75)] sm:text-[15px]">
+              Describe your app and AI will build it in minutes.
+            </p>
           </div>
-          {/*
-            ⭐ The Websites / Android Apps switcher is intentionally hidden, not
-            deleted. The Android generation path, its state and its handlers stay
-            intact for a future entry point; the builder always starts on the
-            website flow, so there is no unreachable mode to switch into.
-          */}
+
+          {/* Intentionally hidden Websites / Android switcher preserved for parity */}
           <div hidden className="mb-3 px-4 sm:px-5">
-            <div role="group" aria-label="Project type" className="inline-flex max-w-full gap-1 rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] p-1 shadow-[var(--clay-well-2)]">
+            <div
+              role="group"
+              aria-label="Project type"
+              className="inline-flex max-w-full gap-1 rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] p-1 shadow-[var(--clay-well-2)]"
+            >
               <button
                 type="button"
                 aria-pressed={promptMode === "website"}
                 onClick={() => chooseProjectType("website")}
                 disabled={buildCreating}
-                className={`inline-flex h-10 min-w-[100px] items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-[box-shadow,background-color,color] duration-200 outline-none focus-visible:shadow-[var(--clay-focus)] sm:min-w-[116px] ${
-                  promptMode === "website"
-                    ? "border-[var(--clay-line)] bg-card text-foreground shadow-[var(--clay-elev-1)]"
-                    : "border-transparent bg-transparent text-muted-foreground hover:bg-[var(--clay-sunken)] hover:text-foreground"
-                }`}
+                className="inline-flex h-10 min-w-[100px] items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium"
               >
                 <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="truncate">Websites</span>
@@ -946,18 +347,15 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
                 aria-pressed={promptMode === "android"}
                 onClick={() => chooseProjectType("android")}
                 disabled={buildCreating}
-                className={`inline-flex h-10 min-w-[100px] items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-[box-shadow,background-color,color] duration-200 outline-none focus-visible:shadow-[var(--clay-focus)] sm:min-w-[116px] ${
-                  promptMode === "android"
-                    ? "border-[var(--clay-line)] bg-card text-foreground shadow-[var(--clay-elev-1)]"
-                    : "border-transparent bg-transparent text-muted-foreground hover:bg-[var(--clay-sunken)] hover:text-foreground"
-                }`}
+                className="inline-flex h-10 min-w-[100px] items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium"
               >
                 <Smartphone className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="truncate">Android Apps</span>
               </button>
             </div>
           </div>
-          <div className="relative mx-auto w-full bg-card rounded-2xl sm:rounded-3xl shadow-[var(--clay-elev-3)] border border-[var(--clay-line)] overflow-hidden transition-[box-shadow,border-color] duration-200 focus-within:shadow-[var(--clay-elev-4)] focus-within:border-[var(--clay-line-strong)]">
+
+          <div className="relative mx-auto w-full overflow-hidden rounded-2xl border border-white/80 bg-white/95 shadow-[0_24px_60px_-14px_rgba(0,8,18,0.22),0_4px_16px_-4px_rgba(0,8,18,0.08)] backdrop-blur-xl transition-[box-shadow,border-color] duration-200 focus-within:border-[#3385F9]/45 focus-within:shadow-[0_28px_72px_-14px_rgba(0,8,18,0.26),0_0_0_3px_rgba(51,133,249,0.14)] sm:rounded-3xl">
             <div className="relative">
               <textarea
                 ref={heroTextareaRef}
@@ -975,9 +373,8 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
                     ? "Describe what you want to build..."
                     : "Describe the Android app you want to build..."
                 }
-                className="block w-full min-h-[140px] sm:min-h-[170px] resize-none text-[15px] leading-relaxed p-5 pb-3 outline-none placeholder:text-muted-foreground bg-transparent"
+                className="block min-h-[140px] w-full resize-none bg-transparent p-5 pb-3 text-[15px] leading-relaxed text-[#000812] outline-none placeholder:text-slate-400 sm:min-h-[168px]"
                 onKeyDown={(e) => {
-                  // Enter submits, Shift+Enter is a newline (the box is a textarea).
                   if (shouldSubmitPrompt(e.key, e.shiftKey)) {
                     e.preventDefault();
                     void submitBuild();
@@ -985,10 +382,6 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
                 }}
                 onPaste={handleHeroPaste}
               />
-              {/*
-                ⭐ The animated placeholder sits over the textarea only; it must not
-                cover the mode selector above it.
-              */}
               <AnimatedPlaceholder
                 key={promptMode}
                 active={heroAnimated}
@@ -996,30 +389,37 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
                 respectReducedMotion={promptMode === "android"}
               />
             </div>
-            {/*
-              ⭐ The attachments, previewed. Nothing is uploaded yet here — the project
-              does not exist — so an image is shown from the browser's own copy through
-              an object URL. See `AttachmentPreview.tsx`.
-            */}
+
             <AttachmentPreviews
               className="px-5 pb-2"
-              items={attachedFiles.map((f) => ({ name: f.name, file: f.file, type: f.file.type, size: f.file.size }))}
-              onRemove={(index) => setAttachedFiles((prev) => prev.filter((_, j) => j !== index))}
+              items={attachedFiles.map((f) => ({
+                name: f.name,
+                file: f.file,
+                type: f.file.type,
+                size: f.file.size,
+              }))}
+              onRemove={(index) =>
+                setAttachedFiles((prev) => prev.filter((_, j) => j !== index))
+              }
             />
-            <div className="flex items-center justify-between px-4 py-2.5 border-t border-[var(--clay-line)]">
+
+            <div className="flex items-center justify-between border-t border-slate-200/80 bg-white/75 px-4 py-2.5">
               <div className="flex items-center gap-1">
-                <label className="cursor-pointer flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors px-2 py-1.5 rounded-lg hover:bg-[var(--clay-sunken)] clay-press">
-                  <input type="file" multiple className="hidden" onChange={handleFileSelect} accept={ATTACHMENT_ACCEPT} />
-                  {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Paperclip className="w-4 h-4" />}
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 clay-press">
+                  <input
+                    type="file"
+                    multiple
+                    className="hidden"
+                    onChange={handleFileSelect}
+                    accept={ATTACHMENT_ACCEPT}
+                  />
+                  {uploading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Paperclip className="h-4 w-4" />
+                  )}
                   <span className="hidden sm:inline">Attach</span>
                 </label>
-                {/*
-                  ⭐ "3D" — EXPLICIT PREMIUM GENERATION MODE.
-
-                  The selected mode is included in the launch/start request and
-                  re-validated on the server. Figma and GitHub remain in the project
-                  workspace. Websites only; Android Apps never show this chip.
-                */}
                 {promptMode === "website" && (
                   <ThreeDModeButton
                     selected={threeDMode}
@@ -1028,568 +428,180 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
                   />
                 )}
               </div>
+
               <button
                 onClick={() => void submitBuild()}
                 disabled={!firstPrompt.trim() || buildCreating}
-                className="mavly-btn-primary px-4 h-8 text-xs font-semibold disabled:opacity-40 disabled:pointer-events-none"
+                className="mavly-btn-primary h-8.5 px-4 text-xs font-semibold disabled:pointer-events-none disabled:opacity-40"
               >
-                {buildCreating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                {buildCreating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" />
+                )}
                 <span>{buildCreating ? "Creating..." : "Build"}</span>
               </button>
             </div>
           </div>
+
           {buildError && (
-            <div role="alert" className="mt-3 flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive-subtle p-3 text-sm text-destructive-subtle-foreground">
+            <div
+              role="alert"
+              className="mt-3 flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive-subtle/95 p-3 text-sm text-destructive-subtle-foreground backdrop-blur-md"
+            >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{buildError} Your prompt is still here; you can correct it and retry.</span>
             </div>
           )}
         </div>
-      </div>
+      </section>
 
-      {/* Content column: the projects and conversations lists keep their reading width. */}
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
-
-        {/* Projects */}
-        <section aria-labelledby="dashboard-projects-heading">
-            {/* Toolbar: search, sort, view toggle */}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-5">
-              <div className="flex items-center gap-2">
-                <h2 id="dashboard-projects-heading" className="text-base font-semibold text-foreground">
-                  {promptMode === "website" ? "Websites" : "Android Apps"}
-                </h2>
-                <span className="text-xs text-muted-foreground bg-[var(--clay-sunken)] rounded-full px-2 py-0.5">
-                  {loading ? "…" : filtered.length}
-                </span>
-              </div>
-
-              <div className="flex-1 flex flex-wrap items-center gap-2 sm:justify-end">
-                {/* Search */}
-                <div className="relative flex-1 sm:flex-none sm:w-56 min-w-[160px]">
-                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search by name or description..."
-                    className="w-full h-8 pl-8 pr-7 text-xs rounded-lg border border-[var(--clay-line)] bg-[var(--clay-sunken)] text-foreground shadow-[var(--clay-well-1)] outline-none focus-visible:shadow-[var(--clay-well-1),var(--clay-focus)]"
-                  />
-                  {search && (
-                    <button onClick={() => setSearch("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors">
-                      <X className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-
-                {/* Sort */}
-                <div className="relative">
-                  <ArrowUpDown className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <select
-                    value={sortKey}
-                    onChange={(e) => setSortKey(e.target.value as SortKey)}
-                    className="h-8 pl-8 pr-6 text-xs rounded-lg border border-[var(--clay-line)] bg-[var(--clay-sunken)] text-foreground shadow-[var(--clay-well-1)] outline-none focus-visible:shadow-[var(--clay-well-1),var(--clay-focus)] appearance-none cursor-pointer"
-                  >
-                    <option value="date-desc">Newest first</option>
-                    <option value="date-asc">Oldest first</option>
-                    <option value="name-asc">Name A–Z</option>
-                    <option value="name-desc">Name Z–A</option>
-                  </select>
-                </div>
-
-                {/* View toggle */}
-                <div className="flex items-center rounded-lg border border-[var(--clay-line)] bg-[var(--clay-sunken)] p-0.5 shadow-[var(--clay-well-1)]">
-                  <button
-                    onClick={() => chooseView("cards")}
-                    title="Card view"
-                    className={`h-7 w-7 flex items-center justify-center rounded-md transition-[box-shadow,color] duration-200 ${resolvedView === "cards" ? "bg-card text-foreground shadow-[var(--clay-elev-1)]" : "text-muted-foreground hover:text-foreground"}`}
-                  >
-                    <LayoutGrid className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => chooseView("table")}
-                    title="Table view"
-                    className={`h-7 w-7 flex items-center justify-center rounded-md transition-[box-shadow,color] duration-200 ${resolvedView === "table" ? "bg-card text-foreground shadow-[var(--clay-elev-1)]" : "text-muted-foreground hover:text-foreground"}`}
-                  >
-                    <TableIcon className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
+      {/* Template Discovery Section below the Hero */}
+      <section aria-labelledby="dashboard-templates-heading" className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
+        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#2563eb]">
+              <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Templates</span>
             </div>
-
-            {loading ? (
-              <div aria-live="polite" className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {[1, 2, 3].map((i) => <Skeleton key={i} className="h-48 rounded-xl" />)}
-              </div>
-            ) : projectLoadError ? (
-              <div role="alert" className="rounded-2xl border border-destructive/25 bg-destructive-subtle px-5 py-8 text-center">
-                <p className="text-sm text-destructive-subtle-foreground">{projectLoadError}</p>
-                <button
-                  type="button"
-                  onClick={() => void refreshProjects()}
-                  className="mt-3 text-sm font-medium text-destructive-subtle-foreground underline underline-offset-2"
-                >
-                  Retry
-                </button>
-              </div>
-            ) : projects.length === 0 ? (
-              <div className="rounded-2xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] px-5 py-10 text-center shadow-[var(--clay-well-2)]">
-                <p className="font-medium text-foreground">
-                  No {promptMode === "website" ? "websites" : "Android apps"} yet
-                </p>
-                <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-                  {promptMode === "website"
-                    ? "Describe your idea above and Mavly will create your first website."
-                    : "Describe your idea above and Mavly will create your first Android app."}
-                </p>
-                <button
-                  type="button"
-                  onClick={focusComposer}
-                  className="mavly-btn-secondary mt-4 h-9 px-3 text-sm font-semibold"
-                >
-                  <Plus className="mr-1.5 inline h-4 w-4" />
-                  Create {promptMode === "website" ? "a website" : "an Android app"}
-                </button>
-              </div>
-            ) : filtered.length === 0 ? (
-              <div className="text-center py-16 text-muted-foreground">
-                <Search className="w-8 h-8 mx-auto mb-2 text-muted-foreground" />
-                <p className="text-sm">No projects match &ldquo;{search}&rdquo;</p>
-              </div>
-            ) : resolvedView === "cards" ? (
-              /* ── CARD VIEW ── */
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {pageItems.map((p) => {
-                  const name = displayProjectName(p);
-                  const updated = formatProjectDate(p);
-                  return (
-                    <Link key={p.projectId} href={`/project/${p.projectId}`} className="block h-full">
-                      <div className="bg-card rounded-2xl border border-[var(--clay-line)] shadow-[var(--clay-elev-2)] hover:border-[var(--clay-line-strong)] active:shadow-[var(--clay-well-2)] transition-[box-shadow,border-color] duration-300 overflow-hidden cursor-pointer group h-full flex flex-col">
-                        <div className="aspect-[16/10] relative overflow-hidden border-b border-[var(--clay-line)]">
-                          {p.projectType === "android" ? (
-                            <AndroidProjectPlaceholder isRow={false} />
-                          ) : (
-                            <ProjectPreview project={p} />
-                          )}
-                          <div className="absolute inset-0 bg-transparent group-hover:bg-[rgb(28_20_17/0.03)] transition-colors duration-300 pointer-events-none" />
-                        </div>
-                        <div className="p-4 flex-1">
-                          <div className="flex items-start justify-between mb-1">
-                            <h3 className="font-medium text-sm text-foreground group-hover:text-foreground truncate flex-1" title={name}>
-                              {name}
-                            </h3>
-                            {p.projectType === "android" && (
-                              <span className="ml-2 shrink-0 rounded-full bg-[var(--clay-sunken)] px-2 py-0.5 text-[9px] font-medium text-muted-foreground">
-                                Android
-                              </span>
-                            )}
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <button
-                                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
-                                  title="Options"
-                                  className="w-6 h-6 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-[var(--clay-sunken)] transition-all shrink-0 ml-2"
-                                >
-                                  <MoreVertical className="w-3.5 h-3.5" />
-                                </button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end" className="w-48" onClick={(e) => e.stopPropagation()}>
-                                {/* ⭐ Duplicate = export + create + import behind one action. */}
-                                <DropdownMenuItem
-                                  className="cursor-pointer"
-                                  onSelect={(e) => { e.preventDefault(); setCloneTarget(p.projectId); }}
-                                >
-                                  <Copy className="w-3.5 h-3.5 mr-2" /> Duplicate
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  className="cursor-pointer"
-                                  onSelect={(e) => { e.preventDefault(); setExportTarget(p.projectId); }}
-                                >
-                                  <Upload className="w-3.5 h-3.5 mr-2" /> Export…
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  className="text-destructive focus:text-destructive focus:bg-destructive-subtle cursor-pointer"
-                                  onSelect={(e) => { e.preventDefault(); setDeleteTarget(p.projectId); }}
-                                >
-                                  <Trash2 className="w-3.5 h-3.5 mr-2" /> Delete
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </div>
-                          <p className="text-[11px] text-muted-foreground line-clamp-1">{p.description || "No description"}</p>
-                          <div className="flex items-center justify-between mt-2">
-                            <span className="text-[10px] text-muted-foreground">
-                              {updated ? `Updated ${updated}` : ""}
-                            </span>
-                            <ArrowRight className="w-3 h-3 text-muted-foreground group-hover:text-muted-foreground transition-colors" />
-                          </div>
-                        </div>
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            ) : (
-              /* ── TABLE VIEW ── */
-              <div className="bg-card border border-[var(--clay-line)] rounded-2xl overflow-hidden shadow-[var(--clay-elev-1)]">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left">
-                    <thead>
-                      <tr className="border-b border-[var(--clay-line)] text-[11px] uppercase tracking-wider text-muted-foreground">
-                        <th className="font-medium px-4 py-2.5 w-16">Preview</th>
-                        <th className="font-medium px-2 py-2.5">Project</th>
-                        <th className="font-medium px-2 py-2.5 hidden md:table-cell">Description</th>
-                        <th className="font-medium px-2 py-2.5 whitespace-nowrap">Updated</th>
-                        <th className="font-medium px-4 py-2.5 w-10"></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pageItems.map((p) => (
-                        <tr
-                          key={p.projectId}
-                          onClick={() => router.push(`/project/${p.projectId}`)}
-                          className="border-b border-[var(--clay-line)] last:border-0 hover:bg-[var(--clay-sunken)] cursor-pointer transition-colors group"
-                        >
-                          <td className="px-4 py-2">
-                            <div className="relative w-14 aspect-[16/10] rounded-md overflow-hidden border border-[var(--clay-line)]">
-                              {p.projectType === "android" ? (
-                                <AndroidProjectPlaceholder isRow />
-                              ) : (
-                                <ProjectPreview project={p} variant="row" />
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-2 py-2">
-                            <span className="text-sm font-medium text-foreground group-hover:text-foreground" title={displayProjectName(p)}>
-                              {displayProjectName(p)}
-                            </span>
-                            {p.projectType === "android" && (
-                              <span className="ml-2 rounded-full bg-[var(--clay-sunken)] px-2 py-0.5 text-[9px] font-medium text-muted-foreground">
-                                Android
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-2 py-2 hidden md:table-cell">
-                            <span className="text-xs text-muted-foreground line-clamp-1 max-w-[280px]">{p.description || "No description"}</span>
-                          </td>
-                          <td className="px-2 py-2 whitespace-nowrap">
-                            <span className="text-xs text-muted-foreground">{formatProjectDate(p)}</span>
-                          </td>
-                          <td className="px-4 py-2 text-right">
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <button
-                                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
-                                  title="Options"
-                                  className="w-6 h-6 rounded-md inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-[var(--clay-sunken)] transition-all"
-                                >
-                                  <MoreVertical className="w-3.5 h-3.5" />
-                                </button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end" className="w-48" onClick={(e) => e.stopPropagation()}>
-                                <DropdownMenuItem
-                                  className="cursor-pointer"
-                                  onSelect={(e) => { e.preventDefault(); setCloneTarget(p.projectId); }}
-                                >
-                                  <Copy className="w-3.5 h-3.5 mr-2" /> Duplicate
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  className="cursor-pointer"
-                                  onSelect={(e) => { e.preventDefault(); setExportTarget(p.projectId); }}
-                                >
-                                  <Upload className="w-3.5 h-3.5 mr-2" /> Export…
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  className="text-destructive focus:text-destructive focus:bg-destructive-subtle cursor-pointer"
-                                  onSelect={(e) => { e.preventDefault(); setDeleteTarget(p.projectId); }}
-                                >
-                                  <Trash2 className="w-3.5 h-3.5 mr-2" /> Delete
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
-            {/* Pagination */}
-            {!loading && !projectLoadError && filtered.length > PAGE_SIZE && (
-              <div className="flex items-center justify-center gap-2 mt-6">
-                <button
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  disabled={safePage <= 1}
-                  className="h-8 w-8 flex items-center justify-center rounded-lg border border-[var(--clay-line)] bg-card text-muted-foreground shadow-[var(--clay-elev-1)] active:shadow-[var(--clay-well-1)] disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none transition-[box-shadow] duration-200"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <span className="text-xs text-muted-foreground px-2">Page {safePage} of {totalPages}</span>
-                <button
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={safePage >= totalPages}
-                  className="h-8 w-8 flex items-center justify-center rounded-lg border border-[var(--clay-line)] bg-card text-muted-foreground shadow-[var(--clay-elev-1)] active:shadow-[var(--clay-well-1)] disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none transition-[box-shadow] duration-200"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-        </section>
-
-        {/* Conversations — independent from websites, never counted as projects. */}
-        <section aria-labelledby="dashboard-conversations-heading" className="mt-12">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-5">
-            <div className="flex items-center gap-2">
-              <MessageSquare className="size-4 text-muted-foreground" aria-hidden="true" />
-              <h2 id="dashboard-conversations-heading" className="text-base font-semibold text-foreground">
-                Conversations
-              </h2>
-              <span className="text-xs text-muted-foreground bg-[var(--clay-sunken)] rounded-full px-2 py-0.5">
-                {conversationLoading && conversations.length === 0 ? "…" : conversations.length}
-              </span>
-            </div>
-            <div className="flex-1 flex flex-wrap items-center gap-2 sm:justify-end">
-              <div className="relative flex-1 sm:flex-none sm:w-64 min-w-[160px]">
-                <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  value={conversationSearch}
-                  onChange={(e) => setConversationSearch(e.target.value)}
-                  placeholder="Search conversations..."
-                  aria-label="Search conversations"
-                  className="w-full h-8 pl-8 pr-7 text-xs rounded-lg border border-[var(--clay-line)] bg-[var(--clay-sunken)] text-foreground shadow-[var(--clay-well-1)] outline-none focus-visible:shadow-[var(--clay-well-1),var(--clay-focus)]"
-                />
-                {conversationSearch && (
-                  <button onClick={() => setConversationSearch("")} aria-label="Clear conversation search" className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors">
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => void fetchConversations(true)}
-                aria-label="Refresh conversations"
-                className="h-8 w-8 flex items-center justify-center rounded-lg border border-[var(--clay-line)] bg-[var(--clay-sunken)] text-muted-foreground shadow-[var(--clay-well-1)] hover:text-foreground"
-              >
-                <RefreshCw className={`size-3.5 ${conversationLoading ? "animate-spin" : ""}`} />
-              </button>
-            </div>
+            <h2
+              id="dashboard-templates-heading"
+              className="mt-1 text-xl font-bold tracking-tight text-foreground sm:text-2xl"
+            >
+              Pick a template to start from
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Clean starting architectures tailored for products, portfolios, and storefronts.
+            </p>
           </div>
+          <Link
+            href="/dashboard/templates"
+            className="inline-flex items-center gap-1.5 self-start text-sm font-semibold text-[#2563eb] transition-colors hover:text-[#1d4ed8] sm:self-auto"
+          >
+            <span>Explore all templates</span>
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </div>
 
-          {conversationError ? (
-            <div role="alert" className="rounded-2xl border border-destructive/25 bg-destructive-subtle px-5 py-8 text-center">
-              <p className="text-sm text-destructive-subtle-foreground">{conversationError}</p>
-              <button type="button" onClick={() => void fetchConversations(true)} className="mt-3 text-sm font-medium text-destructive-subtle-foreground underline underline-offset-2">Retry</button>
-            </div>
-          ) : filteredConversations.length === 0 ? (
-            <div className="rounded-2xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] px-5 py-10 text-center shadow-[var(--clay-well-2)]">
-              <MessageSquare className="mx-auto size-7 text-muted-foreground" aria-hidden="true" />
-              <p className="mt-2 font-medium text-foreground">
-                {conversationSearch ? "No conversations match your search" : "No conversations yet"}
-              </p>
-              <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-                Say hello or ask a question in the composer above. Your conversation will stay here.
-              </p>
-              <button type="button" onClick={focusComposer} className="mavly-btn-secondary mt-4 h-9 px-3 text-sm font-semibold">
-                <Plus className="mr-1.5 inline h-4 w-4" /> Start a conversation
-              </button>
-            </div>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {filteredConversations.map((conversation) => (
-                <Link
-                  key={conversation.id}
-                  href={`/conversation/${conversation.id}`}
-                  className="block rounded-xl border border-[var(--clay-line)] bg-card p-4 shadow-[var(--clay-elev-1)] transition-[box-shadow,border-color] duration-200 hover:border-[var(--clay-line-strong)] hover:shadow-[var(--clay-elev-2)]"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground" title={conversation.title}>
-                      {conversation.title}
-                    </span>
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--clay-line)] bg-[var(--clay-sunken)] px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-                      {conversation.projectId ? <Globe className="size-3" aria-hidden="true" /> : <MessageSquare className="size-3" aria-hidden="true" />}
-                      {conversation.projectId ? "Project" : "Conversation"}
-                    </span>
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {DASHBOARD_STARTER_TEMPLATES.map((item) => (
+            <Link
+              key={item.id}
+              href="/dashboard/templates"
+              className="group overflow-hidden rounded-2xl border border-[var(--clay-line)] bg-card shadow-[var(--clay-elev-1)] transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-[var(--clay-line-strong)] hover:shadow-[var(--clay-elev-2)]"
+            >
+              <div className={`relative aspect-[16/10] w-full overflow-hidden p-4 ${item.tint}`}>
+                <div className="flex h-full flex-col rounded-xl border border-black/[0.06] bg-white p-3.5 shadow-xs transition-transform duration-300 group-hover:scale-[1.015]">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1">
+                      <span className="h-1.5 w-1.5 rounded-full bg-black/15" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-black/15" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-black/15" />
+                    </div>
+                    <span className={`h-2 w-8 rounded-full ${item.accent}`} />
                   </div>
-                  <p className="mt-1 line-clamp-2 min-h-[2.5rem] text-xs leading-relaxed text-muted-foreground">
-                    {conversation.lastMessagePreview || "No messages yet"}
-                  </p>
-                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-                    <span className="inline-flex items-center gap-1"><Clock3 className="size-3" aria-hidden="true" /> {formatConversationActivity(conversation.lastMessageAt ?? conversation.updatedAt)}</span>
-                    <span>Created {formatConversationDate(conversation.createdAt)}</span>
-                    {conversation.projectId && <span className="truncate">Project: {conversation.projectId}</span>}
+                  <div className="mt-4 space-y-1.5">
+                    <div className="h-2.5 w-2/3 rounded-full bg-black/80" />
+                    <div className="h-1.5 w-1/2 rounded-full bg-black/15" />
                   </div>
-                </Link>
-              ))}
-            </div>
-          )}
+                  <div className="mt-auto grid grid-cols-3 gap-2">
+                    <div className="h-8 rounded-lg bg-[#F3F4F6]" />
+                    <div className="h-8 rounded-lg bg-[#F3F4F6]" />
+                    <div className="h-8 rounded-lg bg-[#F3F4F6]" />
+                  </div>
+                </div>
+              </div>
 
-          {conversationCursor && !conversationSearch && (
-            <div className="mt-5 flex justify-center">
-              <button
-                type="button"
-                onClick={() => void fetchConversations(false)}
-                disabled={conversationLoading}
-                className="mavly-btn-secondary h-8 px-3 text-xs font-semibold disabled:opacity-40"
-              >
-                {conversationLoading ? <Loader2 className="mr-1.5 inline size-3.5 animate-spin" /> : null}
-                Load older conversations
-              </button>
-            </div>
-          )}
-        </section>
-      </div>
+              <div className="flex items-center justify-between border-t border-[var(--clay-line)] px-4 py-3.5">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-foreground">{item.title}</p>
+                  <p className="truncate text-xs text-muted-foreground">{item.category}</p>
+                </div>
+                <ArrowRight
+                  className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[#2563eb]"
+                  aria-hidden="true"
+                />
+              </div>
+            </Link>
+          ))}
+        </div>
+      </section>
 
-      {/* ⭐ The empty project the existing GitHub import dialog will target. */}
+      {/* Pending GitHub / Figma support modals preserved cleanly */}
       <Dialog
         open={githubNameModalOpen}
         onOpenChange={(open) => {
-          if (!githubNameCreating) setGithubNameModalOpen(open);
+          setGithubNameModalOpen(open);
+          if (!open) setGithubNameError(null);
         }}
       >
-        <DialogContent>
-          <DialogHeader><DialogTitle>Create a project for GitHub</DialogTitle></DialogHeader>
-          <div className="space-y-4 mt-4">
-            <p className="text-sm text-muted-foreground">
-              Mavly imports a repository into a project. Name the project first, then choose
-              the repository and branch in the GitHub dialog.
-            </p>
-            <div>
-              <Label>Project name</Label>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="text-base">Import from GitHub</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 pt-1">
+            <div className="space-y-1.5">
+              <Label htmlFor="github-project-name" className="text-xs text-muted-foreground">
+                Project name
+              </Label>
               <Input
-                autoFocus
-                placeholder="github-import"
+                id="github-project-name"
                 value={githubName}
                 onChange={(e) => {
                   setGithubName(e.target.value);
-                  if (githubNameError) setGithubNameError(null);
+                  setGithubNameError(null);
                 }}
+                placeholder="my-app"
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !githubNameCreating) void confirmGithubProject();
+                  if (e.key === "Enter") void confirmGithubProject();
                 }}
-                className="mt-1.5"
               />
-              <p className="text-xs text-muted-foreground mt-1">
-                3-35 chars, lowercase, hyphens allowed. Final id:{" "}
-                <span className="font-mono text-muted-foreground">{normalizeId(githubName) || "…"}</span>
-              </p>
+              {githubNameError && (
+                <p className="text-xs text-destructive">{githubNameError}</p>
+              )}
             </div>
-            {githubNameError && (
-              <div className="flex items-start gap-2 text-xs text-destructive bg-destructive-subtle border border-destructive/25 rounded-lg p-2.5">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{githubNameError}</span>
-              </div>
-            )}
-            <Button
-              className="w-full"
-              onClick={() => void confirmGithubProject()}
-              disabled={githubNameCreating || normalizeId(githubName).length < 3}
-            >
-              {githubNameCreating
-                ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Creating...</>
-                : <><ArrowRight className="w-4 h-4 mr-2" /> Continue to GitHub</>}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Beautiful destructive confirmation modal */}
-      <Dialog open={!!deleteTarget} onOpenChange={(o) => { if (!o && !deleting) setDeleteTarget(null); }}>
-        <DialogContent className="sm:max-w-md overflow-hidden p-0 gap-0">
-          {/* Red accent header */}
-          <div className="relative bg-[var(--clay-sunken)] px-6 pt-7 pb-6 text-center">
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-[var(--clay-sunken)] border border-[var(--clay-line)] shadow-[var(--clay-well-2)] flex items-center justify-center">
-              <AlertTriangle className="w-7 h-7 text-destructive" />
-            </div>
-            <DialogHeader className="mt-4">
-              <DialogTitle className="text-center text-lg font-semibold text-foreground">Delete this project?</DialogTitle>
-            </DialogHeader>
-          </div>
-
-          <div className="px-6 py-5 space-y-4">
-            <p className="text-sm text-muted-foreground text-center leading-relaxed">
-              You&rsquo;re about to permanently delete{" "}
-              <span className="font-semibold text-foreground font-mono break-all">{deleteTarget}</span>.
-            </p>
-            <div className="flex items-start gap-2.5 text-xs text-destructive-subtle-foreground bg-destructive-subtle border border-destructive/25 rounded-xl p-3">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>This action is <strong>irreversible</strong>. Once deleted, the project and all its data cannot be recovered.</span>
-            </div>
-
-            <div className="flex gap-2.5 pt-1">
+            <div className="flex justify-end gap-2 pt-1">
               <Button
                 variant="outline"
-                className="flex-1"
-                onClick={() => setDeleteTarget(null)}
-                disabled={deleting}
+                size="sm"
+                onClick={() => setGithubNameModalOpen(false)}
               >
                 Cancel
               </Button>
               <Button
-                className="flex-1 bg-destructive hover:bg-destructive/90 text-white"
-                onClick={confirmDelete}
-                disabled={deleting}
+                size="sm"
+                onClick={confirmGithubProject}
+                disabled={githubNameCreating}
               >
-                {deleting ? (
-                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Deleting...</>
-                ) : (
-                  <><Trash2 className="w-4 h-4 mr-2" /> Delete forever</>
+                {githubNameCreating && (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                 )}
+                Continue
               </Button>
             </div>
           </div>
         </DialogContent>
       </Dialog>
 
-      {/*
-        ⭐ FIGMA, PENDING MODE — no `projectId`. The modal validates the token against Figma
-        and hands it back; nothing is stored until `submitBuild` connects it to the project
-        it just made. Reusing the modal is deliberate: the how-to steps, the scopes and the
-        security note are the reason people trust pasting a token.
-      */}
       <FigmaModal
         open={figmaModalOpen}
         onOpenChange={setFigmaModalOpen}
-        onStatusChange={() => { /* no project yet — `figmaToken` drives the tint */ }}
-        onPendingToken={token => setFigmaToken(token)}
+        onStatusChange={() => {}}
+        onPendingToken={(token) => setFigmaToken(token)}
       />
 
-      {/*
-        ⭐ THE WORKSPACE'S GITHUB DIALOG, UNCHANGED. It targets the project created
-        above and, on a completed import, sends the user to that project's workspace.
-      */}
       {githubProjectId ? (
         <GithubModal
           open={githubModalOpen}
           onOpenChange={setGithubModalOpen}
           projectId={githubProjectId}
-          onStatusChange={() => { /* the dashboard has no connected dot */ }}
+          onStatusChange={() => {}}
           onProjectChanged={() => {
             setGithubModalOpen(false);
             router.push(`/project/${githubProjectId}`);
           }}
         />
       ) : null}
-
-      {/* ═══ EXPORT · IMPORT · DUPLICATE — totalum-platform's dialogs, unchanged ═══ */}
-      <ExportProjectDialog
-        open={exportTarget !== null}
-        onOpenChange={open => {
-          if (!open) setExportTarget(null);
-        }}
-        projectId={exportTarget ?? ""}
-      />
-      <CloneProjectDialog
-        open={cloneTarget !== null}
-        onOpenChange={open => {
-          if (!open) setCloneTarget(null);
-        }}
-        projectId={cloneTarget ?? ""}
-        projectType={projects.find((project) => project.projectId === cloneTarget)?.projectType ?? "website"}
-        takenNames={takenNames}
-        onCloned={refreshProjects}
-      />
-        </div>
-      </div>
-    </div>
+    </DashboardShell>
   );
 }
