@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { FigmaModal } from "@/components/workspace/FigmaModal";
 import { GithubModal } from "@/components/workspace/GithubModal";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
+import { TemplateStarterCard } from "@/components/dashboard/TemplateStarterCard";
 import { AnimatedPlaceholder } from "@/components/builder/AnimatedPlaceholder";
 import {
   ANDROID_ANIMATED_PROMPTS,
@@ -204,9 +205,9 @@ export default function BuilderDashboard({ profile }: { profile: ProfileSummary 
     }
 
     /**
-     * All prompts create a durable conversation first and hand off inside the
-     * dashboard conversation workspace, where server-side intent routing decides
-     * whether to reply conversationally or launch a project build.
+     * All prompts create a durable conversation first and open inside the
+     * dashboard conversation workspace, where server-side intent routing
+     * chooses conversational chat vs project generation.
      */
     const initialRoute = routeInitialMessage(
       prompt,
@@ -302,42 +303,49 @@ export default function BuilderDashboard({ profile }: { profile: ProfileSummary 
 
   return (
     <DashboardShell profile={profile}>
-      {/* Scenic Landscape Hero + Centered AI Prompt Composer */}
-      <section className="relative w-full overflow-hidden border-b border-[var(--clay-line)]">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+      {/* Home workspace container: no overflow-hidden so full-viewport sticky backdrop spans seamlessly */}
+      <div className="relative min-h-full w-full">
+        {/*
+          Full-viewport landscape backdrop covering the entire main workspace starting
+          immediately beneath the fixed top header, independent of hero section height.
+        */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none sticky top-0 z-0 -mb-[calc(100dvh-3.5rem)] h-[calc(100dvh-3.5rem)] w-full"
+        >
           <img
             src="/homebanner.avif"
             alt=""
-            className="h-full w-full object-cover object-center"
+            className="h-full w-full object-cover object-[center_45%] sm:object-center"
           />
-          {/* Light 20% wash preserves vivid sky and meadow while lifting foreground contrast */}
+          {/* Subtle ~20% white wash keeps sky, clouds, hills & meadow vivid and recognizable */}
           <div className="absolute inset-0 bg-white/20" />
-          <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-b from-transparent to-[#fffcfb]/90" />
         </div>
 
-        <div className="relative z-10 mx-auto flex min-h-[calc(100dvh-11rem)] w-full max-w-3xl flex-col justify-center px-4 py-14 sm:px-6 sm:py-20">
-          <div className="mb-6 text-center">
-            <h1 className="break-words text-center text-[2rem] font-bold leading-[1.12] tracking-tight text-[#000812] [text-shadow:0_2px_18px_rgba(255,255,255,0.75)] sm:text-[2.6rem] lg:text-[3.25rem]">
+        {/* Full-screen centered Hero & Floating AI Composer */}
+        <section className="relative z-10 mx-auto flex min-h-[calc(100dvh-3.5rem)] w-full max-w-3xl flex-col justify-center px-4 py-12 sm:px-6 sm:py-16">
+          <div className="mb-7 text-center">
+            <h1 className="break-words text-center text-[2.1rem] font-semibold leading-[1.1] tracking-[-0.035em] text-[#000812] [text-shadow:0_2px_26px_rgba(255,255,255,0.92),0_1px_8px_rgba(255,255,255,0.75)] sm:text-[2.75rem] lg:text-[3.35rem]">
               What do you want to build{headingName ? `, ${headingName}` : ""}?
             </h1>
-            <p className="mx-auto mt-3 max-w-md text-sm font-medium text-[#0f172a]/85 [text-shadow:0_1px_10px_rgba(255,255,255,0.75)] sm:text-[15px]">
-              Describe your app and AI will build it in minutes.
+            <p className="mx-auto mt-3.5 max-w-md text-[15px] font-medium text-[#000812]/80 [text-shadow:0_1px_16px_rgba(255,255,255,0.9)] sm:text-base">
+              Describe your app and AI will design, build, and launch it in minutes.
             </p>
           </div>
 
-          {/* Intentionally hidden Websites / Android switcher preserved for parity */}
+          {/* Intentionally hidden Websites / Android switcher preserved for future entry */}
           <div hidden className="mb-3 px-4 sm:px-5">
             <div
               role="group"
               aria-label="Project type"
-              className="inline-flex max-w-full gap-1 rounded-xl border border-[var(--clay-line)] bg-[var(--clay-sunken)] p-1 shadow-[var(--clay-well-2)]"
+              className="inline-flex max-w-full gap-1 rounded-xl border border-black/[0.08] bg-white/80 p-1"
             >
               <button
                 type="button"
                 aria-pressed={promptMode === "website"}
                 onClick={() => chooseProjectType("website")}
                 disabled={buildCreating}
-                className="inline-flex h-10 min-w-[100px] items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium"
+                className="inline-flex h-10 min-w-[100px] items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium"
               >
                 <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="truncate">Websites</span>
@@ -347,7 +355,7 @@ export default function BuilderDashboard({ profile }: { profile: ProfileSummary 
                 aria-pressed={promptMode === "android"}
                 onClick={() => chooseProjectType("android")}
                 disabled={buildCreating}
-                className="inline-flex h-10 min-w-[100px] items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium"
+                className="inline-flex h-10 min-w-[100px] items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium"
               >
                 <Smartphone className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="truncate">Android Apps</span>
@@ -355,177 +363,148 @@ export default function BuilderDashboard({ profile }: { profile: ProfileSummary 
             </div>
           </div>
 
-          <div className="relative mx-auto w-full overflow-hidden rounded-2xl border border-white/80 bg-white/95 shadow-[0_24px_60px_-14px_rgba(0,8,18,0.22),0_4px_16px_-4px_rgba(0,8,18,0.08)] backdrop-blur-xl transition-[box-shadow,border-color] duration-200 focus-within:border-[#3385F9]/45 focus-within:shadow-[0_28px_72px_-14px_rgba(0,8,18,0.26),0_0_0_3px_rgba(51,133,249,0.14)] sm:rounded-3xl">
-            <div className="relative">
-              <textarea
-                ref={heroTextareaRef}
-                value={firstPrompt}
-                onChange={(e) => {
-                  setFirstPrompt(e.target.value);
-                  if (buildError) setBuildError(null);
-                }}
-                disabled={buildCreating}
-                onFocus={() => setHeroFocused(true)}
-                onBlur={() => setHeroFocused(false)}
-                style={heroAnimated ? { caretColor: "transparent" } : undefined}
-                placeholder={
-                  promptMode === "website"
-                    ? "Describe what you want to build..."
-                    : "Describe the Android app you want to build..."
-                }
-                className="block min-h-[140px] w-full resize-none bg-transparent p-5 pb-3 text-[15px] leading-relaxed text-[#000812] outline-none placeholder:text-slate-400 sm:min-h-[168px]"
-                onKeyDown={(e) => {
-                  if (shouldSubmitPrompt(e.key, e.shiftKey)) {
-                    e.preventDefault();
-                    void submitBuild();
+          {/* Layered floating AI composer surface */}
+          <div className="group/composer relative mx-auto w-full rounded-[28px] bg-white/50 p-1.5 shadow-[0_28px_72px_-16px_rgba(0,8,18,0.22),0_4px_20px_-6px_rgba(0,8,18,0.08)] ring-1 ring-white/85 backdrop-blur-md transition-all duration-200 focus-within:bg-white/65 focus-within:ring-[#3385F9]/45 focus-within:shadow-[0_32px_80px_-14px_rgba(0,8,18,0.26),0_0_0_4px_rgba(51,133,249,0.14)]">
+            <div className="overflow-hidden rounded-[22px] border border-black/[0.06] bg-white">
+              <div className="relative">
+                <textarea
+                  ref={heroTextareaRef}
+                  value={firstPrompt}
+                  onChange={(e) => {
+                    setFirstPrompt(e.target.value);
+                    if (buildError) setBuildError(null);
+                  }}
+                  disabled={buildCreating}
+                  onFocus={() => setHeroFocused(true)}
+                  onBlur={() => setHeroFocused(false)}
+                  style={heroAnimated ? { caretColor: "transparent" } : undefined}
+                  placeholder={
+                    promptMode === "website"
+                      ? "Describe what you want to build..."
+                      : "Describe the Android app you want to build..."
                   }
-                }}
-                onPaste={handleHeroPaste}
-              />
-              <AnimatedPlaceholder
-                key={promptMode}
-                active={heroAnimated}
-                prompts={promptMode === "android" ? ANDROID_ANIMATED_PROMPTS : undefined}
-                respectReducedMotion={promptMode === "android"}
-              />
-            </div>
-
-            <AttachmentPreviews
-              className="px-5 pb-2"
-              items={attachedFiles.map((f) => ({
-                name: f.name,
-                file: f.file,
-                type: f.file.type,
-                size: f.file.size,
-              }))}
-              onRemove={(index) =>
-                setAttachedFiles((prev) => prev.filter((_, j) => j !== index))
-              }
-            />
-
-            <div className="flex items-center justify-between border-t border-slate-200/80 bg-white/75 px-4 py-2.5">
-              <div className="flex items-center gap-1">
-                <label className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 clay-press">
-                  <input
-                    type="file"
-                    multiple
-                    className="hidden"
-                    onChange={handleFileSelect}
-                    accept={ATTACHMENT_ACCEPT}
-                  />
-                  {uploading ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Paperclip className="h-4 w-4" />
-                  )}
-                  <span className="hidden sm:inline">Attach</span>
-                </label>
-                {promptMode === "website" && (
-                  <ThreeDModeButton
-                    selected={threeDMode}
-                    onToggle={() => setThreeDMode((current) => !current)}
-                    disabled={buildCreating}
-                  />
-                )}
+                  className="block min-h-[144px] w-full resize-none bg-transparent px-5 pt-5 pb-3 text-[15.5px] leading-relaxed text-[#000812] outline-none placeholder:text-black/35 sm:min-h-[168px]"
+                  onKeyDown={(e) => {
+                    if (shouldSubmitPrompt(e.key, e.shiftKey)) {
+                      e.preventDefault();
+                      void submitBuild();
+                    }
+                  }}
+                  onPaste={handleHeroPaste}
+                />
+                <AnimatedPlaceholder
+                  key={promptMode}
+                  active={heroAnimated}
+                  prompts={promptMode === "android" ? ANDROID_ANIMATED_PROMPTS : undefined}
+                  respectReducedMotion={promptMode === "android"}
+                />
               </div>
 
-              <button
-                onClick={() => void submitBuild()}
-                disabled={!firstPrompt.trim() || buildCreating}
-                className="mavly-btn-primary h-8.5 px-4 text-xs font-semibold disabled:pointer-events-none disabled:opacity-40"
-              >
-                {buildCreating ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Send className="h-3.5 w-3.5" />
-                )}
-                <span>{buildCreating ? "Creating..." : "Build"}</span>
-              </button>
+              <AttachmentPreviews
+                className="px-5 pb-2.5"
+                items={attachedFiles.map((f) => ({
+                  name: f.name,
+                  file: f.file,
+                  type: f.file.type,
+                  size: f.file.size,
+                }))}
+                onRemove={(index) =>
+                  setAttachedFiles((prev) => prev.filter((_, j) => j !== index))
+                }
+              />
+
+              <div className="flex items-center justify-between border-t border-black/[0.05] bg-[#FAFAFB]/90 px-4 py-3">
+                <div className="flex items-center gap-1.5">
+                  <label className="flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-black/60 transition-colors hover:bg-black/[0.05] hover:text-[#000812] active:scale-[0.98]">
+                    <input
+                      type="file"
+                      multiple
+                      className="hidden"
+                      onChange={handleFileSelect}
+                      accept={ATTACHMENT_ACCEPT}
+                    />
+                    {uploading ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Paperclip className="h-3.5 w-3.5" />
+                    )}
+                    <span className="hidden sm:inline">Attach</span>
+                  </label>
+                  {promptMode === "website" && (
+                    <ThreeDModeButton
+                      selected={threeDMode}
+                      onToggle={() => setThreeDMode((current) => !current)}
+                      disabled={buildCreating}
+                    />
+                  )}
+                </div>
+
+                <button
+                  onClick={() => void submitBuild()}
+                  disabled={!firstPrompt.trim() || buildCreating}
+                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-[#000812] px-4.5 text-xs font-semibold text-white shadow-sm transition-all duration-150 hover:bg-[#3385F9] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-35"
+                >
+                  {buildCreating ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  <span>{buildCreating ? "Creating..." : "Build"}</span>
+                </button>
+              </div>
             </div>
           </div>
 
           {buildError && (
             <div
               role="alert"
-              className="mt-3 flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive-subtle/95 p-3 text-sm text-destructive-subtle-foreground backdrop-blur-md"
+              className="mt-3 flex items-start gap-2 rounded-2xl border border-destructive/25 bg-white/95 p-3.5 text-sm text-destructive-subtle-foreground shadow-sm backdrop-blur-md"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{buildError} Your prompt is still here; you can correct it and retry.</span>
             </div>
           )}
-        </div>
-      </section>
+        </section>
 
-      {/* Template Discovery Section below the Hero */}
-      <section aria-labelledby="dashboard-templates-heading" className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
-        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#2563eb]">
-              <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Templates</span>
+        {/* Template Discovery Band resting over the continuous Home backdrop */}
+        <section
+          aria-labelledby="dashboard-templates-heading"
+          className="relative z-10 border-t border-white/60 bg-white/86 backdrop-blur-2xl"
+        >
+          <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-14">
+            <div className="mb-7 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-[#3385F9] uppercase">
+                  <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Templates</span>
+                </div>
+                <h2
+                  id="dashboard-templates-heading"
+                  className="mt-1.5 text-2xl font-semibold tracking-[-0.025em] text-[#000812]"
+                >
+                  Pick a template to start from
+                </h2>
+                <p className="mt-1 text-sm text-black/55">
+                  Refined visual architectures tailored for SaaS products, studios, and storefronts.
+                </p>
+              </div>
+              <Link
+                href="/dashboard/templates"
+                className="inline-flex items-center gap-1.5 self-start text-sm font-semibold text-[#000812] transition-colors hover:text-[#3385F9] sm:self-auto"
+              >
+                <span>Explore all templates</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
             </div>
-            <h2
-              id="dashboard-templates-heading"
-              className="mt-1 text-xl font-bold tracking-tight text-foreground sm:text-2xl"
-            >
-              Pick a template to start from
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Clean starting architectures tailored for products, portfolios, and storefronts.
-            </p>
+
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {DASHBOARD_STARTER_TEMPLATES.map((item) => (
+                <TemplateStarterCard key={item.id} item={item} />
+              ))}
+            </div>
           </div>
-          <Link
-            href="/dashboard/templates"
-            className="inline-flex items-center gap-1.5 self-start text-sm font-semibold text-[#2563eb] transition-colors hover:text-[#1d4ed8] sm:self-auto"
-          >
-            <span>Explore all templates</span>
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
-        </div>
-
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {DASHBOARD_STARTER_TEMPLATES.map((item) => (
-            <Link
-              key={item.id}
-              href="/dashboard/templates"
-              className="group overflow-hidden rounded-2xl border border-[var(--clay-line)] bg-card shadow-[var(--clay-elev-1)] transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-[var(--clay-line-strong)] hover:shadow-[var(--clay-elev-2)]"
-            >
-              <div className={`relative aspect-[16/10] w-full overflow-hidden p-4 ${item.tint}`}>
-                <div className="flex h-full flex-col rounded-xl border border-black/[0.06] bg-white p-3.5 shadow-xs transition-transform duration-300 group-hover:scale-[1.015]">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1">
-                      <span className="h-1.5 w-1.5 rounded-full bg-black/15" />
-                      <span className="h-1.5 w-1.5 rounded-full bg-black/15" />
-                      <span className="h-1.5 w-1.5 rounded-full bg-black/15" />
-                    </div>
-                    <span className={`h-2 w-8 rounded-full ${item.accent}`} />
-                  </div>
-                  <div className="mt-4 space-y-1.5">
-                    <div className="h-2.5 w-2/3 rounded-full bg-black/80" />
-                    <div className="h-1.5 w-1/2 rounded-full bg-black/15" />
-                  </div>
-                  <div className="mt-auto grid grid-cols-3 gap-2">
-                    <div className="h-8 rounded-lg bg-[#F3F4F6]" />
-                    <div className="h-8 rounded-lg bg-[#F3F4F6]" />
-                    <div className="h-8 rounded-lg bg-[#F3F4F6]" />
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between border-t border-[var(--clay-line)] px-4 py-3.5">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-foreground">{item.title}</p>
-                  <p className="truncate text-xs text-muted-foreground">{item.category}</p>
-                </div>
-                <ArrowRight
-                  className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[#2563eb]"
-                  aria-hidden="true"
-                />
-              </div>
-            </Link>
-          ))}
-        </div>
-      </section>
+        </section>
+      </div>
 
       {/* Pending GitHub / Figma support modals preserved cleanly */}
       <Dialog

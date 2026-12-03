@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { MavlyLogo } from "@/components/common/MavlyLogo";
 import {
+  ArrowUpRight,
   BookOpen,
   CreditCard,
   FolderOpen,
@@ -16,6 +17,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Sparkles,
 } from "lucide-react";
 import { vcaasApi } from "@/lib/vcaas";
 import type { ProfileSummary } from "@/lib/user-profile";
@@ -30,13 +32,11 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ProfileMenu } from "./ProfileMenu";
 
 /**
- * The dashboard's persistent left sidebar.
+ * Persistent left navigation sidebar for the Mavly dashboard.
  *
- * Reads the authenticated caller's projects, conversations, and credits from the
- * existing endpoints and renders across all dashboard routes (`/dashboard`,
- * `/dashboard/templates`, `/dashboard/projects`, `/dashboard/conversation/*`).
- *
- * Strictly light surface styling so the panel cannot inherit dark variables.
+ * Reads the caller's live credits, recently created websites, and conversations
+ * from existing endpoints. Strictly light surface palette so it never inherits
+ * dark tokens.
  */
 
 const COLLAPSE_STORAGE_KEY = "mavly:dashboard-sidebar-collapsed";
@@ -74,7 +74,7 @@ function creditProgress(credits: CreditRead): number {
 
 function planLabel(plan: string): string {
   const trimmed = plan.trim();
-  if (!trimmed) return "free";
+  if (!trimmed) return "Free";
   return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 }
 
@@ -82,14 +82,23 @@ type NavItem = {
   href: string;
   label: string;
   icon: typeof Home;
-  /** Prefix that marks this item active; exact match when omitted. */
   activePrefix?: string;
 };
 
 const PRIMARY_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Home", icon: Home },
-  { href: "/dashboard/templates", label: "Templates", icon: LayoutGrid, activePrefix: "/dashboard/templates" },
-  { href: "/dashboard/projects", label: "All Websites", icon: FolderOpen, activePrefix: "/dashboard/projects" },
+  {
+    href: "/dashboard/templates",
+    label: "Templates",
+    icon: LayoutGrid,
+    activePrefix: "/dashboard/templates",
+  },
+  {
+    href: "/dashboard/projects",
+    label: "All Websites",
+    icon: FolderOpen,
+    activePrefix: "/dashboard/projects",
+  },
 ];
 
 const SECONDARY_ITEMS: NavItem[] = [
@@ -154,32 +163,32 @@ function SidebarBody({
       ? pathname.startsWith(item.activePrefix)
       : pathname === item.href;
 
-  const itemClass = (active: boolean) =>
-    `flex h-10 items-center gap-3 rounded-xl border px-3 text-sm font-medium transition-colors ${
+  const primaryClass = (active: boolean) =>
+    `group relative flex h-9.5 items-center gap-2.5 rounded-xl px-2.5 text-[13.5px] tracking-[-0.01em] transition-all duration-150 ${
       active
-        ? "border-[#bfdbfe] bg-[#eff6ff] text-[#2563eb]"
-        : "border-transparent text-[#1f2937] hover:bg-[#f8fafc] hover:text-[#111827]"
+        ? "bg-[#F3F4F6] font-semibold text-[#000812]"
+        : "font-medium text-black/65 hover:bg-black/[0.035] hover:text-[#000812]"
     } ${collapsed ? "justify-center px-0" : ""}`;
 
   const subItemClass = (active: boolean) =>
-    `flex h-8.5 items-center gap-2.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+    `group flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] tracking-[-0.005em] transition-colors duration-150 ${
       active
-        ? "border-[#bfdbfe] bg-[#eff6ff] text-[#2563eb]"
-        : "border-transparent text-slate-700 hover:bg-[#f8fafc] hover:text-[#111827]"
+        ? "bg-[#F0F7FF] font-medium text-[#000812]"
+        : "font-normal text-black/65 hover:bg-black/[0.035] hover:text-[#000812]"
     }`;
 
   return (
-    <div className="flex h-full flex-col bg-[#fffcfb] text-[#111827]">
-      {/* Brand + desktop collapse control */}
+    <div className="flex h-full flex-col bg-[#FCFCFD] text-[#000812]">
+      {/* Brand header */}
       <div
-        className={`flex h-14 shrink-0 items-center gap-2.5 border-b border-slate-200/80 ${
+        className={`flex h-14 shrink-0 items-center ${
           collapsed ? "justify-center px-0" : "justify-between px-4"
         }`}
       >
         <Link
           href="/dashboard"
           onClick={onNavigate}
-          className="flex min-w-0 items-center select-none"
+          className="flex min-w-0 items-center select-none transition-opacity hover:opacity-85"
           aria-label="Mavly dashboard"
         >
           <MavlyLogo size="sm" alt="Mavly" priority />
@@ -191,32 +200,35 @@ function SidebarBody({
             aria-expanded={!collapsed}
             aria-label="Collapse sidebar"
             title="Collapse sidebar"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#111827]"
+            className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-lg text-black/45 transition-colors hover:bg-black/[0.05] hover:text-[#000812]"
           >
-            <PanelLeftClose className="h-[18px] w-[18px]" aria-hidden="true" />
+            <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
           </button>
         )}
       </div>
 
-      {/* Collapsed expand button sits directly under brand mark */}
+      {/* Expand control when rail is collapsed */}
       {showCollapseControl && collapsed && onToggleCollapsed && (
-        <div className="flex shrink-0 justify-center pt-2">
+        <div className="flex shrink-0 justify-center pb-1">
           <button
             type="button"
             onClick={onToggleCollapsed}
             aria-expanded={!collapsed}
             aria-label="Expand sidebar"
             title="Expand sidebar"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#111827]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-black/45 transition-colors hover:bg-black/[0.05] hover:text-[#000812]"
           >
-            <PanelLeftOpen className="h-[18px] w-[18px]" aria-hidden="true" />
+            <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       )}
 
-      <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-4" aria-label="Dashboard sections">
-        {/* Primary Navigation */}
-        <div className="flex flex-col gap-1">
+      <nav
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pt-2 pb-3"
+        aria-label="Dashboard sections"
+      >
+        {/* Primary navigation */}
+        <div className="flex flex-col gap-0.5">
           {PRIMARY_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = isActive(item);
@@ -227,9 +239,20 @@ function SidebarBody({
                 onClick={onNavigate}
                 aria-current={active ? "page" : undefined}
                 title={collapsed ? item.label : undefined}
-                className={itemClass(active)}
+                className={primaryClass(active)}
               >
-                <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                {active && !collapsed && (
+                  <span
+                    aria-hidden="true"
+                    className="h-4 w-[2.5px] shrink-0 rounded-full bg-[#3385F9]"
+                  />
+                )}
+                <Icon
+                  className={`h-[17px] w-[17px] shrink-0 transition-colors ${
+                    active ? "text-[#3385F9]" : "text-black/45 group-hover:text-black/75"
+                  }`}
+                  aria-hidden="true"
+                />
                 {!collapsed && <span className="truncate">{item.label}</span>}
               </Link>
             );
@@ -238,15 +261,15 @@ function SidebarBody({
 
         {/* Dynamic Recently Created Websites (hidden when empty or collapsed) */}
         {!collapsed && recentProjects.length > 0 && (
-          <div className="mt-5">
+          <div className="mt-6">
             <div className="mb-1.5 flex items-center justify-between px-2.5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <span className="text-[11px] font-medium tracking-wide text-black/40">
                 Recently Created
               </span>
               <Link
                 href="/dashboard/projects"
                 onClick={onNavigate}
-                className="text-[11px] font-medium text-slate-500 transition-colors hover:text-[#2563eb]"
+                className="text-[11px] font-medium text-black/45 transition-colors hover:text-[#3385F9]"
               >
                 All
               </Link>
@@ -255,15 +278,21 @@ function SidebarBody({
               {recentProjects.map((project) => {
                 const href = `/project/${encodeURIComponent(project.projectId)}`;
                 const name = displayProjectName(project);
+                const active = pathname === href;
                 return (
                   <Link
                     key={project.projectId}
                     href={href}
                     onClick={onNavigate}
                     title={name}
-                    className={subItemClass(pathname === href)}
+                    className={subItemClass(active)}
                   >
-                    <Globe className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                    <Globe
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        active ? "text-[#3385F9]" : "text-black/40 group-hover:text-black/65"
+                      }`}
+                      aria-hidden="true"
+                    />
                     <span className="truncate">{name}</span>
                   </Link>
                 );
@@ -274,9 +303,9 @@ function SidebarBody({
 
         {/* Dynamic Conversations (hidden when empty or collapsed) */}
         {!collapsed && conversations.length > 0 && (
-          <div className="mt-5">
+          <div className="mt-6">
             <div className="mb-1.5 flex items-center justify-between px-2.5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <span className="text-[11px] font-medium tracking-wide text-black/40">
                 Conversations
               </span>
               <Link
@@ -284,7 +313,7 @@ function SidebarBody({
                 onClick={onNavigate}
                 aria-label="New conversation"
                 title="New conversation"
-                className="flex h-5 w-5 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-[#2563eb]"
+                className="flex h-5 w-5 items-center justify-center rounded-md text-black/40 transition-colors hover:bg-black/[0.05] hover:text-[#3385F9]"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
@@ -304,10 +333,14 @@ function SidebarBody({
                     className={subItemClass(active)}
                   >
                     <MessageSquare
-                      className={`h-3.5 w-3.5 shrink-0 ${active ? "text-[#2563eb]" : "text-slate-400"}`}
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        active ? "text-[#3385F9]" : "text-black/40 group-hover:text-black/65"
+                      }`}
                       aria-hidden="true"
                     />
-                    <span className="truncate">{conversation.title || "Untitled chat"}</span>
+                    <span className="truncate">
+                      {conversation.title || "Untitled conversation"}
+                    </span>
                   </Link>
                 );
               })}
@@ -318,15 +351,15 @@ function SidebarBody({
         {/* Credits + Upgrade */}
         {!collapsed && (
           <div className="mt-auto pt-6">
-            <div className="rounded-2xl border border-slate-200/80 bg-[#f3f4f6]/80 p-4">
+            <div className="rounded-2xl border border-black/[0.06] bg-white p-3.5 shadow-[0_2px_10px_-6px_rgba(0,8,18,0.08)]">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-slate-500">Credits</span>
-                <span className="text-xs font-semibold tabular-nums text-[#111827]">
+                <span className="text-xs font-medium text-black/55">Credits</span>
+                <span className="text-xs font-semibold tabular-nums text-[#000812]">
                   {creditLabel(credits)}
                 </span>
               </div>
               <div
-                className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#e2e8f0]"
+                className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-black/[0.06]"
                 role="progressbar"
                 aria-label="Available credits"
                 aria-valuemin={0}
@@ -334,34 +367,29 @@ function SidebarBody({
                 aria-valuenow={creditProgress(credits)}
               >
                 <div
-                  className="h-full rounded-full bg-[#3b82f6] transition-[width] duration-500"
+                  className="h-full rounded-full bg-[#3385F9] transition-[width] duration-500"
                   style={{ width: `${creditProgress(credits)}%` }}
                 />
               </div>
-              <p className="mt-3 flex items-start gap-1.5 text-[11px] leading-relaxed text-slate-500">
-                <span
-                  className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#3b82f6]"
-                  aria-hidden="true"
-                />
-                <span>
-                  You&apos;re on the {planLabel(credits.plan)} plan. Unlock additional
-                  features and credits by upgrading your plan.
-                </span>
+              <p className="mt-2.5 text-[11px] leading-relaxed text-black/55">
+                {planLabel(credits.plan)} plan · Upgrade for higher limits and faster runs.
               </p>
-            </div>
 
-            <Link
-              href="/upgrade"
-              onClick={onNavigate}
-              className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#2563eb] px-3 text-sm font-semibold text-white transition-colors hover:bg-[#1d4ed8]"
-            >
-              <span>Upgrade</span>
-            </Link>
+              <Link
+                href="/upgrade"
+                onClick={onNavigate}
+                className="mt-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-[#000812] px-3 text-xs font-semibold text-white transition-all duration-150 hover:bg-[#142F70]"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#3385F9]" aria-hidden="true" />
+                <span>Upgrade</span>
+                <ArrowUpRight className="h-3.5 w-3.5 opacity-75" aria-hidden="true" />
+              </Link>
+            </div>
           </div>
         )}
 
         {/* Secondary utility links */}
-        <div className={`${collapsed ? "mt-auto" : "mt-5"} flex flex-col gap-1`}>
+        <div className={`${collapsed ? "mt-auto" : "mt-4"} flex flex-col gap-0.5`}>
           {SECONDARY_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = isActive(item);
@@ -372,9 +400,13 @@ function SidebarBody({
                 onClick={onNavigate}
                 aria-current={active ? "page" : undefined}
                 title={collapsed ? item.label : undefined}
-                className={itemClass(active)}
+                className={`flex h-8.5 items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors duration-150 ${
+                  active
+                    ? "bg-[#F3F4F6] font-medium text-[#000812]"
+                    : "text-black/55 hover:bg-black/[0.035] hover:text-[#000812]"
+                } ${collapsed ? "justify-center px-0" : ""}`}
               >
-                <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                <Icon className="h-4 w-4 shrink-0 text-black/45" aria-hidden="true" />
                 {!collapsed && <span className="truncate">{item.label}</span>}
               </Link>
             );
@@ -383,7 +415,7 @@ function SidebarBody({
       </nav>
 
       {/* Profile Footer */}
-      <div className="shrink-0 border-t border-slate-200 p-3">
+      <div className="shrink-0 border-t border-black/[0.06] p-3">
         <ProfileMenu
           profile={profile}
           planLabel={planLabel(credits.plan)}
@@ -413,7 +445,7 @@ export function DashboardSidebar({
     try {
       setCollapsed(window.localStorage.getItem(COLLAPSE_STORAGE_KEY) === "1");
     } catch {
-      // Private mode / blocked storage: stay expanded.
+      // Blocked storage: default to expanded.
     }
   }, []);
 
@@ -423,7 +455,7 @@ export function DashboardSidebar({
       try {
         window.localStorage.setItem(COLLAPSE_STORAGE_KEY, next ? "1" : "0");
       } catch {
-        // Persistence optional.
+        // Optional persistence.
       }
       return next;
     });
@@ -484,11 +516,10 @@ export function DashboardSidebar({
 
   return (
     <>
-      {/* Desktop persistent collapsible rail */}
       <aside
         aria-label="Dashboard navigation"
-        className={`sticky top-0 hidden h-[100dvh] shrink-0 flex-col border-r border-slate-200 bg-[#fffcfb] transition-[width] duration-300 ease-out md:flex ${
-          collapsed ? "w-[76px]" : "w-[264px]"
+        className={`sticky top-0 hidden h-[100dvh] shrink-0 flex-col border-r border-black/[0.06] bg-[#FCFCFD] transition-[width] duration-300 ease-out md:flex ${
+          collapsed ? "w-[74px]" : "w-[260px]"
         }`}
       >
         <SidebarBody
@@ -502,12 +533,11 @@ export function DashboardSidebar({
         />
       </aside>
 
-      {/* Mobile & tablet navigation drawer */}
       {onMobileOpenChange && (
         <Sheet open={mobileOpen} onOpenChange={onMobileOpenChange}>
           <SheetContent
             side="left"
-            className="w-[280px] border-r border-slate-200 bg-[#fffcfb] p-0 sm:max-w-[280px] md:hidden"
+            className="w-[280px] border-r border-black/[0.08] bg-[#FCFCFD] p-0 sm:max-w-[280px] md:hidden"
           >
             <SheetTitle className="sr-only">Dashboard navigation</SheetTitle>
             <SidebarBody
