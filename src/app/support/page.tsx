@@ -11,7 +11,7 @@ export const metadata: Metadata = {
     title: "Help & Support — Mavly",
     description:
       "Contact the Mavly team for technical assistance, billing, subscriptions, careers, or general enquiries.",
-    images: ["/applogo/applogo.png"],
+    images: ["/mavly_wordmark_light.png"],
   },
 };
 

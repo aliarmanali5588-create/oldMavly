@@ -10,15 +10,12 @@ const PLACEHOLDER_SUGGESTIONS = [
   "coffeeshop.cafe",
 ];
 
-const PRISM_GRADIENT =
-  "linear-gradient(90deg, #3b82f6 0%, #d946ef 34%, #fbbf24 66%, #22d3ee 100%)";
-
 /**
- * Cinematic domain-search section: two thin mirrored planet-horizon arcs
- * hugging the top and bottom edges, a calm dark center, and a white search
- * pill with a tight prism rim glow and cycling placeholder suggestions.
+ * Full-width dark-to-light domain showcase section.
  *
- * Presentation only — the arrow is inert until a domain-search backend exists.
+ * Uses Mavly's official palette (#000000, #000812, #1E2454, #3385F9, #F0F7FF,
+ * #FFFFFF) to frame the domain input visual above a smooth luminous bottom
+ * gradient transition. Presentation only — no domain API or registrar lookup.
  */
 export function DomainSearchHero() {
   const [index, setIndex] = useState(0);
@@ -38,143 +35,127 @@ export function DomainSearchHero() {
   }, [paused]);
 
   return (
-    <section className="relative flex min-h-[760px] w-full flex-col items-center justify-center overflow-hidden bg-[#020611] px-6 py-28">
-      {/* Very subtle center depth — stays dark */}
+    <section className="w-full bg-white">
       <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(70%_55%_at_50%_50%,rgba(20,39,86,0.18)_0%,rgba(6,14,33,0.08)_45%,transparent_72%)]"
-      />
-
-      {/* ── Top curved horizon (slim arc) ───────────────────────────── */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-        {/* Tight atmospheric halo hugging the rim */}
-        <div className="absolute left-1/2 -top-[272px] h-[360px] w-[170%] -translate-x-1/2 rounded-[100%] bg-[radial-gradient(ellipse_at_50%_100%,rgba(37,99,235,0.34)_0%,rgba(29,78,216,0.16)_35%,transparent_64%)] opacity-60 blur-[26px] motion-reduce:animate-none domain-horizon-breathe" />
-
-        {/* Crisp luminous rim */}
+        className="relative flex min-h-[680px] w-full flex-col items-center justify-center overflow-hidden rounded-[44px] bg-[#000812] px-6 pt-28 pb-36 shadow-[0_22px_54px_-24px_rgba(51,133,249,0.24)] sm:min-h-[760px] sm:rounded-[64px] sm:pt-32 sm:pb-44 lg:rounded-[84px]"
+        style={{
+          backgroundImage:
+            "linear-gradient(180deg, #000000 0%, #000812 36%, #0B1636 58%, #1E2454 73%, #3385F9 88%, #D8E9FF 96%, #F0F7FF 100%)",
+        }}
+      >
+        {/* Subtle upper deep-navy ambient lighting */}
         <div
-          className="absolute left-1/2 -top-[275px] h-[360px] w-[170%] -translate-x-1/2 rounded-[100%] bg-[linear-gradient(to_top,#c9e6f7_0%,#b6dcf2_2.5%,#95c8e8_5%,#74aede_8%,#4b8ed4_12%,#2f6fc0_16%,#215ba6_20%,#1a4a8c_24%,#153a6b_30%,#0b1f45_36%,#020611_42%,#020611_100%)] opacity-80 blur-[9px]"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(72%_52%_at_50%_38%,rgba(30,36,84,0.42)_0%,rgba(51,133,249,0.1)_48%,transparent_78%)]"
+        />
+
+        {/* Large soft signature blue glow near the bottom (clipped to curved boundary) */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-20 left-1/2 h-[400px] w-[min(1440px,150vw)] -translate-x-1/2 rounded-[100%] blur-[64px]"
           style={{
-            boxShadow:
-              "inset 0 -8px 20px rgba(201,230,247,0.55), 0 8px 32px rgba(37,99,235,0.3)",
+            background:
+              "radial-gradient(closest-side, rgba(240, 247, 255, 0.92) 0%, rgba(51, 133, 249, 0.64) 48%, rgba(30, 36, 84, 0.28) 76%, transparent 100%)",
           }}
         />
-      </div>
 
-      {/* ── Bottom curved horizon (mirrored slim arc) ───────────────── */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-        {/* Tight atmospheric halo hugging the rim */}
-        <div className="absolute left-1/2 -bottom-[272px] h-[360px] w-[170%] -translate-x-1/2 rounded-[100%] bg-[radial-gradient(ellipse_at_50%_0%,rgba(37,99,235,0.34)_0%,rgba(29,78,216,0.16)_35%,transparent_64%)] opacity-60 blur-[26px] motion-reduce:animate-none domain-horizon-breathe" />
-
-        {/* Crisp luminous rim */}
+        {/* Smooth blue-to-pale-blue bottom transition inside the curved edge */}
         <div
-          className="absolute left-1/2 -bottom-[275px] h-[360px] w-[170%] -translate-x-1/2 rounded-[100%] bg-[linear-gradient(to_bottom,#c9e6f7_0%,#b6dcf2_2.5%,#95c8e8_5%,#74aede_8%,#4b8ed4_12%,#2f6fc0_16%,#215ba6_20%,#1a4a8c_24%,#153a6b_30%,#0b1f45_36%,#020611_42%,#020611_100%)] opacity-80 blur-[9px]"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-40 sm:h-48"
           style={{
-            boxShadow:
-              "inset 0 8px 20px rgba(201,230,247,0.55), 0 -8px 32px rgba(37,99,235,0.3)",
+            background:
+              "linear-gradient(180deg, transparent 0%, rgba(51, 133, 249, 0.22) 38%, rgba(216, 233, 255, 0.72) 76%, #F0F7FF 100%)",
           }}
         />
-      </div>
 
-      {/* ── Centered content on the dark core ───────────────────────── */}
-      <div className="relative z-10 mx-auto flex w-full max-w-3xl flex-col items-center text-center">
-        <p className="mb-2.5 text-sm font-medium tracking-wide text-[#3b82f6] md:text-base">
-          Find the perfect domain
-        </p>
+        {/* ── Centered content over dark/deep-navy core ─────────────────── */}
+        <div className="relative z-10 mx-auto flex w-full max-w-3xl flex-col items-center text-center">
+          <p className="mb-3 text-sm font-semibold tracking-wide text-[#3385F9] sm:text-base">
+            Find the perfect domain
+          </p>
 
-        <h2 className="mb-8 text-4xl font-bold leading-[1.12] tracking-tight text-white md:text-5xl">
-          Secure Your Own Domain Today
-        </h2>
+          <h2 className="mb-9 text-4xl font-bold leading-[1.1] tracking-tight text-white sm:text-5xl md:text-[3.25rem]">
+            Secure Your Own Domain Today
+          </h2>
 
-        <div className="relative z-10 w-full max-w-2xl">
-          {/* Soft tight ambient halo (intensifies on focus) */}
-          <div
-            aria-hidden="true"
-            className={`pointer-events-none absolute -inset-2 rounded-2xl bg-[radial-gradient(65%_120%_at_50%_50%,rgba(59,130,246,0.28)_0%,rgba(59,130,246,0.1)_45%,transparent_78%)] blur-lg transition-opacity duration-500 ${
-              focused ? "opacity-100" : "opacity-55"
-            }`}
-          />
-
-          {/* Prism glow along the top edge */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-px left-4 right-4 h-[2px] rounded-full opacity-80 blur-[4px]"
-            style={{ backgroundImage: PRISM_GRADIENT }}
-          />
-
-          {/* Prism glow along the bottom edge */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-px left-4 right-4 h-[2px] rounded-full opacity-80 blur-[4px]"
-            style={{ backgroundImage: PRISM_GRADIENT }}
-          />
-
-          <div
-            role="search"
-            className={`relative flex h-14 items-center gap-3 rounded-2xl bg-white px-5 transition-shadow duration-300 ${
-              focused
-                ? "shadow-[0_14px_44px_rgba(59,130,246,0.38)]"
-                : "shadow-[0_10px_34px_rgba(59,130,246,0.22)]"
-            }`}
-          >
-            <Search
-              className="h-5 w-5 shrink-0 text-slate-500"
-              strokeWidth={2.25}
+          <div className="relative z-10 w-full max-w-[660px]">
+            {/* Soft blue glow behind input (intensifies smoothly on focus) */}
+            <div
               aria-hidden="true"
+              className={`pointer-events-none absolute -inset-3 rounded-3xl bg-[radial-gradient(70%_115%_at_50%_50%,rgba(51,133,249,0.34)_0%,rgba(30,36,84,0.18)_52%,transparent_80%)] blur-xl transition-opacity duration-300 ${
+                focused ? "opacity-100" : "opacity-65"
+              }`}
             />
 
-            <div className="relative min-w-0 flex-1">
-              <input
-                ref={inputRef}
-                type="text"
-                name="domain"
-                aria-label="Search for a domain"
-                autoComplete="off"
-                spellCheck={false}
-                value={value}
-                onChange={(event) => {
-                  setValue(event.target.value);
-                  setPaused(true);
-                }}
-                onFocus={() => {
-                  setFocused(true);
-                  setPaused(true);
-                }}
-                onBlur={() => setFocused(false)}
-                onMouseDown={() => setPaused(true)}
-                className="h-10 w-full bg-transparent text-base font-medium text-slate-900 outline-none"
-              />
-
-              {value.length === 0 && (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 left-0 flex items-center text-base font-medium text-slate-400 transition-opacity duration-500"
-                >
-                  {PLACEHOLDER_SUGGESTIONS[index]}
-                </span>
-              )}
-            </div>
-
-            <button
-              type="button"
-              aria-label="Search domains"
-              onClick={() => inputRef.current?.focus()}
-              className="group grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[#0a1122] transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3b82f6] focus-visible:ring-offset-2"
+            <div
+              role="search"
+              className={`relative flex h-14 items-center gap-3 rounded-2xl border bg-white px-5 transition-[border-color,box-shadow] duration-200 sm:h-[60px] ${
+                focused
+                  ? "border-[#3385F9]/45 shadow-[0_18px_46px_-8px_rgba(51,133,249,0.45)]"
+                  : "border-white/90 shadow-[0_14px_38px_-10px_rgba(51,133,249,0.3)]"
+              }`}
             >
-              <ArrowUpRight
-                className="h-5 w-5 transition-transform duration-200 ease-out group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:scale-110"
-                strokeWidth={2.5}
+              <Search
+                className="h-5 w-5 shrink-0 text-black/45"
+                strokeWidth={2.1}
                 aria-hidden="true"
               />
-            </button>
-          </div>
-        </div>
 
-        <Link
-          href="/dashboard"
-          className="mt-3.5 cursor-pointer text-xs text-slate-400 transition-colors hover:text-white"
-        >
-          Already Have One? Transfer Your Domain
-        </Link>
+              <div className="relative min-w-0 flex-1">
+                <input
+                  ref={inputRef}
+                  type="text"
+                  name="domain"
+                  aria-label="Search for a domain"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={value}
+                  onChange={(event) => {
+                    setValue(event.target.value);
+                    setPaused(true);
+                  }}
+                  onFocus={() => {
+                    setFocused(true);
+                    setPaused(true);
+                  }}
+                  onBlur={() => setFocused(false)}
+                  onMouseDown={() => setPaused(true)}
+                  className="h-10 w-full bg-transparent text-base font-medium text-black outline-none"
+                />
+
+                {value.length === 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-0 flex items-center text-base font-medium text-black/40 transition-opacity duration-500"
+                  >
+                    {PLACEHOLDER_SUGGESTIONS[index]}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                aria-label="Search domains"
+                onClick={() => inputRef.current?.focus()}
+                className="group grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-xl text-[#000812] transition-colors hover:bg-[#F0F7FF] hover:text-[#3385F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3385F9] focus-visible:ring-offset-2"
+              >
+                <ArrowUpRight
+                  className="h-5 w-5 transition-transform duration-200 ease-out group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                  strokeWidth={2.25}
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
+          </div>
+
+          <Link
+            href="/dashboard"
+            className="mt-4 cursor-pointer text-xs font-medium text-white/75 transition-colors hover:text-white"
+          >
+            Already Have One? Transfer Your Domain
+          </Link>
+        </div>
       </div>
     </section>
   );

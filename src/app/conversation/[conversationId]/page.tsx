@@ -20,7 +20,7 @@ import {
   ArrowLeft, Eye, MessageSquare, PanelRightClose, PanelLeftClose, Code2,
   Clock, Monitor, Smartphone, RefreshCw, ExternalLink, Rocket, MoreVertical,
 } from "lucide-react";
-import Image from "next/image";
+import { MavlyLogo } from "@/components/common/MavlyLogo";
 import { ChatPanel } from "@/components/workspace/ChatPanel";
 import { ConversationAmbient } from "@/components/conversations/ConversationAmbient";
 import type { AgentInputFile } from "@/lib/vcaas-types";
@@ -355,7 +355,7 @@ export default function ConversationWorkspacePage() {
         <Link href="/dashboard" aria-label={"Back to dashboard"} className="rounded-lg p-1 hover:bg-[var(--clay-sunken)]">
           <ArrowLeft className="size-4" />
         </Link>
-        <Image src="/applogo/applogo.png" alt="Mavly" width={20} height={20} className="size-5 rounded object-contain" priority referrerPolicy="no-referrer" />
+        <MavlyLogo size="xs" alt="Mavly" priority />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{conversation?.title ?? "New conversation"}</span>
         <span className="hidden text-xs text-muted-foreground lg:inline">{projectId ? `Project ${projectId}` : "Conversation"}</span>
         {/* The full workspace toolbar stays visible; project-only controls are disabled with a reason. */}

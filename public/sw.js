@@ -7,23 +7,19 @@
 //  * Navigation requests fall back to /offline.html when the network is unavailable.
 //  * Cache is versioned; obsolete Mavly caches are purged on activate.
 
-const CACHE_STATIC = "mavly-static-v1";
+const CACHE_STATIC = "mavly-static-v2";
 const OFFLINE_URL = "/offline.html";
 
 // Branding / shell assets that are safe to cache (public, non-user-specific).
 const SHELL_ASSETS = [
   "/manifest.json",
   "/offline.html",
-  "/favicon.ico",
-  "/favicon-16x16.png",
-  "/favicon-32x32.png",
+  "/lightlogo/lighicon.ico",
+  "/darklogo/darkicon.ico",
+  "/darklogo/MavlyDark.png",
+  "/mavly_wordmark_light.png",
+  "/pricinglogo.svg",
   "/robots.txt",
-  "/applogo/applogo.png",
-  "/applogo/applogo-192.png",
-  "/applogo/applogo-512.png",
-  "/applogo/applogo-maskable-192.png",
-  "/applogo/applogo-maskable-512.png",
-  "/applogo/apple-touch-icon.png",
   "/svg/credit.svg",
 ];
 
@@ -40,9 +36,9 @@ function isCacheableAsset(pathname) {
   // on every deploy, so stale bytes are never served after an update.
   if (pathname.startsWith("/_next/static/")) return true;
   // Branding / static public assets.
-  if (pathname.startsWith("/applogo/")) return true;
+  if (pathname.startsWith("/lightlogo/") || pathname.startsWith("/darklogo/")) return true;
   if (pathname.startsWith("/svg/")) return true;
-  if (pathname === "/favicon.ico" || pathname === "/favicon-16x16.png" || pathname === "/favicon-32x32.png") return true;
+  if (pathname === "/mavly_wordmark_light.png" || pathname === "/pricinglogo.svg") return true;
   if (pathname === "/manifest.json" || pathname === "/offline.html" || pathname === "/robots.txt") return true;
   return false;
 }

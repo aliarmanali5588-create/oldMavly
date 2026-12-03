@@ -19,7 +19,7 @@ export const metadata: Metadata = {
     title: "Documentation — Mavly AI Website Builder",
     description:
       "Everything you need to get started with Mavly. Learn the workspace basics, connect GitHub and Supabase, manage credits, and troubleshoot builds.",
-    images: ["/applogo/applogo.png"],
+    images: ["/mavly_wordmark_light.png"],
   },
 };
 

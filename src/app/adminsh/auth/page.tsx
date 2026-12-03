@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import Image from "next/image";
 import { ArrowLeft, ShieldCheck, Loader2, Lock } from "lucide-react";
+import { MavlyLogo } from "@/components/common/MavlyLogo";
 import { toast } from "sonner";
 import { startOAuth } from "@/lib/auth/oauth";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -122,26 +122,11 @@ export default function AdminAuthPage({ initialError = null }: { initialError?: 
             <span>Return to Site</span>
           </Link>
 
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-xl overflow-hidden bg-card shadow-[var(--clay-elev-1)] p-0.5 border border-[var(--clay-line)] flex items-center justify-center shrink-0">
-              <Image
-                src="/applogo/applogo.png"
-                alt="Mavly Logo"
-                width={28}
-                height={28}
-                className="w-full h-full object-contain rounded-lg"
-                priority
-                referrerPolicy="no-referrer"
-              />
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="font-extrabold tracking-tight text-foreground text-sm">
-                Mavly
-              </span>
-              <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase bg-black text-white rounded shadow-[var(--clay-elev-ink-1)]">
-                ADMIN
-              </span>
-            </div>
+          <div className="flex items-center gap-2">
+            <MavlyLogo size="sm" alt="Mavly Logo" priority />
+            <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase bg-black text-white rounded shadow-[var(--clay-elev-ink-1)]">
+              ADMIN
+            </span>
           </div>
         </div>
       </header>
@@ -151,20 +136,10 @@ export default function AdminAuthPage({ initialError = null }: { initialError?: 
         <div className="w-full max-w-[400px] bg-card rounded-3xl border border-[var(--clay-line)] shadow-[var(--clay-float)] p-8 sm:p-10 space-y-7 transition-all">
           {/* Card Header & Branding */}
           <div className="flex flex-col items-center text-center space-y-3">
-            <div className="relative">
-              <div className="w-14 h-14 rounded-2xl overflow-hidden bg-card shadow-[var(--clay-elev-1)] p-1 border border-[var(--clay-line)] flex items-center justify-center shrink-0 select-none">
-                <Image
-                  src="/applogo/applogo.png"
-                  alt="Mavly Logo"
-                  width={48}
-                  height={48}
-                  className="w-full h-full object-contain rounded-xl"
-                  priority
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-              <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-black text-white flex items-center justify-center shadow-[var(--clay-elev-ink-1)] border-2 border-card">
-                <Lock className="w-2.5 h-2.5" />
+            <div className="relative inline-flex items-center justify-center select-none">
+              <MavlyLogo size="lg" alt="Mavly Logo" priority />
+              <div className="ml-1.5 w-6 h-6 rounded-full bg-black text-white flex items-center justify-center shadow-[var(--clay-elev-ink-1)] border-2 border-card">
+                <Lock className="w-3 h-3" />
               </div>
             </div>
 

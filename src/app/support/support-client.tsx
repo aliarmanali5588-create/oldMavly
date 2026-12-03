@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
+import { MavlyLogo } from "@/components/common/MavlyLogo";
 import { toast } from "sonner";
 import {
   ArrowLeft,
@@ -108,23 +108,10 @@ export function SupportClient({ profile }: SupportClientProps) {
           <div className="flex items-center gap-4 sm:gap-6">
             <Link
               href={isAuthenticated ? "/dashboard" : "/"}
-              className="flex items-center gap-2.5 group select-none"
+              className="flex items-center group select-none"
               aria-label="Mavly Home"
             >
-              <div className="w-8 h-8 rounded-lg overflow-hidden bg-white p-0.5 border border-border flex items-center justify-center shadow-xs">
-                <Image
-                  src="/applogo/applogo.png"
-                  alt="Mavly Logo"
-                  width={28}
-                  height={28}
-                  className="w-full h-full object-contain rounded-lg"
-                  priority
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-              <span className="font-bold tracking-tight text-foreground text-base sm:text-lg leading-none">
-                Mavly
-              </span>
+              <MavlyLogo size="nav" alt="Mavly Logo" priority />
             </Link>
 
             <nav

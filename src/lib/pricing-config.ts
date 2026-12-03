@@ -19,10 +19,10 @@ export const YEARLY_DISCOUNT_PERCENT = 20;
 /** The guarantee pill beside the billing toggle. */
 export const MONEY_BACK_GUARANTEE = "14-day money-back guarantee";
 
-/** The line under the "All plans" heading. */
+/** The line under the pricing heading. */
 export const PRICING_TRUST_LINE = "Trusted by 250k+ users. Cancel anytime.";
 
-export const PRICING_HEADLINE = "All plans";
+export const PRICING_HEADLINE = "Find the right plan for you.";
 
 export const PRICING_FOOTER_LINKS: ReadonlyArray<{ label: string; href: string }> = [
   { label: "*Money-back guarantee terms", href: "/terms#billing" },

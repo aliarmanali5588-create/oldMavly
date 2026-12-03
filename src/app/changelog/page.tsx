@@ -15,7 +15,7 @@ export const metadata: Metadata = {
     title: "Changelog — Mavly AI Website Builder",
     description:
       "What’s changing in Mavly. Follow shipped improvements, fixes, and architectural updates to the website-building platform.",
-    images: ["/applogo/applogo.png"],
+    images: ["/mavly_wordmark_light.png"],
   },
 };
 

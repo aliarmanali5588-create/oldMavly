@@ -2,8 +2,8 @@
 
 import React from "react";
 
-import Image from "next/image";
 import Link from "next/link";
+import { MavlyLogo } from "@/components/common/MavlyLogo";
 import {
   LayoutDashboard,
   Users,
@@ -128,23 +128,14 @@ export function AdminSidebar({
       <div className="p-4 border-b border-[var(--clay-line)] flex items-center justify-between">
         <Link
           href="/adminsh/dashboard"
-          className="flex items-center gap-3 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-xl p-1 -m-1"
+          className="flex items-center gap-2.5 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-xl p-1 -m-1"
+          aria-label="Mavly Admin"
         >
-          <div className="w-8 h-8 rounded-xl overflow-hidden bg-card shadow-[var(--clay-elev-1)] p-0.5 border border-[var(--clay-line)] flex items-center justify-center shrink-0 transition-transform duration-200">
-            <Image
-              src="/applogo/applogo.png"
-              alt="Mavly Logo"
-              width={32}
-              height={32}
-              className="w-full h-full object-contain rounded-lg"
-              priority
-              referrerPolicy="no-referrer"
-            />
-          </div>
+          <MavlyLogo size="sm" alt="Mavly Logo" priority />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="font-extrabold tracking-tight text-foreground text-sm">
-                Mavly Admin
+              <span className="font-bold tracking-tight text-foreground text-xs">
+                Admin
               </span>
               <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold tracking-wider uppercase bg-black text-white rounded shadow-[var(--clay-elev-ink-1)]">
                 {live ? environment : "PROD"}

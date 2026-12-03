@@ -19,7 +19,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Pricing Plans — Mavly AI Website Builder",
     description: PRICING_DESCRIPTION,
-    images: ["/applogo/applogo.png"],
+    images: ["/mavly_wordmark_light.png"],
   },
 };
 

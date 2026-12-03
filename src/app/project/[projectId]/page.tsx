@@ -12,7 +12,7 @@ import {
   Clock, Code2, ArrowLeft, Copy, MoreVertical, MessageSquare,
 } from "lucide-react";
 import Link from "next/link";
-import Image from "next/image";
+import { MavlyLogo } from "@/components/common/MavlyLogo";
 import { toast } from "sonner";
 import { ChatPanel } from "@/components/workspace/ChatPanel";
 import { AndroidWorkspace } from "@/components/workspace/AndroidWorkspace";
@@ -2197,7 +2197,7 @@ export default function WorkspacePage() {
             </button>
             <div className="relative flex-1 min-w-0" ref={menuRef}>
               <button onClick={() => setMenuOpen(!menuOpen)} className="flex items-center gap-1.5 max-w-full rounded-lg px-1.5 py-1 hover:bg-[var(--clay-sunken)] transition-[box-shadow,background-color] duration-200">
-                <Image src="/applogo/applogo.png" alt="Mavly" width={20} height={20} className="w-5 h-5 rounded object-contain shrink-0" priority referrerPolicy="no-referrer" />
+                <MavlyLogo size="xs" alt="Mavly" priority />
                 <span className="text-sm font-medium text-foreground truncate">{project.label || projectId}</span>
                 <ChevronDown className="w-3 h-3 text-muted-foreground shrink-0" />
               </button>
@@ -2489,15 +2489,7 @@ export default function WorkspacePage() {
           {/* CENTER: identity. `min-w-0` + `truncate` is what keeps the name from
               ever pushing the controls off the edge. */}
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <Image
-              src="/applogo/applogo.png"
-              alt=""
-              width={20}
-              height={20}
-              className="w-5 h-5 rounded object-contain shrink-0"
-              priority
-              referrerPolicy="no-referrer"
-            />
+            <MavlyLogo size="xs" alt="" priority />
             <span className="text-sm font-semibold text-foreground truncate">
               {project.label || projectId}
             </span>

@@ -11,7 +11,7 @@ export const metadata: Metadata = {
     title: "Top Up AI Credits — Mavly",
     description:
       "Get extra credits for building and refining your projects with Mavly. Choose a package that fits your needs.",
-    images: ["/applogo/applogo.png"],
+    images: ["/mavly_wordmark_light.png"],
   },
 };
 

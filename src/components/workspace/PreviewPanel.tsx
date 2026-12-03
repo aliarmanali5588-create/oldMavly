@@ -265,10 +265,11 @@ export function PreviewPanel({ previewUrl, loading, viewport = "desktop", iframe
                 >
                   <span className="preview-frame-loading-mark">
                     <Image
-                      src="/applogo/applogo.png"
+                      src="/darklogo/MavlyDark.png"
                       alt=""
-                      width={30}
-                      height={30}
+                      width={1200}
+                      height={1200}
+                      unoptimized
                       className="h-full w-full object-contain"
                     />
                   </span>

@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     title: "About Mavly — We don't make websites. We make memories.",
     description:
       "Mavly helps turn website ideas into something people can see, shape, and share through an AI-assisted website-building workflow.",
-    images: ["/applogo/applogo.png"],
+    images: ["/mavly_wordmark_light.png"],
   },
 };
 

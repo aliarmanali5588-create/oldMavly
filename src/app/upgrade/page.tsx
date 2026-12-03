@@ -11,7 +11,7 @@ export const metadata: Metadata = {
     title: "Upgrade Plan — Mavly",
     description:
       "Choose the plan that fits your workflow. Upgrade whenever you need more capacity and features.",
-    images: ["/applogo/applogo.png"],
+    images: ["/mavly_wordmark_light.png"],
   },
 };
 

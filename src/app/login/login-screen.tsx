@@ -10,6 +10,7 @@ import { isOAuthProvider, type OAuthProvider } from "@/lib/auth/oauth-url";
 import { signInErrorMessage } from "@/lib/auth/error-copy";
 import { supabaseConfigProblem } from "@/lib/supabase/config";
 import { AnnouncementBanner } from "@/components/common/AnnouncementBanner";
+import { MavlyLogo } from "@/components/common/MavlyLogo";
 
 type LoginScreenProps = {
   redirectPath: string;
@@ -77,19 +78,8 @@ export default function LoginScreen({
 
           {/* Top brand */}
           <div className="relative z-10 flex items-center justify-between">
-            <Link href="/" className="inline-flex items-center gap-2.5 select-none">
-              <div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl bg-white p-0.5 shadow-sm">
-                <Image
-                  src="/applogo/applogo.png"
-                  alt="Mavly Logo"
-                  width={32}
-                  height={32}
-                  className="h-full w-full rounded-lg object-contain"
-                  priority
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-              <span className="text-lg font-bold tracking-tight text-white">Mavly</span>
+            <Link href="/" className="inline-flex items-center select-none" aria-label="Mavly Home">
+              <MavlyLogo size="nav" surface="dark" alt="Mavly Logo" priority />
             </Link>
 
             <Link
@@ -129,19 +119,8 @@ export default function LoginScreen({
               <span>Back to Mavly</span>
             </Link>
 
-            <Link href="/" className="flex items-center gap-2 select-none" aria-label="Mavly Home">
-              <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg border border-border bg-white p-0.5">
-                <Image
-                  src="/applogo/applogo.png"
-                  alt="Mavly Logo"
-                  width={28}
-                  height={28}
-                  className="h-full w-full object-contain"
-                  priority
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-              <span className="text-base font-bold tracking-tight text-foreground">Mavly</span>
+            <Link href="/" className="flex items-center select-none" aria-label="Mavly Home">
+              <MavlyLogo size="sm" alt="Mavly Logo" priority />
             </Link>
           </div>
 
@@ -151,16 +130,8 @@ export default function LoginScreen({
           <main className="mx-auto my-8 w-full max-w-[400px]">
             <div className="rounded-3xl border border-border bg-white p-7 shadow-[0_16px_48px_-16px_rgba(0,8,18,0.1)] sm:p-10">
               <div className="flex flex-col items-center text-center">
-                <div className="mb-5 flex h-14 w-14 shrink-0 select-none items-center justify-center overflow-hidden rounded-2xl border border-border bg-white p-1.5 shadow-xs">
-                  <Image
-                    src="/applogo/applogo.png"
-                    alt="Mavly Logo"
-                    width={48}
-                    height={48}
-                    className="h-full w-full rounded-xl object-contain"
-                    priority
-                    referrerPolicy="no-referrer"
-                  />
+                <div className="mb-5 flex select-none items-center justify-center">
+                  <MavlyLogo size="lg" alt="Mavly Logo" priority />
                 </div>
 
                 <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-[26px]">

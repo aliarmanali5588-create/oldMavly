@@ -12,26 +12,14 @@
   "categories": ["productivity", "developer", "utilities"],
   "icons": [
     {
-      "src": "/applogo/applogo-192.png",
-      "sizes": "192x192",
+      "src": "/darklogo/MavlyDark.png",
+      "sizes": "1200x1200",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/applogo/applogo-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/applogo/applogo-maskable-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "maskable"
-    },
-    {
-      "src": "/applogo/applogo-maskable-512.png",
-      "sizes": "512x512",
+      "src": "/darklogo/MavlyDark.png",
+      "sizes": "1200x1200",
       "type": "image/png",
       "purpose": "maskable"
     }

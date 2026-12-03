@@ -55,17 +55,23 @@ export const metadata: Metadata = {
   description: "Build apps with AI. Describe what you want, preview in real-time, deploy with one click.",
   icons: {
     icon: [
-      { url: "/favicon.ico", type: "image/x-icon" },
-      { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
-      { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
+      {
+        url: "/lightlogo/lighicon.ico",
+        type: "image/x-icon",
+        media: "(prefers-color-scheme: light)",
+      },
+      {
+        url: "/darklogo/darkicon.ico",
+        type: "image/x-icon",
+        media: "(prefers-color-scheme: dark)",
+      },
     ],
-    shortcut: "/favicon.ico",
-    apple: "/applogo/apple-touch-icon.png",
+    apple: "/darklogo/MavlyDark.png",
   },
   openGraph: {
     title: "Mavly — AI App Builder",
     description: "Build apps with AI. Describe what you want, preview in real-time, deploy with one click.",
-    images: ["/favicon-32x32.png"],
+    images: ["/mavly_wordmark_light.png"],
   },
 };
 

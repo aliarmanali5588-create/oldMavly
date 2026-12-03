@@ -2,10 +2,10 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { ArrowRight, Menu, ChevronDown } from "lucide-react";
 import { AnnouncementBanner } from "@/components/common/AnnouncementBanner";
+import { MavlyLogo } from "@/components/common/MavlyLogo";
 import {
   Sheet,
   SheetContent,
@@ -142,25 +142,13 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
         className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:h-[72px] sm:px-8"
       >
         {/* Left: Mavly brand */}
-        <Link href="/" className="group flex items-center gap-2.5 select-none">
-          <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg bg-white/95 p-0.5 shadow-xs ring-1 ring-black/[0.06]">
-            <Image
-              src="/roundlogo.png"
-              alt="Mavly Logo"
-              width={32}
-              height={32}
-              className="h-full w-full object-contain"
-              priority
-              referrerPolicy="no-referrer"
-            />
-          </div>
-          <span
-            className={`text-lg font-bold tracking-tight leading-none transition-colors duration-200 ${
-              heroTopMode ? "text-white drop-shadow-xs" : "text-foreground"
-            }`}
-          >
-            Mavly
-          </span>
+        <Link href="/" className="group flex items-center select-none" aria-label="Mavly Home">
+          <MavlyLogo
+            size="nav"
+            surface={heroTopMode ? "dark" : "light"}
+            alt="Mavly Logo"
+            priority
+          />
         </Link>
 
         {/* Centre: Navigation links */}

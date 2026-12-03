@@ -18,7 +18,7 @@ export const metadata: Metadata = {
     title: "Integrations — Mavly AI Website Builder",
     description:
       "Connect GitHub repositories and generate website code with OpenRouter.",
-    images: ["/applogo/applogo.png"],
+    images: ["/mavly_wordmark_light.png"],
   },
 };
 

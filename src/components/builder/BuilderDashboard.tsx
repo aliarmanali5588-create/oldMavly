@@ -41,8 +41,8 @@ import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import Link from "next/link";
-import Image from "next/image";
 import { toast } from "sonner";
+import { MavlyLogo } from "@/components/common/MavlyLogo";
 import { routeInitialMessage } from "@/lib/workspace/initial-route";
 import type { AgentInputFile, ProjectType, VcaasProjectSummary } from "@/lib/vcaas-types";
 import type { ProfileSummary } from "@/lib/user-profile";
@@ -879,17 +879,8 @@ export default function DashboardPage({ profile }: { profile: ProfileSummary }) 
       {/* Header */}
       <header className="sticky top-0 z-50 bg-[#fffcfb]/86 backdrop-blur-xl border-b border-[var(--clay-line)]">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
-          <Link href="/dashboard" className="flex items-center gap-2.5 group select-none">
-            <Image
-              src="/applogo/applogo.png"
-              alt="Mavly Logo"
-              width={28}
-              height={28}
-              className="w-7 h-7 rounded-lg object-contain shrink-0 transition-transform clay-press"
-              priority
-              referrerPolicy="no-referrer"
-            />
-            <span className="font-semibold tracking-tight text-foreground text-sm">Mavly</span>
+          <Link href="/dashboard" className="flex items-center group select-none" aria-label="Mavly Dashboard">
+            <MavlyLogo size="sm" alt="Mavly Logo" priority />
           </Link>
           <div className="flex items-center gap-3">
             <CreditsIndicator className="ml-[-12px]" />

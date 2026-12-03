@@ -66,10 +66,10 @@ function MicroCopy({ paused }: { paused: boolean }) {
   );
 }
 
-/** A thin ring with a lit arc. Cheaper and calmer than a spinner. */
+/** A thin ring with a lit arc framing the Mavly icon. Cheaper and calmer than a spinner. */
 function RingLoader({ active }: { active: boolean }) {
   return (
-    <span aria-hidden className="relative flex size-11 items-center justify-center">
+    <span aria-hidden className="relative flex size-13 items-center justify-center">
       <span className="absolute inset-0 rounded-full border border-foreground/15 dark:border-white/15" />
       <span
         className={cn(
@@ -77,7 +77,13 @@ function RingLoader({ active }: { active: boolean }) {
           active && "stream-spin",
         )}
       />
-      <span className="size-1.5 rounded-full bg-foreground/60 dark:bg-white/80" />
+      <img
+        src="/darklogo/MavlyDark.png"
+        alt=""
+        width={1200}
+        height={1200}
+        className="size-8 select-none rounded-full bg-black object-contain"
+      />
     </span>
   );
 }

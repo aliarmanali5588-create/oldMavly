@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { usePathname } from "next/navigation";
+import { MavlyLogo } from "@/components/common/MavlyLogo";
 import {
   BookOpen,
   CreditCard,
@@ -174,25 +174,10 @@ export function DashboardSidebar({ profile }: { profile: ProfileSummary | null }
       >
         <Link
           href="/dashboard"
-          className="flex min-w-0 items-center gap-2.5 select-none"
+          className="flex min-w-0 items-center select-none"
           aria-label="Mavly dashboard"
         >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white p-0.5">
-            <Image
-              src="/applogo/applogo.png"
-              alt=""
-              width={28}
-              height={28}
-              className="h-full w-full rounded-lg object-contain"
-              priority
-              referrerPolicy="no-referrer"
-            />
-          </span>
-          {!collapsed && (
-            <span className="truncate text-[15px] font-semibold tracking-tight text-[#111827]">
-              Mavly
-            </span>
-          )}
+          <MavlyLogo size="sm" alt="Mavly" priority />
         </Link>
         {!collapsed && (
           <button

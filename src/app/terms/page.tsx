@@ -11,7 +11,7 @@ export const metadata: Metadata = {
     title: "Terms of Service — Mavly AI Website Builder",
     description:
       "Read the terms governing your use of Mavly's AI website-building platform, workspace tools, integrations, and generation services.",
-    images: ["/applogo/applogo.png"],
+    images: ["/mavly_wordmark_light.png"],
   },
 };
 

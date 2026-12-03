@@ -4,9 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>You're offline — Mavly</title>
-    <link rel="icon" href="/favicon-32x32.png" sizes="32x32" type="image/png" />
-    <link rel="icon" href="/favicon-16x16.png" sizes="16x16" type="image/png" />
-    <link rel="apple-touch-icon" href="/applogo/apple-touch-icon.png" />
+    <link rel="icon" href="/lightlogo/lighicon.ico" type="image/x-icon" media="(prefers-color-scheme: light)" />
+    <link rel="icon" href="/darklogo/darkicon.ico" type="image/x-icon" media="(prefers-color-scheme: dark)" />
+    <link rel="apple-touch-icon" href="/darklogo/MavlyDark.png" />
     <style>
       @font-face {
         font-family: "Wix Madefor Text";
@@ -28,7 +28,7 @@
         font-family: "Wix Madefor Text", sans-serif;
         text-align: center;
       }
-      .logo { width: 120px; height: 120px; margin-bottom: 16px; display: block; }
+      .logo { width: 120px; height: 120px; margin-bottom: 16px; display: block; border-radius: 24px; object-fit: contain; }
       h1 { font-size: 20px; font-weight: 600; margin: 0 0 8px; letter-spacing: -0.01em; }
       p { font-size: 14px; color: #666; margin: 0 0 22px; line-height: 1.5; max-width: 320px; margin-left: auto; margin-right: auto; }
       button {
@@ -46,7 +46,7 @@
     </style>
   </head>
   <body>
-    <img src="/applogo/apple-touch-icon.png" alt="Mavly" class="logo" aria-hidden="true" />
+    <img src="/darklogo/MavlyDark.png" alt="Mavly" class="logo" aria-hidden="true" />
     <h1>You're offline</h1>
     <p>Mavly can't reach the network right now. Cached assets and this page remain available; AI generation, sign-in, and publishing need an internet connection.</p>
     <button onclick="window.location.reload()">Try again</button>

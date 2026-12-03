@@ -24,7 +24,7 @@ export const metadata: Metadata = {
     title: "Features — Mavly AI Website Builder",
     description:
       "From your idea to a website, with AI. Prompt-based website generation, live sandboxed preview, code inspection, and GitHub synchronization.",
-    images: ["/applogo/applogo.png"],
+    images: ["/mavly_wordmark_light.png"],
   },
 };
 

@@ -821,14 +821,14 @@ img {
 }
 .preview-frame-loading-mark {
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   flex: 0 0 auto;
   place-items: center;
+  overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--brand-dark-navy);
-  padding: 5px;
+  border-radius: 12px;
+  background: #000000;
 }
 
 @media (prefers-reduced-motion: no-preference) {
