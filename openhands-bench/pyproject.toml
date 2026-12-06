@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mavly-openhands-bench"
+version = "1.0.0"
+description = "Experimental admin-only OpenHands + E2B greenfield website benchmark for Mavly"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "openhands-sdk==1.66.0",
+  "openhands-tools==1.66.0",
+  "e2b==2.67.1",
+  "fastapi==0.165.2",
+  "uvicorn==0.55.0",
+  "httpx==0.29.0",
+  "pydantic==2.14.4",
+]
+
+[tool.setuptools]
+packages = ["app"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100

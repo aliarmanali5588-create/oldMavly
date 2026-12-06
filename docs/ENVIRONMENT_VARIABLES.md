@@ -15,6 +15,7 @@ No value is recorded here. A secret is named, never printed.
 | **Railway control plane** | Mavly server → Railway API | Control-plane credential, server-only |
 | **Railway customer runtime** | One customer's frontend/backend/API/worker service | Never receives a Mavly platform secret |
 | **Cloudflare** | DNS, wildcard tenant hosts, custom domains | Zone-scoped DNS token |
+| **OpenHands benchmark sidecar (experimental)** | Separate Railway Python service → OpenHands SDK → disposable E2B sandbox | Holds the OpenRouter key, E2B key and its own internal bearer; never Supabase, credits, project files or customer data |
 | **Neon** | Managed customer databases used through Mavly's data gateway | Org-scoped provisioning key; connection URIs remain server-side |
 | **Supabase** | Auth, platform Postgres, RLS, storage, migrations | Platform data only |
 
@@ -85,6 +86,33 @@ reported as a configuration problem — never silently accepted.
 | `MAVLY_RUNTIME_SANDBOX_CREATION_WINDOW_SECONDS` | Creation-rate window | `3600` (60–86400) |
 | `MAVLY_RUNTIME_SANDBOX_QA_EVIDENCE` / `..._QA_BUILD` | Subordinate QA evidence / owner-triggered build | off |
 
+### OpenHands benchmark (experimental, admin-only)
+
+Mavly's Next.js app holds only the sidecar origin and its internal bearer. The
+OpenRouter key and E2B key belong to the **separate Python sidecar service**
+(`openhands-bench/`), never to Vercel, never to a `NEXT_PUBLIC_*` variable and
+never to the E2B sandbox. No database or migration is involved.
+
+| Variable | Where | Purpose | Required | Secret |
+|---|---|---|---|---|
+| `MAVLY_OPENHANDS_BENCH_ENABLED` | Vercel | Master switch for the admin route | off | no |
+| `MAVLY_OPENHANDS_BENCH_URL` | Vercel | Sidecar https origin (http only for localhost outside production) | when enabled | no |
+| `MAVLY_OPENHANDS_BENCH_TOKEN` | Vercel **and** sidecar | Internal server-to-server bearer, ≥ 32 chars | when enabled | **yes** |
+| `MAVLY_OPENHANDS_BENCH_TIMEOUT_SECONDS` | Vercel | Per sidecar call (5–30, default 15) | no | no |
+| `MAVLY_OPENHANDS_BENCH_WAIT_SECONDS` | Vercel | Admin request wait (30–280, default 240) | no | no |
+| `MAVLY_OPENHANDS_BENCH_POLL_MS` | Vercel | Poll interval (1000–10000, default 3000) | no | no |
+| `MAVLY_OPENHANDS_BENCH_MAX_PROMPT_CHARS` | Vercel | Prompt cap (200–8000, default 6000) | no | no |
+| `E2B_API_KEY` | sidecar only | Disposable E2B sandboxes | yes | **yes** |
+| `MAVLY_OPENHANDS_BENCH_E2B_TEMPLATE` | sidecar only | Experimental template id from `infra/e2b-openhands/`; no default | yes | no |
+| `MAVLY_OPENHANDS_BENCH_MAX_*`, `..._WALL_CLOCK_SECONDS`, `..._E2B_*` | sidecar only | Agent/build/sandbox bounds and optional E2B rate inputs | no | no |
+
+The sidecar also reads its own `OPENROUTER_API_KEY` (documented above for the
+Vercel image/inline path; use an independently scoped key on the sidecar). It
+is fixed to `deepseek/deepseek-v4.1-flash`.
+
+See `openhands-bench/.env.example` for the complete sidecar list and
+`docs/runbooks/openhands-benchmark.md` for deployment and rollback.
+
 
 ### Optional feature flags (Vercel)
 
@@ -105,6 +133,7 @@ All are off unless set, and all cohort values must be explicit project ids —
 | `MAVLY_CREDITS_ENABLED`, `..._PROJECTS`, `..._GENERATION_COST` | Credit enforcement |
 | `MAVLY_IMAGE_PLANNING_ENABLED` and the `MAVLY_IMAGE_*` bounds | Planned imagery |
 | `MAVLY_ANDROID_BUILD_ENABLED`, `..._PROJECTS`, `..._IMAGE`, `..._ARTIFACT_BUCKET`, `..._VCPUS` | Android debug builds |
+| `MAVLY_OPENHANDS_BENCH_ENABLED`, `..._URL`, `..._TOKEN` | Experimental admin-only OpenHands benchmark sidecar |
 
 ---
 

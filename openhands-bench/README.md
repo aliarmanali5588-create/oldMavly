@@ -1,0 +1,104 @@
+# Mavly OpenHands benchmark sidecar (experimental)
+
+An **isolated, admin-only** greenfield generation benchmark. It accepts one
+website prompt, runs an OpenHands agent against a disposable E2B sandbox,
+requires a real `npm run build` to pass, performs a bounded repair loop, and
+returns metrics plus the generated files. It is never connected to Mavly's
+production generation queue, `project_files`, credits, payments or hosting.
+
+> Nothing here has been executed against real providers from this repository.
+> See `docs/runbooks/openhands-benchmark.md` for the human-run acceptance
+> checklist and the exact things that remain **NOT VERIFIED**.
+
+## Why the adapter looks like this
+
+OpenHands SDK **1.66.0** (the pinned version) has two public-API facts that
+shape this service:
+
+1. `Conversation(...)` routes every non-`RemoteWorkspace` to `LocalConversation`,
+   and `LocalConversation` asserts `isinstance(workspace, LocalWorkspace)`.
+   `BaseWorkspace` has no file-read/write helpers.
+2. The stock `TerminalTool.create` and `FileEditorTool.create` build executors
+   that run on the **local host**, and the terminal tool requires a local
+   `working_dir` directory.
+
+Mavly must not run generated code on a Mavly host and must not put the
+OpenRouter key in the sandbox. Therefore:
+
+- `app/e2b_workspace.py` subclasses the public `LocalWorkspace` and relays every
+  command/file operation to E2B (`execute_command`, `file_upload`,
+  `file_download`, `git_changes`, `git_diff`).
+- `app/tools.py` constructs the public `TerminalTool` / `FileEditorTool` with
+  **custom documented `ToolExecutor`s** that use the E2B adapter. The LLM-facing
+  schemas are unchanged.
+- The sidecar owns the only LLM client. The sandbox receives **no** provider
+  key and no internal bearer token.
+- The agent runs in a child process so the supervisor can hard-kill the wall
+  clock and destroy the sandbox even if the SDK is stuck.
+
+This uses documented public classes only. It does not speak the agent-server's
+internal HTTP/WebSocket protocol and does not use the legacy CLI.
+
+## Endpoints
+
+All except `/health` require `Authorization: Bearer $MAVLY_OPENHANDS_BENCH_TOKEN`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/health` | Configuration readiness only (the SDK import is checked by preflight). Never contacts a provider. |
+| `POST` | `/v1/preflight` | `{ "liveModel": bool, "liveSandbox": bool }`. The live model check proves the exact model answers **and returns a tool call**; the live sandbox check creates the experimental template, echoes a marker, prints pinned versions and destroys it. |
+| `POST` | `/v1/bench/runs` | Start one run (`{prompt, projectName?}`). `202` with `runId`. |
+| `GET` | `/v1/bench/runs/{runId}` | Status/result. Results are in memory only. |
+| `POST` | `/v1/bench/runs/{runId}/cancel` | Kill the worker process group and the sandbox. |
+
+The Mavly admin route starts a run and polls, so a platform function timeout
+does not lose a benchmark.
+
+## Run locally
+
+```bash
+cd openhands-bench
+python3.12 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env        # fill values; never commit
+set -a && . ./.env && set +a
+PYTHONPATH=. python -m app.service
+```
+
+Build the experimental template first: `infra/e2b-openhands/README.md`.
+
+## Costs and metrics
+
+- **OpenRouter cost** is the SDK/LiteLLM estimate (`source: "sdk_estimate"`).
+  It is not queried from OpenRouter's invoice API and is never labelled actual.
+- **E2B cost** is `null` unless the operator sets both or either rate env vars.
+  No default price is assumed.
+- Missing tokens/requests/cost stay `null`; the service never substitutes zero.
+
+## Security boundaries
+
+- Admin-only at the Mavly boundary; bearer-only and constant-time comparison
+  here.
+- Disposable sandbox, fixed template, fixed lifetime, no provider key inside.
+- Generated code never executes on the sidecar host.
+- Only the prompt and a cosmetic project name are accepted; every other field
+  is rejected (`extra="forbid"`).
+- Generated files are scanned for the sidecar's own credentials; a match fails
+  the run and redacts the content.
+- `.env`/key-shaped generated files fail the result (contents are not read).
+- No database, no Supabase, no migrations, no billing writes.
+
+## Known limitations
+
+- The sandbox has outbound network access because `npm install` needs it. E2B
+  does not provide a supported per-phase egress toggle in this adapter, so a
+  malicious prompt could make the agent fetch a URL. It still cannot reach
+  Mavly secrets from inside the sandbox.
+- The model budget guard can pause only between agent steps; an in-flight
+  request cannot be unsent. The wall clock and sandbox lifetime are the hard
+  stops.
+- No preview is served. "First preview ready" is the moment a verified
+  `dist/index.html` exists, not a running URL.
+- The repair loop is bounded and uses the same conversation; it is not a
+  formal proof of correctness.
+- Results are lost when the sidecar restarts (persistence is prohibited).
