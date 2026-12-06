@@ -34,9 +34,28 @@ for tool in git curl wget make g++ unzip zip lsof ps ss; do
   command -v "$tool" >/dev/null 2>&1 || fail "$tool is not on PATH"
 done
 
-# The generator writes only under /home/user/project, as uid 1000.
-mkdir -p /home/user/project
-runuser -u user -- test -w /home/user/project || fail "/home/user/project is not writable by user"
+# ── Runtime user and the single writable directory ───────────────────────────
+# The intended runtime user is `user`, uid 1000: the E2B default command user
+# and the uid the benchmark's generator runs as. This script is executed AS that
+# user (see template.mjs), so the checks below test that identity directly.
+# There is no `runuser`/`su` dependency: those need root or a privileged PATH
+# (/usr/sbin), which an unprivileged build step does not have.
+runtime_user="user"
+runtime_uid="1000"
+project_dir="/home/user/project"
+
+[ "$(id -un)" = "$runtime_user" ] || fail "must run as $runtime_user, running as $(id -un)"
+[ "$(id -u)" = "$runtime_uid" ] || fail "$runtime_user is uid $(id -u), expected $runtime_uid"
+
+[ -d "$project_dir" ] || fail "$project_dir is missing"
+[ -w "$project_dir" ] || fail "$project_dir is not writable by $(id -un)"
+
+# Prove the runtime user can create, read and delete inside the directory.
+probe="$(mktemp -p "$project_dir" .verify-XXXXXX)" || fail "cannot create a file in $project_dir"
+printf 'verify-ok' > "$probe" || fail "cannot write $probe"
+[ "$(cat "$probe")" = "verify-ok" ] || fail "cannot read back $probe"
+rm -f "$probe" || fail "cannot delete $probe"
+[ ! -e "$probe" ] || fail "$probe still exists after delete"
 
 test ! -e /home/user/.npmrc || fail "an npmrc was unexpectedly present"
 

@@ -103,12 +103,27 @@ export const template = Template({ fileContextPath: FILE_CONTEXT_PATH })
   )
   .npmInstall("bun@1.4.4", { g: true })
   .npmInstall("pnpm@12.18.0", { g: true })
-  // The E2B default command user is uid 1000. The generator writes only under
-  // /home/user/project, so that directory must belong to the same user.
-  .runCmd("id -u user >/dev/null 2>&1 || useradd -m -u 1000 -s /bin/bash user")
-  .runCmd("mkdir -p /home/user/project && chown -R 1000:1000 /home/user")
+  // The intended runtime user is the E2B default command user: `user`, uid
+  // 1000. It exists in the base image, but create it defensively. The generator
+  // writes only under /home/user/project, and npm/bun need a writable HOME, so
+  // those two paths must belong to that exact user. This runs as root on
+  // purpose: an unprivileged process cannot chown. The change is deliberately
+  // NOT recursive — only /home/user and /home/user/project are touched, and the
+  // directory keeps a normal 0755 mode (never 0777).
+  .runCmd(
+    [
+      "id -u user >/dev/null 2>&1 || useradd -m -u 1000 -s /bin/bash user",
+      "install -d -m 0755 /home/user/project",
+      "chown user:user /home/user /home/user/project",
+    ],
+    { user: "root" },
+  )
   .copy("verify.sh", "/tmp/mavly-openhands-verify.sh", { mode: 0o755 })
-  .runCmd("bash /tmp/mavly-openhands-verify.sh && rm -f /tmp/mavly-openhands-verify.sh")
+  // Run the verification as the intended runtime user itself, so the
+  // writability check is a real test of that user rather than a privilege
+  // switch (there is no `runuser`/`su` dependency).
+  .runCmd("bash /tmp/mavly-openhands-verify.sh", { user: "user" })
+  .runCmd("rm -f /tmp/mavly-openhands-verify.sh", { user: "root" })
   .setStartCmd("sleep infinity", waitForProcess("sleep"));
 
 export const buildConfig = {

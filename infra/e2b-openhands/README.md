@@ -69,6 +69,19 @@ Keeping download → verify → extract → install in one command also means a
 failed or empty download terminates the build with an explicit error instead of
 a later, misleading extraction failure.
 
+### Runtime user and permissions
+
+The runtime user is `user`, uid 1000 — the E2B default command user and the uid
+the benchmark's generator runs as. The build creates `/home/user/project` and
+sets ownership of `/home/user` and that one directory to `user:user` from an
+explicit root step (non-recursive, mode `0755`; never `0777`). No recursive
+`chown` and no broad `chmod` is used.
+
+`verify.sh` runs **as** that user rather than switching to it, so it proves the
+real identity instead of trusting a privilege-drop tool. It does not need
+`runuser` (which lives in `/usr/sbin` and requires root, so it cannot work from
+an unprivileged build step and is not on the unprivileged `PATH`).
+
 ## Accept before use
 
 1. Create a sandbox from the returned template ID.
