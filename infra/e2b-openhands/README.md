@@ -47,10 +47,27 @@ tar: CHANGELOG.md: Cannot open: Permission denied
 tar: Exiting with failure status
 ```
 
-The template therefore extracts into a dedicated staging directory
-(`/tmp/node-extract`), checks that `bin/node` and the bundled npm are present,
-and only then copies the staged tree over `/usr/local` as root. The system
-prefix is never `chmod`-ed, and no unrelated files are removed.
+The template therefore performs the whole Node install in **one** step: it
+downloads to `/tmp`, fails with a clear message if the archive is missing or
+empty, verifies the SHA-256, extracts into `/tmp/node-extract`, checks that
+`bin/node` and the bundled npm are present, copies the staged tree over
+`/usr/local` as root, and removes only the staging directory and archive. The
+system prefix is never `chmod`-ed.
+
+### One step, not several (why the download is not its own step)
+
+E2B commits build instructions as separate layers and reuses a layer by
+instruction hash, so a file written to `/tmp` by one step is not a reliable
+input for a later step. Splitting download, checksum and extraction allowed a
+cache hit to leave extraction with no archive:
+
+```
+tar: /tmp/node-v24.22.2-linux-x64.tar.xz: Cannot open: No such file or directory
+```
+
+Keeping download → verify → extract → install in one command also means a
+failed or empty download terminates the build with an explicit error instead of
+a later, misleading extraction failure.
 
 ## Accept before use
 

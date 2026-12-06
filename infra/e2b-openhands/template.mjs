@@ -60,38 +60,47 @@ export const template = Template({ fileContextPath: FILE_CONTEXT_PATH })
     ],
     { noInstallRecommends: true },
   )
-  // ⚠️ The checksum line is verified BEFORE extraction and the archive is
-  // removed. Do not replace this with `curl | tar` or a floating version.
+  // ⚠️ The Node install is ONE atomic step, deliberately. Two reasons:
+  //
+  //  1. E2B commits build instructions as separate layers and reuses a layer by
+  //     instruction hash. A file written to /tmp by one step is NOT a reliable
+  //     input for a later step: the extraction step could not see the archive
+  //     even though the preceding checksum step had just passed, i.e. the file
+  //     written by the earlier download step did not survive into the later
+  //     step (cached layers do not re-run the download). That produced:
+  //       tar: /tmp/node-v24.22.2-linux-x64.tar.xz: Cannot open:
+  //       No such file or directory
+  //     Keeping download / checksum / extract in separate steps lets a cache
+  //     hit on any of them leave a later step with no archive to read.
+  //  2. /usr/local is a root-owned system prefix, so the install half must run
+  //     as root (E2B runs build commands as the unprivileged `user` unless
+  //     `{ user: "root" }` is passed).
+  //
+  // So download, integrity check, staging extraction and install happen in the
+  // same command. The SDK joins the array with `&&`, so any failure stops the
+  // step; the explicit size check turns a silent/empty download into a clear
+  // build error. The archive is still SHA-256 verified before extraction, and
+  // only the paths this step created are removed. The system prefix is never
+  // chmod-ed.
   .runCmd(
-    `curl -fsSLo /tmp/${NODE_TARBALL} https://nodejs.org/dist/v${NODE_VERSION}/${NODE_TARBALL}`,
-  )
-  .runCmd(
-    `printf '%s  %s\\n' '${NODE_SHA256}' '/tmp/${NODE_TARBALL}' | sha256sum -c -`,
-  )
-  // ⚠️ Do NOT extract into /usr/local as the build user. E2B runs template
-  // build commands as the unprivileged `user` (uid 1000) unless a command
-  // explicitly passes `{ user: "root" }` (which is why the SDK's own
-  // `aptInstall` / global `npmInstall` helpers do exactly that). `/usr/local`
-  // is a root-owned system prefix, and the archive's first entries are the
-  // top-level files, which is why the previous build failed with:
-  //   tar: LICENSE: Cannot open: Permission denied
-  //   tar: CHANGELOG.md: Cannot open: Permission denied
-  //   tar: Exiting with failure status
-  // Extract into a dedicated, writable staging directory as the build user,
-  // sanity-check the result, then install over the prefix as root. The system
-  // prefix is never chmod-ed.
-  .runCmd(`rm -rf /tmp/node-extract && mkdir -p /tmp/node-extract`)
-  .runCmd(
-    `tar -xJf /tmp/${NODE_TARBALL} -C /tmp/node-extract --strip-components=1`,
-  )
-  .runCmd(
-    `test -x /tmp/node-extract/bin/node && test -f /tmp/node-extract/lib/node_modules/npm/bin/npm-cli.js`,
-  )
-  .runCmd(
-    `cp -a --no-preserve=ownership /tmp/node-extract/. /usr/local/`,
+    [
+      `archive=/tmp/${NODE_TARBALL}`,
+      `staging=/tmp/node-extract`,
+      `url=https://nodejs.org/dist/v${NODE_VERSION}/${NODE_TARBALL}`,
+      `rm -rf "$staging"`,
+      `rm -f "$archive"`,
+      `curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 300 -o "$archive" "$url"`,
+      `if [ ! -s "$archive" ]; then echo "openhands-bench template: Node archive download failed or is empty: $url" >&2; exit 1; fi`,
+      `printf '%s  %s\\n' '${NODE_SHA256}' "$archive" | sha256sum -c -`,
+      `mkdir -p "$staging"`,
+      `tar -xJf "$archive" -C "$staging" --strip-components=1`,
+      `test -x "$staging/bin/node" && test -f "$staging/lib/node_modules/npm/bin/npm-cli.js"`,
+      `cp -a --no-preserve=ownership "$staging/." /usr/local/`,
+      `rm -rf "$staging"`,
+      `rm -f "$archive"`,
+    ],
     { user: "root" },
   )
-  .runCmd(`rm -rf /tmp/node-extract && rm -f /tmp/${NODE_TARBALL}`)
   .npmInstall("bun@1.4.4", { g: true })
   .npmInstall("pnpm@12.18.0", { g: true })
   // The E2B default command user is uid 1000. The generator writes only under
