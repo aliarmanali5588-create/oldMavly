@@ -33,6 +33,25 @@ The script refuses to start without a key, builds the alias
 `mavly-openhands-bench`, prints the returned template ID, and changes no
 deployment configuration.
 
+### Build-user constraint (why Node is staged, not extracted in place)
+
+E2B runs template build commands as the unprivileged `user` (uid 1000) unless a
+command passes `{ user: "root" }`; the SDK's own `aptInstall` and global
+`npmInstall` helpers do exactly that. `/usr/local` is a root-owned system prefix,
+so extracting the Node archive straight into it as the build user fails at the
+archive's first entries:
+
+```
+tar: LICENSE: Cannot open: Permission denied
+tar: CHANGELOG.md: Cannot open: Permission denied
+tar: Exiting with failure status
+```
+
+The template therefore extracts into a dedicated staging directory
+(`/tmp/node-extract`), checks that `bin/node` and the bundled npm are present,
+and only then copies the staged tree over `/usr/local` as root. The system
+prefix is never `chmod`-ed, and no unrelated files are removed.
+
 ## Accept before use
 
 1. Create a sandbox from the returned template ID.

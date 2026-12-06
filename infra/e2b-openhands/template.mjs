@@ -68,9 +68,30 @@ export const template = Template({ fileContextPath: FILE_CONTEXT_PATH })
   .runCmd(
     `printf '%s  %s\\n' '${NODE_SHA256}' '/tmp/${NODE_TARBALL}' | sha256sum -c -`,
   )
+  // ⚠️ Do NOT extract into /usr/local as the build user. E2B runs template
+  // build commands as the unprivileged `user` (uid 1000) unless a command
+  // explicitly passes `{ user: "root" }` (which is why the SDK's own
+  // `aptInstall` / global `npmInstall` helpers do exactly that). `/usr/local`
+  // is a root-owned system prefix, and the archive's first entries are the
+  // top-level files, which is why the previous build failed with:
+  //   tar: LICENSE: Cannot open: Permission denied
+  //   tar: CHANGELOG.md: Cannot open: Permission denied
+  //   tar: Exiting with failure status
+  // Extract into a dedicated, writable staging directory as the build user,
+  // sanity-check the result, then install over the prefix as root. The system
+  // prefix is never chmod-ed.
+  .runCmd(`rm -rf /tmp/node-extract && mkdir -p /tmp/node-extract`)
   .runCmd(
-    `tar -xJf /tmp/${NODE_TARBALL} -C /usr/local --strip-components=1 && rm -f /tmp/${NODE_TARBALL}`,
+    `tar -xJf /tmp/${NODE_TARBALL} -C /tmp/node-extract --strip-components=1`,
   )
+  .runCmd(
+    `test -x /tmp/node-extract/bin/node && test -f /tmp/node-extract/lib/node_modules/npm/bin/npm-cli.js`,
+  )
+  .runCmd(
+    `cp -a --no-preserve=ownership /tmp/node-extract/. /usr/local/`,
+    { user: "root" },
+  )
+  .runCmd(`rm -rf /tmp/node-extract && rm -f /tmp/${NODE_TARBALL}`)
   .npmInstall("bun@1.4.4", { g: true })
   .npmInstall("pnpm@12.18.0", { g: true })
   // The E2B default command user is uid 1000. The generator writes only under
