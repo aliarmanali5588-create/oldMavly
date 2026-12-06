@@ -67,6 +67,26 @@ PYTHONPATH=. python -m app.service
 
 Build the experimental template first: `infra/e2b-openhands/README.md`.
 
+## Deploy to Railway
+
+This is a **separate** Railway service. The repository root is a Next.js app, so
+Railway must not be allowed to auto-detect it.
+
+1. Create a new service from this repository and set its **Root Directory** to
+   `openhands-bench` (Settings → Source → Root Directory).
+2. Leave the config-as-code path at its default. `openhands-bench/railway.json`
+   is the recognized filename in the service root, so Railway picks it up
+   automatically and builds with the `Dockerfile` in that directory.
+3. Set the public networking target port to `8080` (the service reads `PORT`,
+   defaulting to `8080`).
+4. Set the variables listed in `.env.example`, then deploy.
+
+`railway.json` also pins `startCommand` to `python -m app.service`, so a stale
+`npm start` left over in the service settings cannot take precedence (config as
+code overrides the dashboard). The healthcheck is `GET /health`, which returns
+`200` even when prerequisites are missing — readiness is reported in the body,
+not as an HTTP failure.
+
 ## Costs and metrics
 
 - **OpenRouter cost** is the SDK/LiteLLM estimate (`source: "sdk_estimate"`).

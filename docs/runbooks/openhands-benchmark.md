@@ -41,9 +41,13 @@ Do **not** set this id as `MAVLY_RUNTIME_SANDBOX_TEMPLATE`.
 ## 3. Deploy the sidecar to Railway
 
 1. Create a new service from this repository.
-2. Set the config file to `railway.openhands-bench.json`
-   (`dockerfilePath: openhands-bench/Dockerfile`, health check `/health`).
-3. Set variables (see `openhands-bench/.env.example`):
+2. Set the service **Root Directory** to `openhands-bench` and leave the
+   config-as-code path at its default: `openhands-bench/railway.json` is
+   auto-detected from the service root (`DOCKERFILE` builder, `startCommand`
+   `python -m app.service`, health check `/health`). Do not point the service at
+   a `railway.*.json` file in the repository root.
+3. Set the public networking target port to `8080`.
+4. Set variables (see `openhands-bench/.env.example`):
    - required: `MAVLY_OPENHANDS_BENCH_TOKEN`, `OPENROUTER_API_KEY`,
      `E2B_API_KEY`, `MAVLY_OPENHANDS_BENCH_E2B_TEMPLATE`
    - recommended: `MAVLY_OPENHANDS_BENCH_MAX_CONCURRENT=1`,
@@ -52,9 +56,9 @@ Do **not** set this id as `MAVLY_RUNTIME_SANDBOX_TEMPLATE`.
    - optional E2B rates only if you want an estimate:
      `MAVLY_OPENHANDS_BENCH_E2B_USD_PER_VCPU_HOUR`,
      `MAVLY_OPENHANDS_BENCH_E2B_USD_PER_GIB_HOUR`
-4. Deploy. Confirm Railway's health check passes and the logs show
+5. Deploy. Confirm Railway's health check passes and the logs show
    `service starting ready=True`.
-5. Note the public HTTPS origin (no trailing slash).
+6. Note the public HTTPS origin (no trailing slash).
 
 `/health` reports configuration readiness only (the SDK import is checked by
 `/v1/preflight`). It does **not** spend money.

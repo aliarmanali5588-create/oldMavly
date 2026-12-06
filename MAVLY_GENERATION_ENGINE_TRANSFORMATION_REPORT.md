@@ -20,7 +20,7 @@
 - An **experimental admin-only OpenHands + E2B benchmark** existed and is
   committed (`openhands-bench/`, `src/lib/openhands-bench/`,
   `src/app/api/adminsh/bench/`, `infra/e2b-openhands/`,
-  `railway.openhands-bench.json`).
+  `openhands-bench/railway.json`).
 - The Phase 1 audit (`MAVLY_SANDBOX_AUDIT_PHASE_1.md`) established that the
   15-minute figure is dominated by sequential batches, the tick model and the
   240 s budget — **not** by sandbox cost — and that **no timing telemetry had

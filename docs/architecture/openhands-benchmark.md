@@ -49,7 +49,7 @@ Mavly Next.js route  ── server-only bearer ──►  Railway Python sidecar
 | Provider boundary | `openhands-bench/app/e2b_sandbox.py` | Official `e2b` 2.67.1 SDK only |
 | Metrics | `openhands-bench/app/metrics.py` | Duration/token/cost assembly without inventing values |
 | Template | `infra/e2b-openhands/` | Separate pinned image (Python 3.12.8 + Node 24.22.2) |
-| Deployment | `openhands-bench/Dockerfile`, `railway.openhands-bench.json` | Railway Python service |
+| Deployment | `openhands-bench/Dockerfile`, `openhands-bench/railway.json` | Railway Python service (Root Directory `openhands-bench`) |
 
 ## 3. The adapter decision (important)
 
