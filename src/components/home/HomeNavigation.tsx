@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { AnnouncementBanner } from "@/components/common/AnnouncementBanner";
 import { MavlyLogo } from "@/components/common/MavlyLogo";
+import { Button } from "@/components/ui/button";
 import { useReducedMotionSafe } from "@/components/workspace/generation/useReducedMotionSafe";
 import {
   Sheet,
@@ -274,33 +275,30 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
 
           {/* Right: Auth & primary CTA */}
           <div className="flex items-center gap-2 sm:gap-2.5">
-            <Link
-              href="/login"
-              onClick={() => setOpenMenu(null)}
-              className={`hidden items-center rounded-full px-4 py-2 text-sm font-medium tracking-[-0.01em] transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-3 sm:inline-flex ${
-                heroTopMode
-                  ? "text-white/95 hover:bg-white/15 hover:text-white"
-                  : "text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)]"
-              }`}
+            <Button
+              asChild
+              variant="secondary"
+              className={`hidden sm:inline-flex ${heroTopMode ? "ui-btn--ghost !text-white/95 hover:!text-white" : ""}`}
             >
-              Log in
-            </Link>
+              <Link href="/login" onClick={() => setOpenMenu(null)}>
+                Log in
+              </Link>
+            </Button>
 
-            <Link
-              href="/login"
-              onClick={() => setOpenMenu(null)}
-              className={`group inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-5 text-xs font-semibold tracking-[-0.01em] transition-all duration-200 ease-[var(--ease)] hover:-translate-y-0.5 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-3 sm:h-11 sm:px-6 sm:text-sm ${
-                heroTopMode
-                  ? "bg-white text-black shadow-[var(--sh-2)] hover:bg-[var(--peach)]"
-                  : "bg-[var(--ink)] text-[var(--bg)] shadow-[var(--sh-1)] hover:shadow-[var(--sh-3)]"
-              }`}
+            <Button
+              asChild
+              variant="default"
+              className={`group ${heroTopMode ? "ui-btn--primary !bg-none !bg-white !text-black !border-white" : ""}`}
             >
-              <span>Get started</span>
-              <ArrowRight
-                className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 ease-[var(--ease)] group-hover:translate-x-1"
-                aria-hidden="true"
-              />
-            </Link>
+              <Link href="/login" onClick={() => setOpenMenu(null)}>
+                <span>Get started</span>
+                <ArrowRight
+                  className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 ease-[var(--ease)] group-hover:translate-x-1"
+                  aria-hidden="true"
+                  strokeWidth={1.75}
+                />
+              </Link>
+            </Button>
 
             {/* Mobile Drawer */}
             <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
@@ -407,13 +405,12 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
 
                   <div className="mt-4 px-2 pb-4">
                     <SheetClose asChild>
-                      <Link
-                        href="/login"
-                        className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[var(--ink)] px-6 text-sm font-semibold text-[var(--bg)] shadow-[var(--sh-1)] transition-all hover:-translate-y-0.5 hover:shadow-[var(--sh-3)] active:scale-[0.97]"
-                      >
-                        <span>Get started</span>
-                        <ArrowRight className="size-4" aria-hidden="true" />
-                      </Link>
+                      <Button asChild variant="default" size="lg" fullWidth>
+                        <Link href="/login">
+                          <span>Get started</span>
+                          <ArrowRight className="size-4" aria-hidden="true" strokeWidth={1.75} />
+                        </Link>
+                      </Button>
                     </SheetClose>
                   </div>
                 </nav>

@@ -566,7 +566,7 @@ function AnnouncementForm({
             type="checkbox"
             checked={dismissible}
             onChange={(event) => setDismissible(event.target.checked)}
-            className="size-4 rounded border-[var(--border)] accent-[var(--brand-blue)] cursor-pointer"
+            className="size-4 rounded border-[var(--border)] accent-[var(--primary)] cursor-pointer"
           />
           Readers may dismiss this announcement
         </label>

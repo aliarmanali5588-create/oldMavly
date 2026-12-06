@@ -3,11 +3,10 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Loader2, AlertCircle, Sparkles, Trash2 } from "lucide-react";
+import { AlertCircle, Sparkles, Trash2 } from "lucide-react";
 import { AnimatedPlaceholder } from "@/components/builder/AnimatedPlaceholder";
 import { ThreeDModeButton } from "@/components/prompt/ThreeDModeButton";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { shouldSubmitPrompt } from "@/lib/animated-placeholder";
+import { PromptBox } from "@/components/ui/prompt-box";
 import { routeInitialMessage } from "@/lib/workspace/initial-route";
 
 const DRAFT_KEY = "mavly.home.prompt.draft";
@@ -106,7 +105,6 @@ export function HeroSection() {
   const activeKeywordRef = useRef<HTMLSpanElement>(null);
   const keywordIndexRef = useRef(0);
   const addMenuRef = useRef<HTMLDivElement>(null);
-  const addButtonRef = useRef<HTMLButtonElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const dictationBaseRef = useRef({ before: "", after: "" });
   const promptRef = useRef("");
@@ -177,16 +175,16 @@ export function HeroSection() {
   useEffect(() => {
     if (!addMenuOpen) return;
     const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null;
+      const target = event.target as HTMLElement | null;
       if (!target) return;
       if (addMenuRef.current?.contains(target)) return;
-      if (addButtonRef.current?.contains(target)) return;
+      if (target.closest?.("[data-add-trigger]")) return;
       setAddMenuOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       setAddMenuOpen(false);
-      addButtonRef.current?.focus({ preventScroll: true });
+      document.querySelector<HTMLButtonElement>("[data-add-trigger]")?.focus({ preventScroll: true });
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -429,200 +427,97 @@ export function HeroSection() {
 
         {/* ── THE MAVLY AI PROMPT COMPOSER ── */}
         <div className="absolute left-1/2 top-1/2 w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2">
-          <div className="rounded-[28px] border border-white/60 bg-white/85 p-2 shadow-[var(--sh-3)] backdrop-blur-md transition-all duration-200 sm:p-2.5">
-            <div
-              className={`relative rounded-[20px] border bg-[var(--surface)] text-left transition-[border-color,box-shadow] duration-200 ${
-                error
-                  ? "border-[var(--err)]/45 ring-4 ring-[var(--err)]/10"
-                  : "border-[var(--line)] hover:border-[var(--line-strong)] focus-within:border-[var(--ink)] focus-within:shadow-[0_0_0_4px_var(--accent-soft)]"
-              }`}
-            >
-              <div className="relative">
-                <textarea
-                  ref={textareaRef}
-                  value={prompt}
-                  onChange={(event) => {
-                    promptRef.current = event.target.value;
-                    setPrompt(event.target.value);
-                    if (error) setError(null);
-                    if (voiceNotice) setVoiceNotice(null);
-                  }}
-                  onFocus={() => setFocused(true)}
-                  onBlur={() => setFocused(false)}
-                  disabled={submitting}
-                  rows={3}
-                  placeholder="Describe the website you want to build..."
-                  aria-label="Describe the website you want to build"
-                  style={showAnimatedPlaceholder ? { caretColor: "transparent" } : undefined}
-                  className="block min-h-[108px] w-full resize-none bg-transparent px-5 pb-2 pt-5 text-left text-[15px] leading-relaxed text-black outline-none focus-visible:outline-none placeholder:text-muted-foreground disabled:opacity-60 sm:min-h-[120px] sm:text-base"
-                  onKeyDown={(event) => {
-                    if (shouldSubmitPrompt(event.key, event.shiftKey)) {
-                      event.preventDefault();
-                      void submit();
-                    }
-                  }}
-                />
+          <PromptBox
+            variant="home"
+            value={prompt}
+            onValueChange={(next) => {
+              promptRef.current = next;
+              setPrompt(next);
+              if (error) setError(null);
+              if (voiceNotice) setVoiceNotice(null);
+            }}
+            onSubmit={() => void submit()}
+            canSubmit={canSubmit}
+            loading={submitting}
+            error={Boolean(error)}
+            placeholder="Describe the website you want to build..."
+            ariaLabel="Describe the website you want to build"
+            textareaRef={textareaRef}
+            mic={{ show: true, listening, onToggle: toggleDictation }}
+            onAdd={() => setAddMenuOpen((current) => !current)}
+            addOpen={addMenuOpen}
+            addTriggerClassName="!h-10 !w-10"
+            leftTools={
+              <ThreeDModeButton
+                selected={threeDMode}
+                onToggle={() => setThreeDMode((current) => !current)}
+                disabled={submitting}
+              />
+            }
+            overlay={
+              <>
                 <AnimatedPlaceholder
                   active={showAnimatedPlaceholder}
                   prompts={HERO_PROMPTS}
                   respectReducedMotion
                 />
 
-                {/* Listening is signalled without changing the composer's size. */}
                 {listening && (
-                  <span className="pointer-events-none absolute right-4 top-4 inline-flex items-center gap-1.5 rounded-full bg-[var(--peach-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink)]">
+                  <span className="pointer-events-none absolute right-4 top-4 inline-flex items-center gap-1.5 rounded-[10px] bg-[var(--peach-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink)]">
                     <span className="size-1.5 animate-pulse rounded-full bg-[var(--accent)] motion-reduce:animate-none" aria-hidden="true" />
                     Listening
                   </span>
                 )}
-              </div>
 
-              {/* Composer control bar */}
-              <div className="flex items-center justify-between gap-3 border-t border-black/[0.05] px-3 py-2.5">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <div className="relative">
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          ref={addButtonRef}
-                          type="button"
-                          onClick={() => setAddMenuOpen((current) => !current)}
-                          disabled={submitting}
-                          aria-label="Add to prompt"
-                          aria-haspopup="menu"
-                          aria-expanded={addMenuOpen}
-                          className="inline-flex size-10 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink-2)] shadow-[var(--sh-1)] transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none hover:border-[var(--line-strong)] hover:bg-[var(--peach-soft)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 active:scale-95 disabled:pointer-events-none disabled:opacity-40"
-                        >
-                          {/* Exact supplied asset. */}
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src="/assets/icons/oblo4.svg"
-                            alt=""
-                            aria-hidden="true"
-                            width={16}
-                            height={16}
-                            className="h-4 w-4"
-                          />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent side="top" sideOffset={8}>Add</TooltipContent>
-                    </Tooltip>
-
-                    {addMenuOpen && (
-                      <div
-                        ref={addMenuRef}
-                        role="menu"
-                        aria-label="Add to prompt"
-                        className="absolute bottom-full left-0 z-30 mb-2 w-[min(18rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-black/[0.07] bg-white p-1.5 text-left shadow-[0_18px_48px_-12px_rgba(0,8,18,0.28)]"
+                {addMenuOpen && (
+                  <div
+                    ref={addMenuRef}
+                    role="menu"
+                    aria-label="Add to prompt"
+                    className="ui-menu absolute bottom-full left-0 z-30 mb-2 w-[min(18rem,calc(100vw-2rem))] text-left"
+                  >
+                    <p className="px-3 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-3)]">
+                      Add to prompt
+                    </p>
+                    {HERO_PROMPTS.slice(0, 3).map((idea) => (
+                      <button
+                        key={idea}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => addPromptIdea(idea)}
+                        className="ui-menu__item w-full items-start !justify-start text-left text-[13px] leading-snug"
                       >
-                        <p className="px-2.5 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                          Add to prompt
-                        </p>
-                        {HERO_PROMPTS.slice(0, 3).map((idea) => (
-                          <button
-                            key={idea}
-                            type="button"
-                            role="menuitem"
-                            onClick={() => addPromptIdea(idea)}
-                            className="flex w-full items-start gap-2 rounded-xl px-2.5 py-2 text-left text-[13px] leading-snug text-foreground outline-none transition-colors duration-150 hover:bg-[var(--muted)] focus-visible:bg-[var(--muted)]"
-                          >
-                            <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-                            <span className="line-clamp-2">{idea}</span>
-                          </button>
-                        ))}
-                        {prompt.trim().length > 0 && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              promptRef.current = "";
-                              setPrompt("");
-                              setError(null);
-                              setAddMenuOpen(false);
-                              textareaRef.current?.focus({ preventScroll: true });
-                            }}
-                            className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[13px] text-muted-foreground outline-none transition-colors duration-150 hover:bg-[var(--muted)] hover:text-foreground focus-visible:bg-[var(--muted)]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                            Clear prompt
-                          </button>
-                        )}
-                      </div>
+                        <Sparkles className="size-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" strokeWidth={1.75} />
+                        <span className="line-clamp-2">{idea}</span>
+                      </button>
+                    ))}
+                    {prompt.trim().length > 0 && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          promptRef.current = "";
+                          setPrompt("");
+                          setError(null);
+                          setAddMenuOpen(false);
+                          textareaRef.current?.focus({ preventScroll: true });
+                        }}
+                        className="ui-menu__item w-full text-left text-[13px] text-[var(--ink-3)]"
+                      >
+                        <Trash2 className="size-3.5 shrink-0" aria-hidden="true" strokeWidth={1.75} />
+                        Clear prompt
+                      </button>
                     )}
                   </div>
-
-                  <div className="rounded-full border border-black/[0.07] bg-black/[0.035] shadow-sm transition-colors hover:bg-black/[0.06]">
-                    <ThreeDModeButton
-                      selected={threeDMode}
-                      onToggle={() => setThreeDMode((current) => !current)}
-                      disabled={submitting}
-                    />
-                  </div>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-2">
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={toggleDictation}
-                        disabled={submitting}
-                        aria-label={listening ? "Stop dictation" : "Speech to text"}
-                        aria-pressed={listening}
-                        className={`inline-flex size-10 items-center justify-center rounded-full border transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 active:scale-95 disabled:pointer-events-none disabled:opacity-40 ${
-                          listening
-                            ? "border-[var(--accent)]/30 bg-[var(--peach-soft)] text-[var(--accent)]"
-                            : "border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink-2)] shadow-[var(--sh-1)] hover:border-[var(--line-strong)] hover:bg-[var(--peach-soft)] hover:text-[var(--ink)]"
-                        }`}
-                      >
-                        {/* Exact supplied asset. */}
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src="/assets/icons/oblo3.svg"
-                          alt=""
-                          aria-hidden="true"
-                          width={16}
-                          height={16}
-                          className={`h-4 w-4 ${listening ? "animate-pulse motion-reduce:animate-none" : ""}`}
-                        />
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top" sideOffset={8}>
-                      {listening ? "Stop listening" : "Speech to text"}
-                    </TooltipContent>
-                  </Tooltip>
-
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={() => void submit()}
-                        disabled={!canSubmit}
-                        aria-label="Build website"
-                        className="inline-flex size-10 items-center justify-center rounded-full bg-[var(--ink)] text-[var(--bg)] shadow-[var(--sh-2)] transition-[background-color,box-shadow,transform] duration-200 ease-[var(--ease)] outline-none hover:-translate-y-0.5 hover:bg-[var(--accent)] hover:text-white hover:shadow-[var(--sh-3)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
-                      >
-                        {submitting ? (
-                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                        ) : (
-                          /* Exact supplied asset, tinted white for the blue button. */
-                          /* eslint-disable-next-line @next/next/no-img-element */
-                          <img
-                            src="/assets/icons/oblo2.svg"
-                            alt=""
-                            aria-hidden="true"
-                            width={18}
-                            height={18}
-                            className="h-[18px] w-[18px] brightness-0 invert"
-                          />
-                        )}
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top" sideOffset={8}>Build website</TooltipContent>
-                  </Tooltip>
-                </div>
-              </div>
-            </div>
-          </div>
+                )}
+              </>
+            }
+            textareaProps={{
+              onFocus: () => setFocused(true),
+              onBlur: () => setFocused(false),
+              style: showAnimatedPlaceholder ? { caretColor: "transparent" } : undefined,
+            }}
+          />
 
           <span className="sr-only" role="status" aria-live="polite">
             {listening ? "Listening. Speak now. Press the microphone again to stop." : ""}

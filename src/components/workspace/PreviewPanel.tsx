@@ -214,7 +214,7 @@ export function PreviewPanel({ previewUrl, loading, viewport = "desktop", iframe
             className={`preview-panel-enter relative overflow-hidden bg-white transition-[width,height] duration-200 ${
               viewport === "desktop"
                 ? "h-full w-full"
-                : "rounded-[2rem] border-[8px] border-[#000812]/10 shadow-[0_24px_60px_-16px_rgba(0,8,18,0.18)]"
+                : "rounded-[2rem] border-[8px] border-[var(--ink)]/10 shadow-[0_24px_60px_-16px_rgba(0,8,18,0.18)]"
             }`}
             style={
               viewport === "desktop"

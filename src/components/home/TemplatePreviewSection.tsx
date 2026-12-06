@@ -5,8 +5,8 @@ const STARTER_PREVIEWS = [
   {
     title: "SaaS Product",
     category: "Software & AI",
-    accent: "bg-[var(--brand-blue)]",
-    tint: "bg-[var(--brand-pale-blue)]",
+    accent: "bg-[var(--primary)]",
+    tint: "bg-[var(--tint)]",
   },
   {
     title: "Creative Studio",
@@ -29,8 +29,8 @@ const STARTER_PREVIEWS = [
   {
     title: "Local Business",
     category: "Booking & Services",
-    accent: "bg-[var(--brand-blue)]",
-    tint: "bg-[var(--brand-pale-blue)]",
+    accent: "bg-[var(--primary)]",
+    tint: "bg-[var(--tint)]",
   },
 ] as const;
 
@@ -39,7 +39,7 @@ export function TemplatePreviewSection() {
     <section className="bg-white py-20 sm:py-24 md:py-28">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mx-auto mb-12 max-w-2xl text-center sm:mb-16">
-          <span className="inline-flex items-center rounded-full bg-[var(--brand-pale-blue)] px-3.5 py-1 text-xs font-semibold tracking-wide text-[var(--brand-blue)]">
+          <span className="inline-flex items-center rounded-full bg-[var(--tint)] px-3.5 py-1 text-xs font-semibold tracking-wide text-[var(--primary)]">
             Templates
           </span>
           <h2 className="mt-4 text-3xl font-bold tracking-tight text-foreground sm:text-4xl md:text-[2.75rem]">
@@ -86,7 +86,7 @@ export function TemplatePreviewSection() {
                   <p className="truncate text-xs text-muted-foreground">{item.category}</p>
                 </div>
                 <ArrowRight
-                  className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[var(--brand-blue)]"
+                  className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[var(--primary)]"
                   aria-hidden="true"
                 />
               </div>

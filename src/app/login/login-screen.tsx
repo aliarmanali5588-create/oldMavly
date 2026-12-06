@@ -6,6 +6,7 @@ import Image from "next/image";
 import { ArrowLeft, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { startOAuth } from "@/lib/auth/oauth";
+import { Button } from "@/components/ui/button";
 import { isOAuthProvider, type OAuthProvider } from "@/lib/auth/oauth-url";
 import { signInErrorMessage } from "@/lib/auth/error-copy";
 import { supabaseConfigProblem } from "@/lib/supabase/config";
@@ -74,7 +75,7 @@ export default function LoginScreen({
             sizes="50vw"
             className="object-cover object-center"
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-[#000812]/55 via-[#000812]/35 to-[#000812]/80" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[var(--ink)]/55 via-[var(--ink)]/35 to-[var(--ink)]/80" />
 
           {/* Top brand */}
           <div className="relative z-10 flex items-center justify-between">
@@ -93,8 +94,8 @@ export default function LoginScreen({
 
           {/* Bottom editorial statement */}
           <div className="relative z-10 max-w-md space-y-5">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/12 px-3 py-1 text-xs font-medium text-[var(--brand-pale-blue)] backdrop-blur-md">
-              <Sparkles className="h-3.5 w-3.5 text-[var(--brand-blue)]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/12 px-3 py-1 text-xs font-medium text-white/85 backdrop-blur-md">
+              <Sparkles className="h-3.5 w-3.5 text-white" aria-hidden="true" />
               <span>AI Website Builder</span>
             </span>
             <h2 className="text-3xl font-bold leading-tight tracking-tight text-white xl:text-4xl">
@@ -155,14 +156,16 @@ export default function LoginScreen({
                   </div>
                 ) : null}
 
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="lg"
+                  fullWidth
                   disabled={!!loadingProvider}
                   onClick={() => void beginOAuth("google")}
-                  className="flex h-12 w-full cursor-pointer select-none items-center justify-center gap-3 rounded-xl bg-[var(--brand-blue)] px-4 text-sm font-semibold text-white shadow-xs transition-colors duration-150 hover:bg-[var(--brand-blue-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-65"
                 >
                   {loadingProvider === "google" ? (
-                    <Loader2 className="h-4 w-4 animate-spin text-white" />
+                    <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
                     <span className="grid size-6 place-items-center rounded-full bg-white">
                       <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -186,19 +189,21 @@ export default function LoginScreen({
                     </span>
                   )}
                   <span>Continue with Google</span>
-                </button>
+                </Button>
 
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="lg"
+                  fullWidth
                   disabled={!!loadingProvider}
                   onClick={() => void beginOAuth("github")}
-                  className="flex h-12 w-full cursor-pointer select-none items-center justify-center gap-3 rounded-xl border border-border bg-white px-4 text-sm font-semibold text-foreground shadow-xs transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-65"
                 >
                   {loadingProvider === "github" ? (
-                    <Loader2 className="h-4 w-4 animate-spin text-foreground" />
+                    <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
                     <svg
-                      className="h-4 w-4 shrink-0 fill-current text-foreground"
+                      className="h-4 w-4 shrink-0 fill-current"
                       viewBox="0 0 24 24"
                       aria-hidden="true"
                     >
@@ -210,7 +215,7 @@ export default function LoginScreen({
                     </svg>
                   )}
                   <span>Continue with GitHub</span>
-                </button>
+                </Button>
               </div>
 
               <div className="mt-8 border-t border-border pt-6 text-center">
@@ -218,14 +223,14 @@ export default function LoginScreen({
                   By continuing, you agree to our{" "}
                   <Link
                     href="/terms"
-                    className="whitespace-nowrap text-foreground underline underline-offset-2 transition-colors hover:text-[var(--brand-blue)]"
+                    className="whitespace-nowrap text-foreground underline underline-offset-2 transition-colors hover:text-white"
                   >
                     Terms of Service
                   </Link>{" "}
                   and{" "}
                   <Link
                     href="/privacy"
-                    className="whitespace-nowrap text-foreground underline underline-offset-2 transition-colors hover:text-[var(--brand-blue)]"
+                    className="whitespace-nowrap text-foreground underline underline-offset-2 transition-colors hover:text-white"
                   >
                     Privacy Policy
                   </Link>

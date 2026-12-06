@@ -59,7 +59,7 @@ export function FeaturesSection() {
     <section id="features" className="bg-white py-20 sm:py-24 md:py-28">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="mx-auto mb-14 max-w-2xl text-center sm:mb-18">
-          <span className="inline-flex items-center rounded-full bg-[var(--brand-pale-blue)] px-3.5 py-1 text-xs font-semibold tracking-wide text-[var(--brand-blue)]">
+          <span className="inline-flex items-center rounded-full bg-[var(--tint)] px-3.5 py-1 text-xs font-semibold tracking-wide text-[var(--primary)]">
             Capabilities
           </span>
           <h2 className="mt-4 text-3xl font-bold tracking-tight text-foreground sm:text-4xl md:text-5xl">
@@ -80,7 +80,7 @@ export function FeaturesSection() {
                 className="flex flex-col justify-between rounded-2xl border border-border bg-white p-8 shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-[var(--border-strong)] hover:shadow-md sm:p-9"
               >
                 <div>
-                  <div className="mb-6 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--brand-pale-blue)] text-[var(--brand-blue)]">
+                  <div className="mb-6 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--tint)] text-[var(--primary)]">
                     <Icon className="h-6 w-6" aria-hidden="true" />
                   </div>
                   <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
@@ -95,7 +95,7 @@ export function FeaturesSection() {
                   <ul className="space-y-2.5 border-t border-border pt-5">
                     {feat.bullets.map((bullet) => (
                       <li key={bullet} className="flex items-start gap-2.5 text-xs text-foreground sm:text-[13px]">
-                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-blue)]" aria-hidden="true" />
+                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]" aria-hidden="true" />
                         <span>{bullet}</span>
                       </li>
                     ))}

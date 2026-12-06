@@ -147,15 +147,15 @@ export function Modal({
             if (!dismissible) event.preventDefault();
           }}
           className={cn(
-            "bg-[var(--surface)] text-[var(--ink)] border-[var(--line)] fixed z-50 flex flex-col border shadow-[var(--sh-3)]",
+            "bg-[var(--surface)] text-[var(--ink)] border-[var(--line)] fixed z-50 flex flex-col overflow-hidden border shadow-[var(--sh-3)]",
             "data-[state=open]:animate-in data-[state=closed]:animate-out",
             "data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0",
             // Mobile: bottom sheet
-            "inset-x-0 bottom-0 max-h-[92dvh] rounded-t-[24px] border-b-0",
+            "inset-x-0 bottom-0 max-h-[92dvh] rounded-t-[28px] border-b-0",
             "data-[state=open]:slide-in-from-bottom data-[state=closed]:slide-out-to-bottom",
             // Desktop: centred dialog
             "sm:inset-x-auto sm:bottom-auto sm:top-1/2 sm:left-1/2 sm:max-h-[85dvh] sm:w-[calc(100%-3rem)]",
-            "sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[24px] sm:border-b",
+            "sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[28px] sm:border-b",
             "sm:data-[state=open]:zoom-in-95 sm:data-[state=closed]:zoom-out-95",
             "sm:data-[state=open]:slide-in-from-bottom-0 sm:data-[state=closed]:slide-out-to-bottom-0",
             "duration-200 ease-out-quart",
@@ -190,10 +190,10 @@ export function Modal({
               {headerAside ? <div className="shrink-0">{headerAside}</div> : null}
               {showCloseButton ? (
                 <DialogPrimitive.Close
-                  className="text-[var(--ink-3)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 -mt-1 -mr-1 grid size-8 shrink-0 place-items-center rounded-full transition-colors"
+                  className="ui-btn ui-btn--sm ui-icon ui-btn--ghost -mt-1 -mr-1 shrink-0 !shadow-none"
                   aria-label={t("common.close")}
                 >
-                  <XIcon className="size-4" />
+                  <XIcon className="size-4" strokeWidth={1.75} />
                 </DialogPrimitive.Close>
               ) : null}
             </div>
@@ -211,7 +211,7 @@ export function Modal({
           </div>
 
           {footer ? (
-            <div className="bg-card/95 flex shrink-0 flex-col-reverse gap-2 border-t px-5 py-4 backdrop-blur-sm sm:flex-row sm:justify-end sm:px-6 [&>*]:w-full sm:[&>*]:w-auto">
+            <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-[var(--line)] bg-[#FAFAFA] px-6 py-4 sm:flex-row sm:justify-end [&>*]:w-full sm:[&>*]:w-auto">
               {footer}
             </div>
           ) : null}

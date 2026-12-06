@@ -94,7 +94,7 @@ export default function GlobalError({
           <button
             onClick={() => window.location.reload()}
             style={{
-              background: '#3385f9',
+              background: 'var(--primary)',
               color: 'white',
               padding: '12px 24px',
               borderRadius: '8px',
@@ -106,7 +106,7 @@ export default function GlobalError({
               width: '100%'
             }}
             onMouseOver={(e) => (e.currentTarget.style.background = '#1f6fe0')}
-            onMouseOut={(e) => (e.currentTarget.style.background = '#3385f9')}
+            onMouseOut={(e) => (e.currentTarget.style.background = 'var(--primary)')}
           >
             Refresh Page
           </button>

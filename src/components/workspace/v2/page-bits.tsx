@@ -77,9 +77,9 @@ export function Card({
         <section className={cn("space-y-3 rounded-2xl border border-black/[0.07] bg-white/95 p-5 shadow-[0_2px_10px_-4px_rgba(0,8,18,0.05)] backdrop-blur-sm", className)} data-testid={testId}>
             {title || aside ? (
                 <div className="flex items-start gap-3">
-                    {icon ? <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-black/[0.06] bg-[var(--surface-subtle)] text-[#000812] [&_svg]:size-4">{icon}</span> : null}
+                    {icon ? <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-black/[0.06] bg-[var(--surface-subtle)] text-[var(--ink)] [&_svg]:size-4">{icon}</span> : null}
                     <div className="min-w-0 flex-1">
-                        {title ? <h3 className="text-sm font-semibold tracking-tight text-[#000812]">{title}</h3> : null}
+                        {title ? <h3 className="text-sm font-semibold tracking-tight text-[var(--ink)]">{title}</h3> : null}
                         {description ? <p className="mt-0.5 text-[13px] leading-relaxed text-black/55">{description}</p> : null}
                     </div>
                     {aside ? <div className="flex shrink-0 items-center gap-2">{aside}</div> : null}
@@ -112,7 +112,7 @@ export function Segmented<T extends string>({
                     onClick={() => onChange(option.value)}
                     className={cn(
                         "rounded-lg px-3 py-1 text-xs font-medium transition-all duration-150",
-                        value === option.value ? "bg-white text-[#000812] font-semibold shadow-xs" : "text-black/55 hover:text-[#000812]",
+                        value === option.value ? "bg-white text-[var(--ink)] font-semibold shadow-xs" : "text-black/55 hover:text-[var(--ink)]",
                     )}
                 >
                     {option.label}

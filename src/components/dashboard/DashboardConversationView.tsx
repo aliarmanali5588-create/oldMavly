@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
-  ArrowUp,
   ExternalLink,
   Globe,
   Loader2,
@@ -13,11 +12,11 @@ import {
   RotateCcw,
   Sparkles,
 } from "lucide-react";
+import { PromptBox } from "@/components/ui/prompt-box";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { ChatThinking, type ChatLifecycleState } from "@/components/conversations/ChatThinking";
 import { routeInitialMessage } from "@/lib/workspace/initial-route";
 import { suggestProjectSlug } from "@/lib/project-slug";
-import { shouldSubmitPrompt } from "@/lib/animated-placeholder";
 import {
   formatConversationActivity,
   notifyDashboardRefresh,
@@ -373,13 +372,13 @@ export function DashboardConversationView({
 
   const headerLeft = (
     <div className="flex min-w-0 items-center gap-2.5">
-      <span className="truncate text-sm font-semibold tracking-tight text-[#000812]">
+      <span className="truncate text-sm font-semibold tracking-tight text-[var(--ink)]">
         {conversation?.title || (conversationId ? "Conversation" : "New conversation")}
       </span>
       {projectId && (
         <Link
           href={`/project/${encodeURIComponent(projectId)}`}
-          className="hidden items-center gap-1 rounded-full bg-[#F0F7FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#3385F9] transition-colors hover:bg-[#E0EEFF] sm:inline-flex"
+          className="hidden items-center gap-1 rounded-full bg-[var(--tint)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--primary)] transition-colors hover:bg-[var(--peach-soft)] sm:inline-flex"
         >
           <Globe className="h-3 w-3" aria-hidden="true" />
           <span>Open Project</span>
@@ -392,7 +391,7 @@ export function DashboardConversationView({
   const headerActions = conversationId ? (
     <Link
       href="/dashboard/conversation"
-      className="hidden h-8 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-3 text-xs font-medium text-[#000812] transition-colors hover:bg-black/[0.04] sm:inline-flex"
+      className="hidden h-8 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-3 text-xs font-medium text-[var(--ink)] transition-colors hover:bg-black/[0.04] sm:inline-flex"
     >
       <MessageSquarePlus className="h-3.5 w-3.5 text-black/60" aria-hidden="true" />
       <span>New chat</span>
@@ -422,27 +421,27 @@ export function DashboardConversationView({
           {loadingThread ? (
             <div className="mx-auto flex h-full max-w-3xl items-center justify-center py-20">
               <div className="flex items-center gap-2.5 text-sm text-black/50">
-                <Loader2 className="h-4 w-4 animate-spin text-[#3385F9]" />
+                <Loader2 className="h-4 w-4 animate-spin text-[var(--primary)]" />
                 <span>Loading conversation…</span>
               </div>
             </div>
           ) : loadError ? (
             <div className="mx-auto mt-10 max-w-md rounded-2xl border border-black/[0.08] bg-white p-8 text-center shadow-xs">
               <AlertCircle className="mx-auto h-7 w-7 text-destructive" aria-hidden="true" />
-              <h2 className="mt-3 text-base font-semibold text-[#000812]">
+              <h2 className="mt-3 text-base font-semibold text-[var(--ink)]">
                 Conversation unavailable
               </h2>
               <p className="mt-1.5 text-sm text-black/60">{loadError}</p>
               <div className="mt-5 flex justify-center gap-2.5">
                 <Link
                   href="/dashboard"
-                  className="inline-flex h-9 items-center rounded-full border border-black/[0.1] bg-white px-4 text-xs font-semibold text-[#000812] hover:bg-black/[0.03]"
+                  className="inline-flex h-9 items-center rounded-full border border-black/[0.1] bg-white px-4 text-xs font-semibold text-[var(--ink)] hover:bg-black/[0.03]"
                 >
                   Back to Home
                 </Link>
                 <Link
                   href="/dashboard/conversation"
-                  className="inline-flex h-9 items-center rounded-full bg-[#000812] px-4 text-xs font-semibold text-white hover:bg-[#3385F9]"
+                  className="inline-flex h-9 items-center rounded-full bg-[var(--ink)] px-4 text-xs font-semibold text-white hover:bg-[var(--primary)]"
                 >
                   New conversation
                 </Link>
@@ -451,13 +450,13 @@ export function DashboardConversationView({
           ) : !conversationId ? (
             /* Empty State — Start New Conversation */
             <div className="mx-auto flex min-h-full max-w-2xl flex-col items-center justify-center py-8 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F0F7FF] text-[#3385F9] shadow-xs">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--tint)] text-[var(--primary)] shadow-xs">
                 <Sparkles className="h-5 w-5" aria-hidden="true" />
               </div>
-              <h1 className="mt-5 text-2xl font-semibold tracking-[-0.03em] text-[#000812] sm:text-3xl">
+              <h1 className="mt-5 text-2xl font-semibold tracking-[-0.03em] text-[var(--ink)] sm:text-3xl">
                 How can Mavly help today?
               </h1>
-              <p className="mt-2 max-w-md text-sm leading-relaxed text-black/55">
+              <p className="mt-2 max-w-md text-sm leading-relaxed text-var(--ink-3)">
                 Brainstorm copy, explore design systems, clarify product requirements, or turn
                 any conversation directly into a live website build.
               </p>
@@ -471,7 +470,7 @@ export function DashboardConversationView({
                       setPrompt(suggestion);
                       textareaRef.current?.focus();
                     }}
-                    className="rounded-2xl border border-black/[0.07] bg-white p-3.5 text-left text-xs leading-relaxed font-medium text-black/75 shadow-xs transition-all duration-150 hover:-translate-y-0.5 hover:border-[#3385F9]/35 hover:text-[#000812] hover:shadow-md"
+                    className="rounded-2xl border border-black/[0.07] bg-white p-3.5 text-left text-xs leading-relaxed font-medium text-black/75 shadow-xs transition-all duration-150 hover:-translate-y-0.5 hover:border-[var(--primary)]/35 hover:text-[var(--ink)] hover:shadow-md"
                   >
                     {suggestion}
                   </button>
@@ -482,7 +481,7 @@ export function DashboardConversationView({
             /* Persisted Conversation Thread */
             <div className="mx-auto flex max-w-3xl flex-col gap-6 pb-4">
               {renderedMessages.length === 0 ? (
-                <div className="py-16 text-center text-sm text-black/45">
+                <div className="py-16 text-center text-sm text-var(--ink-3)">
                   Send a message below to begin this conversation.
                 </div>
               ) : (
@@ -493,7 +492,7 @@ export function DashboardConversationView({
                   if (isUser) {
                     return (
                       <div key={msg.id} className="flex justify-end">
-                        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-[#000812] px-4.5 py-3 text-[15px] leading-relaxed whitespace-pre-wrap text-white shadow-xs sm:max-w-[75%]">
+                        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-[var(--ink)] px-4.5 py-3 text-[15px] leading-relaxed whitespace-pre-wrap text-white shadow-xs sm:max-w-[75%]">
                           {msg.message}
                         </div>
                       </div>
@@ -504,13 +503,13 @@ export function DashboardConversationView({
                     <div key={msg.id} className="flex items-start gap-3.5">
                       <div
                         aria-hidden="true"
-                        className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#3385F9]/20 bg-[#F0F7FF] text-[#3385F9]"
+                        className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--primary)]/20 bg-[var(--tint)] text-[var(--primary)]"
                       >
                         <Sparkles className="h-3.5 w-3.5" />
                       </div>
                       <div className="min-w-0 flex-1 space-y-1.5 pt-0.5">
                         {msg.messageType === "clarify" && (
-                          <span className="inline-block rounded-full bg-[#F0F7FF] px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[#3385F9] uppercase">
+                          <span className="inline-block rounded-full bg-[var(--tint)] px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[var(--primary)] uppercase">
                             Clarifying details
                           </span>
                         )}
@@ -518,13 +517,13 @@ export function DashboardConversationView({
                           className={`text-[15px] leading-[1.7] whitespace-pre-wrap break-words ${
                             msg.messageType === "error"
                               ? "rounded-xl border border-destructive/20 bg-destructive-subtle px-4 py-3 text-destructive-subtle-foreground"
-                              : "text-[#000812]"
+                              : "text-[var(--ink)]"
                           }`}
                         >
                           {msg.message}
                         </div>
                         {timeLabel && (
-                          <p className="text-[11px] text-black/35">{timeLabel}</p>
+                          <p className="text-[11px] text-var(--ink-3)">{timeLabel}</p>
                         )}
                       </div>
                     </div>
@@ -536,7 +535,7 @@ export function DashboardConversationView({
                 <div className="flex items-start gap-3.5">
                   <div
                     aria-hidden="true"
-                    className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#3385F9]/20 bg-[#F0F7FF] text-[#3385F9]"
+                    className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--primary)]/20 bg-[var(--tint)] text-[var(--primary)]"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                   </div>
@@ -552,7 +551,7 @@ export function DashboardConversationView({
                       <button
                         type="button"
                         onClick={retry}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.1] bg-white px-3 py-1.5 text-xs font-medium text-[#000812] shadow-xs transition-colors hover:bg-black/[0.04]"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.1] bg-white px-3 py-1.5 text-xs font-medium text-[var(--ink)] shadow-xs transition-colors hover:bg-black/[0.04]"
                       >
                         <RotateCcw className="h-3 w-3" aria-hidden="true" />
                         <span>Retry sending</span>
@@ -567,54 +566,39 @@ export function DashboardConversationView({
           )}
         </div>
 
-        {/* Sticky Floating Composer */}
+        {/* Floating glass composer — same PromptBox as home and workspace. */}
         <div
-          className="shrink-0 border-t border-black/[0.05] bg-[var(--surface-subtle)]/95 px-4 pt-3 backdrop-blur-md sm:px-6"
+          className="shrink-0 bg-[var(--surface-subtle)] px-4 pb-4 sm:px-6"
           style={{ paddingBottom: "calc(1rem + env(safe-area-inset-bottom))" }}
         >
           <div className="mx-auto max-w-3xl">
-            <div className="overflow-hidden rounded-2xl border border-black/[0.09] bg-white shadow-[0_8px_28px_-12px_rgba(0,8,18,0.14)] transition-all duration-200 focus-within:border-black/25 focus-within:ring-2 focus-within:ring-black/[0.06]">
-              <textarea
-                ref={textareaRef}
-                value={prompt}
-                onChange={(e) => {
-                  setPrompt(e.target.value);
-                  if (error) setError(null);
-                }}
-                disabled={sending}
-                rows={2}
-                placeholder={
-                  conversationId
-                    ? "Reply to Mavly or describe what to build..."
-                    : "Ask a question or describe the website you want to build..."
-                }
-                onKeyDown={(e) => {
-                  if (shouldSubmitPrompt(e.key, e.shiftKey)) {
-                    e.preventDefault();
-                    void sendMessage();
-                  }
-                }}
-                className="block max-h-44 min-h-[56px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[14.5px] leading-relaxed text-[#000812] outline-none placeholder:text-black/35"
-              />
-              <div className="flex items-center justify-between px-3 pb-2.5">
-                <span className="text-[11px] text-black/40">
-                  Press Enter to send · Shift + Enter for new line
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void sendMessage()}
-                  disabled={!prompt.trim() || sending}
-                  aria-label="Send message"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#000812] text-white transition-colors duration-150 hover:bg-[#3385F9] disabled:pointer-events-none disabled:opacity-35"
-                >
-                  {sending ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <ArrowUp className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-            </div>
+            <PromptBox
+              variant="dashboard"
+              compact
+              value={prompt}
+              onValueChange={(next) => {
+                setPrompt(next);
+                if (error) setError(null);
+              }}
+              onSubmit={() => void sendMessage()}
+              canSubmit={prompt.trim().length > 0 && !sending}
+              loading={sending}
+              error={Boolean(error)}
+              placeholder={
+                conversationId
+                  ? "Reply to Mavly or describe what to build..."
+                  : "Ask a question or describe the website you want to build..."
+              }
+              ariaLabel="Ask a question or describe the website you want to build"
+              textareaRef={textareaRef}
+              footerSlot={
+                <div className="px-3 pb-2">
+                  <span className="text-[11px] text-[var(--ink-3)]">
+                    Press Enter to send · Shift + Enter for new line
+                  </span>
+                </div>
+              }
+            />
           </div>
         </div>
       </div>

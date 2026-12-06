@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "../styles/mavly-ui.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -39,6 +40,16 @@
   --color-highlight-soft: var(--accent-soft);
   --color-peach: var(--peach);
   --color-peach-soft: var(--peach-soft);
+  --color-tint: var(--tint);
+  --color-bg: var(--bg);
+  --color-bg-alt: var(--bg-alt);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-text: var(--text);
+  --color-alt: var(--bg-warm);
+  --color-danger: var(--danger);
+  --color-ok: var(--ok);
   --color-muted-foreground: var(--muted-foreground);
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -77,6 +88,12 @@
   --radius-xl: var(--r-xl);
   --radius-2xl: calc(var(--r-xl) + 8px);
   --radius-pill: var(--r-pill);
+  --radius-ctl-xs: var(--cr-xs);
+  --radius-ctl-sm: var(--cr-sm);
+  --radius-ctl-md: var(--cr-md);
+  --radius-ctl-lg: var(--cr-lg);
+  --radius-card: var(--r-card);
+  --radius-shell: var(--r-shell);
 
   --shadow-2xs: var(--sh-1);
   --shadow-xs: var(--sh-1);
@@ -96,26 +113,34 @@
 :root {
   /* Colour: neutrals (Design System v1) */
   --bg: #ffffff;
+  --bg-alt: #fffcfb;
   --bg-warm: #fffcfb;
   --surface: #ffffff;
   --surface-2: #f7f5f4;
   --ink: #000000;
   --ink-2: #3d3a39;
   --ink-3: #7a7574;
+  --text: #3d3a39;
   --line: rgba(0, 0, 0, 0.08);
   --line-strong: rgba(0, 0, 0, 0.16);
 
   /* Colour: brand (Design System v1) */
   --peach: #ffd8d8;
   --peach-soft: #fff1ef;
+  --tint: #fff1ef;
   --accent: #ed3500;
+  --accent-55: rgba(237, 53, 0, 0.55);
+  --accent-28: rgba(237, 53, 0, 0.28);
+  --on-dark-72: rgba(255, 255, 255, 0.72);
   --accent-hover: #d42f00;
   --accent-soft: rgba(237, 53, 0, 0.1);
+  --accent-ring: rgba(237, 53, 0, 0.32);
 
   /* Status (Design System v1) */
   --ok: #12a150;
   --warn: #e5a000;
   --err: #d92d20;
+  --danger: #d92d20; /* functional only: destructive confirm, error text/ring */
 
   /* Type (Design System v1) */
   --font: var(--font-dm-sans), "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -170,6 +195,9 @@
   --brand-black: var(--ink);
   --brand-white: var(--bg);
   --brand-gray: var(--surface-2);
+  /* Legacy alias: a handful of marketing pages still reference the old navy.
+     Maps to ink until those pages are migrated; not a palette colour. */
+  --brand-dark-navy: var(--ink);
 
   /* Semantic Surfaces (Tailwind / Component Bridge) */
   --background: var(--bg);
@@ -194,8 +222,8 @@
   --secondary: var(--surface-2);
   --secondary-foreground: var(--ink);
 
-  --muted: var(--surface-2);
-  --muted-foreground: var(--ink-3);
+  --muted: #7a7574;
+  --muted-foreground: #7a7574;
   --ui-accent: var(--surface-2);
   --ui-accent-foreground: var(--ink);
 
@@ -296,7 +324,7 @@
   --secondary: var(--surface-2);
   --secondary-foreground: var(--ink);
 
-  --muted: var(--surface-2);
+  --muted: #7a7574;
   --muted-foreground: var(--ink-3);
   --ui-accent: var(--surface-2);
   --ui-accent-foreground: var(--ink);
@@ -1076,7 +1104,57 @@ img {
   }
 }
 
-/* ── Domain showcase rotating perimeter border & typewriter cursor ── */
+/* ── Domain search section: vivid orange atmospheric glow ─────────────
+   The orange is held at full chroma inside `in oklch` and handed off to
+   pure --ink at the outer stop, so it never passes through a muddy
+   brown midpoint. Do NOT swap these for two-stop gradients or opacity:
+   that is what produced the brown. */
+.domain-glow {
+  background-repeat: no-repeat;
+}
+.domain-glow--top {
+  background-image: radial-gradient(
+    in oklch 62% 100% at 50% 0%,
+    var(--bg-alt) 0%,
+    var(--peach) 26%,
+    var(--accent) 58%,
+    var(--ink) 100%
+  );
+}
+.domain-glow--bottom {
+  background-image: radial-gradient(
+    in oklch 62% 100% at 50% 100%,
+    var(--bg-alt) 0%,
+    var(--peach) 26%,
+    var(--accent) 58%,
+    var(--ink) 100%
+  );
+}
+
+/* ── Domain search bar: white field, orange halo, orange focus ring ── */
+.domain-search {
+  border: 1px solid var(--accent-55);
+  box-shadow: 0 0 44px var(--accent-28), var(--sh-3);
+  transition: box-shadow var(--t-ui, 180ms) var(--ease, ease-out),
+    border-color var(--t-ui, 180ms) var(--ease, ease-out);
+}
+.domain-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft), 0 0 44px var(--accent-ring),
+    var(--sh-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .domain-search {
+    transition: none;
+  }
+  .domain-caret {
+    animation: none !important;
+  }
+}
+
+/* ── Domain search: rotating perimeter border (unused since the section
+      moved to the flat orange halo) & typewriter cursor ── */
 @property --domain-border-angle {
   syntax: "<angle>";
   initial-value: 135deg;
@@ -1100,24 +1178,7 @@ img {
   }
 }
 
-.domain-neon-border {
-  background-image: conic-gradient(
-    from var(--domain-border-angle, 135deg),
-    var(--ink) 0deg,
-    var(--accent) 90deg,
-    var(--peach) 180deg,
-    var(--ink-3) 270deg,
-    var(--ink) 360deg
-  );
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .domain-horizon-breathe {
-    animation: domain-horizon-breathe 8s ease-in-out infinite;
-  }
-  .domain-neon-border {
-    animation: domain-border-rotate 7.5s linear infinite;
-  }
   .domain-caret {
     animation: domain-caret-blink 1.05s steps(1, end) infinite;
   }

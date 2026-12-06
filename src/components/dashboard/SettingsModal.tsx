@@ -158,11 +158,11 @@ export function SettingsModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton
-        className="flex max-h-[92dvh] max-w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-[#111827] shadow-xl sm:max-w-3xl"
+        className="flex max-h-[92dvh] max-w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-[var(--ink)] shadow-xl sm:max-w-3xl"
       >
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-4 pr-14">
           <div className="min-w-0">
-            <DialogTitle className="text-[15px] font-semibold tracking-tight text-[#111827]">
+            <DialogTitle className="text-[15px] font-semibold tracking-tight text-[var(--ink)]">
               Settings
             </DialogTitle>
             <DialogDescription className="mt-0.5 text-xs text-slate-500">
@@ -186,15 +186,15 @@ export function SettingsModal({
                   type="button"
                   aria-current={active ? "page" : undefined}
                   onClick={() => setSection(entry.id)}
-                  className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#3385f9]/35 ${
+                  className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] ${
                     active
-                      ? "border border-[#bfdbfe] bg-[#eff6ff] text-[#2563eb]"
-                      : "border border-transparent text-[#374151] hover:bg-white hover:text-[#111827]"
+                      ? "border border-[var(--line)] bg-[var(--tint)] text-[var(--ink)]"
+                      : "border border-transparent text-[#374151] hover:bg-white hover:text-[var(--ink)]"
                   }`}
                 >
                   <Icon
                     className={`h-[16px] w-[16px] shrink-0 ${
-                      active ? "text-[#2563eb]" : "text-slate-500"
+                      active ? "text-[var(--ink)]" : "text-slate-500"
                     }`}
                     aria-hidden="true"
                   />
@@ -217,7 +217,7 @@ export function SettingsModal({
                 <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-[#fffcfb] p-4 sm:flex-row sm:items-center">
                   {avatar}
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-semibold text-[#111827]">Profile photo</p>
+                    <p className="text-[13px] font-semibold text-[var(--ink)]">Profile photo</p>
                     <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
                       Your photo comes from the Google or GitHub account you signed in with.
                     </p>
@@ -226,7 +226,7 @@ export function SettingsModal({
                         type="button"
                         onClick={() => setAvatarNote((current) => !current)}
                         aria-expanded={avatarNote}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-[#111827] transition-colors hover:border-slate-300 hover:bg-[#f8fafc]"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-slate-300 hover:bg-[var(--surface-2)]"
                       >
                         <Camera className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
                         <span>Change photo</span>
@@ -235,7 +235,7 @@ export function SettingsModal({
                         type="button"
                         onClick={() => setAvatarNote(true)}
                         title="Your photo is managed by your sign-in provider"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-500 transition-colors hover:border-slate-300 hover:bg-[#f8fafc]"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-500 transition-colors hover:border-slate-300 hover:bg-[var(--surface-2)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Remove</span>
@@ -245,7 +245,7 @@ export function SettingsModal({
                 </div>
 
                 {avatarNote && (
-                  <div className="flex items-start gap-2 rounded-xl border border-[#bfdbfe] bg-[#eff6ff] p-3 text-[11px] leading-relaxed text-[#1e3a8a]">
+                  <div className="flex items-start gap-2 rounded-xl border border-[var(--line)] bg-[var(--tint)] p-3 text-[11px] leading-relaxed text-[#1e3a8a]">
                     <Info className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>
                       Change the picture in your Google or GitHub account, then sign out and back
@@ -262,7 +262,7 @@ export function SettingsModal({
                     account? Write to{" "}
                     <a
                       href="mailto:support@mavly.xyz?subject=Mavly%20Account%20Details%20Change"
-                      className="font-semibold text-[#2563eb] hover:underline"
+                      className="font-semibold text-[var(--ink)] hover:underline"
                     >
                       support@mavly.xyz
                     </a>
@@ -271,13 +271,13 @@ export function SettingsModal({
                 </div>
 
                 {/* Upgrade banner card */}
-                <div className="overflow-hidden rounded-2xl border border-[#bfdbfe] bg-gradient-to-br from-[#eff6ff] via-white to-[#fffcfb] p-4">
+                <div className="overflow-hidden rounded-2xl border border-[var(--line)] bg-gradient-to-br from-[var(--tint)] via-white to-[var(--bg-warm)] p-4">
                   <div className="flex items-start gap-3">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-[#2563eb] ring-1 ring-[#bfdbfe]">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-[var(--ink)] ring-1 ring-[var(--line)]">
                       <Sparkles className="h-4 w-4" aria-hidden="true" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-semibold text-[#111827]">
+                      <p className="text-[13px] font-semibold text-[var(--ink)]">
                         You&apos;re on the {currentPlan} plan
                       </p>
                       <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">
@@ -288,7 +288,7 @@ export function SettingsModal({
                   <Link
                     href="/upgrade"
                     onClick={() => onOpenChange(false)}
-                    className="mt-3 inline-flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-[#2563eb] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#1d4ed8]"
+                    className="mt-3 inline-flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#1d4ed8]"
                   >
                     <span>Upgrade plan</span>
                     <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -313,7 +313,7 @@ export function SettingsModal({
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                         Current plan
                       </span>
-                      <p className="mt-2 text-lg font-bold tracking-tight text-[#111827]">
+                      <p className="mt-2 text-lg font-bold tracking-tight text-[var(--ink)]">
                         {currentPlan}
                       </p>
                       <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
@@ -324,7 +324,7 @@ export function SettingsModal({
                             : "Credit balance is not available on this plan."}
                       </p>
                     </div>
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-[#2563eb] ring-1 ring-[#bfdbfe]">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-[var(--ink)] ring-1 ring-[var(--line)]">
                       <CreditCard className="h-4 w-4" aria-hidden="true" />
                     </span>
                   </div>
@@ -334,7 +334,7 @@ export function SettingsModal({
                       <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         Available
                       </p>
-                      <p className="mt-0.5 text-sm font-semibold tabular-nums text-[#111827]">
+                      <p className="mt-0.5 text-sm font-semibold tabular-nums text-[var(--ink)]">
                         {credits.loading
                           ? "…"
                           : typeof credits.available === "number"
@@ -346,7 +346,7 @@ export function SettingsModal({
                       <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         Balance
                       </p>
-                      <p className="mt-0.5 text-sm font-semibold tabular-nums text-[#111827]">
+                      <p className="mt-0.5 text-sm font-semibold tabular-nums text-[var(--ink)]">
                         {credits.loading
                           ? "…"
                           : typeof credits.balance === "number"
@@ -359,7 +359,7 @@ export function SettingsModal({
                   <Link
                     href="/upgrade"
                     onClick={() => onOpenChange(false)}
-                    className="mt-4 inline-flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-[#2563eb] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#1d4ed8]"
+                    className="mt-4 inline-flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#1d4ed8]"
                   >
                     <span>Upgrade plan</span>
                     <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -367,14 +367,14 @@ export function SettingsModal({
                 </div>
 
                 <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                  <p className="text-[13px] font-semibold text-[#111827]">Need extra credits?</p>
+                  <p className="text-[13px] font-semibold text-[var(--ink)]">Need extra credits?</p>
                   <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
                     One-time credit packs top up your account without changing the plan.
                   </p>
                   <Link
                     href="/credit-topup"
                     onClick={() => onOpenChange(false)}
-                    className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-[#111827] transition-colors hover:bg-[#f8fafc]"
+                    className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-2)]"
                   >
                     <span>Explore credit packs</span>
                     <ArrowUpRight className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
@@ -411,7 +411,7 @@ export function SettingsModal({
                             className="mx-auto h-5 w-5 text-slate-300"
                             aria-hidden="true"
                           />
-                          <p className="mt-2 text-[13px] font-semibold text-[#111827]">
+                          <p className="mt-2 text-[13px] font-semibold text-[var(--ink)]">
                             No invoices yet
                           </p>
                           <p className="mx-auto mt-1 max-w-xs text-[11px] leading-relaxed text-slate-500">
@@ -428,7 +428,7 @@ export function SettingsModal({
                   Need a receipt or an invoice copy for a payment you have made? Write to{" "}
                   <a
                     href="mailto:billing@mavly.xyz?subject=Mavly%20Invoice%20Request"
-                    className="font-semibold text-[#2563eb] hover:underline"
+                    className="font-semibold text-[var(--ink)] hover:underline"
                   >
                     billing@mavly.xyz
                   </a>{" "}
@@ -454,7 +454,7 @@ function SectionHeading({
 }) {
   return (
     <div>
-      <h2 id={id} className="text-[15px] font-semibold tracking-tight text-[#111827]">
+      <h2 id={id} className="text-[15px] font-semibold tracking-tight text-[var(--ink)]">
         {title}
       </h2>
       <p className="mt-0.5 text-[11px] font-medium uppercase tracking-wider text-slate-400">
@@ -468,7 +468,7 @@ function Field({ label, value }: { label: string; value: string }) {
   return (
     <div className="space-y-1.5">
       <span className="block text-[11px] font-semibold text-slate-500">{label}</span>
-      <div className="flex h-10 items-center rounded-xl border border-slate-200 bg-[#f8fafc] px-3.5 text-[13px] text-[#111827]">
+      <div className="flex h-10 items-center rounded-xl border border-slate-200 bg-[var(--surface-2)] px-3.5 text-[13px] text-[var(--ink)]">
         <span className="truncate">{value}</span>
       </div>
     </div>
@@ -543,12 +543,12 @@ function DomainsPanel({ onClose }: { onClose: () => void }) {
               key={action.id}
               href={action.href}
               onClick={onClose}
-              className="group flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 transition-colors hover:border-[#bfdbfe] hover:bg-[#f8fbff]"
+              className="group flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 transition-colors hover:border-[var(--line)] hover:bg-[#f8fbff]"
             >
-              <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#eff6ff] text-[#2563eb]">
+              <span className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--tint)] text-[var(--ink)]">
                 <Icon className="h-4 w-4" aria-hidden="true" />
               </span>
-              <span className="text-[13px] font-semibold text-[#111827]">{action.title}</span>
+              <span className="text-[13px] font-semibold text-[var(--ink)]">{action.title}</span>
               <span className="text-[11px] leading-relaxed text-slate-500">{action.body}</span>
             </Link>
           );
@@ -557,11 +557,11 @@ function DomainsPanel({ onClose }: { onClose: () => void }) {
 
       <div className="rounded-2xl border border-slate-200 bg-white p-3.5">
         <div className="flex items-start gap-3">
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#eff6ff] text-[#2563eb]">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[var(--tint)] text-[var(--ink)]">
             <Link2 className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-[13px] font-semibold text-[#111827]">Connect Domain</p>
+            <p className="text-[13px] font-semibold text-[var(--ink)]">Connect Domain</p>
             <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
               Already own a domain? Add the DNS records your site needs and it starts answering on
               it.
@@ -570,7 +570,7 @@ function DomainsPanel({ onClose }: { onClose: () => void }) {
               type="button"
               onClick={() => setConnectOpen((current) => !current)}
               aria-expanded={connectOpen}
-              className="mt-2.5 inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-[#111827] transition-colors hover:bg-[#f8fafc]"
+              className="mt-2.5 inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-2)]"
             >
               <Plus className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
               <span>{connectOpen ? "Hide steps" : "How to connect"}</span>
@@ -581,19 +581,19 @@ function DomainsPanel({ onClose }: { onClose: () => void }) {
         {connectOpen && (
           <ol className="mt-3 space-y-2 rounded-xl border border-slate-200 bg-[#fffcfb] p-3 text-[11px] leading-relaxed text-slate-600">
             <li>
-              <span className="font-semibold text-[#111827]">1. Open the project</span> you want the
+              <span className="font-semibold text-[var(--ink)]">1. Open the project</span> you want the
               domain to serve.
             </li>
             <li>
-              <span className="font-semibold text-[#111827]">2. Choose Domain</span> in the
+              <span className="font-semibold text-[var(--ink)]">2. Choose Domain</span> in the
               workspace header and pick Connect.
             </li>
             <li>
-              <span className="font-semibold text-[#111827]">3. Copy the DNS records</span> Mavly
+              <span className="font-semibold text-[var(--ink)]">3. Copy the DNS records</span> Mavly
               shows into your registrar&apos;s DNS panel.
             </li>
             <li>
-              <span className="font-semibold text-[#111827]">4. Wait for verification</span>, then
+              <span className="font-semibold text-[var(--ink)]">4. Wait for verification</span>, then
               the certificate is issued automatically.
             </li>
           </ol>
@@ -601,14 +601,14 @@ function DomainsPanel({ onClose }: { onClose: () => void }) {
       </div>
 
       <div>
-        <h3 className="text-[13px] font-semibold text-[#111827]">My Domains</h3>
+        <h3 className="text-[13px] font-semibold text-[var(--ink)]">My Domains</h3>
         <div className="mt-2 overflow-hidden rounded-2xl border border-slate-200">
           {domains === null ? (
             <p className="px-3 py-6 text-center text-[11px] text-slate-500">Loading domains…</p>
           ) : domains.length === 0 ? (
             <div className="px-3 py-8 text-center">
               <Globe className="mx-auto h-5 w-5 text-slate-300" aria-hidden="true" />
-              <p className="mt-2 text-[13px] font-semibold text-[#111827]">
+              <p className="mt-2 text-[13px] font-semibold text-[var(--ink)]">
                 {failed ? "Domains are unavailable right now" : "No domains yet"}
               </p>
               <p className="mx-auto mt-1 max-w-xs text-[11px] leading-relaxed text-slate-500">
@@ -625,7 +625,7 @@ function DomainsPanel({ onClose }: { onClose: () => void }) {
                   className="flex items-center justify-between gap-3 px-3 py-2.5"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-[13px] font-semibold text-[#111827]">
+                    <p className="truncate text-[13px] font-semibold text-[var(--ink)]">
                       {domain.domain}
                     </p>
                     <p className="truncate text-[11px] text-slate-500">
@@ -637,7 +637,7 @@ function DomainsPanel({ onClose }: { onClose: () => void }) {
                     className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                       domain.attachedProjectId
                         ? "border-[#bbf7d0] bg-[#f0fdf4] text-[#15803d]"
-                        : "border-slate-200 bg-[#f8fafc] text-slate-500"
+                        : "border-slate-200 bg-[var(--surface-2)] text-slate-500"
                     }`}
                   >
                     {domain.attachedProjectId ? "Live" : "Idle"}

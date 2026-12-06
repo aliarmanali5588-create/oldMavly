@@ -902,11 +902,11 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, sourceRevisi
   const selectedSize = selectedBytes ? selectedBytes.length : (selected && textFiles[selected] ? new Blob([textFiles[selected]]).size : 0);
 
   return (
-    <div className="flex h-full flex-col bg-white text-[#000812]">
+    <div className="flex h-full flex-col bg-white text-[var(--ink)]">
       {/* Header */}
       <div className="flex shrink-0 items-center gap-2 border-b border-black/[0.06] bg-white px-4 py-2.5">
         <FileCode2 className="h-4 w-4 text-black/65" />
-        <span className="text-sm font-semibold tracking-tight text-[#000812]">{"Code Explorer"}</span>
+        <span className="text-sm font-semibold tracking-tight text-[var(--ink)]">{"Code Explorer"}</span>
         <span className="text-[11px] text-black/45">· {filesCount} {"files"}</span>
         <div className="ml-auto flex items-center gap-2">
           {/* Ask-AI-to-edit — only meaningful once a file is open */}
@@ -914,7 +914,7 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, sourceRevisi
             <Button
               size="sm"
               onClick={() => onAskAiEdit(selected)}
-              className="h-7 gap-1.5 rounded-full bg-[#000812] px-3 text-xs text-white hover:bg-[#3385F9]"
+              className="h-7 gap-1.5 rounded-full bg-[var(--ink)] px-3 text-xs text-white hover:bg-[var(--primary-mid)]"
               title={"Ask AI to edit this file"}
             >
               <Sparkles className="h-3.5 w-3.5" />
@@ -923,7 +923,7 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, sourceRevisi
           )}
           <button
             onClick={() => fetchCode(true)}
-            className="flex h-7 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-2.5 text-xs font-medium text-black/65 transition-colors hover:bg-black/[0.03] hover:text-[#000812]"
+            className="flex h-7 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-2.5 text-xs font-medium text-black/65 transition-colors hover:bg-black/[0.03] hover:text-[var(--ink)]"
             title={"Refresh"}
           >
             <RefreshCw className="h-3.5 w-3.5" /> {"Refresh"}
@@ -943,12 +943,12 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, sourceRevisi
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={"Search by file name or content..."}
-                className="h-8 w-full rounded-lg border border-black/[0.08] bg-white pr-7 pl-8 text-xs text-[#000812] placeholder:text-black/40 outline-none transition-[border-color,box-shadow] focus:border-black/25 focus:ring-2 focus:ring-black/[0.06]"
+                className="h-8 w-full rounded-lg border border-black/[0.08] bg-white pr-7 pl-8 text-xs text-[var(--ink)] placeholder:text-black/40 outline-none transition-[border-color,box-shadow] focus:border-black/25 focus:ring-2 focus:ring-black/[0.06]"
               />
               {search && (
                 <button
                   onClick={() => setSearch("")}
-                  className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-black/40 transition-colors hover:text-[#000812]"
+                  className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-black/40 transition-colors hover:text-[var(--ink)]"
                   title="Clear"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -993,7 +993,7 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, sourceRevisi
                   type="button"
                   onClick={() => setSelected(null)}
                   aria-label="Back to file list"
-                  className="-ml-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-black/50 transition-colors hover:bg-black/[0.04] hover:text-[#000812] md:hidden"
+                  className="-ml-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-black/50 transition-colors hover:bg-black/[0.04] hover:text-[var(--ink)] md:hidden"
                 >
                   <ChevronRight className="h-4 w-4 rotate-180" />
                 </button>

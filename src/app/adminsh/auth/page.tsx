@@ -171,7 +171,7 @@ export default function AdminAuthPage({ initialError = null }: { initialError?: 
               type="button"
               disabled={isLoading}
               onClick={() => void handleGoogleClick()}
-              className="w-full h-11 px-4 rounded-xl bg-primary hover:bg-[var(--brand-blue-hover)] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-3 shadow-[0 1px 3px rgba(0,8,18,0.16), 0 1px 2px rgba(0,8,18,0.1)] transition-all duration-200 disabled:opacity-70 disabled:pointer-events-none cursor-pointer select-none"
+              className="w-full h-11 px-4 rounded-xl bg-primary hover:bg-[var(--primary-mid)] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-3 shadow-[0 1px 3px rgba(0,8,18,0.16), 0 1px 2px rgba(0,8,18,0.1)] transition-all duration-200 disabled:opacity-70 disabled:pointer-events-none cursor-pointer select-none"
             >
               {isLoading ? (
                 <Loader2 className="w-4 h-4 animate-spin text-white" />

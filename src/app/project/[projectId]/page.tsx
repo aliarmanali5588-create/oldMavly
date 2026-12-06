@@ -2049,7 +2049,7 @@ export default function WorkspacePage() {
   const pageBg = "#FFFFFF";
   const cardBg = "#FFFFFF";
 
-  if (loading) return <div className="flex h-screen flex-col items-center justify-center gap-3 bg-white"><Loader2 className="h-7 w-7 animate-spin text-[#3385F9]" /><p className="text-sm text-black/55">{"Loading..."}</p></div>;
+  if (loading) return <div className="flex h-screen flex-col items-center justify-center gap-3 bg-white"><Loader2 className="h-7 w-7 animate-spin text-[var(--ink)]" /><p className="text-sm text-black/55">{"Loading..."}</p></div>;
   if (!project) return <div className="flex h-screen flex-col items-center justify-center gap-4 bg-white"><p className="text-black/60">Project not found</p><Link href="/dashboard"><Button variant="outline">{"Back"}</Button></Link></div>;
   if (project.projectId !== projectId) return <div className="flex h-screen items-center justify-center bg-white text-sm text-black/55">Loading project…</div>;
   if (project.projectType === "android") return <AndroidWorkspace key={project.projectId} project={project} />;
@@ -2062,30 +2062,30 @@ export default function WorkspacePage() {
       </div>
       <div className="p-1.5">
         <button onClick={() => { setMenuOpen(false); router.push("/dashboard/projects"); }}
-          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[#000812] transition-colors hover:bg-black/[0.04]">
+          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[var(--ink)] transition-colors hover:bg-black/[0.04]">
           <FolderOpen className="h-4 w-4 text-black/45" /> {"All Websites"}
         </button>
         <button onClick={() => { setMenuOpen(false); router.push("/dashboard"); }}
-          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[#000812] transition-colors hover:bg-black/[0.04]">
+          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[var(--ink)] transition-colors hover:bg-black/[0.04]">
           <Plus className="h-4 w-4 text-black/45" /> {"New website"}
         </button>
         <button onClick={() => { setMenuOpen(false); router.push("/upgrade"); }}
-          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[#000812] transition-colors hover:bg-black/[0.04]">
+          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[var(--ink)] transition-colors hover:bg-black/[0.04]">
           <Sparkles className="h-4 w-4 text-black/45" /> {"Upgrade plan"}
         </button>
         <button onClick={() => { setMenuOpen(false); router.push("/credit-topup"); }}
-          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[#000812] transition-colors hover:bg-black/[0.04]">
+          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[var(--ink)] transition-colors hover:bg-black/[0.04]">
           <Sparkles className="h-4 w-4 text-black/45" /> {"Top up credits"}
         </button>
       </div>
       {/* Mode switcher on compact screens */}
       <div className="border-t border-black/[0.06] p-1.5 sm:hidden">
         <button onClick={() => { setWorkspaceMode("preview"); setMobileTab("panel"); setMenuOpen(false); }}
-          className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors ${workspaceMode === "preview" ? "bg-muted font-semibold text-[#000812]" : "text-[#000812] hover:bg-black/[0.04]"}`}>
+          className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors ${workspaceMode === "preview" ? "bg-muted font-semibold text-[var(--ink)]" : "text-[var(--ink)] hover:bg-black/[0.04]"}`}>
           <Eye className="h-4 w-4 text-black/45" /> Preview
         </button>
         <button onClick={() => { setWorkspaceMode("dashboard"); setMobileTab("panel"); setMenuOpen(false); }}
-          className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors ${workspaceMode === "dashboard" ? "bg-muted font-semibold text-[#000812]" : "text-[#000812] hover:bg-black/[0.04]"}`}>
+          className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors ${workspaceMode === "dashboard" ? "bg-muted font-semibold text-[var(--ink)]" : "text-[var(--ink)] hover:bg-black/[0.04]"}`}>
           <LayoutGrid className="h-4 w-4 text-black/45" /> Dashboard
         </button>
       </div>
@@ -2095,7 +2095,7 @@ export default function WorkspacePage() {
           const connected = (entry.id === "github" && githubConnected) || (entry.id === "figma" && figmaConnected);
           return (
             <button key={entry.id} onClick={() => { openEntry(entry.id); setMenuOpen(false); }}
-              className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[#000812] transition-colors hover:bg-black/[0.04]">
+              className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[var(--ink)] transition-colors hover:bg-black/[0.04]">
               <span className="relative flex items-center">
                 <entry.icon className="h-4 w-4 text-black/45" />
                 {connected && <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-success ring-2 ring-white" />}
@@ -2106,13 +2106,13 @@ export default function WorkspacePage() {
           );
         })}
         <button onClick={() => { setMenuOpen(false); void openClone(); }}
-          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[#000812] transition-colors hover:bg-black/[0.04]">
+          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[var(--ink)] transition-colors hover:bg-black/[0.04]">
           <Copy className="h-4 w-4 text-black/45" /> {"Duplicate project"}
         </button>
       </div>
       <div className="border-t border-black/[0.06] p-1.5">
         <button onClick={() => { handleRestartServer(); setMenuOpen(false); }}
-          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[#000812] transition-colors hover:bg-black/[0.04]">
+          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-[var(--ink)] transition-colors hover:bg-black/[0.04]">
           <Server className="h-4 w-4 text-black/45" /> {"Restart Agent Server"}
         </button>
       </div>
@@ -2194,7 +2194,7 @@ export default function WorkspacePage() {
               onClick={() => { setLeaveWorkspaceHref("/dashboard"); setLeaveWorkspaceOpen(true); }}
               title="Back to Mavly"
               aria-label="Back to Mavly"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-black/50 transition-colors hover:bg-black/[0.04] hover:text-[#000812]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-black/50 transition-colors hover:bg-black/[0.04] hover:text-[var(--ink)]"
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
@@ -2204,7 +2204,7 @@ export default function WorkspacePage() {
                 className="flex max-w-full items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-black/[0.04]"
               >
                 <MavlyLogo size="xs" alt="Mavly" priority />
-                <span className="truncate text-sm font-semibold tracking-tight text-[#000812]">
+                <span className="truncate text-sm font-semibold tracking-tight text-[var(--ink)]">
                   {project.label || projectId}
                 </span>
                 <ChevronDown className="h-3.5 w-3.5 shrink-0 text-black/45" />
@@ -2213,7 +2213,7 @@ export default function WorkspacePage() {
             </div>
             <button
               onClick={() => setOpenModal("versions")}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/[0.06] bg-white text-black/55 transition-colors hover:bg-black/[0.04] hover:text-[#000812]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/[0.06] bg-white text-black/55 transition-colors hover:bg-black/[0.04] hover:text-[var(--ink)]"
               title={translate("workspace.versions.title")}
               aria-label={translate("workspace.versions.title")}
             >
@@ -2223,7 +2223,7 @@ export default function WorkspacePage() {
               onClick={() => setChatCollapsed(!chatCollapsed)}
               aria-label={chatCollapsed ? "Show AI assistant" : "Hide AI assistant"}
               title={chatCollapsed ? "Show AI assistant" : "Hide AI assistant"}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/[0.06] bg-white text-black/55 transition-colors hover:bg-black/[0.04] hover:text-[#000812]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/[0.06] bg-white text-black/55 transition-colors hover:bg-black/[0.04] hover:text-[var(--ink)]"
             >
               {chatCollapsed ? <PanelLeft className="h-3.5 w-3.5" /> : <PanelLeftClose className="h-3.5 w-3.5" />}
             </button>
@@ -2247,7 +2247,7 @@ export default function WorkspacePage() {
                     aria-label={`Preview device: ${PREVIEW_VIEWPORTS[previewViewport].label}. Switch to ${PREVIEW_VIEWPORTS[nextPreviewViewport(previewViewport)].label.toLowerCase()}`}
                     title={`${PREVIEW_VIEWPORTS[previewViewport].label} · ${PREVIEW_VIEWPORTS[previewViewport].width} × ${PREVIEW_VIEWPORTS[previewViewport].height}`}
                     aria-pressed={previewViewport !== "desktop"}
-                    className="grid size-6 shrink-0 place-items-center rounded-full text-black/55 transition-colors hover:bg-black/[0.05] hover:text-[#000812]"
+                    className="grid size-6 shrink-0 place-items-center rounded-full text-black/55 transition-colors hover:bg-black/[0.05] hover:text-[var(--ink)]"
                   >
                     {previewViewport === "mobile" ? (
                       <Smartphone className="h-3.5 w-3.5" />
@@ -2265,7 +2265,7 @@ export default function WorkspacePage() {
                     className="min-w-0 flex-1"
                   />
                   <button
-                    className="grid size-6 shrink-0 place-items-center rounded-full text-black/55 transition-colors hover:bg-black/[0.05] hover:text-[#000812]"
+                    className="grid size-6 shrink-0 place-items-center rounded-full text-black/55 transition-colors hover:bg-black/[0.05] hover:text-[var(--ink)]"
                     aria-label="Refresh preview"
                     onClick={refreshPreview}
                   >
@@ -2277,7 +2277,7 @@ export default function WorkspacePage() {
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label="Open preview in a new tab"
-                      className="grid size-6 shrink-0 place-items-center rounded-full text-black/55 transition-colors hover:bg-black/[0.05] hover:text-[#000812]"
+                      className="grid size-6 shrink-0 place-items-center rounded-full text-black/55 transition-colors hover:bg-black/[0.05] hover:text-[var(--ink)]"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
                     </a>
@@ -2295,8 +2295,8 @@ export default function WorkspacePage() {
                 title={logsOpen ? "Hide preview logs" : "Show preview logs"}
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/[0.08] transition-colors ${
                   logsOpen
-                    ? "bg-muted text-[#000812]"
-                    : "bg-white text-black/55 hover:bg-black/[0.04] hover:text-[#000812]"
+                    ? "bg-muted text-[var(--ink)]"
+                    : "bg-white text-black/55 hover:bg-black/[0.04] hover:text-[var(--ink)]"
                 }`}
               >
                 {logsOpen ? <X className="h-3.5 w-3.5" /> : <FileTerminal className="h-3.5 w-3.5" />}
@@ -2306,7 +2306,7 @@ export default function WorkspacePage() {
             <button
               type="button"
               onClick={() => setOpenModal("share")}
-              className="hidden h-8 shrink-0 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-3 text-xs font-medium text-[#000812] transition-colors hover:bg-black/[0.04] lg:inline-flex"
+              className="hidden h-8 shrink-0 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-3 text-xs font-medium text-[var(--ink)] transition-colors hover:bg-black/[0.04] lg:inline-flex"
             >
               <Share2 className="h-3.5 w-3.5 text-black/55" aria-hidden="true" />
               <span>Share</span>
@@ -2490,14 +2490,14 @@ export default function WorkspacePage() {
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Workspace menu"
             aria-haspopup="dialog"
-            className="-ml-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#000812] transition-colors hover:bg-black/[0.04]"
+            className="-ml-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[var(--ink)] transition-colors hover:bg-black/[0.04]"
           >
             <MoreVertical className="h-[18px] w-[18px]" />
           </button>
 
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <MavlyLogo size="xs" alt="" priority />
-            <span className="truncate text-sm font-semibold text-[#000812]">
+            <span className="truncate text-sm font-semibold text-[var(--ink)]">
               {project.label || projectId}
             </span>
           </div>
@@ -2508,7 +2508,7 @@ export default function WorkspacePage() {
             aria-label={translate("workspace.deploy.publish")}
             disabled={isBuilding || deploying || unpublishing}
             onClick={() => setPublishDialogOpen(true)}
-            className="mr-1 flex h-8 shrink-0 items-center gap-1 rounded-full bg-[#000812] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#3385F9] disabled:cursor-not-allowed disabled:opacity-50"
+            className="mr-1 flex h-8 shrink-0 items-center gap-1 rounded-full bg-[var(--ink)] px-3 text-xs font-semibold text-white transition-colors hover:bg-[var(--primary-mid)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Rocket className="h-3.5 w-3.5" />
             <span>{translate("workspace.deploy.publish")}</span>
@@ -2583,7 +2583,7 @@ export default function WorkspacePage() {
               aria-pressed={mobileTab === "panel"}
               className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-xs font-semibold transition-all duration-150 ${
                 mobileTab === "panel"
-                  ? "bg-white text-[#000812] shadow-xs"
+                  ? "bg-white text-[var(--ink)] shadow-xs"
                   : "text-black/55"
               }`}
             >
@@ -2596,7 +2596,7 @@ export default function WorkspacePage() {
               aria-pressed={mobileTab === "chat"}
               className={`flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-xs font-semibold transition-all duration-150 ${
                 mobileTab === "chat"
-                  ? "bg-white text-[#000812] shadow-xs"
+                  ? "bg-white text-[var(--ink)] shadow-xs"
                   : "text-black/55"
               }`}
             >

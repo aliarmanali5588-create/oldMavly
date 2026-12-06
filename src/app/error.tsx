@@ -80,7 +80,7 @@ export default function Error({
             </div>
             <button
               onClick={handleCopy}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md bg-primary p-2 text-primary-foreground transition-colors hover:bg-[var(--brand-blue-hover)]"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md bg-primary p-2 text-primary-foreground transition-colors hover:bg-[var(--primary-mid)]"
               title="Copy to clipboard"
             >
               {copied ? (

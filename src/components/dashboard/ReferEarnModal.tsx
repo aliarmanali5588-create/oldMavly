@@ -120,10 +120,10 @@ export function ReferEarnModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton
-        className="flex max-h-[92dvh] max-w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-[#111827] shadow-xl sm:max-w-lg"
+        className="flex max-h-[92dvh] max-w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-[var(--ink)] shadow-xl sm:max-w-lg"
       >
         <div className="shrink-0 border-b border-slate-200 bg-[#fffcfb] px-5 py-4 pr-14">
-          <DialogTitle className="text-[15px] font-semibold tracking-tight text-[#111827]">
+          <DialogTitle className="text-[15px] font-semibold tracking-tight text-[var(--ink)]">
             Refer friends, earn credits.
           </DialogTitle>
           <DialogDescription className="mt-0.5 text-xs text-slate-500">
@@ -171,13 +171,13 @@ export function ReferEarnModal({
                 value={link ?? ""}
                 placeholder={link ? undefined : "Sign in to get your link"}
                 onFocus={(event) => event.currentTarget.select()}
-                className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 bg-[#f8fafc] px-3.5 font-mono text-[11px] text-[#111827] outline-none focus-visible:border-[#3385f9] focus-visible:ring-2 focus-visible:ring-[#3385f9]/20"
+                className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 bg-[var(--surface-2)] px-3.5 font-mono text-[11px] text-[var(--ink)] outline-none focus-visible:border-[var(--ink)] focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
               />
               <Button
                 type="button"
                 onClick={copyLink}
                 disabled={!link}
-                className="h-10 shrink-0 rounded-xl bg-[#2563eb] px-4 text-xs font-semibold text-white hover:bg-[#1d4ed8]"
+                className="h-10 shrink-0 rounded-xl bg-[var(--primary)] px-4 text-xs font-semibold text-white hover:bg-[#1d4ed8]"
               >
                 {copied ? (
                   <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -202,11 +202,11 @@ export function ReferEarnModal({
                   key={step.id}
                   className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3.5"
                 >
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#eff6ff] text-[#2563eb]">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[var(--tint)] text-[var(--ink)]">
                     <Icon className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-semibold text-[#111827]">
+                    <p className="text-[13px] font-semibold text-[var(--ink)]">
                       <span className="mr-1.5 text-slate-400">{index + 1}.</span>
                       {step.title}
                     </p>
@@ -227,11 +227,11 @@ export function ReferEarnModal({
           {/* The reward line */}
           <div className="mt-5 flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-[#fffcfb] px-4 py-3">
             <div className="flex items-center gap-2.5">
-              <span className="grid h-8 w-8 place-items-center rounded-lg bg-white text-[#2563eb] ring-1 ring-[#bfdbfe]">
+              <span className="grid h-8 w-8 place-items-center rounded-lg bg-white text-[var(--ink)] ring-1 ring-[var(--line)]">
                 <Wallet className="h-4 w-4" aria-hidden="true" />
               </span>
               <div>
-                <p className="text-[13px] font-semibold text-[#111827]">
+                <p className="text-[13px] font-semibold text-[var(--ink)]">
                   {CREDITS_PER_REFERRAL} credits
                 </p>
                 <p className="text-[11px] text-slate-500">per successful referral</p>
@@ -240,7 +240,7 @@ export function ReferEarnModal({
             <Link
               href="/upgrade"
               onClick={() => onOpenChange(false)}
-              className="shrink-0 text-[11px] font-semibold text-[#2563eb] hover:underline"
+              className="shrink-0 text-[11px] font-semibold text-[var(--ink)] hover:underline"
             >
               See Pro
             </Link>

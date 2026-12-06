@@ -144,14 +144,14 @@ export function WorkspaceDashboard({
               className={cn(
                 "flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13.5px] whitespace-nowrap transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-black/15",
                 active
-                  ? "bg-muted font-semibold text-[#000812]"
-                  : "font-medium text-black/60 hover:bg-black/[0.03] hover:text-[#000812]",
+                  ? "bg-muted font-semibold text-[var(--ink)]"
+                  : "font-medium text-black/60 hover:bg-black/[0.03] hover:text-[var(--ink)]",
               )}
             >
               <Icon
                 className={cn(
                   "h-4 w-4 shrink-0 transition-colors",
-                  active ? "text-[#3385F9]" : "text-black/45",
+                  active ? "text-[var(--ink)]" : "text-black/45",
                 )}
                 aria-hidden="true"
               />
@@ -179,7 +179,7 @@ export function WorkspaceDashboard({
             {/*
               ⭐ THE DASHBOARD BACKDROP REUSES HOME'S HERO BANNER EXACTLY — the same
               `/homebanner.avif` asset and the same treatment (white diffusion +
-              `backdrop-blur-[2px]` + the dark `#000812` gradient from HeroSection).
+              `backdrop-blur-[2px]` + the dark `var(--ink)` gradient from HeroSection).
               The layer is sized to the VIEWPORT (h-dvh), not the scroll height, so it
               moves 1:1 with the scrolling content instead of stretching or staying
               fixed. No `background-attachment: fixed`, no separate scroll container.
@@ -194,7 +194,7 @@ export function WorkspaceDashboard({
                 className="h-full w-full object-cover object-center"
               />
               <div className="absolute inset-0 bg-white/20 backdrop-blur-[2px]" />
-              <div className="absolute inset-0 bg-gradient-to-b from-[#000812]/35 via-[#000812]/15 to-[#000812]/42" />
+              <div className="absolute inset-0 bg-gradient-to-b from-[var(--ink)]/35 via-[var(--ink)]/15 to-[var(--ink)]/42" />
               {/* Soft fade so the banner ends naturally instead of a hard cut. */}
               <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-b from-transparent to-white" />
             </div>
@@ -213,7 +213,7 @@ export function WorkspaceDashboard({
                   <div className="space-y-6">
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/[0.07] bg-white/95 px-5 py-4 shadow-[0_2px_10px_-4px_rgba(0,8,18,0.05)] backdrop-blur-sm">
                       <div>
-                        <h1 className="text-lg font-semibold tracking-tight text-[#000812]">
+                        <h1 className="text-lg font-semibold tracking-tight text-[var(--ink)]">
                           Analytics
                         </h1>
                         <p className="text-xs text-black/55">
@@ -260,7 +260,7 @@ export function WorkspaceDashboard({
                   <div className="space-y-6">
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/[0.07] bg-white/95 px-5 py-4 shadow-[0_2px_10px_-4px_rgba(0,8,18,0.05)] backdrop-blur-sm">
                       <div>
-                        <h1 className="text-lg font-semibold tracking-tight text-[#000812]">
+                        <h1 className="text-lg font-semibold tracking-tight text-[var(--ink)]">
                           Database
                         </h1>
                         <p className="text-xs text-black/55">
@@ -306,7 +306,7 @@ export function WorkspaceDashboard({
                     }
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-black/[0.06] bg-[#FAFAFB] px-3.5 py-2.5">
-                      <code className="min-w-0 flex-1 truncate font-mono text-xs text-[#000812]">
+                      <code className="min-w-0 flex-1 truncate font-mono text-xs text-[var(--ink)]">
                         https://{liveHost}
                       </code>
                       <div className="flex items-center gap-1.5">
@@ -316,7 +316,7 @@ export function WorkspaceDashboard({
                             href={`https://${liveHost}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex h-7 items-center gap-1 rounded-lg border border-black/[0.08] bg-white px-2.5 text-xs font-medium text-[#000812] hover:bg-black/[0.03]"
+                            className="inline-flex h-7 items-center gap-1 rounded-lg border border-black/[0.08] bg-white px-2.5 text-xs font-medium text-[var(--ink)] hover:bg-black/[0.03]"
                           >
                             <span>Visit</span>
                             <ExternalLinkIcon className="h-3 w-3" aria-hidden="true" />
@@ -350,7 +350,7 @@ export function WorkspaceDashboard({
                   <div className="space-y-6">
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/[0.07] bg-white/95 px-5 py-4 shadow-[0_2px_10px_-4px_rgba(0,8,18,0.05)] backdrop-blur-sm">
                       <div>
-                        <h1 className="text-lg font-semibold tracking-tight text-[#000812]">
+                        <h1 className="text-lg font-semibold tracking-tight text-[var(--ink)]">
                           Payments
                         </h1>
                         <p className="text-xs text-black/55">
@@ -396,7 +396,7 @@ export function WorkspaceDashboard({
                   <div className="space-y-6">
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/[0.07] bg-white/95 px-5 py-4 shadow-[0_2px_10px_-4px_rgba(0,8,18,0.05)] backdrop-blur-sm">
                       <div>
-                        <h1 className="text-lg font-semibold tracking-tight text-[#000812]">
+                        <h1 className="text-lg font-semibold tracking-tight text-[var(--ink)]">
                           Site Settings
                         </h1>
                         <p className="text-xs text-black/55">
@@ -425,8 +425,8 @@ export function WorkspaceDashboard({
                             className={cn(
                               "rounded-lg px-2.5 py-1 text-xs font-medium transition-all duration-150",
                               settingsGroup === tab.id
-                                ? "bg-white font-semibold text-[#000812] shadow-xs"
-                                : "text-black/55 hover:text-[#000812]",
+                                ? "bg-white font-semibold text-[var(--ink)] shadow-xs"
+                                : "text-black/55 hover:text-[var(--ink)]",
                             )}
                           >
                             {tab.label}

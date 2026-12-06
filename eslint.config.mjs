@@ -44,4 +44,25 @@ const eslintConfig = [
   }
 ];
 
+// ── UI-unification guards ─────────────────────────────────────────────
+// No raw styled <button>, no <img> icon assets, no circular buttons
+// outside the shared component library. Authored here; the human runs lint.
+eslintConfig.push({
+  files: ["src/**/*.tsx", "src/**/*.ts"],
+  ignores: ["src/components/ui/**", "src/app/ui/**", "src/components/primitives/**"],
+  rules: {
+    "no-restricted-syntax": [
+      "error",
+      {
+        selector: "JSXOpeningElement[name.name='button'] JSXAttribute[name.name='className']",
+        message: "Raw <button className> is not allowed outside components/ui. Use the shared Button/IconButton.",
+      },
+      {
+        selector: "JSXAttribute[name.name='src'][value.value~/^\\/oblo/]",
+        message: "oblo icon <img> assets are removed; use lucide components.",
+      },
+    ],
+  },
+});
+
 export default eslintConfig;

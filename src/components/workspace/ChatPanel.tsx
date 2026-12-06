@@ -19,6 +19,8 @@ import {
 } from "@/lib/attachments";
 import { FigmaPromptButton } from "@/components/prompt/FigmaPromptButton";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
+import { PromptBox } from "@/components/ui/prompt-box";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ConfirmDialog } from "@/components/primitives";
 import { useT } from "@/i18n";
@@ -239,7 +241,7 @@ function UserMessage({ text, files }: { text: string; files?: AgentInputFile[] }
 
   return (
     <div className="flex justify-end">
-      <div className="max-w-[88%] rounded-2xl rounded-br-sm bg-[#000812] px-4 py-2.5 text-white shadow-xs">
+      <div className="max-w-[88%] rounded-2xl rounded-br-sm bg-[var(--ink)] px-4 py-2.5 text-white shadow-xs">
         {text.trim() && (
           <p className="text-[14.5px] leading-relaxed whitespace-pre-wrap break-words text-white">
             {isLong && !expanded ? (
@@ -451,7 +453,7 @@ function SecretKeysForm({ secretKeysNeeded, projectId, onTellAi, projectSecrets 
                       value={entry.value}
                       onChange={(e) => updateEntry(si, ei, "value", e.target.value)}
                       placeholder={"Enter value..."}
-                      className="h-8 w-full rounded-lg border border-black/[0.1] bg-white px-2.5 pr-8 font-mono text-xs text-[#000812] outline-none transition-[border-color,box-shadow] focus-visible:border-black/30 focus-visible:ring-2 focus-visible:ring-black/[0.06]"
+                      className="h-8 w-full rounded-lg border border-black/[0.1] bg-white px-2.5 pr-8 font-mono text-xs text-[var(--ink)] outline-none transition-[border-color,box-shadow] focus-visible:border-black/30 focus-visible:ring-2 focus-visible:ring-black/[0.06]"
                     />
                     <button
                       onClick={() => updateEntry(si, ei, "showValue", !entry.showValue)}
@@ -463,7 +465,7 @@ function SecretKeysForm({ secretKeysNeeded, projectId, onTellAi, projectSecrets 
                   <select
                     value={entry.environment}
                     onChange={(e) => updateEntry(si, ei, "environment", e.target.value)}
-                    className="h-8 min-w-[90px] rounded-lg border border-black/[0.1] bg-white px-2 text-[11px] text-[#000812] outline-none transition-[border-color,box-shadow] focus-visible:border-black/30 focus-visible:ring-2 focus-visible:ring-black/[0.06]"
+                    className="h-8 min-w-[90px] rounded-lg border border-black/[0.1] bg-white px-2 text-[11px] text-[var(--ink)] outline-none transition-[border-color,box-shadow] focus-visible:border-black/30 focus-visible:ring-2 focus-visible:ring-black/[0.06]"
                   >
                     <option value="both">Dev + Prod</option>
                     <option value="development">Dev only</option>
@@ -512,11 +514,11 @@ function BuildGroup({ group, projectId, onTellAi, projectSecrets, onRestored }: 
       {hasBuildMsgs && (
         <button
           onClick={() => setExpanded(!expanded)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-black/[0.06] bg-[#FAFAFB] px-2.5 py-1 text-xs font-medium text-black/60 transition-colors hover:bg-black/[0.04] hover:text-[#000812]"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-black/[0.06] bg-[#FAFAFB] px-2.5 py-1 text-xs font-medium text-black/60 transition-colors hover:bg-black/[0.04] hover:text-[var(--ink)]"
         >
           {expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
           {isComplete ? `${group.buildMsgs!.length} ${"build steps"}` : `${"Building..."} (${group.buildMsgs!.length})`}
-          {!isComplete && <Loader2 className="w-3 h-3 animate-spin text-[#3385F9]" />}
+          {!isComplete && <Loader2 className="w-3 h-3 animate-spin text-[var(--ink)]" />}
         </button>
       )}
       {expanded && group.buildMsgs?.map((msg, idx) => (
@@ -526,7 +528,7 @@ function BuildGroup({ group, projectId, onTellAi, projectSecrets, onRestored }: 
       {/* Live current build step */}
       {!isComplete && hasBuildMsgs && !expanded && (
         <div className="flex items-start gap-1.5 py-0.5 pl-3 text-xs text-black/60">
-          <Loader2 className="mt-0.5 h-3 w-3 shrink-0 animate-spin text-[#3385F9]" />
+          <Loader2 className="mt-0.5 h-3 w-3 shrink-0 animate-spin text-[var(--ink)]" />
           <span className="min-w-0 break-words">{group.buildMsgs![group.buildMsgs!.length - 1].message}</span>
         </div>
       )}
@@ -642,10 +644,7 @@ export function ChatPanel({
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_GROUPS);
 
   useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }, [messages, isBuilding]);
-  useEffect(() => { if (textareaRef.current) { textareaRef.current.style.height = "auto"; textareaRef.current.style.height = Math.min(textareaRef.current.scrollHeight, 200) + "px"; } }, [prompt]);
-
   const hasPendingUpload = attachedFiles.some((file) => file.status === "uploading");
-  const handleKeyDown = (e: React.KeyboardEvent) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } };
   const handleSend = () => {
     if (uploading || hasPendingUpload || (!prompt.trim() && attachedFiles.length === 0)) return;
     onSend(attachedFiles.length > 0 ? attachedFiles : undefined);
@@ -797,10 +796,10 @@ export function ChatPanel({
       <div ref={scrollRef} className="flex-1 min-h-0 space-y-5 overflow-y-auto px-4 py-5">
         {messages.length === 0 && !isBuilding && (
           <div className="flex h-full flex-col items-center justify-center px-4 text-center">
-            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-[#3385F9]/20 bg-[#F0F7FF] text-[#3385F9]">
+            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--ink)]/20 bg-[var(--tint)] text-[var(--ink)]">
               <Bot className="h-5 w-5" />
             </div>
-            <p className="mb-1 text-[15px] font-semibold text-[#000812]">{"What do you want to build?"}</p>
+            <p className="mb-1 text-[15px] font-semibold text-[var(--ink)]">{"What do you want to build?"}</p>
             <p className="text-sm text-black/50">{"Describe your idea or request an edit below"}</p>
           </div>
         )}
@@ -809,7 +808,7 @@ export function ChatPanel({
           <div className="flex justify-center pb-1">
             <button
               onClick={handleLoadEarlier}
-              className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-[#FAFAFB] px-3 py-1.5 text-xs font-medium text-black/65 transition-colors hover:bg-black/[0.04] hover:text-[#000812]"
+              className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-[#FAFAFB] px-3 py-1.5 text-xs font-medium text-black/65 transition-colors hover:bg-black/[0.04] hover:text-[var(--ink)]"
             >
               <ChevronUp className="w-3.5 h-3.5" />
               {"Load earlier messages"}
@@ -943,46 +942,39 @@ export function ChatPanel({
         onRemove={(index) => setAttachedFiles((prev) => prev.filter((_, j) => j !== index))}
       />
 
-      {/*
-        ⭐ THE COMPOSER REUSES THE HOME PAGE HERO COMPOSER'S DESIGN EXACTLY —
-        the `mavly-glass-frame rounded-[30px]` shell, the white `rounded-[22px]`
-        inner card with Home's border/hover/focus treatment, Home's textarea
-        typography, and Home's circular bordered toolbar buttons and blue build
-        button (same oblo icon assets). Only the controls' handlers differ; the
-        tool tray, attachments, stop and send behaviour are unchanged.
-      */}
       <div className="shrink-0 border-t border-black/[0.05] bg-white px-3 pt-2.5 pb-3">
-        <div className="mavly-glass-frame rounded-[30px] p-2 transition-all duration-200">
-          <div
-            className={`relative rounded-[22px] border bg-white text-left transition-[border-color,box-shadow] duration-200 ${
-              "border-black/[0.07] hover:border-black/[0.14] focus-within:border-black/[0.1] focus-within:shadow-[0_0_0_3px_rgba(0,8,18,0.07)]"
-            }`}
-          >
-          <textarea
-            data-chat-input
-            ref={textareaRef}
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            onKeyDown={handleKeyDown}
-            onPaste={handlePaste}
-            placeholder={isBuilding ? "Agent is working..." : "Ask anything or describe a change..."}
-            className="block min-h-[108px] w-full resize-none border-0 bg-transparent px-5 pb-2 pt-5 text-left text-[15px] leading-relaxed text-[#000812] outline-none placeholder:text-muted-foreground disabled:opacity-60 sm:min-h-[120px] sm:text-base"
-            disabled={isBuilding}
-            rows={3}
-          />
-          <div className="flex items-center justify-between gap-3 border-t border-black/[0.05] px-3 py-2.5">
-            {/*
-              ⭐ THE TOOL TRAY, in the platform's order: attach · Figma · GitHub · edit
-              visually. Home composer's circular bordered button treatment, same
-              footprint for every button so a connection changing state — a tint, a
-              spinner — never reflows the row.
-            */}
-            <div className="flex min-w-0 items-center gap-1.5">
+        <PromptBox
+          variant="workspace"
+          value={prompt}
+          onValueChange={setPrompt}
+          onSubmit={handleSend}
+          canSubmit={!uploading && !hasPendingUpload && (prompt.trim().length > 0 || attachedFiles.length > 0)}
+          loading={sending}
+          building={isBuilding}
+          placeholder={isBuilding ? "Agent is working..." : "Ask anything or describe a change..."}
+          ariaLabel="Ask anything or describe a change"
+          textareaRef={textareaRef}
+          stop={isBuilding || stopping ? { onRequest: () => { if (!stopping) setConfirmingStop(true); }, pending: stopping } : undefined}
+          leftTools={
+            <>
+              {/* ⭐ The tool tray: attach · Figma · GitHub · run options · edit
+                  visually. Every control is the shared square glass icon button,
+                  same footprint, never a circle. */}
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <label className="inline-flex size-10 cursor-pointer items-center justify-center rounded-full border border-black/[0.07] bg-black/[0.035] text-foreground/75 shadow-sm transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none hover:border-black/[0.12] hover:bg-black/[0.06] hover:shadow-md focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)]/40 active:scale-95 active:bg-black/[0.08] disabled:pointer-events-none disabled:opacity-40 sm:size-9">
-                    <input type="file" multiple className="hidden" onChange={handleFileUpload} accept={ATTACHMENT_ACCEPT} disabled={isBuilding || uploading || hasPendingUpload} />
-                    {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Paperclip className="w-4 h-4" />}
+                  <label
+                    className="ui-btn ui-btn--sm ui-icon cursor-pointer"
+                    title={t("prompt.attachments.attach")}
+                  >
+                    <input
+                      type="file"
+                      multiple
+                      className="hidden"
+                      onChange={handleFileUpload}
+                      accept={ATTACHMENT_ACCEPT}
+                      disabled={isBuilding || uploading || hasPendingUpload}
+                    />
+                    {uploading ? <Loader2 className="size-5 animate-spin" /> : <Paperclip className="size-5" strokeWidth={1.75} />}
                     <span className="sr-only">{t("prompt.attachments.attach")}</span>
                   </label>
                 </TooltipTrigger>
@@ -1008,74 +1000,26 @@ export function ChatPanel({
                   disabled={isBuilding}
                 />
               )}
-              {/* Fixed model-policy notice and run-level workspace actions. */}
               <RunOptionsMenu disabled={isBuilding} onClearContext={onClearContext} clearContextDisabled={isBuilding} />
               {visualEditAvailable && onToggleVisualEdit && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      disabled={visualEditBusy}
-                      aria-pressed={visualEditActive}
-                      onClick={onToggleVisualEdit}
-                      className={cn(
-                        "inline-flex size-10 shrink-0 items-center justify-center rounded-full border transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)]/40 active:scale-95 disabled:pointer-events-none disabled:opacity-40 sm:size-9",
-                        visualEditActive
-                          ? "border-[var(--brand-blue)]/30 bg-[var(--brand-blue)]/10 text-[var(--brand-blue)] ring-1 ring-[var(--brand-blue)]/25"
-                          : "border-black/[0.07] bg-black/[0.035] text-foreground/75 shadow-sm hover:border-black/[0.12] hover:bg-black/[0.06] hover:text-foreground hover:shadow-md active:bg-black/[0.08]",
-                      )}
-                    >
-                      <PencilIcon className="size-4" />
-                      <span className="sr-only">{t(visualEditActive ? "workspace.visualEditor.close" : "workspace.visualEditor.open")}</span>
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent>{t(visualEditActive ? "workspace.visualEditor.close" : "workspace.visualEditor.open")}</TooltipContent>
-                </Tooltip>
+                <IconButton
+                  icon={PencilIcon}
+                  aria-pressed={visualEditActive}
+                  aria-label={t(visualEditActive ? "workspace.visualEditor.close" : "workspace.visualEditor.open")}
+                  tooltip={t(visualEditActive ? "workspace.visualEditor.close" : "workspace.visualEditor.open")}
+                  variant={visualEditActive ? "soft" : "secondary"}
+                  disabled={visualEditBusy || isBuilding}
+                  onClick={onToggleVisualEdit}
+                  className={visualEditActive ? "text-[var(--accent)]" : undefined}
+                />
               )}
-            </div>
-            {isBuilding || stopping ? (
-              <button
-                onClick={() => { if (!stopping) setConfirmingStop(true); }}
-                disabled={stopping}
-                aria-label={stopping ? t("workspace.chat.stopPending") : t("workspace.chat.stop")}
-                title={stopping ? t("workspace.chat.stopPending") : t("workspace.chat.stop")}
-                className="inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-red-500/25 bg-red-500/10 text-red-600 ring-1 ring-red-500/25 transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none hover:bg-red-500/15 focus-visible:ring-2 focus-visible:ring-red-500/40 active:scale-95 disabled:pointer-events-none disabled:opacity-60 sm:size-9"
-              >
-                {stopping ? <Loader2 className="w-4 h-4 animate-spin" /> : <Square className="w-3.5 h-3.5" />}
-              </button>
-            ) : (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    onClick={handleSend}
-                    disabled={uploading || hasPendingUpload || (!prompt.trim() && attachedFiles.length === 0) || sending}
-                    aria-label={t("workspace.chat.send")}
-                    className="inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-[var(--brand-blue)] bg-[var(--brand-blue)] text-white shadow-[0_4px_14px_rgba(51,133,249,0.34)] transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none hover:border-[var(--brand-blue-hover)] hover:bg-[var(--brand-blue-hover)] hover:shadow-[0_6px_18px_rgba(51,133,249,0.4)] focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)] focus-visible:ring-offset-2 active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-[var(--brand-blue)] disabled:opacity-40 disabled:shadow-none sm:size-9"
-                  >
-                    {sending ? (
-                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    ) : (
-                      /* Home composer's exact supplied asset, tinted white for the blue button. */
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
-                        src="/assets/icons/oblo2.svg"
-                        alt=""
-                        aria-hidden="true"
-                        width={18}
-                        height={18}
-                        className="h-[18px] w-[18px] brightness-0 invert"
-                      />
-                    )}
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>Send</TooltipContent>
-              </Tooltip>
-            )}
-          </div>
-          </div>
-        </div>
+            </>
+          }
+          textareaProps={{
+            onPaste: handlePaste,
+          }}
+        />
       </div>
-
       <ConfirmDialog
         open={confirmingStop}
         onOpenChange={setConfirmingStop}

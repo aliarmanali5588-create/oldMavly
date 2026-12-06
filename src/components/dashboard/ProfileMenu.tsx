@@ -95,7 +95,7 @@ export function ProfileMenu({
             type="button"
             aria-label={`Open profile menu for ${name}`}
             title={collapsed ? name : undefined}
-            className={`flex w-full items-center gap-2.5 rounded-xl p-1.5 text-left transition-colors hover:bg-[#f8fafc] outline-none focus-visible:ring-2 focus-visible:ring-[#3385f9]/35 ${
+            className={`flex w-full items-center gap-2.5 rounded-xl p-1.5 text-left transition-colors hover:bg-[var(--surface-2)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] ${
               collapsed ? "justify-center" : ""
             }`}
           >
@@ -117,7 +117,7 @@ export function ProfileMenu({
             </Avatar>
             {!collapsed && (
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] font-semibold text-[#111827]">
+                <span className="block truncate text-[13px] font-semibold text-[var(--ink)]">
                   {name}
                 </span>
                 <span className="block truncate text-[11px] text-slate-500">
@@ -132,7 +132,7 @@ export function ProfileMenu({
           side="right"
           align="end"
           sideOffset={10}
-          className="w-64 rounded-2xl border border-slate-200 bg-white p-1.5 text-[#111827] shadow-lg"
+          className="w-64 rounded-2xl border border-slate-200 bg-white p-1.5 text-[var(--ink)] shadow-lg"
         >
           {/* Header: who you are signed in as. */}
           <div className="flex items-center gap-3 px-2.5 py-2.5">
@@ -153,7 +153,7 @@ export function ProfileMenu({
               </AvatarFallback>
             </Avatar>
             <div className="min-w-0">
-              <p className="truncate text-[13px] font-semibold text-[#111827]">{name}</p>
+              <p className="truncate text-[13px] font-semibold text-[var(--ink)]">{name}</p>
               <p className="truncate text-[11px] text-slate-500">
                 {profile?.email || `${planLabel} plan`}
               </p>
@@ -164,7 +164,7 @@ export function ProfileMenu({
 
           <DropdownMenuItem
             onSelect={() => openModal("settings")}
-            className="cursor-pointer gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-[#1f2937] focus:bg-[#f8fafc] focus:text-[#111827] [&_svg]:text-slate-500"
+            className="cursor-pointer gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-[#1f2937] focus:bg-[var(--surface-2)] focus:text-[var(--ink)] [&_svg]:text-slate-500"
           >
             <Settings className="h-4 w-4" aria-hidden="true" />
             <span>Settings</span>
@@ -172,7 +172,7 @@ export function ProfileMenu({
 
           <DropdownMenuItem
             onSelect={() => openModal("bug")}
-            className="cursor-pointer gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-[#1f2937] focus:bg-[#f8fafc] focus:text-[#111827] [&_svg]:text-slate-500"
+            className="cursor-pointer gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-[#1f2937] focus:bg-[var(--surface-2)] focus:text-[var(--ink)] [&_svg]:text-slate-500"
           >
             <Bug className="h-4 w-4" aria-hidden="true" />
             <span>Report a bug</span>
@@ -180,7 +180,7 @@ export function ProfileMenu({
 
           <DropdownMenuItem
             onSelect={() => openModal("refer")}
-            className="cursor-pointer gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-[#1f2937] focus:bg-[#f8fafc] focus:text-[#111827] [&_svg]:text-slate-500"
+            className="cursor-pointer gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-[#1f2937] focus:bg-[var(--surface-2)] focus:text-[var(--ink)] [&_svg]:text-slate-500"
           >
             <Gift className="h-4 w-4" aria-hidden="true" />
             <span>Invite friends</span>
@@ -188,7 +188,7 @@ export function ProfileMenu({
 
           <DropdownMenuItem
             asChild
-            className="cursor-pointer gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-[#1f2937] focus:bg-[#f8fafc] focus:text-[#111827] [&_svg]:text-slate-500"
+            className="cursor-pointer gap-2.5 rounded-xl px-2.5 py-2 text-[13px] text-[#1f2937] focus:bg-[var(--surface-2)] focus:text-[var(--ink)] [&_svg]:text-slate-500"
           >
             <Link href="/docs">
               <BookOpen className="h-4 w-4" aria-hidden="true" />
@@ -238,7 +238,6 @@ export function ProfileMenu({
         description="You'll be signed out of this device and returned to the home page."
         confirmLabel="Sign out"
         cancelLabel="Cancel"
-        confirmClassName="bg-primary text-primary-foreground hover:bg-[var(--brand-blue-hover)]"
         onConfirm={handleSignOut}
       />
     </>

@@ -83,7 +83,7 @@ export function UpgradeClient({ profile }: UpgradeClientProps) {
           <div className="p-6 sm:p-8 rounded-2xl bg-muted border border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
             <div className="max-w-xl">
               <div className="flex items-center gap-2 mb-2">
-                <Sparkles className="w-4 h-4 text-[var(--brand-blue)]" aria-hidden="true" />
+                <Sparkles className="w-4 h-4 text-[var(--primary)]" aria-hidden="true" />
                 <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   On-Demand AI Credits
                 </span>

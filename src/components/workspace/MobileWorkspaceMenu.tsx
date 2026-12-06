@@ -64,12 +64,12 @@ function MenuRow({ icon: Icon, label, detail, active, onClick, connected }: RowP
       onClick={onClick}
       className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors duration-150 ${
         active
-          ? "bg-muted font-semibold text-[#000812]"
-          : "text-[#000812] hover:bg-black/[0.04]"
+          ? "bg-muted font-semibold text-[var(--ink)]"
+          : "text-[var(--ink)] hover:bg-black/[0.04]"
       }`}
     >
       <span className="relative flex shrink-0 items-center">
-        <Icon className={`h-[17px] w-[17px] ${active ? "text-[#3385F9]" : "text-black/50"}`} />
+        <Icon className={`h-[17px] w-[17px] ${active ? "text-[var(--ink)]" : "text-black/50"}`} />
         {connected && (
           <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-success ring-2 ring-white" />
         )}
@@ -137,7 +137,7 @@ export function MobileWorkspaceMenu({
       >
         <SheetHeader className="shrink-0 border-b border-black/[0.06] px-5 pt-3 pr-12 pb-3">
           <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-black/15" />
-          <SheetTitle className="text-left text-base font-semibold tracking-tight text-[#000812]">
+          <SheetTitle className="text-left text-base font-semibold tracking-tight text-[var(--ink)]">
             Workspace
           </SheetTitle>
           <SheetDescription className="truncate text-left text-xs text-black/55">

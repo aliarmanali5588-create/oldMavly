@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Search } from "lucide-react";
 import { useReducedMotionSafe } from "@/components/workspace/generation/useReducedMotionSafe";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
 
 const SAMPLE_DOMAINS = [
   "creativestudio.dev",
@@ -38,17 +40,13 @@ const DELETE_SPEED_MS = 36;
 const HOLD_MS = 1650;
 const PAUSE_MS = 280;
 
-const ELLIPSE_ARC_GRADIENT =
-  "radial-gradient(ellipse 50% 50% at 50% 50%, #FFFFFF 0%, #FFFFFF 10%, #FFF1EF 26%, #FFD8D8 40%, rgba(237, 53, 0, 0.55) 56%, rgba(140, 28, 0, 0.45) 70%, rgba(45, 10, 0, 0.35) 84%, rgba(0, 0, 0, 0) 100%)";
-
-const ELLIPSE_HALO_GRADIENT =
-  "radial-gradient(ellipse 50% 50% at 50% 50%, rgba(255, 216, 216, 0.22) 0%, rgba(237, 53, 0, 0.14) 55%, rgba(120, 22, 0, 0.05) 80%, rgba(0, 0, 0, 0) 100%)";
-
 /**
  * Full-width cinematic Domain Search hero section.
  *
- * Two independent soft elliptical gradient arcs (upper downward curve and
- * lower inverted upward curve) frame an uninterrupted pure black (#000000) region.
+ * An uninterrupted pure black region (var(--ink)) framed by a top and a bottom
+ * atmospheric glow. The glows are painted with `.domain-glow--top` /
+ * `.domain-glow--bottom` in globals.css using the exact locked-palette
+ * `in oklch` gradient, so the orange stays vivid and never muddies to brown.
  * The domain showcase is strictly decorative and non-interactive, rotating
  * through sample domains with a typewriter animation.
  */
@@ -101,59 +99,24 @@ export function DomainSearchHero() {
     : SAMPLE_DOMAINS[domainIndex].slice(0, charCount);
 
   return (
-    <section className="section--dark relative flex min-h-[720px] w-full flex-col items-center justify-center overflow-hidden bg-[#000000] px-4 py-52 sm:min-h-[820px] sm:px-6 sm:py-60 lg:min-h-[900px] lg:py-68">
-      {/* ── Upper curved elliptical atmospheric arc ───────────────────── */}
+    <section
+      data-domain-search
+      className="section--dark relative flex min-h-[720px] w-full flex-col items-center justify-center overflow-hidden bg-[var(--ink)] px-4 py-52 sm:min-h-[820px] sm:px-6 sm:py-60 lg:min-h-[900px] lg:py-68"
+    >
+      {/* ── Upper atmospheric glow (vivid orange → ink) ───────────────── */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 h-[260px] overflow-hidden sm:h-[310px] lg:h-[350px]"
       >
-        {/* Wide atmospheric feathering halo */}
-        <div
-          className="absolute left-1/2 -top-[260px] h-[520px] w-[216%] -translate-x-1/2 sm:-top-[310px] sm:h-[620px] sm:w-[192%] lg:-top-[350px] lg:h-[700px] lg:w-[178%]"
-          style={{ backgroundImage: ELLIPSE_HALO_GRADIENT }}
-        />
-
-        {/* Oversized upper ellipse curving gently downward into #000812 */}
-        <div
-          className="absolute left-1/2 -top-[240px] h-[480px] w-[200%] -translate-x-1/2 sm:-top-[290px] sm:h-[580px] sm:w-[178%] lg:-top-[330px] lg:h-[660px] lg:w-[165%]"
-          style={{ backgroundImage: ELLIPSE_ARC_GRADIENT }}
-        />
-
-        {/* Thin edge feather ensuring a 100% seamless join with white section above */}
-        <div
-          className="absolute inset-x-0 top-0 h-12 sm:h-14 lg:h-16"
-          style={{
-            background:
-              "linear-gradient(180deg, #FFFFFF 0%, rgba(255, 255, 255, 0.72) 32%, rgba(255, 255, 255, 0) 100%)",
-          }}
-        />
+        <div className="domain-glow domain-glow--top absolute inset-0" />
       </div>
 
-      {/* ── Lower inverted curved elliptical atmospheric arc ──────────── */}
+      {/* ── Lower atmospheric glow (vivid orange → ink) ───────────────── */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 bottom-0 h-[260px] overflow-hidden sm:h-[310px] lg:h-[350px]"
       >
-        {/* Wide atmospheric feathering halo */}
-        <div
-          className="absolute left-1/2 -bottom-[260px] h-[520px] w-[216%] -translate-x-1/2 sm:-bottom-[310px] sm:h-[620px] sm:w-[192%] lg:-bottom-[350px] lg:h-[700px] lg:w-[178%]"
-          style={{ backgroundImage: ELLIPSE_HALO_GRADIENT }}
-        />
-
-        {/* Oversized lower ellipse curving gently upward from below into #000812 */}
-        <div
-          className="absolute left-1/2 -bottom-[240px] h-[480px] w-[200%] -translate-x-1/2 sm:-bottom-[290px] sm:h-[580px] sm:w-[178%] lg:-bottom-[330px] lg:h-[660px] lg:w-[165%]"
-          style={{ backgroundImage: ELLIPSE_ARC_GRADIENT }}
-        />
-
-        {/* Thin edge feather ensuring a 100% seamless join with white section below */}
-        <div
-          className="absolute inset-x-0 bottom-0 h-12 sm:h-14 lg:h-16"
-          style={{
-            background:
-              "linear-gradient(0deg, #FFFFFF 0%, rgba(255, 255, 255, 0.72) 32%, rgba(255, 255, 255, 0) 100%)",
-          }}
-        />
+        <div className="domain-glow domain-glow--bottom absolute inset-0" />
       </div>
 
       {/* ── Centered Domain Search content in the deep-black central region ─ */}
@@ -162,37 +125,26 @@ export function DomainSearchHero() {
           Find the perfect domain
         </p>
 
-        <h2 className="mb-8 text-3xl font-semibold leading-[1.08] tracking-[-0.035em] text-white sm:mb-10 sm:text-5xl md:text-[3.5rem]">
+        <h2 className="mb-8 text-3xl font-semibold leading-[1.08] tracking-[-0.035em] text-[var(--bg)] sm:mb-10 sm:text-5xl md:text-[3.5rem]">
           Secure Your Own <span className="hl">Domain</span> Today
         </h2>
 
-        {/* Non-interactive decorative domain showcase */}
+        {/* Non-interactive decorative domain showcase (colours only) */}
         <div
           aria-hidden="true"
           className="pointer-events-none relative z-10 w-full max-w-[660px] select-none cursor-default"
         >
-          {/* Restrained outer warm horizon halo */}
-          <div
-            className="absolute -inset-4 rounded-[28px] opacity-50 blur-xl"
-            style={{
-              backgroundImage:
-                "radial-gradient(58% 120% at 24% 50%, rgba(255, 216, 216, 0.24) 0%, transparent 72%), radial-gradient(58% 120% at 76% 50%, rgba(237, 53, 0, 0.16) 0%, transparent 74%)",
-            }}
-          />
-
-          {/* Soft rotating border accent */}
-          <div className="domain-neon-border absolute -inset-[2px] rounded-[20px] opacity-35 blur-[8px]" />
-
-          {/* Clean framed search box */}
-          <div className="domain-neon-border relative rounded-[20px] p-[2px] shadow-[var(--sh-3)]">
-            <div className="relative flex h-14 items-center gap-3 rounded-[18px] bg-white px-4 sm:h-[60px] sm:px-5">
-              <Search
-                className="h-5 w-5 shrink-0 text-black/45"
-                strokeWidth={2.1}
+          {/* Clean framed search box: white field, orange border + halo */}
+          <div className="domain-search relative rounded-[20px] p-[2px]">
+            <div className="relative flex h-14 items-center gap-3 rounded-[18px] bg-[var(--bg)] px-4 sm:h-[60px] sm:px-5">
+              <Icon
+                icon={Search}
+                size={20}
+                className="shrink-0 text-[var(--muted)]"
               />
 
               <div className="flex min-w-0 flex-1 items-center overflow-hidden text-left">
-                <span className="inline-flex max-w-full items-center whitespace-nowrap text-base font-medium leading-none text-black/80">
+                <span className="inline-flex max-w-full items-center whitespace-nowrap text-base font-medium leading-none text-[var(--ink)]">
                   <span className="truncate">{displayedDomain}</span>
                   {!reducedMotion && (
                     <span className="domain-caret ml-0.5 inline-block h-[1.15em] w-[2px] shrink-0 rounded-full bg-[var(--accent)]" />
@@ -200,16 +152,21 @@ export function DomainSearchHero() {
                 </span>
               </div>
 
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-[#000000]">
-                <ArrowUpRight className="h-5 w-5" strokeWidth={2.25} />
-              </span>
+              <Button
+                variant="default"
+                aria-hidden="true"
+                tabIndex={-1}
+                className="pointer-events-none h-11 w-11 shrink-0 rounded-[14px] p-0"
+              >
+                <Icon icon={ArrowUpRight} size={20} className="text-[var(--bg)]" />
+              </Button>
             </div>
           </div>
         </div>
 
         <Link
           href="/dashboard"
-          className="mt-5 cursor-pointer text-xs font-medium text-[#A8A3A2] transition-colors hover:text-white"
+          className="mt-5 cursor-pointer text-xs font-medium text-[var(--on-dark-72)] transition-colors hover:text-[var(--bg)] hover:underline hover:underline-offset-4"
         >
           Already Have One? Transfer Your Domain
         </Link>

@@ -12,11 +12,11 @@ export const metadata: Metadata = {
 };
 
 const TEMPLATE_SLOTS = [
-  { title: "SaaS Landing", tag: "Software", tint: "bg-[var(--brand-pale-blue)]", accent: "bg-[var(--brand-blue)]" },
+  { title: "SaaS Landing", tag: "Software", tint: "bg-[var(--tint)]", accent: "bg-[var(--primary)]" },
   { title: "Design Agency", tag: "Portfolio", tint: "bg-muted", accent: "bg-[var(--brand-deep-navy)]" },
   { title: "Boutique Store", tag: "Ecommerce", tint: "bg-[#FEF1F5]", accent: "bg-[var(--brand-pink)]" },
   { title: "Editorial Blog", tag: "Content", tint: "bg-muted", accent: "bg-black" },
-  { title: "Booking Studio", tag: "Services", tint: "bg-[var(--brand-pale-blue)]", accent: "bg-[var(--brand-blue)]" },
+  { title: "Booking Studio", tag: "Services", tint: "bg-[var(--tint)]", accent: "bg-[var(--primary)]" },
   { title: "Waitlist Launch", tag: "Startup", tint: "bg-muted", accent: "bg-[var(--brand-deep-navy)]" },
 ] as const;
 
@@ -25,7 +25,7 @@ export default function TemplatesPage() {
     <MarketingPageShell>
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-2xl text-center">
-          <span className="inline-flex items-center rounded-full bg-[var(--brand-pale-blue)] px-3.5 py-1 text-xs font-semibold tracking-wide text-[var(--brand-blue)]">
+          <span className="inline-flex items-center rounded-full bg-[var(--tint)] px-3.5 py-1 text-xs font-semibold tracking-wide text-[var(--primary)]">
             Templates
           </span>
           <h1 className="mt-4 text-3xl font-bold tracking-tight text-foreground sm:text-5xl">
@@ -71,7 +71,7 @@ export default function TemplatesPage() {
                 </div>
                 <Link
                   href="/"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand-blue)] hover:underline"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--primary)] hover:underline"
                 >
                   <span>Build now</span>
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

@@ -199,7 +199,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
             {/* Account Status / Actual Balance Notice */}
             <div className="p-5 rounded-2xl bg-muted/70 border border-border">
               <div className="flex items-center gap-2 mb-1.5">
-                <Coins className="w-4 h-4 text-[var(--brand-blue)]" aria-hidden="true" />
+                <Coins className="w-4 h-4 text-[var(--primary)]" aria-hidden="true" />
                 <span className="text-xs font-bold text-foreground uppercase tracking-wide">
                   Account Status
                 </span>
@@ -293,7 +293,7 @@ export function CreditTopupClient({ profile }: CreditTopupClientProps) {
                   tabIndex={isSelected ? 0 : -1}
                   className={`p-5 rounded-2xl flex flex-col justify-between cursor-pointer select-none outline-none transition-[border-color,box-shadow,background-color] duration-150 focus-visible:ring-2 focus-visible:ring-primary/35 ${
                     isSelected
-                      ? "border-2 border-[var(--brand-blue)] bg-[var(--brand-pale-blue)]/40 shadow-md"
+                      ? "border-2 border-[var(--primary)] bg-[var(--tint)]/40 shadow-md"
                       : "border border-border bg-white shadow-xs hover:border-[var(--border-strong)] hover:shadow-md"
                   }`}
                 >

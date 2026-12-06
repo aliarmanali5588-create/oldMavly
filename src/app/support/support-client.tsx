@@ -155,7 +155,7 @@ export function SupportClient({ profile }: SupportClientProps) {
       <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16 flex-1 w-full">
         {/* Page Heading & Introduction */}
         <div className="max-w-3xl mb-10 sm:mb-14">
-          <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[var(--brand-pale-blue)] text-[11px] font-bold text-[var(--brand-blue)] tracking-wide uppercase mb-3">
+          <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[var(--tint)] text-[11px] font-bold text-[var(--primary)] tracking-wide uppercase mb-3">
             <LifeBuoy className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Mavly Support</span>
           </div>
@@ -193,7 +193,7 @@ export function SupportClient({ profile }: SupportClientProps) {
               >
                 <div>
                   <div className="flex items-center justify-between gap-3 mb-4">
-                    <div className="w-11 h-11 rounded-2xl bg-[var(--brand-pale-blue)] flex items-center justify-center text-[var(--brand-blue)] shrink-0">
+                    <div className="w-11 h-11 rounded-2xl bg-[var(--tint)] flex items-center justify-center text-[var(--primary)] shrink-0">
                       <Icon className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-muted text-muted-foreground">
@@ -222,7 +222,7 @@ export function SupportClient({ profile }: SupportClientProps) {
                       <a
                         href={mailtoHref}
                         data-selectable="true"
-                        className="font-mono text-xs sm:text-[13px] font-medium text-foreground hover:text-[var(--brand-blue)] hover:underline truncate block"
+                        className="font-mono text-xs sm:text-[13px] font-medium text-foreground hover:text-[var(--primary)] hover:underline truncate block"
                         title={`Open email to ${channel.email}`}
                       >
                         {channel.email}
@@ -280,7 +280,7 @@ export function SupportClient({ profile }: SupportClientProps) {
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="max-w-xl">
               <div className="flex items-center gap-2 mb-2">
-                <Sparkles className="w-4 h-4 text-[var(--brand-blue)]" aria-hidden="true" />
+                <Sparkles className="w-4 h-4 text-[var(--primary)]" aria-hidden="true" />
                 <h3 className="text-base font-bold text-foreground tracking-tight">
                   Guides, Documentation &amp; Frequently Asked Questions
                 </h3>

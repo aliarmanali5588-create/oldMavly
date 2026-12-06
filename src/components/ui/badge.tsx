@@ -5,22 +5,28 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const badgeVariants = cva(
-  "inline-flex items-center justify-center rounded-full border px-3 py-0.5 text-xs font-semibold w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1.5 [&>svg]:pointer-events-none outline-none focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 transition-colors duration-150 overflow-hidden",
+  "ui-badge inline-flex items-center justify-center border px-3 py-0.5 text-xs font-semibold w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1.5 [&>svg]:pointer-events-none outline-none focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 transition-colors duration-150 overflow-hidden",
   {
     variants: {
       variant: {
         default:
-          "border-transparent bg-[var(--ink)] text-[var(--bg)]",
+          "!bg-[var(--ink)] !text-[var(--bg)] border-transparent",
         accent:
-          "border-transparent bg-[var(--accent)] text-white",
+          "!bg-[var(--accent)] text-white border-transparent",
+        promo:
+          "ui-badge-promo !bg-none border-transparent",
         peach:
-          "border-transparent bg-[var(--peach)] text-[#000000]",
+          "!bg-[var(--peach)] !text-[var(--ink)] border-transparent",
+        soft:
+          "bg-[var(--tint)] !text-[var(--ink)] border-[var(--line)]",
         secondary:
-          "border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink-2)]",
+          "border-[var(--line)] !bg-[var(--surface-2)] !text-[var(--ink-2)]",
         destructive:
-          "border-transparent bg-destructive text-white",
+          "!bg-[var(--danger)] text-white border-transparent",
+        success:
+          "!bg-[var(--ok)] text-white border-transparent",
         outline:
-          "border-[var(--line)] bg-[var(--surface)] text-[var(--ink)]",
+          "border-[var(--line)] !bg-[var(--surface)] !text-[var(--ink)]",
       },
     },
     defaultVariants: {

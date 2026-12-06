@@ -51,7 +51,7 @@ export function AnimatedPlaceholder({
     >
       <span>{visibleText}</span>
       {!reduceMotion && (
-        <span className="ml-px inline-block h-[1.05em] w-[2px] translate-y-[0.15em] animate-pulse bg-[var(--brand-blue)] align-baseline" />
+        <span className="ml-px inline-block h-[1.05em] w-[2px] translate-y-[0.15em] animate-pulse bg-[var(--primary)] align-baseline" />
       )}
     </div>
   );

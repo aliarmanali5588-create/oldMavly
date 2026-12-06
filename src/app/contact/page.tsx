@@ -87,7 +87,7 @@ export default function ContactPage() {
     <MarketingPageShell>
       <div className="mx-auto max-w-7xl space-y-16 px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-3xl space-y-4 pt-4 text-center sm:pt-8">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[var(--brand-pale-blue)] px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-[var(--brand-blue)]">
+          <div className="inline-flex items-center gap-2 rounded-full bg-[var(--tint)] px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-[var(--primary)]">
             <Mail className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Get in touch</span>
           </div>
@@ -115,7 +115,7 @@ export default function ContactPage() {
               >
                 <div>
                   <div className="mb-5 flex items-center justify-between gap-3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--brand-pale-blue)] text-[var(--brand-blue)]">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--tint)] text-[var(--primary)]">
                       <Icon className="h-5 w-5" aria-hidden="true" />
                     </div>
                     <span className="rounded-full bg-muted px-3 py-1 text-[11px] font-semibold text-muted-foreground">
@@ -137,7 +137,7 @@ export default function ContactPage() {
                         href={mailtoHref}
                         data-selectable="true"
                         title={`Open email to ${ch.email}`}
-                        className="block truncate font-mono text-xs font-semibold text-foreground hover:text-[var(--brand-blue)] hover:underline"
+                        className="block truncate font-mono text-xs font-semibold text-foreground hover:text-[var(--primary)] hover:underline"
                       >
                         {ch.email}
                       </a>
@@ -182,7 +182,7 @@ export default function ContactPage() {
 
         <div className="mx-auto max-w-2xl space-y-2 rounded-2xl border border-border bg-muted p-6 text-center text-xs">
           <div className="flex items-center justify-center gap-2 font-bold text-foreground">
-            <Clock className="h-4 w-4 text-[var(--brand-blue)]" aria-hidden="true" />
+            <Clock className="h-4 w-4 text-[var(--primary)]" aria-hidden="true" />
             <span>Response Commitments</span>
           </div>
           <p className="leading-relaxed text-muted-foreground">

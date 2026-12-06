@@ -313,7 +313,7 @@ export function PrimaryButton({
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-primary hover:bg-[var(--brand-blue-hover)] rounded-lg transition-colors shadow-[0 1px 2px rgba(0,8,18,0.12)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+      className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-semibold text-white bg-primary hover:bg-[var(--primary-mid)] rounded-lg transition-colors shadow-[0 1px 2px rgba(0,8,18,0.12)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
     >
       {icon}
       {children}

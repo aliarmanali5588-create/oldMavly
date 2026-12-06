@@ -200,7 +200,7 @@ function SidebarBody({
             aria-expanded={!collapsed}
             aria-label="Collapse sidebar"
             title="Collapse sidebar"
-            className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-lg text-black/45 transition-colors hover:bg-black/[0.05] hover:text-[#000812]"
+            className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-lg text-black/45 transition-colors hover:bg-black/[0.05] hover:text-[var(--ink)]"
           >
             <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -216,7 +216,7 @@ function SidebarBody({
             aria-expanded={!collapsed}
             aria-label="Expand sidebar"
             title="Expand sidebar"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-black/45 transition-colors hover:bg-black/[0.05] hover:text-[#000812]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-black/45 transition-colors hover:bg-black/[0.05] hover:text-[var(--ink)]"
           >
             <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -244,12 +244,12 @@ function SidebarBody({
                 {active && !collapsed && (
                   <span
                     aria-hidden="true"
-                    className="h-4 w-[2.5px] shrink-0 rounded-full bg-[#3385F9]"
+                    className="h-4 w-[2.5px] shrink-0 rounded-full bg-[var(--primary)]"
                   />
                 )}
                 <Icon
                   className={`h-[17px] w-[17px] shrink-0 transition-colors ${
-                    active ? "text-[#3385F9]" : "text-black/45 group-hover:text-black/75"
+                    active ? "text-[var(--ink)]" : "text-black/45 group-hover:text-black/75"
                   }`}
                   aria-hidden="true"
                 />
@@ -269,7 +269,7 @@ function SidebarBody({
               <Link
                 href="/dashboard/projects"
                 onClick={onNavigate}
-                className="text-[11px] font-medium text-black/45 transition-colors hover:text-[#3385F9]"
+                className="text-[11px] font-medium text-black/45 transition-colors hover:text-[var(--ink)]"
               >
                 All
               </Link>
@@ -289,7 +289,7 @@ function SidebarBody({
                   >
                     <Globe
                       className={`h-3.5 w-3.5 shrink-0 ${
-                        active ? "text-[#3385F9]" : "text-black/40 group-hover:text-black/65"
+                        active ? "text-[var(--ink)]" : "text-black/40 group-hover:text-black/65"
                       }`}
                       aria-hidden="true"
                     />
@@ -313,7 +313,7 @@ function SidebarBody({
                 onClick={onNavigate}
                 aria-label="New conversation"
                 title="New conversation"
-                className="flex h-5 w-5 items-center justify-center rounded-md text-black/40 transition-colors hover:bg-black/[0.05] hover:text-[#3385F9]"
+                className="flex h-5 w-5 items-center justify-center rounded-md text-black/40 transition-colors hover:bg-black/[0.05] hover:text-[var(--ink)]"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
@@ -334,7 +334,7 @@ function SidebarBody({
                   >
                     <MessageSquare
                       className={`h-3.5 w-3.5 shrink-0 ${
-                        active ? "text-[#3385F9]" : "text-black/40 group-hover:text-black/65"
+                        active ? "text-[var(--ink)]" : "text-black/40 group-hover:text-black/65"
                       }`}
                       aria-hidden="true"
                     />
@@ -354,7 +354,7 @@ function SidebarBody({
             <div className="rounded-2xl border border-black/[0.06] bg-white p-3.5 shadow-[0_2px_10px_-6px_rgba(0,8,18,0.08)]">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-black/55">Credits</span>
-                <span className="text-xs font-semibold tabular-nums text-[#000812]">
+                <span className="text-xs font-semibold tabular-nums text-[var(--ink)]">
                   {creditLabel(credits)}
                 </span>
               </div>
@@ -367,7 +367,7 @@ function SidebarBody({
                 aria-valuenow={creditProgress(credits)}
               >
                 <div
-                  className="h-full rounded-full bg-[#3385F9] transition-[width] duration-500"
+                  className="h-full rounded-full bg-[var(--primary)] transition-[width] duration-500"
                   style={{ width: `${creditProgress(credits)}%` }}
                 />
               </div>
@@ -378,9 +378,9 @@ function SidebarBody({
               <Link
                 href="/upgrade"
                 onClick={onNavigate}
-                className="mt-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--brand-black)] px-3 text-xs font-semibold text-white transition-all duration-150 hover:bg-[var(--brand-blue)]"
+                className="mt-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--brand-black)] px-3 text-xs font-semibold text-white transition-all duration-150 hover:bg-[var(--primary)]"
               >
-                <Sparkles className="h-3.5 w-3.5 text-[#3385F9]" aria-hidden="true" />
+                <Sparkles className="h-3.5 w-3.5 text-[var(--ink)]" aria-hidden="true" />
                 <span>Upgrade</span>
                 <ArrowUpRight className="h-3.5 w-3.5 opacity-75" aria-hidden="true" />
               </Link>

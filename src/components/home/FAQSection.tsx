@@ -56,7 +56,7 @@ export function FAQSection() {
           <a
             href="#pricing"
             onClick={(e) => e.stopPropagation()}
-            className="font-semibold text-[var(--brand-blue)] underline underline-offset-2 hover:text-[var(--brand-blue-hover)]"
+            className="font-semibold text-[var(--primary)] underline underline-offset-2 hover:text-[var(--primary-mid)]"
           >
             Pricing section
           </a>{" "}
@@ -92,7 +92,7 @@ export function FAQSection() {
                 key={idx}
                 className={`overflow-hidden rounded-2xl border bg-white transition-colors duration-150 ${
                   isOpen
-                    ? "border-[var(--brand-blue)]/40 shadow-sm"
+                    ? "border-[var(--primary)]/40 shadow-sm"
                     : "border-border hover:border-[var(--border-strong)]"
                 }`}
               >
@@ -110,7 +110,7 @@ export function FAQSection() {
                       aria-hidden="true"
                       className={`grid size-8 shrink-0 place-items-center rounded-full border transition-colors duration-150 ${
                         isOpen
-                          ? "border-[var(--brand-blue)] bg-[var(--brand-pale-blue)] text-[var(--brand-blue)]"
+                          ? "border-[var(--primary)] bg-[var(--tint)] text-[var(--primary)]"
                           : "border-border bg-muted text-muted-foreground"
                       }`}
                     >

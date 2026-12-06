@@ -216,7 +216,7 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
           <div className="flex flex-col gap-4 border-b border-black/[0.06] pb-6 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <div className="flex items-center gap-2.5">
-                <h1 className="text-2xl font-semibold tracking-[-0.03em] text-[#000812] sm:text-3xl">
+                <h1 className="text-2xl font-semibold tracking-[-0.03em] text-[var(--ink)] sm:text-3xl">
                   All Websites
                 </h1>
                 <span className="rounded-full bg-black/[0.05] px-2.5 py-0.5 text-xs font-medium tabular-nums text-black/65">
@@ -230,7 +230,7 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
 
             <Link
               href="/dashboard"
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 self-start rounded-full bg-[#000812] px-5 text-xs font-semibold text-white shadow-xs transition-colors duration-150 hover:bg-[#3385F9] sm:self-auto"
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 self-start rounded-full bg-[var(--ink)] px-5 text-xs font-semibold text-white shadow-xs transition-colors duration-150 hover:bg-[var(--primary-mid)] sm:self-auto"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>New website</span>
@@ -249,14 +249,14 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search websites by name or description..."
                 aria-label="Search websites"
-                className="h-9.5 w-full rounded-xl border border-black/[0.08] bg-white pr-8 pl-9 text-xs text-[#000812] shadow-xs outline-none placeholder:text-black/40 focus:border-black/25 focus:ring-2 focus:ring-black/[0.06]"
+                className="h-9.5 w-full rounded-xl border border-black/[0.08] bg-white pr-8 pl-9 text-xs text-[var(--ink)] shadow-xs outline-none placeholder:text-black/40 focus:border-black/25 focus:ring-2 focus:ring-black/[0.06]"
               />
               {search && (
                 <button
                   type="button"
                   onClick={() => setSearch("")}
                   aria-label="Clear search"
-                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-black/40 transition-colors hover:text-[#000812]"
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-black/40 transition-colors hover:text-[var(--ink)]"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -273,7 +273,7 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
                   value={sortKey}
                   onChange={(e) => setSortKey(e.target.value as SortKey)}
                   aria-label="Sort websites"
-                  className="h-9.5 cursor-pointer appearance-none rounded-xl border border-black/[0.08] bg-white pr-7 pl-8.5 text-xs font-medium text-[#000812] shadow-xs outline-none focus:border-black/25 focus:ring-2 focus:ring-black/[0.06]"
+                  className="h-9.5 cursor-pointer appearance-none rounded-xl border border-black/[0.08] bg-white pr-7 pl-8.5 text-xs font-medium text-[var(--ink)] shadow-xs outline-none focus:border-black/25 focus:ring-2 focus:ring-black/[0.06]"
                 >
                   <option value="date-desc">Newest first</option>
                   <option value="date-asc">Oldest first</option>
@@ -290,8 +290,8 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
                   aria-label="Card view"
                   className={`flex h-8 w-8 items-center justify-center rounded-lg transition-all ${
                     resolvedView === "cards"
-                      ? "bg-white text-[#000812] shadow-xs"
-                      : "text-black/45 hover:text-[#000812]"
+                      ? "bg-white text-[var(--ink)] shadow-xs"
+                      : "text-black/45 hover:text-[var(--ink)]"
                   }`}
                 >
                   <LayoutGrid className="h-3.5 w-3.5" />
@@ -303,8 +303,8 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
                   aria-label="Table view"
                   className={`flex h-8 w-8 items-center justify-center rounded-lg transition-all ${
                     resolvedView === "table"
-                      ? "bg-white text-[#000812] shadow-xs"
-                      : "text-black/45 hover:text-[#000812]"
+                      ? "bg-white text-[var(--ink)] shadow-xs"
+                      : "text-black/45 hover:text-[var(--ink)]"
                   }`}
                 >
                   <TableIcon className="h-3.5 w-3.5" />
@@ -339,17 +339,17 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
               </div>
             ) : projects.length === 0 ? (
               <div className="rounded-2xl border border-black/[0.07] bg-white px-6 py-16 text-center shadow-xs">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F0F7FF] text-[#3385F9]">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--tint)] text-[var(--ink)]">
                   <FolderOpen className="h-5 w-5" aria-hidden="true" />
                 </div>
-                <h2 className="mt-4 text-base font-semibold text-[#000812]">No websites yet</h2>
+                <h2 className="mt-4 text-base font-semibold text-[var(--ink)]">No websites yet</h2>
                 <p className="mx-auto mt-1.5 max-w-md text-sm text-black/55">
                   Describe what you want to create on Home and Mavly will design and assemble your
                   first website.
                 </p>
                 <Link
                   href="/dashboard"
-                  className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-[#000812] px-5 text-xs font-semibold text-white transition-colors hover:bg-[#3385F9]"
+                  className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-[var(--ink)] px-5 text-xs font-semibold text-white transition-colors hover:bg-[var(--primary-mid)]"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Create your first website</span>
@@ -358,7 +358,7 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
             ) : filtered.length === 0 ? (
               <div className="rounded-2xl border border-black/[0.06] bg-white py-16 text-center text-black/55">
                 <Search className="mx-auto mb-2.5 h-7 w-7 text-black/30" aria-hidden="true" />
-                <p className="text-sm font-medium text-[#000812]">
+                <p className="text-sm font-medium text-[var(--ink)]">
                   No websites match &ldquo;{search}&rdquo;
                 </p>
                 <p className="mt-1 text-xs text-black/50">
@@ -384,7 +384,7 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
                             <ProjectPreview project={p} />
                           )}
                           <div className="pointer-events-none absolute inset-0 flex items-end justify-end bg-gradient-to-t from-black/15 via-transparent to-transparent p-3 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
-                            <span className="inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-semibold text-[#000812] shadow-sm backdrop-blur-sm">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-semibold text-[var(--ink)] shadow-sm backdrop-blur-sm">
                               <span>Open Studio</span>
                               <ArrowRight className="h-3 w-3" aria-hidden="true" />
                             </span>
@@ -395,7 +395,7 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
                           <div>
                             <div className="flex items-start justify-between gap-2">
                               <h2
-                                className="flex-1 truncate text-sm font-semibold tracking-tight text-[#000812]"
+                                className="flex-1 truncate text-sm font-semibold tracking-tight text-[var(--ink)]"
                                 title={name}
                               >
                                 {name}
@@ -414,7 +414,7 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
                                     }}
                                     title="Website options"
                                     aria-label={`Options for ${name}`}
-                                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-black/45 transition-colors hover:bg-black/[0.05] hover:text-[#000812]"
+                                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-black/45 transition-colors hover:bg-black/[0.05] hover:text-[var(--ink)]"
                                   >
                                     <MoreVertical className="h-3.5 w-3.5" />
                                   </button>
@@ -462,7 +462,7 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
                           <div className="mt-3.5 flex items-center justify-between border-t border-black/[0.05] pt-2.5 text-[11px] text-black/45">
                             <span>{updated ? `Updated ${updated}` : ""}</span>
                             <ArrowRight
-                              className="h-3.5 w-3.5 text-black/30 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[#3385F9]"
+                              className="h-3.5 w-3.5 text-black/30 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[var(--ink)]"
                               aria-hidden="true"
                             />
                           </div>
@@ -505,7 +505,7 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
                             </td>
                             <td className="px-3 py-2.5">
                               <span
-                                className="text-sm font-semibold text-[#000812]"
+                                className="text-sm font-semibold text-[var(--ink)]"
                                 title={name}
                               >
                                 {name}
@@ -536,7 +536,7 @@ export function AllWebsitesView({ profile }: { profile: ProfileSummary }) {
                                     }}
                                     title="Website options"
                                     aria-label={`Options for ${name}`}
-                                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-black/45 transition-colors hover:bg-black/[0.05] hover:text-[#000812]"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-black/45 transition-colors hover:bg-black/[0.05] hover:text-[var(--ink)]"
                                   >
                                     <MoreVertical className="h-3.5 w-3.5" />
                                   </button>

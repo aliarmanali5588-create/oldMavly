@@ -4,6 +4,7 @@
   "scripts": {
     "dev": "next dev -p 3000 -H 0.0.0.0",
     "lint": "eslint .",
+    "check:ui": "node scripts/check-ui.mjs",
     "check-types-errors": "tsc --noEmit --skipLibCheck",
     "start": "next start",
     "build": "next build",

@@ -27,7 +27,7 @@ export function ProductShowcaseSection() {
 
         <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-2 lg:gap-16">
           <div className="mx-auto max-w-xl lg:mx-0">
-            <div className="mb-6 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--brand-pale-blue)] text-[var(--brand-blue)]">
+            <div className="mb-6 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--tint)] text-[var(--primary)]">
               <MonitorSmartphone className="h-6 w-6" aria-hidden="true" />
             </div>
             <h3 className="mb-4 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">

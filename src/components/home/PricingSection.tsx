@@ -2,9 +2,10 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { Check, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Segmented } from "@/components/ui/segmented";
 import { useReducedMotionSafe } from "@/components/workspace/generation/useReducedMotionSafe";
 import {
   PRICING_FOOTER_LINKS,
@@ -120,13 +121,6 @@ export function PricingSection({
   const [billingCycle, setBillingCycle] = useState<BillingCycle>("monthly");
   const reducedMotion = useReducedMotionSafe();
 
-  const handleKeyDown = (event: React.KeyboardEvent) => {
-    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-      event.preventDefault();
-      setBillingCycle((current) => (current === "monthly" ? "yearly" : "monthly"));
-    }
-  };
-
   const legalLinks = PRICING_FOOTER_LINKS.filter(
     (link) => !link.label.toLowerCase().includes("money-back"),
   );
@@ -174,74 +168,25 @@ export function PricingSection({
             </p>
           ) : null}
 
-          {/* Centered Monthly / Yearly Toggle with sliding pill */}
+          {/* Centered Monthly / Yearly segmented control with promo badge */}
           <div className="mt-8 flex w-full justify-center">
-            <LayoutGroup id={`pricing-toggle-${id}`}>
-              <div
-                role="radiogroup"
-                aria-label="Billing frequency"
-                tabIndex={0}
-                onKeyDown={handleKeyDown}
-                className="relative inline-flex select-none items-center gap-1 rounded-full border border-[var(--line)] bg-[var(--surface-2)] p-1.5 outline-none focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-3"
-              >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={billingCycle === "monthly"}
-                  onClick={() => setBillingCycle("monthly")}
-                  className={cn(
-                    "relative z-10 cursor-pointer rounded-full px-5 py-2 text-xs font-semibold transition-colors duration-200 sm:px-6 sm:text-sm",
-                    billingCycle === "monthly"
-                      ? "text-[var(--ink)]"
-                      : "text-[var(--ink-3)] hover:text-[var(--ink)]",
-                  )}
-                >
-                  {billingCycle === "monthly" && (
-                    <motion.span
-                      layoutId="pricing-billing-pill"
-                      aria-hidden="true"
-                      transition={
-                        reducedMotion
-                          ? { duration: 0 }
-                          : { duration: 0.34, ease: [0.22, 1, 0.36, 1] }
-                      }
-                      className="absolute inset-0 -z-10 rounded-full border border-[var(--line-strong)] bg-[var(--surface)] shadow-[var(--sh-2)]"
-                    />
-                  )}
-                  Monthly
-                </button>
-
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={billingCycle === "yearly"}
-                  onClick={() => setBillingCycle("yearly")}
-                  className={cn(
-                    "relative z-10 flex cursor-pointer items-center gap-2 rounded-full px-5 py-2 text-xs font-semibold transition-colors duration-200 sm:px-6 sm:text-sm",
-                    billingCycle === "yearly"
-                      ? "text-[var(--ink)]"
-                      : "text-[var(--ink-2)] hover:text-[var(--ink)]",
-                  )}
-                >
-                  {billingCycle === "yearly" && (
-                    <motion.span
-                      layoutId="pricing-billing-pill"
-                      aria-hidden="true"
-                      transition={
-                        reducedMotion
-                          ? { duration: 0 }
-                          : { duration: 0.34, ease: [0.22, 1, 0.36, 1] }
-                      }
-                      className="absolute inset-0 -z-10 rounded-full border border-[var(--line-strong)] bg-[var(--surface)] shadow-[var(--sh-2)]"
-                    />
-                  )}
-                  <span>Yearly</span>
-                  <span className="rounded-full bg-[var(--peach-soft)] px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-[var(--accent)]">
-                    {YEARLY_DISCOUNT_PERCENT}% OFF
-                  </span>
-                </button>
-              </div>
-            </LayoutGroup>
+            <Segmented
+              aria-label="Billing frequency"
+              value={billingCycle}
+              onChange={(next) => setBillingCycle(next as "monthly" | "yearly")}
+              options={[
+                { value: "monthly", label: "Monthly" },
+                {
+                  value: "yearly",
+                  label: (
+                    <span className="inline-flex items-center gap-2">
+                      <span>Yearly</span>
+                      <span className="ui-badge-promo">{YEARLY_DISCOUNT_PERCENT}% OFF</span>
+                    </span>
+                  ),
+                },
+              ]}
+            />
           </div>
         </div>
 

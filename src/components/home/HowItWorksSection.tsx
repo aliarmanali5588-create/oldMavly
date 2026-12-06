@@ -8,7 +8,7 @@ const STEPS = [
     preview: (
       <div className="flex h-full w-full flex-col justify-between rounded-xl border border-black/[0.06] bg-white p-4 shadow-xs">
         <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-          <Sparkles className="h-3.5 w-3.5 text-[var(--brand-blue)]" aria-hidden="true" />
+          <Sparkles className="h-3.5 w-3.5 text-[var(--primary)]" aria-hidden="true" />
           <span>Mavly Prompt</span>
         </div>
         <div className="my-2 space-y-1.5">
@@ -17,10 +17,10 @@ const STEPS = [
           </p>
         </div>
         <div className="flex items-center justify-between border-t border-black/[0.06] pt-2.5">
-          <span className="rounded-full bg-[var(--brand-pale-blue)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--brand-blue)]">
+          <span className="rounded-full bg-[var(--tint)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--primary)]">
             Website
           </span>
-          <span className="grid size-6 place-items-center rounded-full bg-[var(--brand-blue)] text-white">
+          <span className="grid size-6 place-items-center rounded-full bg-[var(--primary)] text-white">
             <ArrowUp className="h-3 w-3" aria-hidden="true" />
           </span>
         </div>
@@ -35,19 +35,19 @@ const STEPS = [
       <div className="flex h-full w-full flex-col justify-between rounded-xl border border-black/[0.06] bg-white p-4 shadow-xs">
         <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
           <span>Visual Editor</span>
-          <span className="rounded-md bg-[var(--brand-pale-blue)] px-2 py-0.5 text-[10px] font-semibold text-[var(--brand-blue)]">
+          <span className="rounded-md bg-[var(--tint)] px-2 py-0.5 text-[10px] font-semibold text-[var(--primary)]">
             Live
           </span>
         </div>
-        <div className="relative my-2 rounded-lg border-2 border-dashed border-[var(--brand-blue)] bg-[var(--brand-pale-blue)]/50 p-2.5">
+        <div className="relative my-2 rounded-lg border-2 border-dashed border-[var(--primary)] bg-[var(--tint)]/50 p-2.5">
           <p className="text-xs font-semibold text-foreground">Fresh Sourdough Daily</p>
-          <span className="absolute -bottom-2.5 -right-2 grid size-5 place-items-center rounded-full bg-[var(--brand-blue)] text-white shadow-xs">
+          <span className="absolute -bottom-2.5 -right-2 grid size-5 place-items-center rounded-full bg-[var(--primary)] text-white shadow-xs">
             <MousePointerClick className="h-3 w-3" aria-hidden="true" />
           </span>
         </div>
         <div className="flex items-center gap-1.5">
           <span className="h-3 w-3 rounded-full bg-black" />
-          <span className="h-3 w-3 rounded-full bg-[var(--brand-blue)]" />
+          <span className="h-3 w-3 rounded-full bg-[var(--primary)]" />
           <span className="h-3 w-3 rounded-full bg-[var(--brand-pink)]" />
           <span className="ml-auto text-[10px] text-muted-foreground">Instant sync</span>
         </div>
@@ -61,7 +61,7 @@ const STEPS = [
     preview: (
       <div className="flex h-full w-full flex-col justify-between rounded-xl border border-black/[0.06] bg-white p-4 shadow-xs">
         <div className="flex items-center gap-2 rounded-lg bg-muted px-2.5 py-1.5 text-[11px] font-medium text-foreground">
-          <Globe className="h-3.5 w-3.5 text-[var(--brand-blue)]" aria-hidden="true" />
+          <Globe className="h-3.5 w-3.5 text-[var(--primary)]" aria-hidden="true" />
           <span className="truncate">https://yourbrand.com</span>
         </div>
         <div className="my-2 flex items-center justify-between">
@@ -75,7 +75,7 @@ const STEPS = [
           </span>
         </div>
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-          <div className="h-full w-full rounded-full bg-[var(--brand-blue)]" />
+          <div className="h-full w-full rounded-full bg-[var(--primary)]" />
         </div>
       </div>
     ),
@@ -104,12 +104,12 @@ export function HowItWorksSection() {
               key={step.title}
               className="flex flex-col overflow-hidden rounded-2xl border border-border bg-white shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-[var(--border-strong)] hover:shadow-md"
             >
-              <div className="aspect-[16/10] w-full bg-[var(--brand-pale-blue)]/65 p-5">
+              <div className="aspect-[16/10] w-full bg-[var(--tint)]/65 p-5">
                 {step.preview}
               </div>
 
               <div className="flex flex-1 flex-col p-6 sm:p-7">
-                <span className="font-mono text-xs font-semibold text-[var(--brand-blue)]">
+                <span className="font-mono text-xs font-semibold text-[var(--primary)]">
                   {step.number}
                 </span>
                 <h3 className="mt-1.5 text-lg font-bold tracking-tight text-foreground sm:text-xl">

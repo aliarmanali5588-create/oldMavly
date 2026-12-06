@@ -325,10 +325,10 @@ export default function BuilderDashboard({ profile }: { profile: ProfileSummary 
         {/* Full-screen centered Hero & Floating AI Composer */}
         <section className="relative z-10 mx-auto flex min-h-[calc(100dvh-3.5rem)] w-full max-w-3xl flex-col justify-center px-4 py-12 sm:px-6 sm:py-16">
           <div className="mb-7 text-center">
-            <h1 className="break-words text-center text-[2.1rem] font-semibold leading-[1.1] tracking-[-0.035em] text-[#000812] [text-shadow:0_2px_26px_rgba(255,255,255,0.92),0_1px_8px_rgba(255,255,255,0.75)] sm:text-[2.75rem] lg:text-[3.35rem]">
+            <h1 className="break-words text-center text-[2.1rem] font-semibold leading-[1.1] tracking-[-0.035em] text-[var(--ink)] [text-shadow:0_2px_26px_rgba(255,255,255,0.92),0_1px_8px_rgba(255,255,255,0.75)] sm:text-[2.75rem] lg:text-[3.35rem]">
               What do you want to build{headingName ? `, ${headingName}` : ""}?
             </h1>
-            <p className="mx-auto mt-3.5 max-w-md text-[15px] font-medium text-[#000812]/80 [text-shadow:0_1px_16px_rgba(255,255,255,0.9)] sm:text-base">
+            <p className="mx-auto mt-3.5 max-w-md text-[15px] font-medium text-[var(--ink)]/80 [text-shadow:0_1px_16px_rgba(255,255,255,0.9)] sm:text-base">
               Describe your app and AI will design, build, and launch it in minutes.
             </p>
           </div>
@@ -364,7 +364,7 @@ export default function BuilderDashboard({ profile }: { profile: ProfileSummary 
           </div>
 
           {/* Layered floating AI composer surface */}
-          <div className="group/composer relative mx-auto w-full rounded-[28px] bg-white/50 p-1.5 shadow-[0_28px_72px_-16px_rgba(0,8,18,0.22),0_4px_20px_-6px_rgba(0,8,18,0.08)] ring-1 ring-white/85 backdrop-blur-md transition-all duration-200 focus-within:bg-white/65 focus-within:ring-[#3385F9]/45 focus-within:shadow-[0_32px_80px_-14px_rgba(0,8,18,0.26),0_0_0_4px_rgba(51,133,249,0.14)]">
+          <div className="group/composer relative mx-auto w-full rounded-[28px] bg-white/50 p-1.5 shadow-[0_28px_72px_-16px_rgba(0,8,18,0.22),0_4px_20px_-6px_rgba(0,8,18,0.08)] ring-1 ring-white/85 backdrop-blur-md transition-all duration-200 focus-within:bg-white/65 focus-within:ring-[var(--accent-ring)] focus-within:shadow-[0_32px_80px_-14px_rgba(0,8,18,0.26),0_0_0_4px_rgba(0,0,0,0.08)]">
             <div className="overflow-hidden rounded-[22px] border border-black/[0.06] bg-white">
               <div className="relative">
                 <textarea
@@ -383,7 +383,7 @@ export default function BuilderDashboard({ profile }: { profile: ProfileSummary 
                       ? "Describe what you want to build..."
                       : "Describe the Android app you want to build..."
                   }
-                  className="block min-h-[144px] w-full resize-none bg-transparent px-5 pt-5 pb-3 text-[15.5px] leading-relaxed text-[#000812] outline-none placeholder:text-black/35 sm:min-h-[168px]"
+                  className="block min-h-[144px] w-full resize-none bg-transparent px-5 pt-5 pb-3 text-[15.5px] leading-relaxed text-[var(--ink)] outline-none placeholder:text-black/35 sm:min-h-[168px]"
                   onKeyDown={(e) => {
                     if (shouldSubmitPrompt(e.key, e.shiftKey)) {
                       e.preventDefault();
@@ -415,7 +415,7 @@ export default function BuilderDashboard({ profile }: { profile: ProfileSummary 
 
               <div className="flex items-center justify-between border-t border-black/[0.05] bg-[#FAFAFB]/90 px-4 py-3">
                 <div className="flex items-center gap-1.5">
-                  <label className="flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-black/60 transition-colors hover:bg-black/[0.05] hover:text-[#000812] active:scale-[0.98]">
+                  <label className="flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-black/60 transition-colors hover:bg-black/[0.05] hover:text-[var(--ink)] active:scale-[0.98]">
                     <input
                       type="file"
                       multiple
@@ -442,7 +442,7 @@ export default function BuilderDashboard({ profile }: { profile: ProfileSummary 
                 <button
                   onClick={() => void submitBuild()}
                   disabled={!firstPrompt.trim() || buildCreating}
-                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-[#000812] px-4.5 text-xs font-semibold text-white shadow-sm transition-all duration-150 hover:bg-[#3385F9] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-35"
+                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-[var(--ink)] px-4.5 text-xs font-semibold text-white shadow-sm transition-all duration-150 hover:bg-[var(--primary-mid)] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-35"
                 >
                   {buildCreating ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -474,13 +474,13 @@ export default function BuilderDashboard({ profile }: { profile: ProfileSummary 
           <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-14">
             <div className="mb-7 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div>
-                <div className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-[#3385F9] uppercase">
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-[var(--ink)] uppercase">
                   <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Templates</span>
                 </div>
                 <h2
                   id="dashboard-templates-heading"
-                  className="mt-1.5 text-2xl font-semibold tracking-[-0.025em] text-[#000812]"
+                  className="mt-1.5 text-2xl font-semibold tracking-[-0.025em] text-[var(--ink)]"
                 >
                   Pick a template to start from
                 </h2>
@@ -490,7 +490,7 @@ export default function BuilderDashboard({ profile }: { profile: ProfileSummary 
               </div>
               <Link
                 href="/dashboard/templates"
-                className="inline-flex items-center gap-1.5 self-start text-sm font-semibold text-[#000812] transition-colors hover:text-[#3385F9] sm:self-auto"
+                className="inline-flex items-center gap-1.5 self-start text-sm font-semibold text-[var(--ink)] transition-colors hover:text-[var(--ink)] sm:self-auto"
               >
                 <span>Explore all templates</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />

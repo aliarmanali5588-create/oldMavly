@@ -78,11 +78,11 @@ export function ReportBugModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton
-        className="flex max-h-[92dvh] max-w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-[#111827] shadow-xl sm:max-w-lg"
+        className="flex max-h-[92dvh] max-w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-[var(--ink)] shadow-xl sm:max-w-lg"
       >
         <div className="shrink-0 border-b border-slate-200 bg-[#fffcfb] px-5 py-4 pr-14">
-          <DialogTitle className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-[#111827]">
-            <span className="grid h-7 w-7 place-items-center rounded-lg bg-[#eff6ff] text-[#2563eb]">
+          <DialogTitle className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-[var(--ink)]">
+            <span className="grid h-7 w-7 place-items-center rounded-lg bg-[var(--tint)] text-[var(--ink)]">
               <Bug className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
             Report a bug
@@ -147,7 +147,7 @@ export function ReportBugModal({
               type="button"
               onClick={send}
               disabled={!canSend}
-              className="h-9 rounded-xl bg-[#2563eb] px-4 text-xs font-semibold text-white hover:bg-[#1d4ed8]"
+              className="h-9 rounded-xl bg-[var(--primary)] px-4 text-xs font-semibold text-white hover:bg-[#1d4ed8]"
             >
               <Send className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Send report</span>
