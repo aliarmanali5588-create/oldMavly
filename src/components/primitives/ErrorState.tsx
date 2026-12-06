@@ -81,7 +81,7 @@ export function ErrorState({
       className={cn(
         "flex flex-col items-center justify-center text-center",
         variant === "page"
-          ? "bg-card min-h-[22rem] rounded-2xl border border-border px-6 py-14 shadow-xs"
+          ? "bg-[var(--surface)] min-h-[22rem] rounded-[24px] border border-[var(--line)] px-6 py-14 shadow-[var(--sh-1)]"
           : "px-6 py-10",
         className,
       )}

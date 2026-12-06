@@ -53,7 +53,7 @@ function Slider({
         <SliderPrimitive.Thumb
           data-slot="slider-thumb"
           key={index}
-          className="block size-4 shrink-0 rounded-full border border-border bg-card shadow-xs transition-[box-shadow,border-color] duration-150 hover:border-primary focus-visible:ring-2 focus-visible:ring-primary/35 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50"
+          className="block size-4 shrink-0 rounded-full border border-[var(--line-strong)] bg-[var(--surface)] shadow-[var(--sh-1)] transition-[box-shadow,border-color] duration-150 hover:border-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50"
         />
       ))}
     </SliderPrimitive.Root>

@@ -21,12 +21,12 @@ export function CreditUpgradeBanner() {
   return (
     <section
       aria-labelledby="credit-upgrade-heading"
-      className="mb-10 rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-xs"
+      className="mb-10 rounded-[24px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:p-8 shadow-[var(--sh-1)]"
     >
       <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
         <div className="max-w-2xl">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/60 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-            <Lock className="h-3 w-3" aria-hidden="true" />
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-[var(--peach-soft)] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--ink)]">
+            <Lock className="h-3 w-3 text-[var(--accent)]" aria-hidden="true" />
             <span>Locked on Free</span>
           </span>
 

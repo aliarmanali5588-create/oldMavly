@@ -121,28 +121,23 @@ export function ScrollProgressIndicator() {
       aria-hidden="true"
       className="fixed top-0 left-0 right-0 h-[2.5px] z-[100] pointer-events-none overflow-visible"
     >
-      {/* Neon Progress Bar */}
+      {/* Scroll Progress Bar */}
       <div
         ref={barRef}
         className="w-full h-full origin-left opacity-0"
         style={{
           transform: "scaleX(0)",
-          background:
-            "linear-gradient(90deg, var(--brand-blue) 0%, #5ba2f9 55%, #8ab6ff 100%)",
-          boxShadow:
-            "0 0 10px rgba(51, 133, 249, 0.55), 0 0 3px rgba(51, 133, 249, 0.8), 0 1px 2px rgba(0, 0, 0, 0.18)",
+          background: "var(--accent)",
+          boxShadow: "0 1px 4px rgba(237, 53, 0, 0.25)",
           transition: "opacity 0.2s ease-out",
           willChange: "transform, opacity",
         }}
       >
-        {/* Active Neon Leading Edge Glow Head */}
         <div
           ref={glowHeadRef}
-          className="absolute right-0 top-1/2 -translate-y-1/2 w-4 h-3 -mr-1 rounded-full pointer-events-none opacity-0"
+          className="absolute right-0 top-1/2 -translate-y-1/2 w-2.5 h-2.5 -mr-1 rounded-full pointer-events-none opacity-0"
           style={{
-            background:
-              "radial-gradient(circle, rgba(255,255,255,0.95) 0%, rgba(168,85,247,0.7) 40%, rgba(99,102,241,0.2) 75%, transparent 100%)",
-            filter: "blur(0.5px)",
+            background: "var(--accent)",
             transition: "opacity 0.2s ease-out",
           }}
         />

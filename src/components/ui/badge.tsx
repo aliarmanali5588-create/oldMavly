@@ -5,18 +5,22 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const badgeVariants = cva(
-  "inline-flex items-center justify-center rounded-full border px-2.5 py-0.5 text-xs font-semibold w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none outline-none focus-visible:ring-2 focus-visible:ring-primary/35 transition-colors duration-150 overflow-hidden",
+  "inline-flex items-center justify-center rounded-full border px-3 py-0.5 text-xs font-semibold w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1.5 [&>svg]:pointer-events-none outline-none focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 transition-colors duration-150 overflow-hidden",
   {
     variants: {
       variant: {
         default:
-          "border-transparent bg-primary text-primary-foreground",
+          "border-transparent bg-[var(--ink)] text-[var(--bg)]",
+        accent:
+          "border-transparent bg-[var(--accent)] text-white",
+        peach:
+          "border-transparent bg-[var(--peach)] text-[#000000]",
         secondary:
-          "border-border bg-muted text-secondary-foreground",
+          "border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink-2)]",
         destructive:
           "border-transparent bg-destructive text-white",
         outline:
-          "border-border bg-card text-foreground",
+          "border-[var(--line)] bg-[var(--surface)] text-[var(--ink)]",
       },
     },
     defaultVariants: {

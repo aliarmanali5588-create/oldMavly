@@ -1,8 +1,7 @@
 // src/app/layout.tsx
 import React from "react";
 import type { Metadata, Viewport } from "next";
-import localFont from "next/font/local";
-import { Geist_Mono } from "next/font/google";
+import { DM_Sans, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { GlobalErrorCatcher } from "@/components/GlobalErrorCatcher";
 import { Toaster } from "@/components/ui/sonner";
@@ -10,41 +9,17 @@ import { InsufficientCreditsModal } from "@/components/workspace/InsufficientCre
 import { PWAInitializer } from "@/components/pwa/PWAInitializer";
 import { AccountRestrictionWatcher } from "@/components/AccountRestrictionWatcher";
 import { AuthSessionSync } from "@/components/auth/AuthSessionSync";
+import { ScrollRevealObserver } from "@/components/common/ScrollRevealObserver";
 
 /**
- * ═══ WIX MADEFOR TEXT — Mavly's official typography family ══════════════
- *
- * Served from `/public/fonts/` rather than fetched from a third-party host,
- * so the platform typography cannot drift.
- *
- * Both supplied variable files are registered: the upright face and its
- * italic companion. They carry the `wght` axis from 400 to 800, so one face
- * per style covers Regular, Medium, SemiBold, Bold and ExtraBold without
- * registering duplicate static faces.
- *
- * `next/font/local` fingerprints the files, emits the `@font-face` rules with
- * the correct `font-display`, and exposes the family through a CSS variable
- * that `globals.css` centralizes as the platform font. A generic `sans-serif`
- * fallback is used only while the real face is loading; no named system or
- * third-party family is selected as active typography.
+ * ═══ DM SANS — Mavly Design System v1 official typography family ═══════
  */
-const wixMadeforText = localFont({
-  src: [
-    {
-      path: "../../public/fonts/WixMadeforText-VariableFont_wght.ttf",
-      weight: "400 800",
-      style: "normal",
-    },
-    {
-      path: "../../public/fonts/WixMadeforText-Italic-VariableFont_wght.ttf",
-      weight: "400 800",
-      style: "italic",
-    },
-  ],
-  variable: "--font-wix-madefor-text",
+const dmSans = DM_Sans({
+  variable: "--font-dm-sans",
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
   display: "swap",
-  fallback: ["sans-serif"],
-  adjustFontFallback: false,
+  fallback: ["system-ui", "-apple-system", "Segoe UI", "sans-serif"],
 });
 
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
@@ -93,15 +68,16 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning className={wixMadeforText.variable}>
+    <html lang="en" suppressHydrationWarning className={dmSans.variable}>
       <head>
         <link rel="manifest" href="/manifest.json" />
         <meta name="theme-color" content="#ffffff" />
       </head>
-      <body className={`${wixMadeforText.variable} ${geistMono.variable} antialiased`}>
+      <body className={`${dmSans.variable} ${geistMono.variable} antialiased`}>
         <GlobalErrorCatcher />
         <AccountRestrictionWatcher />
         <AuthSessionSync />
+        <ScrollRevealObserver />
         <Toaster position="top-right" richColors />
         {/*
           ⭐ MOUNTED ONCE FOR THE WHOLE APP. Running out of credits can happen on any

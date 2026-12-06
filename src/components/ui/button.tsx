@@ -5,39 +5,42 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 /**
- * Canonical Mavly button.
+ * Canonical Mavly v1 button.
  *
- * Clean geometry, crisp contrast, subtle border/background feedback on hover,
- * and accessible blue focus rings. Zero claymorphism or inset shadows.
+ * Pill-shaped monochrome primary (`#000000`), soft border secondary,
+ * warm `#ED3500` accent option, and high-contrast accessible focus ring.
  */
 const buttonVariants = cva(
   [
-    "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-semibold",
-    "transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out",
+    "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-semibold",
+    "transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-[var(--ease)]",
+    "active:scale-[0.97]",
     "disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none",
     "[&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0",
-    "outline-none focus-visible:ring-2 focus-visible:ring-primary/35 focus-visible:ring-offset-1",
+    "outline-none focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-3",
   ].join(" "),
   {
     variants: {
       variant: {
         default:
-          "bg-primary text-primary-foreground shadow-xs hover:bg-[var(--brand-blue-hover)] active:bg-[var(--brand-blue-active)]",
+          "bg-[var(--ink)] text-[var(--bg)] shadow-[var(--sh-1)] hover:-translate-y-0.5 hover:shadow-[var(--sh-3)]",
+        accent:
+          "bg-[var(--accent)] text-white shadow-[var(--sh-1)] hover:bg-[var(--accent-hover)] hover:-translate-y-0.5 hover:shadow-[var(--sh-2)]",
         destructive:
-          "bg-destructive text-white shadow-xs hover:bg-destructive/90",
+          "bg-destructive text-white shadow-[var(--sh-1)] hover:bg-destructive/90",
         outline:
-          "border border-border bg-card text-foreground shadow-xs hover:bg-muted hover:border-[var(--border-strong)]",
+          "border-[1.5px] border-[var(--line-strong)] bg-transparent text-[var(--ink)] hover:border-[var(--ink)] hover:bg-[var(--surface-2)]/50 hover:-translate-y-0.5",
         secondary:
-          "border border-border bg-muted text-foreground hover:bg-muted/80 hover:border-[var(--border-strong)]",
+          "border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink)] hover:border-[var(--line-strong)] hover:bg-[var(--peach-soft)]",
         ghost:
-          "text-foreground hover:bg-muted",
-        link: "text-primary underline-offset-4 hover:underline",
+          "bg-transparent text-[var(--ink)] hover:bg-[var(--surface-2)]",
+        link: "text-[var(--accent)] underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-9 px-4 py-2 has-[>svg]:px-3",
-        sm: "h-8 rounded-lg gap-1.5 px-3 has-[>svg]:px-2.5 text-xs",
-        lg: "h-11 rounded-xl px-6 has-[>svg]:px-4",
-        icon: "size-9",
+        default: "h-10 px-5 py-2 has-[>svg]:px-4",
+        sm: "h-8 rounded-full gap-1.5 px-3.5 has-[>svg]:px-3 text-xs",
+        lg: "h-12 rounded-full px-7 text-[15px] has-[>svg]:px-5",
+        icon: "size-9 rounded-full",
       },
     },
     defaultVariants: {

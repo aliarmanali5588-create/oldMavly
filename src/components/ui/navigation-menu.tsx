@@ -59,7 +59,7 @@ function NavigationMenuItem({
 }
 
 const navigationMenuTriggerStyle = cva(
-  "group inline-flex h-9 w-max items-center justify-center rounded-xl border border-transparent px-4 py-2 text-sm font-medium text-foreground outline-none transition-colors duration-150 hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary/35 disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-muted"
+  "group inline-flex h-9 w-max items-center justify-center rounded-full border border-transparent px-4 py-2 text-sm font-medium text-[var(--ink-2)] outline-none transition-colors duration-150 hover:bg-[var(--surface-2)] hover:text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-[var(--surface-2)]"
 )
 
 function NavigationMenuTrigger({
@@ -129,7 +129,7 @@ function NavigationMenuLink({
     <NavigationMenuPrimitive.Link
       data-slot="navigation-menu-link"
       className={cn(
-        "data-[active=true]:bg-muted data-[active=true]:text-foreground hover:bg-muted focus:bg-muted focus:text-foreground [&_svg:not([class*='text-'])]:text-muted-foreground flex flex-col gap-1 rounded-xl p-2.5 text-sm transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-primary/35 [&_svg:not([class*='size-'])]:size-4",
+        "data-[active=true]:bg-[var(--surface-2)] data-[active=true]:text-[var(--ink)] hover:bg-[var(--surface-2)] focus:bg-[var(--surface-2)] focus:text-[var(--ink)] [&_svg:not([class*='text-'])]:text-[var(--ink-3)] flex flex-col gap-1 rounded-[16px] p-2.5 text-sm transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       {...props}

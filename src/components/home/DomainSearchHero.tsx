@@ -39,16 +39,16 @@ const HOLD_MS = 1650;
 const PAUSE_MS = 280;
 
 const ELLIPSE_ARC_GRADIENT =
-  "radial-gradient(ellipse 50% 50% at 50% 50%, #FFFFFF 0%, #FFFFFF 10%, #F0F7FF 24%, #C7DFFF 36%, #8DBBFF 47%, #599DFB 56%, #3385F9 64%, #1D4A9A 73%, rgba(20, 47, 112, 0.7) 82%, rgba(12, 29, 72, 0.28) 91%, rgba(0, 8, 18, 0) 100%)";
+  "radial-gradient(ellipse 50% 50% at 50% 50%, #FFFFFF 0%, #FFFFFF 10%, #FFF1EF 26%, #FFD8D8 40%, rgba(237, 53, 0, 0.55) 56%, rgba(140, 28, 0, 0.45) 70%, rgba(45, 10, 0, 0.35) 84%, rgba(0, 0, 0, 0) 100%)";
 
 const ELLIPSE_HALO_GRADIENT =
-  "radial-gradient(ellipse 50% 50% at 50% 50%, rgba(141, 187, 255, 0.2) 0%, rgba(51, 133, 249, 0.12) 55%, rgba(20, 47, 112, 0.05) 80%, rgba(0, 8, 18, 0) 100%)";
+  "radial-gradient(ellipse 50% 50% at 50% 50%, rgba(255, 216, 216, 0.22) 0%, rgba(237, 53, 0, 0.14) 55%, rgba(120, 22, 0, 0.05) 80%, rgba(0, 0, 0, 0) 100%)";
 
 /**
  * Full-width cinematic Domain Search hero section.
  *
  * Two independent soft elliptical gradient arcs (upper downward curve and
- * lower inverted upward curve) frame an uninterrupted #000812 central region.
+ * lower inverted upward curve) frame an uninterrupted pure black (#000000) region.
  * The domain showcase is strictly decorative and non-interactive, rotating
  * through sample domains with a typewriter animation.
  */
@@ -101,7 +101,7 @@ export function DomainSearchHero() {
     : SAMPLE_DOMAINS[domainIndex].slice(0, charCount);
 
   return (
-    <section className="relative flex min-h-[720px] w-full flex-col items-center justify-center overflow-hidden bg-[#000812] px-4 py-52 sm:min-h-[820px] sm:px-6 sm:py-60 lg:min-h-[900px] lg:py-68">
+    <section className="section--dark relative flex min-h-[720px] w-full flex-col items-center justify-center overflow-hidden bg-[#000000] px-4 py-52 sm:min-h-[820px] sm:px-6 sm:py-60 lg:min-h-[900px] lg:py-68">
       {/* ── Upper curved elliptical atmospheric arc ───────────────────── */}
       <div
         aria-hidden="true"
@@ -157,13 +157,13 @@ export function DomainSearchHero() {
       </div>
 
       {/* ── Centered Domain Search content in the deep-black central region ─ */}
-      <div className="relative z-10 mx-auto flex w-full max-w-3xl flex-col items-center text-center">
-        <p className="mb-3 text-sm font-semibold tracking-wide text-[#3385F9] sm:text-base">
+      <div className="reveal relative z-10 mx-auto flex w-full max-w-3xl flex-col items-center text-center">
+        <p className="mb-3 text-sm font-semibold tracking-wide text-[var(--peach)] sm:text-base">
           Find the perfect domain
         </p>
 
-        <h2 className="mb-8 text-3xl font-bold leading-[1.12] tracking-tight text-white sm:mb-10 sm:text-5xl md:text-[3.25rem]">
-          Secure Your Own Domain Today
+        <h2 className="mb-8 text-3xl font-semibold leading-[1.08] tracking-[-0.035em] text-white sm:mb-10 sm:text-5xl md:text-[3.5rem]">
+          Secure Your Own <span className="hl">Domain</span> Today
         </h2>
 
         {/* Non-interactive decorative domain showcase */}
@@ -171,20 +171,20 @@ export function DomainSearchHero() {
           aria-hidden="true"
           className="pointer-events-none relative z-10 w-full max-w-[660px] select-none cursor-default"
         >
-          {/* Restrained outer ambient glow */}
+          {/* Restrained outer warm horizon halo */}
           <div
-            className="absolute -inset-4 rounded-[28px] opacity-55 blur-xl"
+            className="absolute -inset-4 rounded-[28px] opacity-50 blur-xl"
             style={{
               backgroundImage:
-                "radial-gradient(58% 120% at 24% 50%, rgba(51, 133, 249, 0.26) 0%, transparent 72%), radial-gradient(58% 120% at 76% 50%, rgba(249, 38, 111, 0.14) 0%, rgba(251, 146, 60, 0.11) 45%, transparent 74%)",
+                "radial-gradient(58% 120% at 24% 50%, rgba(255, 216, 216, 0.24) 0%, transparent 72%), radial-gradient(58% 120% at 76% 50%, rgba(237, 53, 0, 0.16) 0%, transparent 74%)",
             }}
           />
 
-          {/* Soft rotating neon perimeter glow */}
-          <div className="domain-neon-border absolute -inset-[2px] rounded-[20px] opacity-45 blur-[8px]" />
+          {/* Soft rotating border accent */}
+          <div className="domain-neon-border absolute -inset-[2px] rounded-[20px] opacity-35 blur-[8px]" />
 
-          {/* Full-perimeter rotating multicolor border */}
-          <div className="domain-neon-border relative rounded-[20px] p-[2px] shadow-[0_14px_40px_-12px_rgba(51,133,249,0.28)]">
+          {/* Clean framed search box */}
+          <div className="domain-neon-border relative rounded-[20px] p-[2px] shadow-[var(--sh-3)]">
             <div className="relative flex h-14 items-center gap-3 rounded-[18px] bg-white px-4 sm:h-[60px] sm:px-5">
               <Search
                 className="h-5 w-5 shrink-0 text-black/45"
@@ -192,15 +192,15 @@ export function DomainSearchHero() {
               />
 
               <div className="flex min-w-0 flex-1 items-center overflow-hidden text-left">
-                <span className="inline-flex max-w-full items-center whitespace-nowrap text-base font-medium leading-none text-black/75">
+                <span className="inline-flex max-w-full items-center whitespace-nowrap text-base font-medium leading-none text-black/80">
                   <span className="truncate">{displayedDomain}</span>
                   {!reducedMotion && (
-                    <span className="domain-caret ml-0.5 inline-block h-[1.15em] w-[2px] shrink-0 rounded-full bg-[#3385F9]" />
+                    <span className="domain-caret ml-0.5 inline-block h-[1.15em] w-[2px] shrink-0 rounded-full bg-[var(--accent)]" />
                   )}
                 </span>
               </div>
 
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-[#000812]">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-[#000000]">
                 <ArrowUpRight className="h-5 w-5" strokeWidth={2.25} />
               </span>
             </div>
@@ -209,7 +209,7 @@ export function DomainSearchHero() {
 
         <Link
           href="/dashboard"
-          className="mt-4 cursor-pointer text-xs font-medium text-[#cbd5e1] transition-colors hover:text-white"
+          className="mt-5 cursor-pointer text-xs font-medium text-[#A8A3A2] transition-colors hover:text-white"
         >
           Already Have One? Transfer Your Domain
         </Link>

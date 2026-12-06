@@ -384,9 +384,9 @@ export function HeroSection() {
           sizes="100vw"
           className="object-cover object-center"
         />
-        {/* Premium white glass diffusion over the landscape */}
-        <div className="absolute inset-0 bg-white/20 backdrop-blur-[2px]" />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#000812]/35 via-[#000812]/15 to-[#000812]/42" />
+        {/* Soft backdrop contrast scrim over the landscape */}
+        <div className="absolute inset-0 bg-white/15 backdrop-blur-[2px]" />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-black/15 to-black/45" />
       </div>
 
       <div className="relative mx-auto min-h-[52rem] w-full max-w-5xl px-4 text-center sm:min-h-[50rem] sm:px-6 md:min-h-[52rem] lg:min-h-[55rem]">
@@ -398,26 +398,26 @@ export function HeroSection() {
           together symmetrically as the slot expands and contracts.
         */}
         <div className="absolute inset-x-4 top-16 flex min-h-[13.5rem] flex-col items-center justify-center sm:inset-x-6 sm:top-20 sm:min-h-[12rem] md:top-24 md:min-h-[13rem] lg:min-h-[14rem]">
-          <h1 className="mx-auto flex w-full max-w-[72rem] flex-col items-center text-[clamp(1.5rem,7.5vw,3rem)] font-extrabold leading-[1.08] tracking-[-0.03em] text-white sm:text-[clamp(2.2rem,5.72vw,4.125rem)] md:text-[clamp(2.75rem,6.05vw,4.125rem)] lg:text-[clamp(3.3rem,4.62vw,4.125rem)]">
+          <h1 className="mx-auto flex w-full max-w-[72rem] flex-col items-center text-[clamp(2rem,7.2vw,3.5rem)] font-semibold leading-[1.05] tracking-[-0.04em] text-white sm:text-[clamp(2.5rem,5.72vw,4.25rem)] lg:text-[clamp(3.3rem,5.4vw,4.75rem)]">
             <span className="relative inline-flex items-baseline justify-center whitespace-nowrap">
-              <span className="shrink-0 whitespace-nowrap pr-[0.2em]">Build</span>
+              <span className="w shrink-0 whitespace-nowrap pr-[0.2em]" style={{ "--i": 0 } as React.CSSProperties}>Build</span>
               <span
                 ref={keywordSlotRef}
-                className="relative inline-grid h-[1.4em] shrink-0 grid-cols-1 items-center justify-items-center overflow-hidden align-baseline transition-[width] duration-[420ms] ease-[var(--ease-out-quart)]"
+                className="relative inline-grid h-[1.4em] shrink-0 grid-cols-1 items-center justify-items-center overflow-hidden align-baseline transition-[width] duration-[420ms] ease-[var(--ease)]"
               >
                 <span
                   key={activeKeyword}
                   ref={activeKeywordRef}
-                  className={`col-start-1 row-start-1 w-max justify-self-center whitespace-nowrap rounded-xl px-[0.12em] py-[0.08em] ring-1 ring-white/30 ${
+                  className={`col-start-1 row-start-1 w-max justify-self-center whitespace-nowrap rounded-[16px] px-[0.16em] py-[0.06em] ring-1 ring-white/30 ${
                     isKeywordExiting
                       ? "mavly-keyword-exit bg-white/15 backdrop-blur-md"
                       : "mavly-keyword-enter bg-white/15 backdrop-blur-md"
                   }`}
                 >
-                  <span className="mavly-heading-highlight-light">{activeKeyword}</span>
+                  <span className="text-[var(--peach)]">{activeKeyword}</span>
                 </span>
               </span>
-              <span className="shrink-0 whitespace-nowrap pl-[0.2em]">Websites</span>
+              <span className="w shrink-0 whitespace-nowrap pl-[0.2em]" style={{ "--i": 1 } as React.CSSProperties}>Websites</span>
             </span>
           </h1>
 
@@ -427,14 +427,14 @@ export function HeroSection() {
           </p>
         </div>
 
-        {/* ── THE PREMIUM AI PROMPT COMPOSER ── */}
+        {/* ── THE MAVLY AI PROMPT COMPOSER ── */}
         <div className="absolute left-1/2 top-1/2 w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2">
-          <div className="mavly-glass-frame rounded-[30px] p-2 transition-all duration-200 sm:p-2.5">
+          <div className="rounded-[28px] border border-white/60 bg-white/85 p-2 shadow-[var(--sh-3)] backdrop-blur-md transition-all duration-200 sm:p-2.5">
             <div
-              className={`relative rounded-[22px] border bg-white text-left transition-[border-color,box-shadow] duration-200 ${
+              className={`relative rounded-[20px] border bg-[var(--surface)] text-left transition-[border-color,box-shadow] duration-200 ${
                 error
-                  ? "border-destructive/45 ring-4 ring-destructive/10"
-                  : "border-black/[0.07] hover:border-black/[0.14] focus-within:border-black/[0.1] focus-within:shadow-[0_0_0_3px_rgba(0,8,18,0.07)]"
+                  ? "border-[var(--err)]/45 ring-4 ring-[var(--err)]/10"
+                  : "border-[var(--line)] hover:border-[var(--line-strong)] focus-within:border-[var(--ink)] focus-within:shadow-[0_0_0_4px_var(--accent-soft)]"
               }`}
             >
               <div className="relative">
@@ -470,8 +470,8 @@ export function HeroSection() {
 
                 {/* Listening is signalled without changing the composer's size. */}
                 {listening && (
-                  <span className="pointer-events-none absolute right-4 top-4 inline-flex items-center gap-1.5 rounded-full bg-[var(--brand-blue)]/10 px-2.5 py-1 text-[11px] font-medium text-[var(--brand-blue)]">
-                    <span className="size-1.5 animate-pulse rounded-full bg-red-500 motion-reduce:animate-none" aria-hidden="true" />
+                  <span className="pointer-events-none absolute right-4 top-4 inline-flex items-center gap-1.5 rounded-full bg-[var(--peach-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink)]">
+                    <span className="size-1.5 animate-pulse rounded-full bg-[var(--accent)] motion-reduce:animate-none" aria-hidden="true" />
                     Listening
                   </span>
                 )}
@@ -491,7 +491,7 @@ export function HeroSection() {
                           aria-label="Add to prompt"
                           aria-haspopup="menu"
                           aria-expanded={addMenuOpen}
-                          className="inline-flex size-10 items-center justify-center rounded-full border border-black/[0.07] bg-black/[0.035] text-foreground/75 shadow-sm transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none hover:border-black/[0.12] hover:bg-black/[0.06] hover:shadow-md focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)]/40 active:scale-95 active:bg-black/[0.08] disabled:pointer-events-none disabled:opacity-40"
+                          className="inline-flex size-10 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink-2)] shadow-[var(--sh-1)] transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none hover:border-[var(--line-strong)] hover:bg-[var(--peach-soft)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 active:scale-95 disabled:pointer-events-none disabled:opacity-40"
                         >
                           {/* Exact supplied asset. */}
                           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -526,7 +526,7 @@ export function HeroSection() {
                             onClick={() => addPromptIdea(idea)}
                             className="flex w-full items-start gap-2 rounded-xl px-2.5 py-2 text-left text-[13px] leading-snug text-foreground outline-none transition-colors duration-150 hover:bg-[var(--muted)] focus-visible:bg-[var(--muted)]"
                           >
-                            <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--brand-blue)]" aria-hidden="true" />
+                            <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
                             <span className="line-clamp-2">{idea}</span>
                           </button>
                         ))}
@@ -569,10 +569,10 @@ export function HeroSection() {
                         disabled={submitting}
                         aria-label={listening ? "Stop dictation" : "Speech to text"}
                         aria-pressed={listening}
-                        className={`inline-flex size-10 items-center justify-center rounded-full border transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)]/40 active:scale-95 disabled:pointer-events-none disabled:opacity-40 ${
+                        className={`inline-flex size-10 items-center justify-center rounded-full border transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 active:scale-95 disabled:pointer-events-none disabled:opacity-40 ${
                           listening
-                            ? "border-red-500/25 bg-red-500/10 text-red-600 ring-1 ring-red-500/25"
-                            : "border-black/[0.07] bg-black/[0.035] text-foreground/75 shadow-sm hover:border-black/[0.12] hover:bg-black/[0.06] hover:text-foreground hover:shadow-md active:bg-black/[0.08]"
+                            ? "border-[var(--accent)]/30 bg-[var(--peach-soft)] text-[var(--accent)]"
+                            : "border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink-2)] shadow-[var(--sh-1)] hover:border-[var(--line-strong)] hover:bg-[var(--peach-soft)] hover:text-[var(--ink)]"
                         }`}
                       >
                         {/* Exact supplied asset. */}
@@ -599,7 +599,7 @@ export function HeroSection() {
                         onClick={() => void submit()}
                         disabled={!canSubmit}
                         aria-label="Build website"
-                        className="inline-flex size-10 items-center justify-center rounded-full border border-[var(--brand-blue)] bg-[var(--brand-blue)] text-white shadow-[0_4px_14px_rgba(51,133,249,0.34)] transition-[background-color,border-color,box-shadow,transform] duration-150 outline-none hover:border-[var(--brand-blue-hover)] hover:bg-[var(--brand-blue-hover)] hover:shadow-[0_6px_18px_rgba(51,133,249,0.4)] focus-visible:ring-2 focus-visible:ring-[var(--brand-blue)] focus-visible:ring-offset-2 active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-[var(--brand-blue)] disabled:opacity-40 disabled:shadow-none"
+                        className="inline-flex size-10 items-center justify-center rounded-full bg-[var(--ink)] text-[var(--bg)] shadow-[var(--sh-2)] transition-[background-color,box-shadow,transform] duration-200 ease-[var(--ease)] outline-none hover:-translate-y-0.5 hover:bg-[var(--accent)] hover:text-white hover:shadow-[var(--sh-3)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
                       >
                         {submitting ? (
                           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />

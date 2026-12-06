@@ -82,7 +82,7 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
         <InstallButton />
         <Link
           href="/login"
-          className="text-xs text-foreground font-semibold px-4 py-2 rounded-full bg-card border border-border shadow-xs hover:bg-muted transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
+          className="text-xs text-[var(--ink)] font-semibold px-4 py-2 rounded-full bg-[var(--surface)] border border-[var(--line-strong)] shadow-[var(--sh-1)] hover:border-[var(--ink)] transition-colors outline-none focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
         >
           Sign in
         </Link>
@@ -102,7 +102,7 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
             type="button"
             aria-label={`Open account menu for ${accountLabel}`}
             title={accountLabel}
-            className="group flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card p-0.5 shadow-xs transition-colors hover:border-[var(--border-strong)] outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
+            className="group flex h-9 w-9 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface)] p-0.5 shadow-[var(--sh-1)] transition-colors hover:border-[var(--ink)] outline-none focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
           >
             <ProfileAvatar
               profile={profile}
@@ -201,7 +201,7 @@ export function AuthNav({ profile }: { profile: ProfileSummary | null }) {
         description="You'll be signed out of this device and returned to the home page."
         confirmLabel="Sign out"
         cancelLabel="Cancel"
-        confirmClassName="bg-primary text-primary-foreground hover:bg-[var(--brand-blue-hover)]"
+        confirmClassName="bg-[var(--ink)] text-[var(--bg)] hover:opacity-90"
         onConfirm={handleSignOut}
       />
     </>

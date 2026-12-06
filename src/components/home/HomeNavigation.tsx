@@ -205,12 +205,12 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
   return (
     <header
       ref={headerRef}
-      className={`fixed top-0 left-0 right-0 z-50 transition-[background-color,border-color,box-shadow] duration-200 ${
+      className={`fixed top-0 left-0 right-0 z-50 transition-[background-color,border-color,box-shadow] duration-300 ease-[var(--ease)] ${
         heroTopMode
           ? "border-b border-transparent bg-transparent shadow-none backdrop-blur-none"
           : openMenu
-            ? "border-b border-black/[0.06] bg-white/95 shadow-none backdrop-blur-2xl"
-            : "border-b border-black/[0.07] bg-white/88 shadow-[0_4px_24px_-8px_rgba(0,8,18,0.08)] backdrop-blur-xl"
+            ? "border-b border-[var(--line)] bg-[var(--bg)] shadow-none backdrop-blur-2xl"
+            : "border-b border-[var(--line)] bg-[var(--bg)]/84 shadow-[var(--sh-1)] backdrop-blur-xl backdrop-saturate-150"
       }`}
     >
       <AnnouncementBanner />
@@ -221,7 +221,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
           <Link
             href="/"
             onClick={() => setOpenMenu(null)}
-            className="group flex shrink-0 items-center select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3385F9] focus-visible:rounded-lg"
+            className="group flex shrink-0 items-center select-none rounded-md focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-3"
             aria-label="Mavly Home"
           >
             <MavlyLogo size="nav" alt="Mavly Logo" priority />
@@ -238,14 +238,14 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                   aria-expanded={isOpen}
                   aria-haspopup="menu"
                   onClick={() => setOpenMenu(isOpen ? null : menu.label)}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium tracking-[-0.01em] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3385F9] ${
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium tracking-[-0.01em] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-3 ${
                     heroTopMode
                       ? isOpen
                         ? "bg-white/20 text-white"
                         : "text-white/95 hover:bg-white/15 hover:text-white"
                       : isOpen
-                        ? "bg-[#F0F7FF] text-[#3385F9]"
-                        : "text-black/75 hover:bg-black/[0.04] hover:text-black"
+                        ? "bg-[var(--peach-soft)] text-[var(--ink)]"
+                        : "text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)]"
                   }`}
                 >
                   <span>{menu.label}</span>
@@ -262,10 +262,10 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
             <a
               href={`/#${PRICING_ANCHOR}`}
               onClick={scrollToSection(PRICING_ANCHOR)}
-              className={`inline-flex items-center rounded-full px-4 py-2 text-sm font-medium tracking-[-0.01em] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3385F9] ${
+              className={`inline-flex items-center rounded-full px-4 py-2 text-sm font-medium tracking-[-0.01em] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-3 ${
                 heroTopMode
                   ? "text-white/95 hover:bg-white/15 hover:text-white"
-                  : "text-black/75 hover:bg-black/[0.04] hover:text-black"
+                  : "text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)]"
               }`}
             >
               Pricing
@@ -277,10 +277,10 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
             <Link
               href="/login"
               onClick={() => setOpenMenu(null)}
-              className={`hidden items-center rounded-full px-4 py-2 text-sm font-medium tracking-[-0.01em] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3385F9] sm:inline-flex ${
+              className={`hidden items-center rounded-full px-4 py-2 text-sm font-medium tracking-[-0.01em] transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-3 sm:inline-flex ${
                 heroTopMode
                   ? "text-white/95 hover:bg-white/15 hover:text-white"
-                  : "text-black/80 hover:bg-black/[0.04] hover:text-black"
+                  : "text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)]"
               }`}
             >
               Log in
@@ -289,11 +289,15 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
             <Link
               href="/login"
               onClick={() => setOpenMenu(null)}
-              className="group inline-flex items-center justify-center gap-1.5 rounded-full bg-[#3385F9] px-4 py-2 text-xs font-semibold tracking-[-0.01em] text-white shadow-[0_4px_14px_-2px_rgba(51,133,249,0.42)] transition-all duration-150 hover:bg-[#2476EB] hover:brightness-105 hover:shadow-[0_6px_18px_-2px_rgba(51,133,249,0.5)] active:translate-y-[0.5px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3385F9] focus-visible:ring-offset-2 sm:px-5 sm:py-2.5 sm:text-sm"
+              className={`group inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-5 text-xs font-semibold tracking-[-0.01em] transition-all duration-200 ease-[var(--ease)] hover:-translate-y-0.5 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-3 sm:h-11 sm:px-6 sm:text-sm ${
+                heroTopMode
+                  ? "bg-white text-black shadow-[var(--sh-2)] hover:bg-[var(--peach)]"
+                  : "bg-[var(--ink)] text-[var(--bg)] shadow-[var(--sh-1)] hover:shadow-[var(--sh-3)]"
+              }`}
             >
               <span>Get started</span>
               <ArrowRight
-                className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
+                className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 ease-[var(--ease)] group-hover:translate-x-1"
                 aria-hidden="true"
               />
             </Link>
@@ -356,16 +360,16 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                                 <SheetClose asChild key={item.label}>
                                   <Link
                                     href={item.href}
-                                    className="flex items-start gap-3 rounded-xl px-3 py-2.5 transition-colors duration-150 hover:bg-[#F0F7FF]"
+                                    className="flex items-start gap-3 rounded-2xl px-3 py-2.5 transition-colors duration-150 hover:bg-[var(--peach-soft)]"
                                   >
-                                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#F0F7FF] text-[#3385F9]">
+                                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] bg-[var(--peach)] text-[#000000]">
                                       <Icon className="h-4 w-4" aria-hidden={true} />
                                     </span>
                                     <span className="min-w-0 flex-1">
-                                      <span className="block text-sm font-semibold text-black">
+                                      <span className="block text-sm font-semibold text-[var(--ink)]">
                                         {item.label}
                                       </span>
-                                      <span className="block text-xs text-[#575757]">
+                                      <span className="block text-xs text-[var(--ink-3)]">
                                         {item.description}
                                       </span>
                                     </span>
@@ -405,7 +409,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                     <SheetClose asChild>
                       <Link
                         href="/login"
-                        className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#3385F9] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_4px_14px_-2px_rgba(51,133,249,0.4)] transition-colors hover:bg-[#2476EB]"
+                        className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[var(--ink)] px-6 text-sm font-semibold text-[var(--bg)] shadow-[var(--sh-1)] transition-all hover:-translate-y-0.5 hover:shadow-[var(--sh-3)] active:scale-[0.97]"
                       >
                         <span>Get started</span>
                         <ArrowRight className="size-4" aria-hidden="true" />
@@ -418,7 +422,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
           </div>
         </div>
 
-        {/* ── Full-Width Glassmorphism Desktop Mega Menu ──────────────── */}
+        {/* ── Full-Width Desktop Mega Menu ──────────────── */}
         <AnimatePresence>
           {activeMenuData && (
             <motion.div
@@ -433,15 +437,15 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                   ? { duration: 0 }
                   : { duration: 0.26, ease: [0.22, 1, 0.36, 1] }
               }
-              className="hidden md:block absolute inset-x-0 top-full w-full overflow-hidden rounded-b-3xl border-b border-black/[0.08] bg-gradient-to-b from-white/95 via-white/92 to-[#F0F7FF]/92 shadow-[0_28px_64px_-16px_rgba(0,8,18,0.16),0_8px_24px_-8px_rgba(51,133,249,0.1)] backdrop-blur-2xl backdrop-saturate-150"
+              className="hidden md:block absolute inset-x-0 top-full w-full overflow-hidden rounded-b-[24px] border-b border-[var(--line)] bg-[var(--surface)]/96 shadow-[var(--sh-3)] backdrop-blur-2xl backdrop-saturate-150"
             >
-              {/* Restrained pale-blue ambient wash */}
+              {/* Soft warm ambient corner tint */}
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0"
                 style={{
                   background:
-                    "radial-gradient(48% 95% at 86% 0%, rgba(51, 133, 249, 0.08) 0%, transparent 72%)",
+                    "radial-gradient(48% 95% at 86% 0%, rgba(255, 216, 216, 0.28) 0%, transparent 72%)",
                 }}
               />
 
@@ -475,23 +479,23 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                                 href={item.href}
                                 role="menuitem"
                                 onClick={() => setOpenMenu(null)}
-                                className="group flex items-start gap-3.5 rounded-2xl border border-black/[0.05] bg-white/75 p-4 transition-all duration-150 hover:border-[#3385F9]/25 hover:bg-[#F0F7FF]/90 hover:shadow-[0_8px_20px_-10px_rgba(51,133,249,0.22)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3385F9]"
+                                className="group flex items-start gap-3.5 rounded-[24px] border border-[var(--line)] bg-[var(--surface)] p-4 shadow-[var(--sh-1)] transition-all duration-200 ease-[var(--ease)] hover:-translate-y-0.5 hover:border-[var(--line-strong)] hover:shadow-[var(--sh-2)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
                               >
-                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#3385F9]/15 bg-[#F0F7FF] text-[#3385F9] transition-all duration-150 group-hover:scale-105 group-hover:bg-[#3385F9] group-hover:text-white">
+                                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[16px] bg-[var(--peach)] text-[#000000] transition-colors duration-200 group-hover:bg-[var(--ink)] group-hover:text-[var(--bg)]">
                                   <Icon className="h-4.5 w-4.5" aria-hidden={true} />
                                 </span>
 
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="text-sm font-semibold tracking-tight text-black transition-colors duration-150 group-hover:text-[#3385F9]">
+                                    <span className="text-sm font-semibold tracking-tight text-[var(--ink)] transition-colors duration-150 group-hover:text-[var(--accent)]">
                                       {item.label}
                                     </span>
                                     <ArrowRight
-                                      className="h-3.5 w-3.5 shrink-0 text-black/25 opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:text-[#3385F9] group-hover:opacity-100"
+                                      className="h-3.5 w-3.5 shrink-0 text-[var(--ink-3)] opacity-0 transition-all duration-200 ease-[var(--ease)] group-hover:translate-x-1 group-hover:text-[var(--accent)] group-hover:opacity-100"
                                       aria-hidden="true"
                                     />
                                   </div>
-                                  <p className="mt-1 text-xs leading-relaxed text-[#575757]">
+                                  <p className="mt-1 text-xs leading-relaxed text-[var(--ink-3)]">
                                     {item.description}
                                   </p>
                                 </div>
@@ -508,9 +512,9 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                         <a
                           href={`/#${VIDEO_ANCHOR}`}
                           onClick={scrollToSection(VIDEO_ANCHOR)}
-                          className="group flex h-full flex-col justify-between rounded-2xl border border-black/[0.06] bg-white/85 p-3.5 shadow-[0_8px_24px_-12px_rgba(0,8,18,0.1)] transition-all duration-200 hover:border-[#3385F9]/30 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3385F9]"
+                          className="group flex h-full flex-col justify-between rounded-[24px] border border-[var(--line)] bg-[var(--surface)] p-4 shadow-[var(--sh-1)] transition-all duration-200 ease-[var(--ease)] hover:-translate-y-0.5 hover:border-[var(--line-strong)] hover:shadow-[var(--sh-2)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
                         >
-                          <div className="relative aspect-[16/9] w-full overflow-hidden rounded-xl bg-[#000812]">
+                          <div className="relative aspect-[16/9] w-full overflow-hidden rounded-[16px] bg-black">
                             <Image
                               src="/homebanner.avif"
                               alt="See Mavly in Action"
@@ -518,9 +522,9 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                               sizes="360px"
                               className="object-cover object-center transition-transform duration-300 group-hover:scale-[1.03]"
                             />
-                            <div className="absolute inset-0 bg-gradient-to-t from-[#000812]/55 via-[#000812]/15 to-transparent" />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent" />
                             <span className="absolute inset-0 flex items-center justify-center">
-                              <span className="flex h-11 w-11 items-center justify-center rounded-full border border-white/40 bg-white/90 text-[#000812] shadow-md backdrop-blur-md transition-transform duration-200 group-hover:scale-110 group-hover:bg-[#3385F9] group-hover:text-white">
+                              <span className="flex h-11 w-11 items-center justify-center rounded-full border border-white/40 bg-white/95 text-black shadow-[var(--sh-2)] transition-transform duration-200 group-hover:scale-110 group-hover:bg-[var(--accent)] group-hover:text-white">
                                 <Play className="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />
                               </span>
                             </span>
@@ -528,30 +532,30 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
 
                           <div className="mt-3 flex items-center justify-between gap-2 px-1">
                             <div>
-                              <p className="text-sm font-semibold tracking-tight text-black">
+                              <p className="text-sm font-semibold tracking-tight text-[var(--ink)]">
                                 See Mavly in Action
                               </p>
-                              <p className="mt-0.5 text-xs text-[#575757]">
+                              <p className="mt-0.5 text-xs text-[var(--ink-3)]">
                                 Watch plain-language prompts turn into live sites.
                               </p>
                             </div>
                             <ArrowRight
-                              className="h-4 w-4 shrink-0 text-[#3385F9] transition-transform duration-150 group-hover:translate-x-0.5"
+                              className="h-4 w-4 shrink-0 text-[var(--accent)] transition-transform duration-200 ease-[var(--ease)] group-hover:translate-x-1"
                               aria-hidden="true"
                             />
                           </div>
                         </a>
                       ) : (
-                        <div className="flex h-full flex-col justify-between rounded-2xl border border-black/[0.06] bg-gradient-to-br from-white/90 to-[#F0F7FF]/90 p-5">
+                        <div className="flex h-full flex-col justify-between rounded-[24px] border border-[var(--line)] bg-[var(--peach-soft)] p-6">
                           <div>
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F0F7FF] px-3 py-1 text-[11px] font-semibold text-[#3385F9]">
-                              <LifeBuoy className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span className="badge">
+                              <LifeBuoy className="h-3.5 w-3.5 text-[var(--ink)]" aria-hidden="true" />
                               <span>Mavly Support</span>
                             </span>
-                            <h3 className="mt-3 text-base font-bold tracking-tight text-black">
+                            <h3 className="mt-3 text-base font-bold tracking-tight text-[var(--ink)]">
                               Everything you need to launch with confidence
                             </h3>
-                            <p className="mt-1.5 text-xs leading-relaxed text-[#575757]">
+                            <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-2)]">
                               Explore step-by-step platform guides, answers to common billing and
                               domain questions, or reach our engineering support team directly.
                             </p>
@@ -561,7 +565,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                             <Link
                               href="/docs"
                               onClick={() => setOpenMenu(null)}
-                              className="inline-flex items-center gap-1.5 rounded-full bg-black px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1E2454]"
+                              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[var(--ink)] px-5 text-xs font-semibold text-[var(--bg)] transition-all hover:-translate-y-0.5 hover:shadow-[var(--sh-2)]"
                             >
                               <span>Browse Docs</span>
                               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -569,7 +573,7 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
                             <Link
                               href="/support"
                               onClick={() => setOpenMenu(null)}
-                              className="inline-flex items-center gap-1.5 rounded-full border border-black/10 bg-white px-4 py-2 text-xs font-semibold text-black transition-colors hover:bg-muted"
+                              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--line-strong)] bg-[var(--surface)] px-5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--ink)]"
                             >
                               <span>Contact Support</span>
                             </Link>

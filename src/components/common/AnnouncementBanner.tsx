@@ -48,12 +48,12 @@ export function AnnouncementBanner() {
     <aside
       role="status"
       aria-live="polite"
-      className="w-full bg-[var(--brand-pink)] text-white"
+      className="w-full border-b border-white/10 bg-[#000000] text-white"
     >
-      <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 px-4 py-1.5 text-center text-xs font-medium tracking-tight sm:px-8 sm:text-[13px]">
-        <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-white/85" aria-hidden="true" />
-        <p className="min-w-0 truncate leading-snug">{announcement.message}</p>
-        <ArrowRight className="h-3.5 w-3.5 shrink-0 opacity-85" aria-hidden="true" />
+      <div className="mx-auto flex max-w-[var(--container)] items-center justify-center gap-2.5 px-4 py-2 text-center text-xs font-medium tracking-tight sm:px-8 sm:text-[13px]">
+        <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]" aria-hidden="true" />
+        <p className="min-w-0 truncate leading-snug text-[#F7F5F4]">{announcement.message}</p>
+        <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[var(--peach)]" aria-hidden="true" />
       </div>
     </aside>
   );

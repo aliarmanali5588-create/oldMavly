@@ -37,7 +37,7 @@ export function EmptyState({
       className={cn(
         "relative flex flex-col items-center justify-center overflow-hidden text-center",
         variant === "page"
-          ? "bg-card min-h-[26rem] rounded-2xl border border-border px-6 py-16 shadow-xs"
+          ? "bg-[var(--surface)] min-h-[26rem] rounded-[24px] border border-[var(--line)] px-6 py-16 shadow-[var(--sh-1)]"
           : "px-6 py-12",
         className,
       )}
@@ -50,7 +50,7 @@ export function EmptyState({
         {icon ? (
           <span
             aria-hidden
-            className="mb-5 grid size-14 place-items-center rounded-2xl border border-border bg-muted/60 text-foreground [&_svg]:size-5"
+            className="mb-5 grid size-14 place-items-center rounded-[16px] bg-[var(--peach)] text-[#000000] [&_svg]:size-5"
           >
             {icon}
           </span>

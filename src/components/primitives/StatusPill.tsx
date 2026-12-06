@@ -2,23 +2,23 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 const TONES = {
-  neutral: "bg-muted text-muted-foreground border-transparent",
-  brand: "bg-primary-subtle text-primary-subtle-foreground border-transparent",
-  info: "bg-info-subtle text-info-subtle-foreground border-transparent",
+  neutral: "bg-[var(--surface-2)] text-[var(--ink-3)] border-transparent",
+  brand: "bg-[var(--peach-soft)] text-[var(--ink)] border-[var(--peach)]/60",
+  info: "bg-[var(--surface-2)] text-[var(--ink-2)] border-[var(--line)]",
   success: "bg-success-subtle text-success-subtle-foreground border-transparent",
   warning: "bg-warning-subtle text-warning-subtle-foreground border-transparent",
   danger: "bg-destructive-subtle text-destructive-subtle-foreground border-transparent",
-  outline: "bg-transparent text-foreground border-border",
+  outline: "bg-transparent text-[var(--ink)] border-[var(--line-strong)]",
 } as const;
 
 const DOTS = {
-  neutral: "bg-muted-foreground",
-  brand: "bg-primary",
-  info: "bg-info",
+  neutral: "bg-[var(--ink-3)]",
+  brand: "bg-[var(--accent)]",
+  info: "bg-[var(--ink)]",
   success: "bg-success",
   warning: "bg-warning",
   danger: "bg-destructive",
-  outline: "bg-muted-foreground",
+  outline: "bg-[var(--ink-3)]",
 } as const;
 
 export type StatusTone = keyof typeof TONES;

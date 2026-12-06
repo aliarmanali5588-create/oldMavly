@@ -14,19 +14,19 @@ export function CreditsPacksSection() {
   return (
     <section
       id="credits-packs"
-      className="scroll-mt-24 border-t border-border bg-[#fffcfb] py-16 sm:py-20"
+      className="section--warm scroll-mt-24 border-t border-[var(--line)] py-16 sm:py-24"
     >
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="container">
+        <div className="reveal flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="max-w-xl">
-            <span className="inline-flex items-center gap-2 rounded-full border border-[#bfdbfe] bg-[#eff6ff] px-3 py-1 text-[11px] font-semibold text-[#1d4ed8]">
-              <Coins className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="badge">
+              <Coins className="h-3.5 w-3.5 text-[var(--ink)]" aria-hidden="true" />
               Credits packs
             </span>
-            <h2 className="mt-3 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-              Need more credits?
+            <h2 className="mt-4 font-semibold tracking-[-0.03em] text-[var(--ink)]">
+              Need more <span className="hl">credits?</span>
             </h2>
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+            <p className="mt-2.5 text-sm leading-relaxed text-[var(--ink-3)]">
               Buy a one-time pack without changing your subscription plan. Credits never
               expire and work across all of your Mavly projects.
             </p>
@@ -34,25 +34,25 @@ export function CreditsPacksSection() {
 
           <Link
             href="/credit-topup"
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#111827] px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#0b1220]"
+            className="mavly-btn-primary shrink-0 text-xs font-semibold"
           >
             <span>Open credit top-up</span>
-            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            <ArrowRight className="arr h-3.5 w-3.5" aria-hidden="true" />
           </Link>
         </div>
 
-        <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="reveal mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-5" style={{ "--d": 1 } as React.CSSProperties}>
           {CREDIT_PACKS.map((pack) => (
             <div
               key={pack.id}
-              className="flex flex-col justify-between rounded-2xl border border-border bg-white p-5 shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-[var(--border-strong)] hover:shadow-md"
+              className="flex flex-col justify-between rounded-[24px] border border-[var(--line)] bg-[var(--surface)] p-6 shadow-[var(--sh-1)] transition-all duration-300 ease-[var(--ease)] hover:-translate-y-1.5 hover:border-[var(--line-strong)] hover:shadow-[var(--sh-3)]"
             >
               <div>
-                <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-3)]">
                   {pack.name}
                 </span>
                 <div className="mt-3 flex items-baseline gap-1.5">
-                  <span className="text-2xl font-bold tracking-tight text-foreground" data-tabular>
+                  <span className="text-2xl font-semibold tracking-tight text-[var(--ink)]" data-tabular>
                     {pack.credits.toLocaleString("en-IN")}
                   </span>
                   <Image
@@ -64,20 +64,20 @@ export function CreditsPacksSection() {
                     unoptimized
                     aria-hidden="true"
                   />
-                  <span className="text-[11px] font-semibold text-muted-foreground">credits</span>
+                  <span className="text-[11px] font-semibold text-[var(--ink-3)]">credits</span>
                 </div>
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-[11px] text-[var(--ink-3)]">
                   One-time · never expires
                 </p>
               </div>
 
-              <div className="mt-5 border-t border-border pt-4">
-                <span className="block text-lg font-bold tracking-tight text-foreground">
+              <div className="mt-5 border-t border-[var(--line)] pt-4">
+                <span className="block text-lg font-semibold tracking-tight text-[var(--ink)]">
                   {formatINR(pack.priceINR)}
                 </span>
                 <Link
                   href="/credit-topup"
-                  className="mt-3 flex w-full items-center justify-center rounded-xl border border-border bg-[#f8fafc] py-2 text-[11px] font-semibold text-[#111827] transition-colors hover:bg-[#eff6ff] hover:text-[#1d4ed8]"
+                  className="mt-3 flex h-10 w-full items-center justify-center rounded-full border border-[var(--line-strong)] bg-[var(--surface-2)] text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--ink)] hover:bg-[var(--peach-soft)]"
                 >
                   Buy credits
                 </Link>
@@ -86,7 +86,7 @@ export function CreditsPacksSection() {
           ))}
         </div>
 
-        <p className="mt-6 text-center text-[11px] text-muted-foreground">
+        <p className="mt-8 text-center text-[11px] text-[var(--ink-3)]">
           Prices in Indian Rupees (INR). Taxes applicable where required.
         </p>
       </div>

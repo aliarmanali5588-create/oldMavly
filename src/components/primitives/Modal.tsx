@@ -107,21 +107,21 @@ export function Modal({
       <InlineModalContext.Provider value={false}>
         <section data-slot="modal-inline" aria-labelledby={title ? descriptionId + "t" : undefined} className={cn("mx-auto flex w-full max-w-4xl flex-col", !footer && "pb-8", className)}>
           {hasHeader ? (
-            <div className="mb-6 flex items-start gap-3 border-b border-black/[0.06] pb-5">
+            <div className="mb-6 flex items-start gap-3 border-b border-[var(--line)] pb-5">
               <div className="min-w-0 flex-1 space-y-1">
                 {title ? (
-                  <h2 id={descriptionId + "t"} className="text-xl font-semibold tracking-[-0.02em] text-[#000812]">
+                  <h2 id={descriptionId + "t"} className="text-xl font-semibold tracking-[-0.02em] text-[var(--ink)]">
                     {title}
                   </h2>
                 ) : null}
-                {description ? <p className="text-sm text-black/55">{description}</p> : null}
+                {description ? <p className="text-sm text-[var(--ink-3)]">{description}</p> : null}
               </div>
               {headerAside ? <div className="shrink-0">{headerAside}</div> : null}
             </div>
           ) : null}
           <div className={cn("min-w-0", bodyClassName)}>{children}</div>
           {footer ? (
-            <div className="sticky bottom-0 mt-6 flex flex-col-reverse gap-2 border-t border-black/[0.06] bg-white/95 py-4 backdrop-blur-sm sm:flex-row sm:justify-end [&>*]:w-full sm:[&>*]:w-auto">
+            <div className="sticky bottom-0 mt-6 flex flex-col-reverse gap-2 border-t border-[var(--line)] bg-[var(--surface)]/95 py-4 backdrop-blur-sm sm:flex-row sm:justify-end [&>*]:w-full sm:[&>*]:w-auto">
               {footer}
             </div>
           ) : null}
@@ -147,15 +147,15 @@ export function Modal({
             if (!dismissible) event.preventDefault();
           }}
           className={cn(
-            "bg-card text-card-foreground border-border fixed z-50 flex flex-col border shadow-xl",
+            "bg-[var(--surface)] text-[var(--ink)] border-[var(--line)] fixed z-50 flex flex-col border shadow-[var(--sh-3)]",
             "data-[state=open]:animate-in data-[state=closed]:animate-out",
             "data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0",
             // Mobile: bottom sheet
-            "inset-x-0 bottom-0 max-h-[92dvh] rounded-t-2xl border-b-0",
+            "inset-x-0 bottom-0 max-h-[92dvh] rounded-t-[24px] border-b-0",
             "data-[state=open]:slide-in-from-bottom data-[state=closed]:slide-out-to-bottom",
             // Desktop: centred dialog
             "sm:inset-x-auto sm:bottom-auto sm:top-1/2 sm:left-1/2 sm:max-h-[85dvh] sm:w-[calc(100%-3rem)]",
-            "sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border-b",
+            "sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[24px] sm:border-b",
             "sm:data-[state=open]:zoom-in-95 sm:data-[state=closed]:zoom-out-95",
             "sm:data-[state=open]:slide-in-from-bottom-0 sm:data-[state=closed]:slide-out-to-bottom-0",
             "duration-200 ease-out-quart",
@@ -190,7 +190,7 @@ export function Modal({
               {headerAside ? <div className="shrink-0">{headerAside}</div> : null}
               {showCloseButton ? (
                 <DialogPrimitive.Close
-                  className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring/60 -mt-1 -mr-1 grid size-8 shrink-0 place-items-center rounded-lg transition-colors focus-visible:ring-2 focus-visible:outline-none"
+                  className="text-[var(--ink-3)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 -mt-1 -mr-1 grid size-8 shrink-0 place-items-center rounded-full transition-colors"
                   aria-label={t("common.close")}
                 >
                   <XIcon className="size-4" />
