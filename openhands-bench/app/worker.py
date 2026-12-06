@@ -507,7 +507,7 @@ class BenchRun:
         emit("stage", stage="installing")
         install_started = time.monotonic()
         install = self.sandbox.run(
-            "npm install --ignore-scripts --no-audit --no-fund",
+            "npm install --offline --ignore-scripts --no-audit --no-fund",
             cwd=root,
             timeout=self.command_timeout(360),
         )
@@ -529,7 +529,7 @@ class BenchRun:
             }
             return {
                 "succeeded": False,
-                "command": "npm install --ignore-scripts --no-audit --no-fund",
+                "command": "npm install --offline --ignore-scripts --no-audit --no-fund",
                 "exitCode": install.exit_code,
                 "stdoutTail": install.stdout[-MAX_TAIL_CHARS:],
                 "stderrTail": install.stderr[-MAX_TAIL_CHARS:],

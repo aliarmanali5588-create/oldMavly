@@ -79,9 +79,9 @@ a browser-supplied project id, model, command, path or budget.
 |---|---|
 | Contract, config, eligibility, dispatch, client, telemetry | **Implemented** as an isolated boundary; the production run path does not import it |
 | `/v1/engine/runs` create/status/cancel API | **Implemented** on the Bench service with bearer and version checks; run creation currently fails closed with `503 EGRESS_POLICY_UNAVAILABLE` |
-| OpenHands executor | **Experimental** (`openhands-bench/`); generation/build routes are blocked because E2B egress is not constrained |
+| OpenHands executor | **Experimental** (`openhands-bench/`); sandbox egress is requested disabled and installs are offline-only, but generation/build routes remain blocked pending live policy/cache verification |
 | Dispatch from the durable Mavly worker | **Not wired** — the current aggregate engine usage cannot satisfy Mavly's per-provider-attempt accounting, and there is no verified durable hand-off/persistence path |
-| Egress equivalence | **Blocked** — E2B permits internet access and Railway Sandboxes provide neither an allowlist nor deny-all egress |
+| Egress policy | **Implemented fail-closed in code** — E2B creation requests deny-all internet access and npm install is offline-only; provider enforcement and required-package cache coverage remain unverified |
 | Tests | Focused TypeScript and Python API tests are present; **not run** under the repository's verification policy |
 | Live OpenHands / E2B / Railway / build execution | **Not verified**; controlled staging acceptance remains outstanding |
 
@@ -94,11 +94,13 @@ a browser-supplied project id, model, command, path or budget.
 - Engine error text is truncated and redacted before it can reach a log.
 - The engine must never receive platform secrets; generated code never runs on
   a Mavly host.
-- The Bench worker currently creates E2B sandboxes with internet access for
-  dependency installation. Since no equivalent egress policy is enforced, both
-  Bench generation endpoints and the new engine create endpoint are blocked by
-  a code-owned, false-by-default gate. Do not remove it by changing a runtime
-  variable or treating an operator acknowledgement as a security control.
+- The Bench worker requests an E2B sandbox with all internet access disabled;
+  package installation uses offline mode, so a cache miss fails rather than
+  reaching an external host. Because provider enforcement and installed-template
+  dependency coverage have not been verified live, both Bench generation
+  endpoints remain blocked by a code-owned, false-by-default gate. Do not
+  remove it by changing a runtime variable or treating an operator acknowledgement
+  as a security control.
 - Railway Sandbox modes (`ISOLATED`, `PRIVATE`) are not equivalent to the
   required host allowlist or deny-all egress. A real network boundary must be
   implemented and reviewed before any untrusted generated code is run.

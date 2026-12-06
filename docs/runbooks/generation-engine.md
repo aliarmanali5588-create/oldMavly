@@ -1,10 +1,11 @@
 # Runbook — Independent Generation Engine (blocked, default off)
 
 **Do not enable this integration yet.** The Bench API implements the V1 routes,
-but POST currently returns `503 EGRESS_POLICY_UNAVAILABLE`. E2B networking does
-not provide the required egress controls, production dispatch is not wired, and
-live/staging generation has not been validated. A healthy `/health` response is
-not generation evidence.
+but POST currently returns `503 EGRESS_POLICY_UNAVAILABLE`. The adapter requests
+deny-all E2B internet access and installation is offline-only; neither provider
+enforcement nor cached dependency coverage has been validated live. Production
+dispatch is not wired, and live/staging generation has not been validated. A
+healthy `/health` response is not generation evidence.
 
 ## 1. Required service configuration
 
@@ -50,11 +51,12 @@ inside the sandbox. See `openhands-bench/.env.example` for optional bounds.
 
 ## 2. Current blockers
 
-- E2B sandbox creation currently allows internet access. Railway Sandboxes do
-  not offer an equivalent host allowlist or deny-all egress policy. The Bench
-  service's engine and benchmark create routes therefore fail closed with
-  `503 EGRESS_POLICY_UNAVAILABLE`; do not change this code-owned gate to enable
-  a run.
+- E2B sandbox creation requests deny-all internet access, and npm installation
+  is offline-only. The provider-enforced policy and availability of every
+  required dependency in the deployed template cache have not been verified.
+  The Bench service's engine and benchmark create routes therefore still fail
+  closed with `503 EGRESS_POLICY_UNAVAILABLE`; do not change this code-owned
+  gate based on static inspection alone.
 - The production generation entry point does not dispatch to this engine.
   Engine aggregate usage cannot currently populate Mavly's required
   per-request provider-attempt ledger, and no durable result/persistence bridge

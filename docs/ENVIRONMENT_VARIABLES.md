@@ -376,8 +376,9 @@ Server-only, intended for the Mavly Railway application/worker and the separate
 OpenHands Bench Railway service. With every variable unset, generation is
 unchanged and the platform pipeline runs exactly as before. **Keep the feature
 disabled:** production dispatch is not wired, and the Bench create endpoint
-fails closed with `EGRESS_POLICY_UNAVAILABLE` until untrusted-build egress is
-securely controlled and staging acceptance is complete.
+fails closed with `EGRESS_POLICY_UNAVAILABLE` until deny-all sandbox egress
+enforcement, offline dependency-cache coverage and the rest of staging acceptance
+are verified against the deployed service.
 
 | Variable | Purpose | Required | Secret |
 |---|---|---|---|

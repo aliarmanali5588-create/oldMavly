@@ -76,12 +76,13 @@ class E2BSandbox:
             ) from error
 
         try:
+            # Generated commands may run only with pre-cached dependencies.
             sandbox = Sandbox.create(
                 template,
                 api_key=api_key,
                 timeout=lifetime_seconds,
                 metadata=metadata,
-                allow_internet_access=True,
+                allow_internet_access=False,
             )
         except Exception as error:  # provider errors are classified, not echoed
             raise SandboxError(

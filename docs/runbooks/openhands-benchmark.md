@@ -11,8 +11,10 @@ One **separate Railway Python service** (`openhands-bench/`) plus an admin-only
 Next.js route. There is no database migration, no Supabase write, no queue, no
 credit or payment change, and no production E2B template change. **Generation
 is currently blocked:** both benchmark and engine run-creation routes return
-`503 EGRESS_POLICY_UNAVAILABLE`. Do not attempt a generated build until the
-egress blocker is resolved.
+`503 EGRESS_POLICY_UNAVAILABLE`. Sandbox internet access is requested disabled
+and npm installation is offline-only, but provider enforcement and template
+cache coverage have not been verified. Do not attempt a generated build until
+controlled staging establishes both.
 
 ## 1. Prerequisites
 
@@ -40,6 +42,12 @@ does this too, after deployment):
 4. Terminate the sandbox.
 
 Do **not** set this id as `MAVLY_RUNTIME_SANDBOX_TEMPLATE`.
+
+The worker requests `allow_internet_access=False` and installs dependencies
+with `npm --offline`. The experimental template currently contains no warmed
+project dependency cache, so installation may fail until an operator builds
+and verifies an appropriate cache. Do not restore network access to make the
+install pass.
 
 ## 3. Deploy the sidecar to Railway
 
@@ -90,10 +98,11 @@ website generation, build, runtime, or acceptable egress policy.
 ## 5. Do not configure Mavly generation yet
 
 Do not set `MAVLY_OPENHANDS_BENCH_ENABLED=1`, and do not call the admin route
-to start a run. The current E2B adapter creates internet-enabled sandboxes,
-and no per-phase egress control is available. The route-level code-owned gate
-is intentionally false; an environment variable or an operator acknowledgement
-is not an equivalent security boundary.
+to start a run. The adapter requests deny-all internet access and installs
+offline-only, but provider enforcement and a usable dependency cache have not
+been verified in staging. The route-level code-owned gate is intentionally
+false; an environment variable or an operator acknowledgement is not an
+equivalent security boundary.
 
 For future engine staging variables and the Mavly/sidecar token-name mapping,
 see `docs/runbooks/generation-engine.md`. Keep

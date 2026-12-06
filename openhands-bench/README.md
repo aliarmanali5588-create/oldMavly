@@ -111,15 +111,17 @@ not as an HTTP failure.
 - `.env`/key-shaped generated files fail the result (contents are not read).
 - No database, no Supabase, no migrations, no billing writes.
 - The engine and benchmark run-creation endpoints both fail closed with
-  `503 EGRESS_POLICY_UNAVAILABLE`. E2B's current internet access is not an
-  adequate policy for untrusted generated code. Do not remove the code-owned
-  block until an equivalent network boundary is implemented and reviewed.
+  `503 EGRESS_POLICY_UNAVAILABLE`. E2B sandbox creation now requests deny-all
+  internet access and dependency installation uses npm's offline mode. Keep
+  the code-owned block until provider enforcement and the template's cached
+  dependency coverage are verified in controlled staging.
 
 ## Known limitations
 
-- E2B sandbox creation still allows outbound internet access because
-  `npm install` needs it. The egress gap is unresolved, so the service refuses
-  to start an untrusted generation run.
+- E2B sandbox creation requests deny-all outbound internet access. Installation
+  can therefore succeed only when all required packages are already cached.
+  Provider enforcement and dependency-cache coverage have not been verified
+  live, so the service refuses to start an untrusted generation run.
 - The model budget guard can pause only between agent steps; an in-flight
   request cannot be unsent. The wall clock and sandbox lifetime are the hard
   stops.

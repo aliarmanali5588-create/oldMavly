@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import sys
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -18,6 +19,34 @@ parse_config = config_module.parse_config
 SlidingWindowRateLimiter = security_module.SlidingWindowRateLimiter
 RunRegistry = service_module.RunRegistry
 RunRecord = service_module.RunRecord
+
+
+class SandboxEgressTests(unittest.TestCase):
+    def test_sandbox_creation_disables_internet_access(self) -> None:
+        captured: dict[str, object] = {}
+
+        class FakeSandbox:
+            sandbox_id = "sandbox-test"
+
+            @staticmethod
+            def create(template: str, **kwargs: object) -> "FakeSandbox":
+                captured.update(kwargs)
+                return FakeSandbox()
+
+        fake_sdk = types.ModuleType("e2b")
+        fake_sdk.Sandbox = FakeSandbox
+        with patch.dict(sys.modules, {"e2b": fake_sdk}):
+            from app.e2b_sandbox import E2BSandbox
+
+            sandbox = E2BSandbox.create(
+                api_key="test-key",
+                template="test-template",
+                lifetime_seconds=180,
+                metadata={"purpose": "test"},
+            )
+
+        self.assertEqual(sandbox.sandbox_id, "sandbox-test")
+        self.assertIs(captured.get("allow_internet_access"), False)
 
 
 def completed_result() -> dict[str, object]:
