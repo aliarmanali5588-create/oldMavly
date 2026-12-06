@@ -333,7 +333,7 @@ class BenchService:
             "problems": list(self.config.problems),
             "model": MODEL_ID,
         }
-                try:
+        try:
             from .sdk_runtime import ensure_sdk, installed_versions
 
             ensure_sdk()

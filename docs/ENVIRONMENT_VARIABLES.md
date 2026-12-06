@@ -369,3 +369,41 @@ The Railway customer-infrastructure API is a separate, opt-in capability and
 is not called by the standard customer publisher. Standard customer application
 data stays on the managed Neon path above and is accessed only through Mavly's
 data gateway.
+
+## Independent generation engine (opt-in, cohort-scoped)
+
+Server-only, owned by the platform API and the generation worker. The engine is
+a separate service. With every variable unset, generation is unchanged and the
+platform pipeline runs exactly as before. Every value is required together; a
+half-configured deployment reports an exact problem and stays on the platform
+path.
+
+| Variable | Purpose | Required | Secret |
+|---|---|---|---|
+| `MAVLY_GENERATION_ENGINE_ENABLED` | Turn on the engine hand-off | no (off) | no |
+| `MAVLY_GENERATION_ENGINE_PROJECTS` | Explicit project-id cohort; empty means none | when enabled | no |
+| `MAVLY_GENERATION_ENGINE_URL` | Engine origin (https; http only on localhost) | when enabled | no |
+| `MAVLY_GENERATION_ENGINE_TOKEN` | Internal bearer, ≥32 chars | when enabled | **yes** |
+| `MAVLY_GENERATION_ENGINE_TIMEOUT_SECONDS` | Per-call timeout (5–30) | no (15) | no |
+| `MAVLY_GENERATION_ENGINE_POLL_MS` | Status poll interval (1000–15000) | no (2000) | no |
+| `MAVLY_GENERATION_ENGINE_MAX_WAIT_SECONDS` | Platform-side wait for one run (30–280) | no (240) | no |
+| `MAVLY_GENERATION_ENGINE_MAX_PROMPT_CHARS` | Prompt bound (200–8000) | no (6000) | no |
+
+## Railway Sandboxes (evaluated, not in the production path)
+
+Server-only. The adapter is not registered as a verification provider; this
+block is read only by the admin diagnostic until a host-level egress control
+exists. Railway has no per-host egress allowlist and no deny-all-while-alive
+mode, so it cannot preserve the current verification egress policy without an
+explicit, recorded operator decision.
+
+| Variable | Purpose | Required | Secret |
+|---|---|---|---|
+| `MAVLY_RAILWAY_SANDBOX_ENABLED` | Enable the diagnostic path | no (off) | no |
+| `MAVLY_RAILWAY_SANDBOX_TOKEN` | Project-scoped sandbox token (preferred) | when enabled | **yes** |
+| `RAILWAY_API_TOKEN` | Account token (needs `RAILWAY_ENVIRONMENT_ID`) | alternative | **yes** |
+| `RAILWAY_ENVIRONMENT_ID` | Environment for an account token | with account token | no |
+| `MAVLY_RAILWAY_SANDBOX_IDLE_MINUTES` | Idle timeout (1–120) | no (30) | no |
+| `MAVLY_RAILWAY_SANDBOX_CPU` | vCPU (0.5–8) | no (2) | no |
+| `MAVLY_RAILWAY_SANDBOX_MEMORY_GB` | Memory GB (0.5–16) | no (2) | no |
+| `MAVLY_RAILWAY_SANDBOX_EGRESS_ACK` | Must be exactly `1`; accepts the egress gap | when enabled | **yes** |

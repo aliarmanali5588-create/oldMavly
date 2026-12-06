@@ -903,6 +903,17 @@ export interface GenerationEventFields {
   upstreamProvider?: string | null;
   batchIndex?: number | null;
   maxTokens?: number | null;
+  /**
+   * The exit code of one measured subprocess (a sandbox build/runtime stage).
+   * Used by the independent generation engine's stage telemetry; no other
+   * generation event writes it, and it can never carry output.
+   */
+  exitCode?: number | null;
+  /**
+   * True only when provider cleanup was scheduled or completed. Used by the
+   * engine's cleanup stage; false is an operational defect, not a warning.
+   */
+  cleanupComplete?: boolean | null;
   providerStatus?: string | null;
   startedAt?: string | null;
   endedAt?: string | null;
