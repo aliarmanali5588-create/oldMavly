@@ -177,6 +177,19 @@ function isNonNegative(value: unknown): value is number {
   return isFiniteNumber(value) && value >= 0;
 }
 
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function sanitizeDiagnostic(value: string, limit: number): string {
+  return value
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [redacted]")
+    .replace(/\bsk-[A-Za-z0-9_-]{12,}\b/g, "[redacted]")
+    .replace(/\be2b_[A-Za-z0-9_-]{8,}\b/g, "[redacted]")
+    .replace(/\b[A-Fa-f0-9]{32,}\b/g, "[redacted]")
+    .slice(0, limit);
+}
+
 function isCheckStatus(value: unknown): value is EngineCheckStatus {
   return value === "passed" || value === "failed" || value === "skipped" || value === "not_run";
 }
@@ -202,19 +215,44 @@ function isFramework(value: unknown): value is EngineFramework {
 function parseCheck(value: unknown): EngineCheckV1 | null {
   if (!isRecord(value)) return null;
   if (!isCheckStatus(value.status)) return null;
+  if (value.detail !== null && typeof value.detail !== "string") return null;
+  if (value.durationMs !== null && !isNonNegativeInteger(value.durationMs)) return null;
   const detail =
-    typeof value.detail === "string" ? value.detail.slice(0, 2_000) : null;
-  const durationMs = isNonNegative(value.durationMs) ? value.durationMs : null;
+    typeof value.detail === "string" ? sanitizeDiagnostic(value.detail, 2_000) : null;
+  const durationMs = isNonNegativeInteger(value.durationMs) ? value.durationMs : null;
   return { status: value.status, detail, durationMs };
 }
 
 function parseFile(value: unknown, maxFileBytes: number): EngineFileV1 | null {
   if (!isRecord(value)) return null;
   if (typeof value.path !== "string" || value.path.length === 0) return null;
+  if (
+    value.path.length > 512 ||
+    value.path.startsWith("/") ||
+    value.path.includes("\\") ||
+    value.path.includes(":") ||
+    /[\u0000-\u001f\u007f]/.test(value.path) ||
+    value.path.split("/").some((part) => part === "" || part === "." || part === "..")
+  ) {
+    return null;
+  }
+  const pathSegments = value.path.split("/").map((part) => part.toLowerCase());
+  const basename = pathSegments[pathSegments.length - 1];
+  if (
+    pathSegments.some((part) =>
+      [".mavly", ".git", "node_modules", ".next", ".vercel"].includes(part),
+    ) ||
+    basename === ".env" ||
+    basename.startsWith(".env.") ||
+    [".npmrc", ".pypirc", "credentials", "id_rsa", "id_ed25519"].includes(basename) ||
+    /\.(pem|key|p12|pfx|keystore)$/.test(basename)
+  ) {
+    return null;
+  }
   if (typeof value.content !== "string") return null;
+  if (!isNonNegativeInteger(value.bytes)) return null;
   const bytes = Buffer.byteLength(value.content, "utf8");
-  if (bytes > maxFileBytes) return null;
-  // The declared length is advisory; the measured one is authoritative.
+  if (bytes > maxFileBytes || bytes !== value.bytes) return null;
   return { path: value.path, content: value.content, bytes };
 }
 
@@ -225,20 +263,27 @@ function parseFile(value: unknown, maxFileBytes: number): EngineFileV1 | null {
  */
 export function parseEngineResult(
   value: unknown,
-  limits: Pick<EngineLimits, "maxFiles" | "maxFileBytes" | "maxTotalBytes">,
+  limits: Pick<
+    EngineLimits,
+    "maxFiles" | "maxFileBytes" | "maxTotalBytes" | "maxProviderAttempts"
+  >,
 ): EngineResultV1 | null {
   if (!isRecord(value)) return null;
   if (value.contractVersion !== ENGINE_CONTRACT_VERSION) return null;
   if (!isStatus(value.status)) return null;
   if (typeof value.cleanupScheduled !== "boolean") return null;
 
-  const rawFiles = Array.isArray(value.files) ? value.files : [];
+  if (!Array.isArray(value.files)) return null;
+  const rawFiles = value.files;
   if (rawFiles.length > limits.maxFiles) return null;
   const files: EngineFileV1[] = [];
+  const paths = new Set<string>();
   let totalBytes = 0;
   for (const raw of rawFiles) {
     const file = parseFile(raw, limits.maxFileBytes);
     if (!file) return null;
+    if (paths.has(file.path)) return null;
+    paths.add(file.path);
     totalBytes += file.bytes;
     if (totalBytes > limits.maxTotalBytes) return null;
     files.push(file);
@@ -253,31 +298,103 @@ export function parseEngineResult(
 
   if (!isRecord(value.usage)) return null;
   const providerRequests = value.usage.providerRequests;
-  if (!isNonNegative(providerRequests)) return null;
-  const promptTokens = isNonNegative(value.usage.promptTokens) ? value.usage.promptTokens : null;
-  const completionTokens = isNonNegative(value.usage.completionTokens)
-    ? value.usage.completionTokens
-    : null;
-  const costKnown = value.usage.costKnown === true;
-  const costUsd = costKnown && isNonNegative(value.usage.costUsd) ? value.usage.costUsd : null;
+  if (!isNonNegativeInteger(providerRequests)) return null;
+  if (providerRequests > limits.maxProviderAttempts) return null;
+  const parseNullableInteger = (raw: unknown): number | null | undefined => {
+    if (raw === null) return null;
+    if (isNonNegativeInteger(raw)) return raw;
+    return undefined;
+  };
+  const promptTokens = parseNullableInteger(value.usage.promptTokens);
+  const completionTokens = parseNullableInteger(value.usage.completionTokens);
+  if (promptTokens === undefined || completionTokens === undefined) return null;
+  if (typeof value.usage.costKnown !== "boolean") return null;
+  const costKnown = value.usage.costKnown;
+  let costUsd: number | null;
+  if (costKnown) {
+    if (!isNonNegative(value.usage.costUsd)) return null;
+    costUsd = value.usage.costUsd;
+  } else {
+    if (value.usage.costUsd !== null) return null;
+    costUsd = null;
+  }
 
   if (!isRecord(value.timing)) return null;
-  const timingField = (key: string): number | null => {
+  const timingField = (key: string): number | null | undefined => {
     const raw = value.timing[key];
-    return isNonNegative(raw) ? raw : null;
+    if (raw === null) return null;
+    if (isNonNegativeInteger(raw)) return raw;
+    return undefined;
   };
+  const timing = {
+    totalMs: timingField("totalMs"),
+    initMs: timingField("initMs"),
+    agentMs: timingField("agentMs"),
+    installMs: timingField("installMs"),
+    buildMs: timingField("buildMs"),
+    runtimeMs: timingField("runtimeMs"),
+    healthMs: timingField("healthMs"),
+    cleanupMs: timingField("cleanupMs"),
+  };
+  if (
+    timing.totalMs === undefined ||
+    timing.initMs === undefined ||
+    timing.agentMs === undefined ||
+    timing.installMs === undefined ||
+    timing.buildMs === undefined ||
+    timing.runtimeMs === undefined ||
+    timing.healthMs === undefined ||
+    timing.cleanupMs === undefined
+  ) {
+    return null;
+  }
 
   let failure: EngineFailureV1 | null = null;
-  if (value.failure !== null && value.failure !== undefined) {
+  if (value.failure !== null) {
     if (!isRecord(value.failure) || !isFailureClass(value.failure.class)) return null;
-    if (typeof value.failure.message !== "string") return null;
+    if (
+      typeof value.failure.message !== "string" ||
+      value.failure.message.trim().length === 0
+    ) {
+      return null;
+    }
+    if (
+      value.failure.detail !== undefined &&
+      value.failure.detail !== null &&
+      typeof value.failure.detail !== "string"
+    ) {
+      return null;
+    }
     failure = {
       class: value.failure.class,
-      message: value.failure.message.slice(0, 500),
+      message: sanitizeDiagnostic(value.failure.message, 500),
       ...(typeof value.failure.detail === "string"
-        ? { detail: value.failure.detail.slice(0, 1_500) }
+        ? { detail: sanitizeDiagnostic(value.failure.detail, 1_500) }
         : {}),
     };
+  }
+
+  if (value.status === "completed") {
+    if (
+      failure !== null ||
+      !value.cleanupScheduled ||
+      files.length === 0 ||
+      providerRequests < 1 ||
+      install.status !== "passed" ||
+      build.status !== "passed" ||
+      runtime.status !== "passed" ||
+      health.status !== "passed"
+    ) {
+      return null;
+    }
+  } else if (failure === null) {
+    return null;
+  }
+  if (
+    (value.status === "cancelled" && failure?.class !== "cancelled") ||
+    (value.status !== "cancelled" && failure?.class === "cancelled")
+  ) {
+    return null;
   }
 
   return {
@@ -287,14 +404,14 @@ export function parseEngineResult(
     verification: { install, build, runtime, health },
     usage: { providerRequests, promptTokens, completionTokens, costUsd, costKnown },
     timing: {
-      totalMs: timingField("totalMs"),
-      initMs: timingField("initMs"),
-      agentMs: timingField("agentMs"),
-      installMs: timingField("installMs"),
-      buildMs: timingField("buildMs"),
-      runtimeMs: timingField("runtimeMs"),
-      healthMs: timingField("healthMs"),
-      cleanupMs: timingField("cleanupMs"),
+      totalMs: timing.totalMs,
+      initMs: timing.initMs,
+      agentMs: timing.agentMs,
+      installMs: timing.installMs,
+      buildMs: timing.buildMs,
+      runtimeMs: timing.runtimeMs,
+      healthMs: timing.healthMs,
+      cleanupMs: timing.cleanupMs,
     },
     failure,
     cleanupScheduled: value.cleanupScheduled,

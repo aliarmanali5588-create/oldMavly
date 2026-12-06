@@ -18,8 +18,10 @@
 
 import type { EngineConfig } from "./config";
 import {
+  ENGINE_FAILURE_CLASSES,
   ENGINE_CONTRACT_VERSION,
   parseEngineResult,
+  type EngineLimits,
   type EngineRequestV1,
   type EngineResultV1,
   type EngineStatus,
@@ -60,6 +62,22 @@ export interface EngineStatusView {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasOwn(value: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(value, key);
+}
+
+function nullableString(value: unknown): string | null | undefined {
+  if (value === null) return null;
+  return typeof value === "string" ? value : undefined;
+}
+
+function nullableInteger(value: unknown): number | null | undefined {
+  if (value === null) return null;
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : undefined;
 }
 
 function failure(
@@ -150,6 +168,9 @@ async function request<T>(
       isRecord(payload) && typeof payload.error === "string"
         ? sanitizeEngineMessage(payload.error, `The engine returned HTTP ${response.status}.`)
         : `The engine returned HTTP ${response.status}.`;
+    if (response.status === 412 || code === "ENGINE_CONTRACT_MISMATCH") {
+      return failure("ENGINE_CONTRACT_MISMATCH", message, response.status);
+    }
     return failure("ENGINE_REJECTED", `${code}: ${message}`, response.status);
   }
 
@@ -173,22 +194,23 @@ export async function submitEngineRun(
   const runId = body.runId;
   const status = body.status;
   const createdAt = body.createdAt;
+  if (body.contractVersion !== ENGINE_CONTRACT_VERSION) {
+    return failure(
+      "ENGINE_CONTRACT_MISMATCH",
+      "The engine speaks a different contract version.",
+      502,
+    );
+  }
   if (
     typeof runId !== "string" ||
     !isValidEngineRunId(runId) ||
     (status !== "queued" && status !== "running") ||
-    typeof createdAt !== "string"
+    typeof createdAt !== "string" ||
+    !Number.isFinite(Date.parse(createdAt))
   ) {
     return failure(
       "ENGINE_INVALID_RESPONSE",
       "The engine returned an invalid run handle.",
-      502,
-    );
-  }
-  if (body.contractVersion !== undefined && body.contractVersion !== ENGINE_CONTRACT_VERSION) {
-    return failure(
-      "ENGINE_CONTRACT_MISMATCH",
-      "The engine speaks a different contract version.",
       502,
     );
   }
@@ -198,7 +220,10 @@ export async function submitEngineRun(
 export async function getEngineRun(
   config: EngineConfig,
   runId: string,
-  limits: { maxFiles: number; maxFileBytes: number; maxTotalBytes: number },
+  limits: Pick<
+    EngineLimits,
+    "maxFiles" | "maxFileBytes" | "maxTotalBytes" | "maxProviderAttempts"
+  >,
 ): Promise<EngineClientResult<EngineStatusView>> {
   if (!isValidEngineRunId(runId)) {
     return failure("INVALID_RUN_ID", "That engine run id is not valid.", 400);
@@ -211,16 +236,52 @@ export async function getEngineRun(
   if (!isClientOk(result)) return result;
 
   const body = result.data;
+  const responseRunId = body.runId;
   const status = body.status;
+  const createdAt = body.createdAt;
+  if (body.contractVersion !== ENGINE_CONTRACT_VERSION) {
+    return failure(
+      "ENGINE_CONTRACT_MISMATCH",
+      "The engine speaks a different contract version.",
+      502,
+    );
+  }
   if (
-    typeof body.runId !== "string" ||
+    responseRunId !== runId ||
     typeof status !== "string" ||
-    !["queued", "running", "completed", "failed", "cancelled"].includes(status)
+    !["queued", "running", "completed", "failed", "cancelled"].includes(status) ||
+    typeof createdAt !== "string" ||
+    !Number.isFinite(Date.parse(createdAt))
   ) {
     return failure("ENGINE_INVALID_RESPONSE", "The engine returned an invalid status.", 502);
   }
 
   const terminal = status === "completed" || status === "failed" || status === "cancelled";
+  const startedAt = nullableString(body.startedAt);
+  const finishedAt = nullableString(body.finishedAt);
+  const elapsedMs = nullableInteger(body.elapsedMs);
+  if (
+    !hasOwn(body, "result") ||
+    !hasOwn(body, "failure") ||
+    !hasOwn(body, "elapsedMs") ||
+    !hasOwn(body, "startedAt") ||
+    !hasOwn(body, "finishedAt") ||
+    startedAt === undefined ||
+    finishedAt === undefined ||
+    elapsedMs === undefined ||
+    (status === "queued" && (startedAt !== null || finishedAt !== null)) ||
+    (status === "running" && (startedAt === null || finishedAt !== null)) ||
+    (terminal && finishedAt === null) ||
+    ((status === "completed" || status === "failed") && startedAt === null) ||
+    (typeof startedAt === "string" && !Number.isFinite(Date.parse(startedAt))) ||
+    (typeof finishedAt === "string" && !Number.isFinite(Date.parse(finishedAt)))
+  ) {
+    return failure(
+      "ENGINE_CONTRACT_MISMATCH",
+      "The engine returned invalid lifecycle timing fields.",
+      502,
+    );
+  }
 
   /**
    * ⚠️ A TERMINAL RESULT THAT DOES NOT PARSE IS A FAILURE, NOT A SUCCESS WITH
@@ -238,6 +299,20 @@ export async function getEngineRun(
       );
     }
   }
+  if (terminal && parsed === null) {
+    return failure(
+      "ENGINE_CONTRACT_MISMATCH",
+      "The engine omitted its terminal result.",
+      502,
+    );
+  }
+  if (!terminal && body.result !== null && body.result !== undefined) {
+    return failure(
+      "ENGINE_CONTRACT_MISMATCH",
+      "The engine returned a result before reaching a terminal state.",
+      502,
+    );
+  }
   if (terminal && parsed && parsed.status !== status) {
     return failure(
       "ENGINE_CONTRACT_MISMATCH",
@@ -247,26 +322,49 @@ export async function getEngineRun(
   }
 
   const rawFailure = body.failure;
-  const error =
-    isRecord(rawFailure) && typeof rawFailure.class === "string"
-      ? {
-          class: sanitizeEngineMessage(rawFailure.class, "internal").slice(0, 60),
-          message: sanitizeEngineMessage(rawFailure.message, "The engine run failed."),
-        }
-      : null;
+  let error: { class: string; message: string } | null = null;
+  if (rawFailure !== null && rawFailure !== undefined) {
+    if (
+      !isRecord(rawFailure) ||
+      typeof rawFailure.class !== "string" ||
+      !(ENGINE_FAILURE_CLASSES as readonly string[]).includes(rawFailure.class) ||
+      typeof rawFailure.message !== "string" ||
+      rawFailure.message.trim() === ""
+    ) {
+      return failure(
+        "ENGINE_CONTRACT_MISMATCH",
+        "The engine returned an invalid failure description.",
+        502,
+      );
+    }
+    error = {
+      class: rawFailure.class,
+      message: sanitizeEngineMessage(rawFailure.message, "The engine run failed."),
+    };
+  }
+  if (
+    (status === "completed" && error !== null) ||
+    (status === "failed" && (!error || error.class === "cancelled")) ||
+    (status === "cancelled" && (!error || error.class !== "cancelled")) ||
+    (parsed && (parsed.failure?.class ?? null) !== (error?.class ?? null)) ||
+    (!terminal && error !== null)
+  ) {
+    return failure(
+      "ENGINE_CONTRACT_MISMATCH",
+      "The engine's status and failure details disagree.",
+      502,
+    );
+  }
 
   return {
     ok: true,
     data: {
-      runId: String(body.runId),
+      runId,
       status: status as EngineStatus,
-      createdAt: typeof body.createdAt === "string" ? body.createdAt : "",
-      startedAt: typeof body.startedAt === "string" ? body.startedAt : null,
-      finishedAt: typeof body.finishedAt === "string" ? body.finishedAt : null,
-      elapsedMs:
-        typeof body.elapsedMs === "number" && Number.isFinite(body.elapsedMs)
-          ? body.elapsedMs
-          : null,
+      createdAt,
+      startedAt,
+      finishedAt,
+      elapsedMs,
       result: parsed,
       failure: error,
     },
@@ -286,8 +384,21 @@ export async function cancelEngineRun(
     { method: "POST", body: {} },
   );
   if (!isClientOk(result)) return result;
+  if (
+    result.data.contractVersion !== ENGINE_CONTRACT_VERSION ||
+    result.data.runId !== runId
+  ) {
+    return failure(
+      "ENGINE_CONTRACT_MISMATCH",
+      "The engine returned a cancel response for a different contract or run.",
+      502,
+    );
+  }
   const status = result.data.status;
-  if (typeof status !== "string") {
+  if (
+    typeof status !== "string" ||
+    !["queued", "running", "completed", "failed", "cancelled"].includes(status)
+  ) {
     return failure("ENGINE_INVALID_RESPONSE", "The engine returned an invalid status.", 502);
   }
   return {
@@ -305,7 +416,10 @@ export async function cancelEngineRun(
 export async function waitForEngineRun(input: {
   config: EngineConfig;
   runId: string;
-  limits: { maxFiles: number; maxFileBytes: number; maxTotalBytes: number };
+  limits: Pick<
+    EngineLimits,
+    "maxFiles" | "maxFileBytes" | "maxTotalBytes" | "maxProviderAttempts"
+  >;
   deadlineAt: number;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;

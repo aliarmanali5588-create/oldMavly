@@ -1,65 +1,95 @@
-# Runbook — Independent Generation Engine (opt-in)
+# Runbook — Independent Generation Engine (blocked, default off)
 
-The engine is off by default. This runbook covers enabling it for a controlled
-cohort, checking readiness, and rolling back. It does **not** claim the engine
-has been run; see the final report for verified/unverified status.
+**Do not enable this integration yet.** The Bench API implements the V1 routes,
+but POST currently returns `503 EGRESS_POLICY_UNAVAILABLE`. E2B networking does
+not provide the required egress controls, production dispatch is not wired, and
+live/staging generation has not been validated. A healthy `/health` response is
+not generation evidence.
 
-## 1. Prerequisites
+## 1. Required service configuration
 
-- The engine service is deployed and answers `GET /health` with `ready: true`.
-- A server-only bearer token (≥32 chars) is shared between Mavly and the engine.
-- The service verifies `install → build → runtime → health` for the frameworks
-  it accepts (`next-app-router`, `react-vite`).
-- The platform has `MAVLY_GENERATION_ENGINE_*` set (see
-  `docs/ENVIRONMENT_VARIABLES.md`).
+The following is the exact variable-name mapping for a future controlled
+staging deployment. Leave the feature flag off until all blockers below are
+resolved.
 
-## 2. Enable for one project
+### Mavly Railway application/worker
 
 ```bash
-MAVLY_GENERATION_ENGINE_ENABLED=1
-MAVLY_GENERATION_ENGINE_PROJECTS=<one-internal-project-id>
-MAVLY_GENERATION_ENGINE_URL=https://<engine-origin>
-MAVLY_GENERATION_ENGINE_TOKEN=<32+ chars, server-only>
+MAVLY_GENERATION_ENGINE_ENABLED=0
+# Keep unset until a staging project has been approved.
+MAVLY_GENERATION_ENGINE_PROJECTS=
+MAVLY_GENERATION_ENGINE_URL=https://<public-HTTPS-origin-assigned-by-Railway>
+MAVLY_GENERATION_ENGINE_TOKEN=<same-secret-value-as-sidecar-token>
+MAVLY_GENERATION_ENGINE_TIMEOUT_SECONDS=15
+MAVLY_GENERATION_ENGINE_POLL_MS=2000
+MAVLY_GENERATION_ENGINE_MAX_WAIT_SECONDS=240
+MAVLY_GENERATION_ENGINE_MAX_PROMPT_CHARS=6000
 ```
 
-Use a *single* internal project id first. An empty cohort authorizes nothing,
-and a malformed entry reports `invalid_cohort`.
+`MAVLY_GENERATION_ENGINE_URL` must be the actual public HTTPS origin Railway
+assigns to the Bench service (or a domain the operator has already configured),
+with no path, query, fragment or trailing slash. Do not copy the placeholder
+above as a literal domain. The token is server-only and is never a `NEXT_PUBLIC_*`
+variable.
 
-## 3. Readiness check (no paid run)
+### OpenHands Bench Railway service
 
-- `engineConfigView()` reports `requested`, `ready`, `problems`, `cohort`.
-- If `ready` is false, the platform stays on the existing path. The `problems`
-  list is exact (`missing_url`, `invalid_token`, `missing_cohort`, …).
-- A live model/sandbox preflight is the engine's responsibility and must be
-  explicit; the platform never spends provider budget on a readiness check.
+```bash
+MAVLY_OPENHANDS_BENCH_TOKEN=<same-secret-value-as-Mavly-token>
+OPENROUTER_API_KEY=<server-only-OpenRouter-key>
+E2B_API_KEY=<server-only-E2B-key>
+MAVLY_OPENHANDS_BENCH_E2B_TEMPLATE=<operator-created-template-id>
+MAVLY_OPENHANDS_BENCH_MAX_CONCURRENT=1
+MAVLY_OPENHANDS_BENCH_WALL_CLOCK_SECONDS=900
+MAVLY_OPENHANDS_BENCH_MAX_COST_USD=1.50
+```
 
-## 4. Acceptance (before widening the cohort)
+The template ID is operator-provided; no template, Railway domain or secret is
+invented here. Do not place the OpenRouter or E2B key in Mavly's service, or
+inside the sandbox. See `openhands-bench/.env.example` for optional bounds.
 
-For the single project, require **all** of:
+## 2. Current blockers
 
-1. the result parses under `parseEngineResult`;
-2. `engineOutcomeIsSuccess` returns `{ success: true }`;
-3. the persisted files match the result;
-4. telemetry shows engine stage timings;
-5. cleanup was scheduled or completed.
+- E2B sandbox creation currently allows internet access. Railway Sandboxes do
+  not offer an equivalent host allowlist or deny-all egress policy. The Bench
+  service's engine and benchmark create routes therefore fail closed with
+  `503 EGRESS_POLICY_UNAVAILABLE`; do not change this code-owned gate to enable
+  a run.
+- The production generation entry point does not dispatch to this engine.
+  Engine aggregate usage cannot currently populate Mavly's required
+  per-request provider-attempt ledger, and no durable result/persistence bridge
+  has passed staging.
+- No OpenHands generation, E2B build/runtime, cleanup, persistence or controlled
+  staging acceptance has been observed. No five-minute performance claim is
+  supported.
 
-If any check fails, keep the project on the platform path.
+## 3. Future acceptance gate
 
-## 5. Widen, then observe
+Only after the blockers are resolved, use one approved internal staging project
+and require all of the following before considering any cohort:
 
-Add project ids one at a time. Watch:
+1. Contract/auth/version/idempotency/cancellation tests pass on the deployed
+   service.
+2. Agent initialization and OpenRouter model connectivity are evidenced.
+3. E2B workspace creation, file extraction, install/build/runtime/health and
+   confirmed cleanup all succeed.
+4. `parseEngineResult` and `engineOutcomeIsSuccess` accept the exact result.
+5. Files are persisted through the durable run path, and provider-attempt
+   accounting, credits, snapshots and lease fencing remain correct.
+6. A second request/retry does not create duplicate provider work or duplicate
+   credit deductions.
+7. Actual run durations are measured across representative prompts before
+   changing any budget.
 
-- failure classes (`agent_timeout`, `build_failed`, `health_failed`);
-- provider request counts against the per-run ceiling;
-- cleanup completion (`cleanupScheduled` must be true);
-- engine stage timings — p50/p95 only once samples exist.
+Do not widen to production projects as part of this rollout. Keep the existing
+platform pipeline as the fallback.
 
-## 6. Rollback
+## 4. Rollback
 
-Unset `MAVLY_GENERATION_ENGINE_ENABLED`, or remove the project from
-`MAVLY_GENERATION_ENGINE_PROJECTS`. The client refuses to start when not
-configured, and dispatch defaults to the platform path. No database migration is
-required for the implemented boundary.
+Keep `MAVLY_GENERATION_ENGINE_ENABLED=0` and the cohort empty. If a future
+approved staging rollout is started, unset the flag or remove the project from
+`MAVLY_GENERATION_ENGINE_PROJECTS`; the platform pipeline remains the fallback.
+No engine database migration exists.
 
 ## 7. Railway Sandboxes — do not enable for builds yet
 

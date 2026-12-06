@@ -22,6 +22,10 @@ import {
 import { evaluateEngineEligibility } from "../src/lib/generation-engine/eligibility";
 import { decideEngineDispatch } from "../src/lib/generation-engine/dispatch";
 import {
+  submitEngineRun,
+  waitForEngineRun,
+} from "../src/lib/generation-engine/client";
+import {
   parseRailwaySandboxConfig,
   railwayEgressIsEquivalent,
   railwaySandboxCapabilities,
@@ -32,6 +36,7 @@ const LIMITS = {
   maxFiles: ENGINE_MAX_FILES,
   maxFileBytes: ENGINE_MAX_FILE_BYTES,
   maxTotalBytes: ENGINE_MAX_TOTAL_BYTES,
+  maxProviderAttempts: 24,
 };
 
 function baseConfig(env: Record<string, string | undefined> = {}) {
@@ -109,6 +114,113 @@ test("contract: a malformed result is refused, not partially accepted", () => {
     parseEngineResult({ ...passingResult(), verification: {} }, LIMITS),
     null,
   );
+});
+
+test("contract: completed results require every verification, cleanup, usage and safe file evidence", () => {
+  const missingCost = passingResult();
+  missingCost.usage.costKnown = false;
+  assert.equal(parseEngineResult(missingCost, LIMITS), null);
+
+  const unchecked = passingResult();
+  unchecked.verification.health.status = "not_run";
+  assert.equal(parseEngineResult(unchecked, LIMITS), null);
+
+  const wrongBytes = passingResult();
+  wrongBytes.files[0].bytes += 1;
+  assert.equal(parseEngineResult(wrongBytes, LIMITS), null);
+
+  const traversal = passingResult();
+  traversal.files[0].path = "../outside.ts";
+  assert.equal(parseEngineResult(traversal, LIMITS), null);
+});
+
+test("contract: terminal failures need a matching failure class", () => {
+  const failed = passingResult({
+    status: "failed",
+    failure: { class: "build_failed", message: "The build failed." },
+  });
+  assert.equal(parseEngineResult(failed, LIMITS)?.status, "failed");
+
+  const inconsistent = passingResult({
+    status: "cancelled",
+    failure: { class: "build_failed", message: "The build failed." },
+  });
+  assert.equal(parseEngineResult(inconsistent, LIMITS), null);
+});
+
+test("client: a timed-out submit is not retried", async () => {
+  const originalFetch = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests += 1;
+    throw Object.assign(new Error("timeout"), { name: "TimeoutError" });
+  };
+  try {
+    const config = baseConfig();
+    const request = buildEngineRequest({
+      projectId: "proj-one",
+      runId: "run-one",
+      prompt: "Build a complete accessible website with a header, content and footer.",
+      framework: "next-app-router",
+      modelId: "deepseek/deepseek-v4.1-flash",
+      limits: {
+        maxWallClockMs: ENGINE_MAX_WALL_CLOCK_MS,
+        maxProviderAttempts: 12,
+        ...LIMITS,
+      },
+      idempotencyKey: "run-one",
+    });
+    const submitted = await submitEngineRun(config, request);
+    assert.equal(submitted.ok, false);
+    if (submitted.ok === false) assert.equal(submitted.code, "ENGINE_TIMEOUT");
+    assert.equal(requests, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("client: polling returns pending at its deadline without resubmitting", async () => {
+  const originalFetch = globalThis.fetch;
+  let polls = 0;
+  let sleeps = 0;
+  let now = 0;
+  globalThis.fetch = async () => {
+    polls += 1;
+    return new Response(
+      JSON.stringify({
+        contractVersion: ENGINE_CONTRACT_VERSION,
+        runId: "ohb_test",
+        status: "running",
+        createdAt: new Date(0).toISOString(),
+        startedAt: new Date(0).toISOString(),
+        finishedAt: null,
+        elapsedMs: null,
+        result: null,
+        failure: null,
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  };
+  try {
+    const config = baseConfig();
+    const result = await waitForEngineRun({
+      config,
+      runId: "ohb_test",
+      limits: { ...LIMITS },
+      deadlineAt: 2_500,
+      now: () => now,
+      sleep: async (ms) => {
+        sleeps += 1;
+        now += ms;
+      },
+    });
+    assert.equal(result.ok, true);
+    if (result.ok === true) assert.equal(result.state, "pending");
+    assert.equal(polls, 2);
+    assert.equal(sleeps, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("contract: only transient infrastructure failures are retryable", () => {

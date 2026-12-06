@@ -1,9 +1,9 @@
 # Mavly OpenHands benchmark sidecar (experimental)
 
-An **isolated, admin-only** greenfield generation benchmark. It accepts one
-website prompt, runs an OpenHands agent against a disposable E2B sandbox,
-requires a real `npm run build` to pass, performs a bounded repair loop, and
-returns metrics plus the generated files. It is never connected to Mavly's
+An **isolated, admin-only** greenfield generation benchmark and experimental
+engine-contract service. Its worker can run OpenHands in a disposable E2B
+sandbox, but all untrusted run-creation routes currently fail closed because
+the sandbox does not have controlled egress. It is never connected to Mavly's
 production generation queue, `project_files`, credits, payments or hosting.
 
 > Nothing here has been executed against real providers from this repository.
@@ -47,7 +47,10 @@ All except `/health` require `Authorization: Bearer $MAVLY_OPENHANDS_BENCH_TOKEN
 |---|---|---|
 | `GET` | `/health` | Configuration readiness only (the SDK import is checked by preflight). Never contacts a provider. |
 | `POST` | `/v1/preflight` | `{ "liveModel": bool, "liveSandbox": bool }`. The live model check proves the exact model answers **and returns a tool call**; the live sandbox check creates the experimental template, echoes a marker, prints pinned versions and destroys it. |
-| `POST` | `/v1/bench/runs` | Start one run (`{prompt, projectName?}`). `202` with `runId`. |
+| `POST` | `/v1/engine/runs` | Versioned Mavly Engine V1 request (`x-mavly-engine-contract: 2026-12-06.v1`); currently returns `503 EGRESS_POLICY_UNAVAILABLE` after authentication and schema validation. |
+| `GET` | `/v1/engine/runs/{runId}` | Engine V1 lifecycle and terminal result, including verification and cleanup evidence. |
+| `POST` | `/v1/engine/runs/{runId}/cancel` | Engine V1 cancellation; accepts an empty body or `{}`. |
+| `POST` | `/v1/bench/runs` | Legacy benchmark request; currently returns `503 EGRESS_POLICY_UNAVAILABLE`. |
 | `GET` | `/v1/bench/runs/{runId}` | Status/result. Results are in memory only. |
 | `POST` | `/v1/bench/runs/{runId}/cancel` | Kill the worker process group and the sandbox. |
 
@@ -107,13 +110,16 @@ not as an HTTP failure.
   the run and redacts the content.
 - `.env`/key-shaped generated files fail the result (contents are not read).
 - No database, no Supabase, no migrations, no billing writes.
+- The engine and benchmark run-creation endpoints both fail closed with
+  `503 EGRESS_POLICY_UNAVAILABLE`. E2B's current internet access is not an
+  adequate policy for untrusted generated code. Do not remove the code-owned
+  block until an equivalent network boundary is implemented and reviewed.
 
 ## Known limitations
 
-- The sandbox has outbound network access because `npm install` needs it. E2B
-  does not provide a supported per-phase egress toggle in this adapter, so a
-  malicious prompt could make the agent fetch a URL. It still cannot reach
-  Mavly secrets from inside the sandbox.
+- E2B sandbox creation still allows outbound internet access because
+  `npm install` needs it. The egress gap is unresolved, so the service refuses
+  to start an untrusted generation run.
 - The model budget guard can pause only between agent steps; an in-flight
   request cannot be unsent. The wall clock and sandbox lifetime are the hard
   stops.
@@ -122,3 +128,7 @@ not as an HTTP failure.
 - The repair loop is bounded and uses the same conversation; it is not a
   formal proof of correctness.
 - Results are lost when the sidecar restarts (persistence is prohibited).
+- The engine API's idempotency registry is process-local and in-memory. It
+  prevents concurrent duplicate submissions only within one live replica and
+  retention window; it is not restart-safe or multi-replica exactly-once
+  protection. Keep Railway at one replica until durable idempotency exists.

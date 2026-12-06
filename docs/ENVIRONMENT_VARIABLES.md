@@ -372,22 +372,32 @@ data gateway.
 
 ## Independent generation engine (opt-in, cohort-scoped)
 
-Server-only, owned by the platform API and the generation worker. The engine is
-a separate service. With every variable unset, generation is unchanged and the
-platform pipeline runs exactly as before. Every value is required together; a
-half-configured deployment reports an exact problem and stays on the platform
-path.
+Server-only, intended for the Mavly Railway application/worker and the separate
+OpenHands Bench Railway service. With every variable unset, generation is
+unchanged and the platform pipeline runs exactly as before. **Keep the feature
+disabled:** production dispatch is not wired, and the Bench create endpoint
+fails closed with `EGRESS_POLICY_UNAVAILABLE` until untrusted-build egress is
+securely controlled and staging acceptance is complete.
 
 | Variable | Purpose | Required | Secret |
 |---|---|---|---|
 | `MAVLY_GENERATION_ENGINE_ENABLED` | Turn on the engine hand-off | no (off) | no |
 | `MAVLY_GENERATION_ENGINE_PROJECTS` | Explicit project-id cohort; empty means none | when enabled | no |
-| `MAVLY_GENERATION_ENGINE_URL` | Engine origin (https; http only on localhost) | when enabled | no |
+| `MAVLY_GENERATION_ENGINE_URL` | Actual public HTTPS root origin assigned to the Bench service by Railway | when enabled | no |
 | `MAVLY_GENERATION_ENGINE_TOKEN` | Internal bearer, ≥32 chars | when enabled | **yes** |
 | `MAVLY_GENERATION_ENGINE_TIMEOUT_SECONDS` | Per-call timeout (5–30) | no (15) | no |
 | `MAVLY_GENERATION_ENGINE_POLL_MS` | Status poll interval (1000–15000) | no (2000) | no |
 | `MAVLY_GENERATION_ENGINE_MAX_WAIT_SECONDS` | Platform-side wait for one run (30–280) | no (240) | no |
 | `MAVLY_GENERATION_ENGINE_MAX_PROMPT_CHARS` | Prompt bound (200–8000) | no (6000) | no |
+
+The OpenHands Bench service uses the separate names
+`MAVLY_OPENHANDS_BENCH_TOKEN`, `OPENROUTER_API_KEY`, `E2B_API_KEY`, and
+`MAVLY_OPENHANDS_BENCH_E2B_TEMPLATE` (plus its optional
+`MAVLY_OPENHANDS_BENCH_*` limits; see `openhands-bench/.env.example`). Set
+`MAVLY_OPENHANDS_BENCH_TOKEN` to the same secret value as
+`MAVLY_GENERATION_ENGINE_TOKEN`; do not share the OpenRouter or E2B keys with
+Mavly. Use Railway's real assigned HTTPS origin; never substitute a guessed
+host or commit any of these values.
 
 ## Railway Sandboxes (evaluated, not in the production path)
 

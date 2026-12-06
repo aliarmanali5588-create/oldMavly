@@ -9,9 +9,11 @@ Supabase or any database.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
+import re
 import signal
 import sys
 import time
@@ -21,7 +23,9 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
 from .config import (
     MODEL_ID,
@@ -32,13 +36,24 @@ from .config import (
     parse_config,
 )
 from .e2b_sandbox import E2BSandbox
-from .models import GenerateRequest, HealthResponse, RunStatusResponse
+from .models import (
+    ENGINE_CONTRACT_VERSION,
+    EngineCancelResponseV1,
+    EngineRequestV1,
+    EngineResultV1,
+    EngineRunResponseV1,
+    EngineStatusResponseV1,
+    GenerateRequest,
+    HealthResponse,
+    RunStatusResponse,
+)
 from .security import (
     SlidingWindowRateLimiter,
     new_run_id,
     redact,
     redact_env_dump,
     require_bearer,
+    require_engine_contract,
 )
 
 logger = logging.getLogger("openhands_bench")
@@ -48,6 +63,8 @@ MAX_RETAINED_RUNS = 50
 RUN_RETENTION_SECONDS = 3_600
 STDERR_LIMIT = 12_000
 WORKER_GRACE_SECONDS = 45
+# Keep closed until a reviewed sandbox policy constrains untrusted egress.
+UNTRUSTED_EXECUTION_EGRESS_VERIFIED = False
 
 
 @dataclass
@@ -56,6 +73,11 @@ class RunRecord:
     status: str
     created_at: float
     request: dict[str, Any]
+    engine_request: bool = False
+    engine_scope: str | None = None
+    engine_request_hash: str | None = None
+    engine_result: dict[str, Any] | None = None
+    cleanup_scheduled: bool = False
     started_at: float | None = None
     finished_at: float | None = None
     result: dict[str, Any] | None = None
@@ -76,12 +98,41 @@ class RunRecord:
 class RunRegistry:
     def __init__(self) -> None:
         self._runs: dict[str, RunRecord] = {}
+        self._idempotency: dict[str, tuple[str, str]] = {}
         self._lock = asyncio.Lock()
 
     async def add(self, record: RunRecord) -> None:
         async with self._lock:
             self._runs[record.run_id] = record
             self._prune_locked()
+
+    async def reserve_engine(
+        self,
+        record: RunRecord,
+        *,
+        scope: str,
+        request_hash: str,
+        max_active: int,
+    ) -> tuple[RunRecord, bool]:
+        async with self._lock:
+            existing = self._idempotency.get(scope)
+            if existing is not None:
+                existing_hash, existing_run_id = existing
+                existing_record = self._runs.get(existing_run_id)
+                if existing_record is not None:
+                    if existing_hash != request_hash:
+                        raise IdempotencyConflict
+                    return existing_record, False
+                self._idempotency.pop(scope, None)
+
+            active = sum(run.status in {"queued", "running"} for run in self._runs.values())
+            if active >= max_active:
+                raise RunCapacityExceeded
+
+            self._runs[record.run_id] = record
+            self._idempotency[scope] = (request_hash, record.run_id)
+            self._prune_locked()
+            return record, True
 
     async def get(self, run_id: str) -> RunRecord | None:
         async with self._lock:
@@ -111,11 +162,52 @@ class RunRegistry:
         ]
         for run in finished:
             self._runs.pop(run.run_id, None)
+            self._remove_idempotency_for(run.run_id)
         if len(self._runs) > MAX_RETAINED_RUNS:
             ordered = sorted(self._runs.values(), key=lambda run: run.created_at)
             for run in ordered[: len(self._runs) - MAX_RETAINED_RUNS]:
                 if run.status not in {"queued", "running"}:
                     self._runs.pop(run.run_id, None)
+                    self._remove_idempotency_for(run.run_id)
+
+    def _remove_idempotency_for(self, run_id: str) -> None:
+        for scope, (_, mapped_run_id) in list(self._idempotency.items()):
+            if mapped_run_id == run_id:
+                self._idempotency.pop(scope, None)
+
+
+class IdempotencyConflict(Exception):
+    pass
+
+
+class RunCapacityExceeded(Exception):
+    pass
+
+
+class EngineCleanupUnconfirmed(Exception):
+    pass
+
+
+def _validated_engine_result(raw: dict[str, Any], record: RunRecord) -> dict[str, Any]:
+    result = EngineResultV1.model_validate(raw)
+    limits = record.request.get("limits")
+    if not isinstance(limits, dict):
+        raise ValueError("the engine request limits are missing")
+    files = result.files
+    if len(files) > int(limits.get("maxFiles", 0)):
+        raise ValueError("the engine exceeded its file-count limit")
+    total_bytes = 0
+    for file in files:
+        if file.bytes > int(limits.get("maxFileBytes", 0)):
+            raise ValueError("the engine exceeded its per-file byte limit")
+        total_bytes += file.bytes
+    if total_bytes > int(limits.get("maxTotalBytes", 0)):
+        raise ValueError("the engine exceeded its total byte limit")
+    if result.usage.providerRequests > int(limits.get("maxProviderAttempts", 0)):
+        raise ValueError("the engine exceeded its provider-request limit")
+    if result.status == "completed" and not record.cleanup_scheduled:
+        raise EngineCleanupUnconfirmed
+    return result.model_dump(mode="json", by_alias=True)
 
 
 class BenchService:
@@ -142,6 +234,57 @@ class BenchService:
         await self.registry.add(record)
         record.task = asyncio.create_task(self._execute(record))
         return record
+
+    async def start_engine_run(self, request: EngineRequestV1) -> tuple[RunRecord, bool]:
+        payload = request.model_dump(mode="json")
+        serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+        scope = hashlib.sha256(
+            f"{request.projectId}:{request.idempotencyKey}".encode("utf-8")
+        ).hexdigest()
+        request_hash = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+        record = RunRecord(
+            run_id=new_run_id(),
+            status="queued",
+            created_at=time.time(),
+            request={
+                "prompt": request.prompt,
+                "projectName": None,
+                "runId": request.runId,
+                "projectId": request.projectId,
+                "framework": request.framework,
+                "limits": request.limits.model_dump(mode="json"),
+                "engineRequest": True,
+            },
+            engine_request=True,
+            engine_scope=scope,
+            engine_request_hash=request_hash,
+        )
+        try:
+            reserved, created = await self.registry.reserve_engine(
+                record,
+                scope=scope,
+                request_hash=request_hash,
+                max_active=self.config.max_concurrent_runs,
+            )
+        except IdempotencyConflict:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "IDEMPOTENCY_CONFLICT",
+                    "message": "That idempotency key was already used for a different request.",
+                },
+            )
+        except RunCapacityExceeded:
+            raise HTTPException(
+                status_code=429,
+                detail={
+                    "code": "CONCURRENCY_LIMIT",
+                    "message": "The generation engine is at its concurrency limit.",
+                },
+            )
+        if created:
+            reserved.task = asyncio.create_task(self._execute(reserved))
+        return reserved, created
 
     async def _execute(self, record: RunRecord) -> None:
         async with self.semaphore:
@@ -195,7 +338,15 @@ class BenchService:
             try:
                 await asyncio.wait_for(
                     self._consume_stdout(record, process),
-                    timeout=float(self.config.wall_clock_seconds + WORKER_GRACE_SECONDS),
+                    timeout=float(
+                        min(
+                            self.config.wall_clock_seconds,
+                            int(record.request.get("limits", {}).get("maxWallClockMs", 0) / 1_000)
+                            if record.engine_request
+                            else self.config.wall_clock_seconds,
+                        )
+                        + WORKER_GRACE_SECONDS
+                    ),
                 )
             except asyncio.TimeoutError:
                 record.error = {
@@ -251,6 +402,12 @@ class BenchService:
                         "message": "The worker exited before returning a result.",
                     }
                 record.finished_at = time.time()
+                if record.engine_request and record.engine_result is None:
+                    record.engine_result = _failed_engine_result(
+                        failure_class=_engine_failure_class(record.error, record.cancel_requested),
+                        message=_safe_engine_failure_message(record.error, record.cancel_requested),
+                        cleanup_scheduled=record.cleanup_scheduled,
+                    )
                 await self.registry.prune()
 
     async def _consume_stdout(
@@ -275,6 +432,8 @@ class BenchService:
                 sandbox_id = event.get("sandboxId")
                 if isinstance(sandbox_id, str):
                     record.sandbox_id = sandbox_id
+            elif event_type == "cleanup":
+                record.cleanup_scheduled = event.get("scheduled") is True
             elif event_type == "stage":
                 stage = event.get("stage")
                 if isinstance(stage, str):
@@ -283,6 +442,33 @@ class BenchService:
                 result = event.get("result")
                 if isinstance(result, dict):
                     record.result = result
+                    if record.engine_request:
+                        raw_engine_result = result.get("engineResult")
+                        if isinstance(raw_engine_result, dict):
+                            try:
+                                record.engine_result = _validated_engine_result(
+                                    raw_engine_result, record
+                                )
+                            except EngineCleanupUnconfirmed:
+                                record.error = {
+                                    "code": "CLEANUP_FAILED",
+                                    "message": "The isolated workspace could not be confirmed terminated.",
+                                }
+                                record.engine_result = _failed_engine_result(
+                                    failure_class="cleanup_failed",
+                                    message=record.error["message"],
+                                    cleanup_scheduled=record.cleanup_scheduled,
+                                )
+                            except Exception:
+                                record.error = {
+                                    "code": "ENGINE_RESULT_INVALID",
+                                    "message": "The OpenHands worker returned an invalid engine result.",
+                                }
+                        else:
+                            record.error = {
+                                "code": "ENGINE_RESULT_MISSING",
+                                "message": "The OpenHands worker did not return an engine result.",
+                            }
             elif event_type == "error":
                 record.error = {
                     "code": str(event.get("code") or "BENCH_RUN_FAILED")[:80],
@@ -315,15 +501,21 @@ class BenchService:
             except Exception:
                 pass
         if kill_sandbox and record.sandbox_id and self.config.e2b_api_key:
-            await asyncio.to_thread(
+            record.cleanup_scheduled = await asyncio.to_thread(
                 E2BSandbox.kill_by_id, record.sandbox_id, self.config.e2b_api_key
             )
 
     async def cancel_run(self, record: RunRecord) -> None:
+        if record.status not in {"queued", "running"}:
+            return
         # Do NOT cancel the asyncio task: killing the process lets the normal
         # stdout-EOF/finally path record `cancelled` and clean up. Cancelling the
         # task would interrupt awaits inside that finally block.
         record.cancel_requested = True
+        if record.status == "queued" and record.process is None:
+            record.status = "cancelled"
+            record.finished_at = time.time()
+            return
         await self._stop_process(record, kill_sandbox=True)
 
     # ── preflight ───────────────────────────────────────────────────────────
@@ -470,6 +662,144 @@ class BenchService:
         return await asyncio.to_thread(run_check)
 
 
+def _failed_engine_result(
+    *,
+    failure_class: str,
+    message: str,
+    cleanup_scheduled: bool,
+) -> dict[str, Any]:
+    return {
+        "contractVersion": ENGINE_CONTRACT_VERSION,
+        "status": "cancelled" if failure_class == "cancelled" else "failed",
+        "files": [],
+        "verification": {
+            "install": {"status": "not_run", "detail": None, "durationMs": None},
+            "build": {"status": "not_run", "detail": None, "durationMs": None},
+            "runtime": {"status": "not_run", "detail": None, "durationMs": None},
+            "health": {"status": "not_run", "detail": None, "durationMs": None},
+        },
+        "usage": {
+            "providerRequests": 0,
+            "promptTokens": None,
+            "completionTokens": None,
+            "costUsd": None,
+            "costKnown": False,
+        },
+        "timing": {
+            "totalMs": None,
+            "initMs": None,
+            "agentMs": None,
+            "installMs": None,
+            "buildMs": None,
+            "runtimeMs": None,
+            "healthMs": None,
+            "cleanupMs": None,
+        },
+        "failure": {"class": failure_class, "message": message},
+        "cleanupScheduled": cleanup_scheduled,
+    }
+
+
+def _engine_failure_class(error: dict[str, Any] | None, cancelled: bool) -> str:
+    if cancelled:
+        return "cancelled"
+    code = str((error or {}).get("code") or "")
+    return {
+        "BENCH_NOT_CONFIGURED": "not_configured",
+        "E2B_CREATE_FAILED": "unavailable",
+        "E2B_SDK_UNAVAILABLE": "unavailable",
+        "SDK_UNAVAILABLE": "unavailable",
+        "SDK_VERSION_MISMATCH": "unavailable",
+        "SDK_IMPORT_FAILED": "unavailable",
+        "SDK_SURFACE_MISMATCH": "unavailable",
+        "PROVIDER_KEY_MISSING": "unavailable",
+        "OPENROUTER_REQUEST_FAILED": "unavailable",
+        "OPENROUTER_UNREACHABLE": "unavailable",
+        "WORKER_SPAWN_FAILED": "unavailable",
+        "SANDBOX_PREPARE_FAILED": "unavailable",
+        "CONCURRENCY_LIMIT": "quota_exceeded",
+        "WALL_CLOCK_EXCEEDED": "agent_timeout",
+        "E2B_COMMAND_TIMEOUT": "agent_timeout",
+        "RUN_CANCELLED": "cancelled",
+        "AGENT_RUN_FAILED": "agent_failed",
+        "MODEL_BUDGET_EXCEEDED": "agent_failed",
+        "INSTALL_FAILED": "install_failed",
+        "BUILD_FAILED": "build_failed",
+        "RUNTIME_FAILED": "runtime_failed",
+        "HEALTH_FAILED": "health_failed",
+        "CLEANUP_FAILED": "cleanup_failed",
+        "SECRET_LEAK_DETECTED": "agent_failed",
+        "SECRET_FILE_CREATED": "agent_failed",
+    }.get(code, "internal")
+
+
+def _safe_engine_failure_message(error: dict[str, Any] | None, cancelled: bool) -> str:
+    if cancelled:
+        return "The generation was cancelled."
+    code = str((error or {}).get("code") or "")
+    return {
+        "BENCH_NOT_CONFIGURED": "The OpenHands service is not configured.",
+        "E2B_CREATE_FAILED": "The isolated workspace could not be created.",
+        "E2B_SDK_UNAVAILABLE": "The isolated workspace provider is unavailable.",
+        "WORKER_SPAWN_FAILED": "The OpenHands worker could not start.",
+        "WALL_CLOCK_EXCEEDED": "The generation exceeded its time limit.",
+        "INSTALL_FAILED": "Dependency installation did not succeed.",
+        "BUILD_FAILED": "The generated website did not pass its production build.",
+        "RUNTIME_FAILED": "The generated website runtime did not start.",
+        "HEALTH_FAILED": "The generated website did not pass its health check.",
+        "CLEANUP_FAILED": "The isolated workspace could not be confirmed terminated.",
+        "SECRET_LEAK_DETECTED": "Generated output failed the credential scan.",
+        "SECRET_FILE_CREATED": "Generated output contained a prohibited secret file.",
+    }.get(code, "The OpenHands generation failed before a verified result was available.")
+
+
+def _engine_status(record: RunRecord) -> str:
+    if record.status == "cancelled":
+        return "cancelled"
+    if record.status == "queued":
+        return "queued"
+    if record.status == "running":
+        return "running"
+    result = record.engine_result
+    if (
+        result
+        and result.get("status") == "completed"
+        and result.get("cleanupScheduled") is True
+        and record.cleanup_scheduled
+        and record.status == "finished"
+    ):
+        return "completed"
+    if result and result.get("status") == "cancelled":
+        return "cancelled"
+    return "failed"
+
+
+def _engine_failure(record: RunRecord) -> dict[str, Any] | None:
+    status = _engine_status(record)
+    if status == "cancelled":
+        return _failed_engine_result(
+            failure_class="cancelled",
+            message="The generation was cancelled.",
+            cleanup_scheduled=record.cleanup_scheduled,
+        )["failure"]
+    if status == "completed":
+        return None
+    result = record.engine_result
+    if (
+        result
+        and result.get("status") == status
+        and isinstance(result.get("failure"), dict)
+    ):
+        return result["failure"]
+    if status == "failed":
+        return _failed_engine_result(
+            failure_class=_engine_failure_class(record.error, False),
+            message=_safe_engine_failure_message(record.error, False),
+            cleanup_scheduled=record.cleanup_scheduled,
+        )["failure"]
+    return None
+
+
 service = BenchService()
 app = FastAPI(title=SERVICE_NAME, version=SERVICE_VERSION, docs_url=None, redoc_url=None)
 
@@ -511,6 +841,216 @@ async def health() -> HealthResponse:
     )
 
 
+def _engine_error_response(
+    *,
+    code: str,
+    message: str,
+    status_code: int,
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code,
+        content={"ok": False, "code": code, "error": message, "data": None},
+        headers={"cache-control": "private, no-store, max-age=0"},
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error(_: Request, __: RequestValidationError) -> JSONResponse:
+    return _engine_error_response(
+        code="INVALID_REQUEST",
+        message="The request does not match the supported API schema.",
+        status_code=422,
+    )
+
+
+@app.post("/v1/engine/runs", response_model=EngineRunResponseV1, status_code=202)
+async def create_engine_run(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    contract_version: str | None = Header(
+        default=None, alias="x-mavly-engine-contract"
+    ),
+) -> JSONResponse:
+    require_bearer(service.config, authorization)
+    require_engine_contract(contract_version)
+    raw_body = await request.body()
+    if len(raw_body) > 256 * 1024:
+        raise HTTPException(
+            status_code=413,
+            detail={"code": "REQUEST_TOO_LARGE", "message": "The request body is too large."},
+        )
+    try:
+        request_payload = json.loads(raw_body)
+        request_model = EngineRequestV1.model_validate(request_payload)
+    except (json.JSONDecodeError, UnicodeDecodeError, ValidationError, ValueError):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "INVALID_REQUEST",
+                "message": "The request does not match the supported API schema.",
+            },
+        ) from None
+    if len(request_model.prompt) > service.config.max_prompt_chars:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "PROMPT_TOO_LONG",
+                "message": "The prompt exceeds the configured limit.",
+            },
+        )
+    if not service.config.ready:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "ENGINE_NOT_CONFIGURED",
+                "message": "The OpenHands service is not configured.",
+            },
+        )
+    if not UNTRUSTED_EXECUTION_EGRESS_VERIFIED:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "EGRESS_POLICY_UNAVAILABLE",
+                "message": "Untrusted build execution is blocked until sandbox egress controls are verified.",
+            },
+        )
+    if not service.rate_limiter.allow():
+        raise HTTPException(
+            status_code=429,
+            detail={"code": "RATE_LIMITED", "message": "Too many engine requests."},
+        )
+    record, _ = await service.start_engine_run(request_model)
+    response = EngineRunResponseV1(
+        contractVersion=ENGINE_CONTRACT_VERSION,
+        runId=record.run_id,
+        status=record.status,
+        createdAt=record.iso(record.created_at) or "",
+    )
+    return JSONResponse(
+        response.model_dump(mode="json", by_alias=True),
+        status_code=202,
+        headers={"cache-control": "private, no-store, max-age=0"},
+    )
+
+
+@app.get("/v1/engine/runs/{run_id}", response_model=EngineStatusResponseV1)
+async def get_engine_run(
+    run_id: str,
+    authorization: str | None = Header(default=None),
+    contract_version: str | None = Header(
+        default=None, alias="x-mavly-engine-contract"
+    ),
+) -> JSONResponse:
+    require_bearer(service.config, authorization)
+    require_engine_contract(contract_version)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", run_id):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "INVALID_RUN_ID", "message": "The run id is invalid."},
+        )
+    record = await service.registry.get(run_id)
+    if record is None or not record.engine_request:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "RUN_NOT_FOUND", "message": "That engine run is not retained."},
+        )
+
+    status_value = _engine_status(record)
+    result = record.engine_result
+    if status_value in {"completed", "failed", "cancelled"}:
+        if status_value == "cancelled":
+            result = _failed_engine_result(
+                failure_class="cancelled",
+                message="The generation was cancelled.",
+                cleanup_scheduled=record.cleanup_scheduled,
+            )
+        elif result is None:
+            result = _failed_engine_result(
+                failure_class=_engine_failure_class(record.error, False),
+                message=_safe_engine_failure_message(record.error, False),
+                cleanup_scheduled=record.cleanup_scheduled,
+            )
+        if status_value == "completed" and result.get("status") != "completed":
+            status_value = "failed"
+        elif status_value != "completed" and result.get("status") == "completed":
+            status_value = "failed"
+            result = _failed_engine_result(
+                failure_class="internal",
+                message="The worker outcome and engine result did not agree.",
+                cleanup_scheduled=record.cleanup_scheduled,
+            )
+
+    elapsed = (
+        max(0, int((record.finished_at - record.started_at) * 1_000))
+        if record.started_at is not None and record.finished_at is not None
+        else None
+    )
+    response = EngineStatusResponseV1(
+        contractVersion=ENGINE_CONTRACT_VERSION,
+        runId=record.run_id,
+        status=status_value,
+        createdAt=record.iso(record.created_at) or "",
+        startedAt=record.iso(record.started_at),
+        finishedAt=record.iso(record.finished_at),
+        elapsedMs=elapsed,
+        result=result,
+        failure=_engine_failure(record) if status_value in {"failed", "cancelled"} else None,
+    )
+    return JSONResponse(
+        response.model_dump(mode="json", by_alias=True),
+        headers={"cache-control": "private, no-store, max-age=0"},
+    )
+
+
+@app.post("/v1/engine/runs/{run_id}/cancel", response_model=EngineCancelResponseV1)
+async def cancel_engine_run(
+    run_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    contract_version: str | None = Header(
+        default=None, alias="x-mavly-engine-contract"
+    ),
+) -> JSONResponse:
+    require_bearer(service.config, authorization)
+    require_engine_contract(contract_version)
+    raw_body = await request.body()
+    if len(raw_body) > 16 * 1024:
+        raise HTTPException(
+            status_code=413,
+            detail={"code": "REQUEST_TOO_LARGE", "message": "The request body is too large."},
+        )
+    try:
+        request_body = json.loads(raw_body) if raw_body else None
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        request_body = object()
+    if request_body not in (None, {}):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "INVALID_REQUEST", "message": "The cancel body must be empty."},
+        )
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", run_id):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "INVALID_RUN_ID", "message": "The run id is invalid."},
+        )
+    record = await service.registry.get(run_id)
+    if record is None or not record.engine_request:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "RUN_NOT_FOUND", "message": "That engine run is not retained."},
+        )
+    await service.cancel_run(record)
+    response = EngineCancelResponseV1(
+        contractVersion=ENGINE_CONTRACT_VERSION,
+        runId=record.run_id,
+        status=_engine_status(record),
+    )
+    return JSONResponse(
+        response.model_dump(mode="json", by_alias=True),
+        headers={"cache-control": "private, no-store, max-age=0"},
+    )
+
+
 @app.post("/v1/preflight")
 async def preflight(
     body: dict[str, Any] | None = None,
@@ -542,6 +1082,14 @@ async def create_run(
                 "code": "BENCH_NOT_CONFIGURED",
                 "message": "The benchmark service is not configured: "
                 + "; ".join(service.config.problems),
+            },
+        )
+    if not UNTRUSTED_EXECUTION_EGRESS_VERIFIED:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "EGRESS_POLICY_UNAVAILABLE",
+                "message": "Untrusted build execution is blocked until sandbox egress controls are verified.",
             },
         )
     if len(request.prompt) > service.config.max_prompt_chars:

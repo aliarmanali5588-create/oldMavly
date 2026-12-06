@@ -9,7 +9,10 @@
 
 One **separate Railway Python service** (`openhands-bench/`) plus an admin-only
 Next.js route. There is no database migration, no Supabase write, no queue, no
-credit or payment change, and no production E2B template change.
+credit or payment change, and no production E2B template change. **Generation
+is currently blocked:** both benchmark and engine run-creation routes return
+`503 EGRESS_POLICY_UNAVAILABLE`. Do not attempt a generated build until the
+egress blocker is resolved.
 
 ## 1. Prerequisites
 
@@ -63,7 +66,7 @@ Do **not** set this id as `MAVLY_RUNTIME_SANDBOX_TEMPLATE`.
 `/health` reports configuration readiness only (the SDK import is checked by
 `/v1/preflight`). It does **not** spend money.
 
-## 4. Preflight (paid / allocating, explicit)
+## 4. Preflight (explicit; does not enable generation)
 
 ```bash
 curl -sS https://<sidecar-host>/v1/preflight \
@@ -80,50 +83,21 @@ Expect:
   failure, not a warning.
 - `e2b.ok = true`, the template id and the version lines.
 
-This is the only supported way to prove model tool calling before a benchmark.
+This proves only that the configured model can return a tool call and that the
+fixed sandbox preflight can create/terminate a workspace. It does not prove a
+website generation, build, runtime, or acceptable egress policy.
 
-## 5. Configure Mavly
+## 5. Do not configure Mavly generation yet
 
-On Vercel:
+Do not set `MAVLY_OPENHANDS_BENCH_ENABLED=1`, and do not call the admin route
+to start a run. The current E2B adapter creates internet-enabled sandboxes,
+and no per-phase egress control is available. The route-level code-owned gate
+is intentionally false; an environment variable or an operator acknowledgement
+is not an equivalent security boundary.
 
-```text
-MAVLY_OPENHANDS_BENCH_ENABLED=1
-MAVLY_OPENHANDS_BENCH_URL=https://<sidecar-host>
-MAVLY_OPENHANDS_BENCH_TOKEN=<same ≥32-char token>
-MAVLY_OPENHANDS_BENCH_WAIT_SECONDS=240
-```
-
-Redeploy the Next.js app. Confirm a normal user cannot use the route (step 10
-below). Open `/adminsh` in a browser and, from the admin page's console, run a
-same-origin request (the session cookie is already present):
-
-```js
-await fetch("/api/adminsh/bench/openhands", {
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify({
-    prompt:
-      "Build a responsive landing page for a specialty coffee roaster with a menu, story, subscription tiers and a validated contact form.",
-    projectName: "Northwind Coffee",
-  }),
-}).then((r) => r.json());
-```
-
-Because the route waits up to 240 s, a long run returns `202` with
-`pending: true, runId`. Poll:
-
-```js
-await fetch(`/api/adminsh/bench/openhands?runId=${runId}`).then((r) => r.json());
-```
-
-Cancel:
-
-```js
-await fetch(`/api/adminsh/bench/openhands?runId=${runId}`, { method: "DELETE" });
-```
-
-`DELETE` is a cancellation request; confirm the sandbox disappears in the E2B
-dashboard and the worker process ends.
+For future engine staging variables and the Mavly/sidecar token-name mapping,
+see `docs/runbooks/generation-engine.md`. Keep
+`MAVLY_GENERATION_ENGINE_ENABLED=0` and the project cohort empty.
 
 ## 6. Acceptance checklist
 
@@ -137,22 +111,24 @@ Mark each item only with evidence.
 | 4 | Model responds | preflight latency + token counts | **NOT VERIFIED** |
 | 5 | Tool calling works | preflight `toolCalling=true` | **NOT VERIFIED** |
 | 6 | E2B sandbox creates | preflight `e2b.ok=true` | **NOT VERIFIED** |
-| 7 | Adapter executes commands | run result logs + `npm`/`git` output | **NOT VERIFIED** |
-| 8 | Upload/download works | file-editor `create` then `view` in a run | **NOT VERIFIED** |
-| 9 | Website generates | a finished run with files | **NOT VERIFIED** |
-| 10 | Dependencies install | `build.exitCode=0`, no install failure log | **NOT VERIFIED** |
-| 11 | Production build succeeds | `build.succeeded=true` and `dist/index.html` | **NOT VERIFIED** |
-| 12 | Automatic repair | controlled fault-injection test (below) | **NOT VERIFIED** |
-| 13 | Timeout/cancel | DELETE a long run; E2B dashboard shows gone | **NOT VERIFIED** |
+| 7 | Adapter executes commands | Not available while the run-creation gate is closed | **BLOCKED** |
+| 8 | Upload/download works | Not available while the run-creation gate is closed | **BLOCKED** |
+| 9 | Website generates | Not available while the run-creation gate is closed | **BLOCKED** |
+| 10 | Dependencies install | Not available while the run-creation gate is closed | **BLOCKED** |
+| 11 | Production build succeeds | Not available while the run-creation gate is closed | **BLOCKED** |
+| 12 | Automatic repair | Requires a future secure run path | **BLOCKED** |
+| 13 | Timeout/cancel | Requires a future secure run path | **BLOCKED** |
 | 14 | Usage metrics returned | `metrics.tokens`, `metrics.costs` present | **NOT VERIFIED** |
 | 15 | Non-admin rejected | signed-in non-admin gets 401/403, never a run result | **NOT VERIFIED** |
 | 16 | No secrets in logs/files | inspect returned files, Railway logs | **NOT VERIFIED** |
 | 17 | No production DB writes | read-only row counts before/after | **NOT VERIFIED** |
 | 18 | Production generation unchanged | `git diff --stat` review | **VERIFIED (static)** |
 
-### Test 12 — controlled build error (repair path)
+### Test 12 — future only: controlled build error (repair path)
 
-The worker has a **test-only** fault injection, off by default:
+Do not run this while `EGRESS_POLICY_UNAVAILABLE` is in effect. After a
+reviewed egress policy and an approved staging window, the worker has a
+**test-only** fault injection, off by default:
 
 ```text
 MAVLY_OPENHANDS_BENCH_FAULT_INJECT_BUILD=1

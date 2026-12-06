@@ -77,13 +77,13 @@ a browser-supplied project id, model, command, path or budget.
 
 | Concern | State |
 |---|---|
-| Contract, config, eligibility, dispatch, client, telemetry | **Implemented** (server-only, pure where possible) |
-| Railway sandbox config + adapter | **Implemented and gated**; not registered as a verification provider |
-| Unit tests for the pure boundary | **Implemented and passing** (`tests/generation-engine.test.ts`, 17/17); typecheck and lint clean |
-| OpenHands executor | **Experimental** (`openhands-bench/`), not production-validated |
-| Call from the running generation path | **Not wired** — deliberately, until the engine passes live acceptance |
-| Railway egress equivalence | **Blocked** — no host allowlist, no deny-all-while-alive |
-| Live OpenHands / E2B / Railway / build execution | **Not verified** — no credentials or runtime in this audit |
+| Contract, config, eligibility, dispatch, client, telemetry | **Implemented** as an isolated boundary; the production run path does not import it |
+| `/v1/engine/runs` create/status/cancel API | **Implemented** on the Bench service with bearer and version checks; run creation currently fails closed with `503 EGRESS_POLICY_UNAVAILABLE` |
+| OpenHands executor | **Experimental** (`openhands-bench/`); generation/build routes are blocked because E2B egress is not constrained |
+| Dispatch from the durable Mavly worker | **Not wired** — the current aggregate engine usage cannot satisfy Mavly's per-provider-attempt accounting, and there is no verified durable hand-off/persistence path |
+| Egress equivalence | **Blocked** — E2B permits internet access and Railway Sandboxes provide neither an allowlist nor deny-all egress |
+| Tests | Focused TypeScript and Python API tests are present; **not run** under the repository's verification policy |
+| Live OpenHands / E2B / Railway / build execution | **Not verified**; controlled staging acceptance remains outstanding |
 
 ## 6. Security posture
 
@@ -94,11 +94,14 @@ a browser-supplied project id, model, command, path or budget.
 - Engine error text is truncated and redacted before it can reach a log.
 - The engine must never receive platform secrets; generated code never runs on
   a Mavly host.
-- Railway's network modes (`ISOLATED`, `PRIVATE`) are documented as *not*
-  equivalent to Mavly's per-host allowlist and deny-all controls. The config
-  reports `securityEquivalent: false` unconditionally and requires an exact
-  `MAVLY_RAILWAY_SANDBOX_EGRESS_ACK=1` acknowledgement before it will run even
-  a diagnostic.
+- The Bench worker currently creates E2B sandboxes with internet access for
+  dependency installation. Since no equivalent egress policy is enforced, both
+  Bench generation endpoints and the new engine create endpoint are blocked by
+  a code-owned, false-by-default gate. Do not remove it by changing a runtime
+  variable or treating an operator acknowledgement as a security control.
+- Railway Sandbox modes (`ISOLATED`, `PRIVATE`) are not equivalent to the
+  required host allowlist or deny-all egress. A real network boundary must be
+  implemented and reviewed before any untrusted generated code is run.
 
 ## 7. Performance mapping (what the design allows, not a measurement)
 
@@ -120,12 +123,14 @@ The 5-minute target is **not demonstrated**. Telemetry exists as a schema
 ## 8. Rollout and rollback
 
 - Default: off. With the env block unset, generation is byte-for-byte the
-  existing path.
-- Enable for one internal project id first, then an explicit cohort.
-- Rollback is immediate: unset `MAVLY_GENERATION_ENGINE_ENABLED` (or remove the
-  project from the cohort). No schema change is required for the implemented
-  boundary.
-- The engine is never selected after a refusal, so a partial rollback cannot
-  strand a run between paths.
+  existing path. Even with the variables set, no production dispatch is wired.
+- When approved, begin with one internal project id and expand only after
+  controlled staging evidence.
+- Do not enable until egress is enforced, provider-attempt usage and durable
+  Mavly persistence/credit handling are integrated, and a controlled staging
+  run meets every acceptance criterion.
+- Rollback is immediate after a future approved rollout: unset
+  `MAVLY_GENERATION_ENGINE_ENABLED` or remove the project from the cohort. No
+  database migration is currently required for the isolated contract.
 
 See `docs/runbooks/generation-engine.md` for the operator procedure.

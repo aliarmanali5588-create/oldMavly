@@ -7,6 +7,7 @@ never returned, and never placed in a child process argument list.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import re
 import time
@@ -16,6 +17,7 @@ from dataclasses import dataclass, field
 from fastapi import Header, HTTPException, status
 
 from .config import BenchConfig
+from .models import ENGINE_CONTRACT_VERSION
 
 
 def new_run_id() -> str:
@@ -34,7 +36,9 @@ def require_bearer(config: BenchConfig, authorization: str | None) -> None:
             detail={"code": "UNAUTHENTICATED", "message": "A bearer token is required."},
         )
     supplied = authorization.removeprefix("Bearer ").strip()
-    if not hmac.compare_digest(supplied.encode("utf-8"), config.internal_token.encode("utf-8")):
+    supplied_digest = hashlib.sha256(supplied.encode("utf-8")).digest()
+    expected_digest = hashlib.sha256(config.internal_token.encode("utf-8")).digest()
+    if not hmac.compare_digest(supplied_digest, expected_digest):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "UNAUTHENTICATED", "message": "A valid bearer token is required."},
@@ -43,6 +47,17 @@ def require_bearer(config: BenchConfig, authorization: str | None) -> None:
 
 def bearer_header(authorization: str | None = Header(default=None)) -> str | None:
     return authorization
+
+
+def require_engine_contract(version: str | None) -> None:
+    if version != ENGINE_CONTRACT_VERSION:
+        raise HTTPException(
+            status_code=status.HTTP_412_PRECONDITION_FAILED,
+            detail={
+                "code": "ENGINE_CONTRACT_MISMATCH",
+                "message": "A supported generation-engine contract version is required.",
+            },
+        )
 
 
 @dataclass
