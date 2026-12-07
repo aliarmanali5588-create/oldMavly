@@ -293,6 +293,17 @@ export type GenerationErrorClass =
   | "lease_lost"
   | "cancelled"
   | "figma_failed"
+  /**
+   * The independent generation engine reported a terminal failure (install,
+   * build, runtime, health, cleanup or agent). It already exhausted its own
+   * bounded retries, so the platform does not retry the same engine run.
+   */
+  | "engine_failed"
+  /**
+   * The engine may have started a paid run but Mavly cannot prove its outcome.
+   * Terminal on purpose: resubmitting could pay twice.
+   */
+  | "engine_uncertain"
   | "internal_error"
   | "unknown";
 
@@ -469,6 +480,16 @@ export function classifyGenerationFailure(signals: FailureSignals): FailureClass
       return { retryable: false, errorClass: "source_contract_invalid", summary };
     case "GENERATION_SCOPE_VIOLATION":
       return { retryable: false, errorClass: "scope_violation", summary };
+    /**
+     * ⚠️ BOTH ENGINE OUTCOMES ARE TERMINAL. An engine-reported failure already
+     * consumed the engine's own retries, and an uncertain submit may have paid
+     * for a run that Mavly cannot observe. Retrying either here is how a run gets
+     * charged twice, so the owner (or a new run) decides whether to try again.
+     */
+    case "GENERATION_ENGINE_FAILED":
+      return { retryable: false, errorClass: "engine_failed", summary };
+    case "GENERATION_ENGINE_UNCERTAIN":
+      return { retryable: false, errorClass: "engine_uncertain", summary };
     case "GENERATION_PROVIDER_FAILED":
       return classifyProviderAttempt(attempt, summary, signals.retryAfterSeconds);
     default:

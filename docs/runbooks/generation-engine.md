@@ -1,24 +1,26 @@
-# Runbook — Independent Generation Engine (blocked, default off)
+# Runbook — Independent Generation Engine (wired, default off)
 
-**Do not enable this integration yet.** The Bench API implements the V1 routes,
-but POST currently returns `503 EGRESS_POLICY_UNAVAILABLE`. The adapter requests
-deny-all E2B internet access and installation is offline-only; neither provider
-enforcement nor cached dependency coverage has been validated live. Production
-dispatch is not wired, and live/staging generation has not been validated. A
-healthy `/health` response is not generation evidence.
+**Do not enable this integration yet.** The Mavly side is wired into the real
+generation path, but the Bench API's POST currently returns
+`503 EGRESS_POLICY_UNAVAILABLE`. The adapter requests deny-all E2B internet
+access and installation is offline-only; neither provider enforcement nor cached
+dependency coverage has been validated live. No live/staging generation has been
+validated. A healthy `/health` response is not generation evidence.
 
 ## 1. Required service configuration
 
-The following is the exact variable-name mapping for a future controlled
-staging deployment. Leave the feature flag off until all blockers below are
-resolved.
+The following is the exact variable-name mapping for a controlled staging
+deployment. Leave the feature flag off until all blockers below are resolved.
 
 ### Mavly Railway application/worker
 
 ```bash
 MAVLY_GENERATION_ENGINE_ENABLED=0
-# Keep unset until a staging project has been approved.
+# Optional canary. Empty = every eligible project. For the first staging run set
+# exactly one internal project id, then clear it to roll out automatically.
 MAVLY_GENERATION_ENGINE_PROJECTS=
+# Optional explicit opt-out; always wins.
+MAVLY_GENERATION_ENGINE_OPTOUT_PROJECTS=
 MAVLY_GENERATION_ENGINE_URL=https://<public-HTTPS-origin-assigned-by-Railway>
 MAVLY_GENERATION_ENGINE_TOKEN=<same-secret-value-as-sidecar-token>
 MAVLY_GENERATION_ENGINE_TIMEOUT_SECONDS=15
@@ -57,10 +59,10 @@ inside the sandbox. See `openhands-bench/.env.example` for optional bounds.
   The Bench service's engine and benchmark create routes therefore still fail
   closed with `503 EGRESS_POLICY_UNAVAILABLE`; do not change this code-owned
   gate based on static inspection alone.
-- The production generation entry point does not dispatch to this engine.
-  Engine aggregate usage cannot currently populate Mavly's required
-  per-request provider-attempt ledger, and no durable result/persistence bridge
-  has passed staging.
+- The engine reports aggregate usage only (`providerRequests`, token counts,
+  optional cost). It does not produce Mavly's per-request provider-attempt
+  ledger, so per-attempt usage rows are not written for engine runs; run-level
+  cost is recorded only when the engine reports it as known.
 - No OpenHands generation, E2B build/runtime, cleanup, persistence or controlled
   staging acceptance has been observed. No five-minute performance claim is
   supported.
@@ -88,10 +90,10 @@ platform pipeline as the fallback.
 
 ## 4. Rollback
 
-Keep `MAVLY_GENERATION_ENGINE_ENABLED=0` and the cohort empty. If a future
-approved staging rollout is started, unset the flag or remove the project from
-`MAVLY_GENERATION_ENGINE_PROJECTS`; the platform pipeline remains the fallback.
-No engine database migration exists.
+Keep `MAVLY_GENERATION_ENGINE_ENABLED=0`. If a staging rollout is started, unset
+the flag (global kill switch) or add the project to
+`MAVLY_GENERATION_ENGINE_OPTOUT_PROJECTS`; the platform pipeline remains the
+fallback for every ineligible run. No engine database migration exists.
 
 ## 7. Railway Sandboxes — do not enable for builds yet
 

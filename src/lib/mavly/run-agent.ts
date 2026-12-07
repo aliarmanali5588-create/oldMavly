@@ -61,6 +61,7 @@ import {
   MIN_INLINE_RECOVERY_WINDOW_MS,
   remainingRunMs,
   runBudgetFor,
+  workDeadlineAt,
   workerGenerationBudgetMs,
   type RunBudget,
 } from "@/lib/ai/budget";
@@ -71,6 +72,23 @@ import {
 } from "@/lib/ai/usage";
 import { androidPackageForProject } from "@/lib/android/contract";
 import { shouldGenerateExpoWeb } from "@/lib/ai/expo-profile";
+import { ENGINEERING_MODEL, ENGINEERING_MODEL_ID } from "@/lib/ai/models";
+import {
+  buildEngineRequest,
+  decideEngineDispatch,
+  engineConfig,
+  engineCheckpointManifest,
+  engineIdempotencyKey,
+  engineOutcomeIsSuccess,
+  readEngineCheckpoint,
+  recordEngineStage,
+  resolveEngineFramework,
+  runEngineRun,
+  startEngineStage,
+  type EngineConfig,
+  type EngineEligibility,
+  type EngineResultV1,
+} from "@/lib/generation-engine";
 import {
   claimRun,
   finishRun,
@@ -504,6 +522,20 @@ interface FailInput {
    * generation whose files are still incomplete.
    */
   truncatedPaths?: readonly string[];
+  /**
+   * ⚠️ FORCE A TERMINAL WRITE. Used when retrying could duplicate a paid
+   * execution (the independent engine was already asked to run). It disables the
+   * inline continuation, the inline→worker hand-off and the worker retry, but
+   * never changes the failure classification or the terminal wording.
+   */
+  terminal?: boolean;
+  /**
+   * The engine path has no per-request attempt records: it reports aggregate
+   * usage and provider cost. These carry that evidence into the terminal write
+   * so a failed engine run still records what it actually spent.
+   */
+  usageOverride?: AgentUsageTotals;
+  costOverride?: ReportedCost;
 }
 
 /** One measured stage sample. Duration and path only — never prompt or source. */
@@ -1737,6 +1769,78 @@ async function execute(
    */
   const baseline = await ensureBaseline(input, before, guard.client, guard.traceId);
 
+  /**
+   * ═══ INDEPENDENT GENERATION ENGINE — AUTOMATIC ROUTING, FAIL-CLOSED ════════
+   *
+   * The decision is mechanical and defaults to the platform pipeline. Only a
+   * newly-created, standard-mode, non-Expo website whose framework the engine can
+   * verify is offered to the engine; every other run (Android, updates, Expo,
+   * 3D, canary mismatch, opt-out, kill switch) continues below unchanged.
+   *
+   * ⚠️ THE ENGINE IS NEVER A FALLBACK. `decideEngineDispatch` returning
+   * `platform` keeps this invocation on the existing path; an engine refusal,
+   * timeout or terminal failure is written by the engine branch and is never
+   * retried by running the platform pipeline for the same run.
+   */
+  /**
+   * Attachments are read from the immutable run binding, not from the request.
+   * An inline run uses the owner's RLS client; a worker run uses the client whose
+   * owner and claim the worker already verified. Read once, before routing, so a
+   * run with attachments is never handed to an engine that cannot receive them.
+   */
+  const attachmentContext = await loadRunAttachmentContext({
+    client: guard.client ?? (await createSupabaseServerClient()),
+    projectId: input.projectId,
+    runId: input.runId,
+  });
+
+  const engineConfiguration = engineConfig();
+  const engineFramework = resolveEngineFramework(before);
+  const engineDispatch =
+    projectType === "website" &&
+    !expoWeb &&
+    mode === "create" &&
+    generationMode === "standard" &&
+    changeClass !== null
+      ? decideEngineDispatch(
+          {
+            projectId: input.projectId,
+            projectType,
+            framework: engineFramework,
+            prompt: input.prompt,
+            mode,
+            hasAttachments:
+              attachmentContext.text.trim().length > 0 ||
+              attachmentContext.images.length > 0,
+            hasDesignReference: typeof design.data === "string" && design.data.length > 0,
+          },
+          engineConfiguration,
+        )
+      : null;
+
+  /**
+   * ⚠️ ONLY THE FRAMEWORK MAVLY'S FINALIZATION CAN VERIFY. The engine can build a
+   * `react-vite` project too, but Mavly's create-mode static verification and
+   * required-path contract are the Next.js App Router profile. Routing a Vite
+   * project here would guarantee a post-generation verification failure, so it
+   * stays on the platform pipeline until that profile is implemented end to end.
+   */
+  if (
+    engineDispatch &&
+    "eligibility" in engineDispatch &&
+    engineFramework === "next-app-router"
+  ) {
+    return executeOnGenerationEngine(input, run, guard, {
+      eligibility: engineDispatch.eligibility,
+      config: engineConfiguration,
+      before,
+      baseline,
+      mode,
+      workClass,
+      temperature: stateTemperature,
+    });
+  }
+
   /** Runtime evidence is read only; this path never starts or changes a sandbox. */
   const runtimeConfig = runtimeSandboxConfig();
 
@@ -2921,15 +3025,9 @@ async function execute(
     }
   }
   /**
-   * Attachments are read from the immutable run binding, not from the request.
-   * An inline run uses the owner's RLS client; a worker run uses the client whose
-   owner and claim the worker already verified.
+   * Attachments were loaded before routing so the engine decision can exclude a
+   * run that carries them. The same immutable binding is reused here.
    */
-  const attachmentContext = await loadRunAttachmentContext({
-    client: guard.client ?? (await createSupabaseServerClient()),
-    projectId: input.projectId,
-    runId: input.runId,
-  });
 
   /**
    * The PLANNING policy (site type unknown yet) decides whether the planner is
@@ -4145,6 +4243,488 @@ async function execute(
   );
 }
 
+// ── Independent generation engine path ──────────────────────────────────────
+
+interface EngineExecutionContext {
+  eligibility: Extract<EngineEligibility, { eligible: true }>;
+  config: EngineConfig;
+  before: readonly SnapshotFile[];
+  baseline: SnapshotSummary | null;
+  mode: "create" | "update";
+  workClass: ReturnType<typeof classifyChange> | null;
+  temperature: ExecutionTemperature;
+}
+
+/**
+ * Map engine aggregate usage onto Mavly's run accounting. The engine reports
+ * provider requests and tokens as totals, so per-request attempt rows are never
+ * invented; cost is known only when the engine says it is.
+ */
+function engineUsageEvidence(
+  priorCost: ReportedCost | null,
+  result: EngineResultV1 | null,
+): { usage: AgentUsageTotals; cost: ReportedCost } | null {
+  if (!result) return null;
+  const promptTokens = result.usage.promptTokens ?? 0;
+  const completionTokens = result.usage.completionTokens ?? 0;
+  const costUsd =
+    result.usage.costKnown && typeof result.usage.costUsd === "number"
+      ? result.usage.costUsd
+      : null;
+  return {
+    usage: {
+      promptTokens,
+      completionTokens,
+      totalTokens: promptTokens + completionTokens,
+      reasoningTokens: 0,
+      costUsd: costUsd ?? 0,
+      /** One unit per engine provider request, which is what the engine reports. */
+      attempts: result.usage.providerRequests,
+      retries: 0,
+    },
+    cost: combineReportedCost(priorCost, [{ costUsd }]),
+  };
+}
+
+/**
+ * ═══ ONE ENGINE RUN, PERSISTED LIKE A PLATFORM RUN ══════════════════════════
+ *
+ * The engine REPLACES generation; it does not replace Mavly's finalization. The
+ * returned files are written through the same RLS-scoped store call, then the
+ * existing `complete()` pipeline applies Mavly's own security review, static
+ * verification, work log, result snapshot, terminal write, credit settlement,
+ * usage record and verification hand-off.
+ *
+ * ⚠️ NO AUTOMATIC REPEAT. Once a submit was sent, every later attempt polls the
+ * durable handle (see `generation-engine/runner.ts`). An uncertain submit is
+ * terminal; a failed engine run is terminal. Only an incomplete *poll* stays
+ * resumable, because its run handle is already recorded.
+ */
+async function executeOnGenerationEngine(
+  input: RunAgentInput,
+  run: RunRow,
+  guard: RunGuard,
+  context: EngineExecutionContext,
+): Promise<RunAgentOutcome> {
+  const { eligibility, config, before, baseline, mode, workClass, temperature } = context;
+  const startedAtMs = Date.now();
+  const totalStop = startEngineStage();
+
+  await assertRunOwned(input, guard);
+
+  const request = buildEngineRequest({
+    projectId: input.projectId,
+    runId: input.runId,
+    prompt: eligibility.prompt,
+    framework: eligibility.framework,
+    modelId: ENGINEERING_MODEL_ID,
+    limits: eligibility.limits,
+    idempotencyKey: engineIdempotencyKey(input.runId),
+  });
+  const limits = eligibility.limits;
+  const checkpoint = readEngineCheckpoint(run.generation_manifest);
+
+  recordEngineStage("engine.submit", {
+    traceId: guard.traceId,
+    runId: input.runId,
+    projectId: input.projectId,
+    status: checkpoint ? "reused" : "submitting",
+    model: ENGINEERING_MODEL_ID,
+  });
+
+  const deadlineAt = Math.min(
+    workDeadlineAt(guard.budget),
+    Date.now() + config.maxWaitSeconds * 1_000,
+  );
+
+  const outcome = await runEngineRun({
+    config,
+    request,
+    limits,
+    checkpoint,
+    deadlineAt,
+    onCheckpoint: async (next) => {
+      const saved = await setRunManifest(
+        input.runId,
+        engineCheckpointManifest(next),
+        guard.claimedAt ?? undefined,
+        guard.leaseToken ?? undefined,
+        guard.client,
+      );
+      return !isStoreFailure(saved);
+    },
+    isCancelled: async () => {
+      const latest = await getRun(input.projectId, input.runId, guard.client);
+      if (isStoreFailure(latest)) return false;
+      const current = latest.data;
+      return (
+        !!current &&
+        (current.stage === "cancelled" ||
+          !!current.cancellation_requested_at ||
+          !!current.finished_at)
+      );
+    },
+  });
+
+  if (outcome.status === "cancelled") {
+    recordEngineStage("engine.total", {
+      traceId: guard.traceId,
+      runId: input.runId,
+      projectId: input.projectId,
+      status: "cancelled",
+      durationMs: totalStop(),
+    });
+    const finished = await finishRun(
+      input.runId,
+      "cancelled",
+      "The run was cancelled by the user.",
+      {
+        stage: "cancelled",
+        errorCode: "RUN_CANCELLED",
+        ...guardPatch(guard),
+      },
+      guard.client,
+    );
+    if (finished) {
+      await releaseRunCredits({
+        runId: input.runId,
+        projectId: input.projectId,
+        traceId: guard.traceId,
+        client: guard.client,
+        reason: "Engine run cancelled before completion",
+      });
+      await recordRunUsage({
+        runId: input.runId,
+        projectId: input.projectId,
+        traceId: guard.traceId,
+        client: guard.client,
+      });
+    }
+    return { status: "cancelled", runId: input.runId };
+  }
+
+  if (outcome.status === "pending") {
+    recordEngineStage("engine.total", {
+      traceId: guard.traceId,
+      runId: input.runId,
+      projectId: input.projectId,
+      status: "pending",
+      durationMs: totalStop(),
+      providerRequestId: outcome.view.runId,
+    });
+    return fail(input, guard, {
+      message:
+        "The generation engine is still working on this request. Its run is recorded, so a later attempt checks the same run instead of starting a second paid one.",
+      signals: { code: "GENERATION_TIMEOUT" },
+      terminal: false,
+    });
+  }
+
+  if (outcome.status === "uncertain") {
+    recordEngineStage("engine.total", {
+      traceId: guard.traceId,
+      runId: input.runId,
+      projectId: input.projectId,
+      status: "uncertain",
+      errorClass: outcome.code,
+      durationMs: totalStop(),
+    });
+    const pollOnly = outcome.stage === "poll";
+    return fail(input, guard, {
+      message: pollOnly
+        ? "The generation engine run could not be checked. Its run is recorded and will be rechecked; Mavly did not submit a second run."
+        : "The generation engine may have started this request, but its outcome could not be confirmed. Mavly did not submit a second run, so no duplicate paid execution was started.",
+      signals: { code: "GENERATION_ENGINE_UNCERTAIN" },
+      terminal: !pollOnly,
+    });
+  }
+
+  if (outcome.status === "rejected") {
+    recordEngineStage("engine.total", {
+      traceId: guard.traceId,
+      runId: input.runId,
+      projectId: input.projectId,
+      status: "rejected",
+      errorClass: outcome.code,
+      durationMs: totalStop(),
+    });
+    return fail(input, guard, {
+      message: `The generation engine refused this request before starting a run (${outcome.code}). No paid run was created.`,
+      signals: { code: "GENERATION_ENGINE_FAILED" },
+      terminal: true,
+    });
+  }
+
+  if (outcome.status === "failed") {
+    recordEngineStage("engine.total", {
+      traceId: guard.traceId,
+      runId: input.runId,
+      projectId: input.projectId,
+      status: "failed",
+      errorClass: outcome.view.failure?.class ?? "internal",
+      durationMs: totalStop(),
+      providerRequestId: outcome.view.runId,
+    });
+    /**
+     * A failed engine run still spent provider money. Its aggregate usage is
+     * recorded so the terminal write is truthful; per-attempt rows are not
+     * fabricated because the engine reports only totals.
+     */
+    const failedEvidence = engineUsageEvidence(guard.priorCost, outcome.view.result);
+    return fail(input, guard, {
+      message: `The generation engine could not complete this website: ${outcome.view.failure?.message ?? "the engine reported a failure"}.`,
+      before,
+      baseline,
+      signals: {
+        code: "GENERATION_ENGINE_FAILED",
+        attemptErrorCode: outcome.view.failure?.class ?? "internal",
+      },
+      terminal: true,
+      ...(failedEvidence
+        ? { usageOverride: failedEvidence.usage, costOverride: failedEvidence.cost }
+        : {}),
+    });
+  }
+
+  /**
+   * ── Terminal success from the engine ─────────────────────────────────────
+   * The engine's own result is re-checked here even though the client parsed it:
+   * `engineOutcomeIsSuccess` is the single authority for "the agent says done".
+   */
+  const engineResult = outcome.view.result;
+  if (!engineResult) {
+    recordEngineStage("engine.total", {
+      traceId: guard.traceId,
+      runId: input.runId,
+      projectId: input.projectId,
+      status: "missing_result",
+      durationMs: totalStop(),
+    });
+    return fail(input, guard, {
+      message: "The generation engine reported completion without a result.",
+      signals: { code: "GENERATION_ENGINE_FAILED" },
+      terminal: true,
+    });
+  }
+  const verdict = engineOutcomeIsSuccess(engineResult);
+  if (!verdict.success) {
+    recordEngineStage("engine.total", {
+      traceId: guard.traceId,
+      runId: input.runId,
+      projectId: input.projectId,
+      status: "not_accepted",
+      reason: verdict.reason,
+      durationMs: totalStop(),
+    });
+    return fail(input, guard, {
+      message: `The generation engine's result did not satisfy Mavly's acceptance rule (${verdict.reason}). Nothing was marked successful.`,
+      before,
+      baseline,
+      signals: { code: "GENERATION_ENGINE_FAILED" },
+      terminal: true,
+    });
+  }
+
+  emitEngineStageTimings(input, guard, engineResult);
+  recordEngineStage("engine.total", {
+    traceId: guard.traceId,
+    runId: input.runId,
+    projectId: input.projectId,
+    status: "completed",
+    durationMs: totalStop(),
+    providerRequests: engineResult.usage.providerRequests,
+    providerRequestId: outcome.view.runId,
+    cleanupComplete: engineResult.cleanupScheduled,
+  });
+
+  /**
+   * Persist the engine's evidence next to its handle. Best effort: it is
+   * diagnostics, never the acceptance authority, and the run's terminal write
+   * remains the source of truth.
+   */
+  await setRunManifest(
+    input.runId,
+    {
+      engine: {
+        runId: outcome.view.runId,
+        idempotencyKey: engineIdempotencyKey(input.runId),
+        submittedAt: outcome.view.createdAt,
+        verification: engineResult.verification,
+        timing: engineResult.timing,
+        usage: engineResult.usage,
+        cleanupScheduled: engineResult.cleanupScheduled,
+        contractVersion: engineResult.contractVersion,
+      },
+    },
+    guard.claimedAt ?? undefined,
+    guard.leaseToken ?? undefined,
+    guard.client,
+  );
+
+  const engineFiles = engineResult.files.map((file) => ({
+    path: file.path,
+    content: file.content,
+  }));
+  const enginePaths = new Set(engineFiles.map((file) => file.path));
+  /**
+   * A create-mode engine run replaces the starter. Control files Mavly owns are
+   * never deleted, and a path the engine did not return is removed so the saved
+   * project matches exactly what the engine verified.
+   */
+  const deletedPaths = before
+    .filter((file) => !isAgentControlPath(file.path) && !enginePaths.has(file.path))
+    .map((file) => file.path);
+
+  const stored = await writeFiles(
+    input.userId,
+    input.projectId,
+    engineFiles,
+    deletedPaths,
+    guard.client,
+  );
+  if (isStoreFailure(stored)) {
+    return fail(input, guard, {
+      message: `The generated source could not be saved: ${stored.error}`,
+      before,
+      baseline,
+      signals: { code: "GENERATION_PERSIST_FAILED" },
+      terminal: true,
+    });
+  }
+
+  let writtenPaths = engineFiles.length;
+
+  /**
+   * The same server-authored selection rule the platform path applies. It is
+   * style state, not model output, and a storage failure is a real failure.
+   */
+  const selectionFiles = await readCurrentFiles(input.projectId, guard.client);
+  const selection = await applySelectionRule({
+    userId: input.userId,
+    projectId: input.projectId,
+    client: guard.client,
+    files: selectionFiles,
+  });
+  if (selection.ok === false) {
+    return fail(input, guard, {
+      message:
+        selection.error ??
+        "The website has no recognized global stylesheet, so Mavly could not apply the required text-selection styling.",
+      before,
+      baseline,
+      signals: { code: "GENERATION_PERSIST_FAILED" },
+      terminal: true,
+    });
+  }
+  const selectionRulePath = selection.path ?? null;
+  const selectionRuleEnsured = selection.updated === true && !!selectionRulePath;
+  if (selectionRuleEnsured) writtenPaths += 1;
+
+  /**
+   * The workspace always needs a document to render. The derived preview is
+   * Mavly's own output and never counts as engine work or satisfies a gate.
+   */
+  const previewFiles = await readCurrentFiles(input.projectId, guard.client);
+  const derived = derivePreviewDocument(
+    previewFiles.map((file) => ({ path: file.path, content: file.content })),
+  );
+  const existingPreview = previewFiles.find((file) => file.path === PREVIEW_ENTRY_PATH);
+  if (derived.origin !== "generated" || !existingPreview) {
+    const previewStored = await writeFiles(
+      input.userId,
+      input.projectId,
+      [{ path: PREVIEW_ENTRY_PATH, content: derived.html }],
+      [],
+      guard.client,
+    );
+    if (!isStoreFailure(previewStored)) writtenPaths += 1;
+  }
+
+  /**
+   * ⚠️ TOKEN COUNTS ARE NOT INVENTED. The contract allows `null`; the run row
+   * stores integers, so an unreported count is recorded as zero and the honest
+   * cost currency is `costKnown`. Provider spend is never estimated.
+   */
+  const evidence = engineUsageEvidence(guard.priorCost, engineResult)!;
+  const usage = evidence.usage;
+  const cost = evidence.cost;
+
+  const engineMessage =
+    "The website was generated by the Mavly generation engine and saved to the project. " +
+    "Engine-reported checks: dependency install, production build, runtime start and health request all passed, and its sandbox cleanup was scheduled. " +
+    "Mavly re-verified the saved source with its own static checks. This is not a deployment.";
+
+  const generationResult: AgentGenerationResult = {
+    message: engineMessage,
+    files: engineFiles,
+    deletedPaths,
+    model: ENGINEERING_MODEL,
+    manifest: {
+      message: engineMessage,
+      files: engineResult.files.map((file) => ({
+        path: file.path,
+        estimatedBytes: file.bytes,
+      })),
+      deletedPaths,
+    },
+    usage,
+    /** ⚠️ No per-request rows are fabricated: the engine only reports totals. */
+    attempts: [],
+    batches: 1,
+    modelsUsed: [ENGINEERING_MODEL_ID],
+  };
+
+  emitStageSample(input, guard, "batch", startedAtMs, temperature);
+
+  return complete(
+    input,
+    guard,
+    generationResult,
+    before,
+    baseline,
+    writtenPaths,
+    outcome.view.runId,
+    "website",
+    false,
+    mode,
+    workClass,
+    selectionRuleEnsured,
+    selectionRulePath,
+    null,
+    temperature,
+    "standard",
+    { strategy: "standard", deterministicTransforms: 0 },
+    cost,
+  );
+}
+
+/** One telemetry line per engine stage that actually reported a duration. */
+function emitEngineStageTimings(
+  input: RunAgentInput,
+  guard: RunGuard,
+  result: EngineResultV1,
+): void {
+  const stages: ReadonlyArray<[string, number | null]> = [
+    ["engine.init", result.timing.initMs],
+    ["engine.agent", result.timing.agentMs],
+    ["engine.install", result.timing.installMs],
+    ["engine.build", result.timing.buildMs],
+    ["engine.runtime", result.timing.runtimeMs],
+    ["engine.health", result.timing.healthMs],
+    ["engine.cleanup", result.timing.cleanupMs],
+  ];
+  for (const [stage, durationMs] of stages) {
+    if (durationMs === null) continue;
+    recordEngineStage(stage as Parameters<typeof recordEngineStage>[0], {
+      traceId: guard.traceId,
+      runId: input.runId,
+      projectId: input.projectId,
+      durationMs,
+      providerRequests: result.usage.providerRequests,
+    });
+  }
+}
+
 // ── Terminal transitions ────────────────────────────────────────────────────
 
 /**
@@ -4173,6 +4753,11 @@ async function complete(
   temperature: ExecutionTemperature,
   generationMode: GenerationMode,
   strategyMetadata: StrategyGuidance["metadata"],
+  /**
+   * The engine path's provider spend, already combined with the row's prior
+   * total. The platform path passes nothing and derives it from real attempts.
+   */
+  overrideCost?: ReportedCost | null,
 ): Promise<RunAgentOutcome> {
   const completionStartedAt = Date.now();
   await assertRunOwned(input, guard);
@@ -4357,7 +4942,7 @@ async function complete(
    */
   const usage = addUsage(guard.priorUsage, result.usage);
   const attempts = [...guard.priorAttempts, ...result.attempts];
-  const cost = combineReportedCost(guard.priorCost, result.attempts);
+  const cost = overrideCost ?? combineReportedCost(guard.priorCost, result.attempts);
 
   /**
    * ⚠️ THE RESTORE TARGET IS THE BASELINE — the state BEFORE the run. A user
@@ -4744,7 +5329,11 @@ async function fail(
    * instead of re-reading the row so a repeated finalization cannot count the
    * same provider calls twice.
    */
-  const usage = failure ? addUsage(guard.priorUsage, failure.usage) : guard.priorUsage;
+  const usage = options.usageOverride
+    ? addUsage(guard.priorUsage, options.usageOverride)
+    : failure
+      ? addUsage(guard.priorUsage, failure.usage)
+      : guard.priorUsage;
   const attempts = failure
     ? [...guard.priorAttempts, ...failure.attempts]
     : [...guard.priorAttempts];
@@ -4753,7 +5342,8 @@ async function fail(
    * invocation's attempts are added once. A failed run reports what it actually
    * spent, or unknown when the provider never reported a price.
    */
-  const cost = combineReportedCost(guard.priorCost, failure?.attempts ?? []);
+  const cost =
+    options.costOverride ?? combineReportedCost(guard.priorCost, failure?.attempts ?? []);
 
   if (classification.errorClass === "cancelled") {
     return { status: "cancelled", runId: input.runId };
@@ -4777,6 +5367,7 @@ async function fail(
    * failed yet, it is about to continue.
    */
   if (
+    !options.terminal &&
     !guard.leaseToken &&
     classification.retryable &&
     isInlineRecoverable(classification.errorClass) &&
@@ -4819,14 +5410,16 @@ async function fail(
    * is the whole reason the queue exists, and it is why the budget constants do
    * not have to be inflated to fake a larger inline window.
    */
-  const handedOff = await maybeHandoffToWorker(
-    input,
-    guard,
-    classification,
-    usage,
-    cost,
-    attempts,
-  );
+  const handedOff = options.terminal
+    ? null
+    : await maybeHandoffToWorker(
+        input,
+        guard,
+        classification,
+        usage,
+        cost,
+        attempts,
+      );
   if (handedOff) return handedOff;
 
   console.error(
@@ -4853,6 +5446,7 @@ async function fail(
 
   // ── Worker: bounded retry, then dead letter ───────────────────────────────
   if (
+    !options.terminal &&
     guard.leaseToken &&
     guard.client &&
     classification.retryable &&

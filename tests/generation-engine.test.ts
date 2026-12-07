@@ -26,6 +26,13 @@ import {
   waitForEngineRun,
 } from "../src/lib/generation-engine/client";
 import {
+  engineCheckpointManifest,
+  engineIdempotencyKey,
+  readEngineCheckpoint,
+} from "../src/lib/generation-engine/checkpoint";
+import { runEngineRun } from "../src/lib/generation-engine/runner";
+import { resolveEngineFramework } from "../src/lib/generation-engine/framework";
+import {
   parseRailwaySandboxConfig,
   railwayEgressIsEquivalent,
   railwaySandboxCapabilities,
@@ -251,14 +258,46 @@ test("contract: request builder is server-derived and versioned", () => {
 test("config: all prerequisites are required together", () => {
   assert.equal(baseConfig().ready, true);
   assert.equal(baseConfig({ MAVLY_GENERATION_ENGINE_ENABLED: "0" }).ready, false);
-  assert.equal(baseConfig({ MAVLY_GENERATION_ENGINE_PROJECTS: "" }).ready, false);
   const noToken = baseConfig({ MAVLY_GENERATION_ENGINE_TOKEN: "short" });
   assert.equal(noToken.ready, false);
   assert.ok(noToken.problems.includes("invalid_token"));
 });
 
-test("config: an empty cohort means no project, not every project", () => {
+test("config: an empty canary list is automatic routing, not 'no project'", () => {
   const config = baseConfig({ MAVLY_GENERATION_ENGINE_PROJECTS: "" });
+  assert.equal(config.ready, true);
+  assert.equal(config.policy, "automatic");
+  assert.equal(isProjectInEngineCohort("proj-one", config), true);
+  assert.equal(isProjectInEngineCohort("any-other-project", config), true);
+});
+
+test("config: an explicit canary list still restricts routing", () => {
+  const config = baseConfig();
+  assert.equal(config.policy, "restricted");
+  assert.equal(isProjectInEngineCohort("proj-one", config), true);
+  assert.equal(isProjectInEngineCohort("proj-two", config), false);
+});
+
+test("config: the opt-out list always wins, including with automatic routing", () => {
+  const automatic = baseConfig({
+    MAVLY_GENERATION_ENGINE_PROJECTS: "",
+    MAVLY_GENERATION_ENGINE_OPTOUT_PROJECTS: "proj-one",
+  });
+  assert.equal(isProjectInEngineCohort("proj-one", automatic), false);
+  assert.equal(isProjectInEngineCohort("proj-two", automatic), true);
+  const restricted = baseConfig({
+    MAVLY_GENERATION_ENGINE_PROJECTS: "proj-one",
+    MAVLY_GENERATION_ENGINE_OPTOUT_PROJECTS: "proj-one",
+  });
+  assert.equal(isProjectInEngineCohort("proj-one", restricted), false);
+});
+
+test("config: the kill switch disables routing regardless of lists", () => {
+  const config = baseConfig({
+    MAVLY_GENERATION_ENGINE_ENABLED: "0",
+    MAVLY_GENERATION_ENGINE_PROJECTS: "",
+  });
+  assert.equal(config.requested, false);
   assert.equal(isProjectInEngineCohort("proj-one", config), false);
 });
 
@@ -267,8 +306,8 @@ test("config: diagnostics never carry the token", () => {
   assert.equal("token" in view, false);
 });
 
-test("eligibility: every refusal reason is explicit and the platform is the default", () => {
-  const config = baseConfig();
+test("eligibility: an eligible automatic project routes to the engine", () => {
+  const config = baseConfig({ MAVLY_GENERATION_ENGINE_PROJECTS: "" });
   const dispatch = decideEngineDispatch(
     {
       projectId: "proj-two",
@@ -278,9 +317,26 @@ test("eligibility: every refusal reason is explicit and the platform is the defa
     },
     config,
   );
-  assert.equal(dispatch.route, "platform");
+  assert.equal(dispatch.route, "engine");
 
   const eligible = evaluateEngineEligibility(
+    {
+      projectId: "proj-two",
+      projectType: "website",
+      framework: "next-app-router",
+      prompt: "build me a website",
+    },
+    config,
+  );
+  assert.equal(eligible.eligible, true);
+});
+
+test("eligibility: an opt-out project never routes to the engine", () => {
+  const config = baseConfig({
+    MAVLY_GENERATION_ENGINE_PROJECTS: "",
+    MAVLY_GENERATION_ENGINE_OPTOUT_PROJECTS: "proj-one",
+  });
+  const dispatch = decideEngineDispatch(
     {
       projectId: "proj-one",
       projectType: "website",
@@ -289,7 +345,59 @@ test("eligibility: every refusal reason is explicit and the platform is the defa
     },
     config,
   );
-  assert.equal(eligible.eligible, true);
+  assert.equal(dispatch.route, "platform");
+  if (dispatch.route === "platform") assert.ok(dispatch.reasons.includes("opted_out"));
+});
+
+test("eligibility: an existing project stays on the platform pipeline", () => {
+  const config = baseConfig({ MAVLY_GENERATION_ENGINE_PROJECTS: "" });
+  const dispatch = decideEngineDispatch(
+    {
+      projectId: "proj-one",
+      projectType: "website",
+      framework: "next-app-router",
+      prompt: "add a pricing page",
+      mode: "update",
+    },
+    config,
+  );
+  assert.equal(dispatch.route, "platform");
+  if (dispatch.route === "platform") {
+    assert.ok(dispatch.reasons.includes("not_a_new_project"));
+  }
+});
+
+test("eligibility: attachments and Figma references stay on the platform pipeline", () => {
+  const config = baseConfig({ MAVLY_GENERATION_ENGINE_PROJECTS: "" });
+  const attachments = decideEngineDispatch(
+    {
+      projectId: "proj-one",
+      projectType: "website",
+      framework: "next-app-router",
+      prompt: "build me a website",
+      hasAttachments: true,
+    },
+    config,
+  );
+  assert.equal(attachments.route, "platform");
+  if (attachments.route === "platform") {
+    assert.ok(attachments.reasons.includes("has_attachments"));
+  }
+
+  const design = decideEngineDispatch(
+    {
+      projectId: "proj-one",
+      projectType: "website",
+      framework: "next-app-router",
+      prompt: "build this figma design",
+      hasDesignReference: true,
+    },
+    config,
+  );
+  assert.equal(design.route, "platform");
+  if (design.route === "platform") {
+    assert.ok(design.reasons.includes("has_design_reference"));
+  }
 });
 
 test("eligibility: android and unsupported frameworks never route to the engine", () => {
@@ -389,15 +497,258 @@ test("routing: an unset environment keeps every run on the platform path", () =>
   }
 });
 
-test("routing: the production generation path does not import the engine", () => {
+test("routing: the production generation path is wired to the engine decision", () => {
   const runAgent = readFileSync(
     new URL("../src/lib/mavly/run-agent.ts", import.meta.url),
     "utf8",
   );
-  const worker = readFileSync(
-    new URL("../src/lib/generation/worker.ts", import.meta.url),
-    "utf8",
+  assert.equal(runAgent.includes("generation-engine"), true);
+  assert.equal(runAgent.includes("decideEngineDispatch"), true);
+  assert.equal(runAgent.includes("runEngineRun"), true);
+  /**
+   * The engine branch must be reached from `execute()` and must never run the
+   * platform pipeline after an engine refusal: there is exactly one dispatch
+   * call and it returns the engine outcome directly.
+   */
+  assert.equal((runAgent.match(/decideEngineDispatch\(/g) ?? []).length, 1);
+  assert.equal((runAgent.match(/runEngineRun\(/g) ?? []).length, 1);
+});
+
+// ── Runner: submit once, then poll the durable handle ───────────────────────
+
+const ENGINE_CONFIG = parseEngineConfig({
+  MAVLY_GENERATION_ENGINE_ENABLED: "1",
+  MAVLY_GENERATION_ENGINE_PROJECTS: "",
+  MAVLY_GENERATION_ENGINE_URL: "https://engine.example.com",
+  MAVLY_GENERATION_ENGINE_TOKEN: "x".repeat(40),
+});
+
+function fakeResponse(status: number, body: unknown) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as unknown as Response;
+}
+
+function startBody() {
+  return {
+    contractVersion: ENGINE_CONTRACT_VERSION,
+    runId: "ohb_abcdefghijklmnopqrst",
+    status: "queued",
+    createdAt: new Date().toISOString(),
+  };
+}
+
+function completedBody() {
+  const now = new Date().toISOString();
+  return {
+    contractVersion: ENGINE_CONTRACT_VERSION,
+    runId: "ohb_abcdefghijklmnopqrst",
+    status: "completed",
+    createdAt: now,
+    startedAt: now,
+    finishedAt: now,
+    elapsedMs: 1_000,
+    result: passingResult(),
+    failure: null,
+  };
+}
+
+test("runner: a new run submits exactly once and polls to completion", async () => {
+  const calls: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    calls.push(`${init?.method ?? "GET"} ${new URL(String(url)).pathname}`);
+    return init?.method === "POST"
+      ? fakeResponse(202, startBody())
+      : fakeResponse(200, completedBody());
+  }) as typeof fetch;
+  try {
+    const checkpoints: string[] = [];
+    const outcome = await runEngineRun({
+      config: ENGINE_CONFIG,
+      request: buildEngineRequest({
+        projectId: "proj-one",
+        runId: "run-one",
+        prompt: "build me a website",
+        framework: "next-app-router",
+        modelId: "deepseek/deepseek-v4.1-flash",
+        limits: { maxWallClockMs: 300_000, maxProviderAttempts: 24, ...LIMITS },
+        idempotencyKey: engineIdempotencyKey("run-one"),
+      }),
+      limits: LIMITS,
+      checkpoint: null,
+      onCheckpoint: async (checkpoint) => {
+        checkpoints.push(checkpoint.runId);
+        return true;
+      },
+      deadlineAt: Date.now() + 60_000,
+    });
+    assert.equal(outcome.status, "completed");
+    assert.equal(calls.filter((call) => call.startsWith("POST")).length, 1);
+    assert.deepEqual(checkpoints, ["ohb_abcdefghijklmnopqrst"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("runner: a durable handle is polled and never re-submitted", async () => {
+  const calls: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    calls.push(`${init?.method ?? "GET"} ${new URL(String(url)).pathname}`);
+    return fakeResponse(200, completedBody());
+  }) as typeof fetch;
+  try {
+    const outcome = await runEngineRun({
+      config: ENGINE_CONFIG,
+      request: buildEngineRequest({
+        projectId: "proj-one",
+        runId: "run-one",
+        prompt: "build me a website",
+        framework: "next-app-router",
+        modelId: "deepseek/deepseek-v4.1-flash",
+        limits: { maxWallClockMs: 300_000, maxProviderAttempts: 24, ...LIMITS },
+        idempotencyKey: engineIdempotencyKey("run-one"),
+      }),
+      limits: LIMITS,
+      checkpoint: {
+        runId: "ohb_abcdefghijklmnopqrst",
+        idempotencyKey: engineIdempotencyKey("run-one"),
+        submittedAt: new Date().toISOString(),
+      },
+      onCheckpoint: async () => true,
+      deadlineAt: Date.now() + 60_000,
+    });
+    assert.equal(outcome.status, "completed");
+    assert.equal(calls.filter((call) => call.startsWith("POST")).length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("runner: an ambiguous submit is reported, never retried automatically", async () => {
+  const calls: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (_url: string | URL, init?: RequestInit) => {
+    calls.push(init?.method ?? "GET");
+    throw Object.assign(new Error("timeout"), { name: "TimeoutError" });
+  }) as typeof fetch;
+  try {
+    const outcome = await runEngineRun({
+      config: ENGINE_CONFIG,
+      request: buildEngineRequest({
+        projectId: "proj-one",
+        runId: "run-one",
+        prompt: "build me a website",
+        framework: "next-app-router",
+        modelId: "deepseek/deepseek-v4.1-flash",
+        limits: { maxWallClockMs: 300_000, maxProviderAttempts: 24, ...LIMITS },
+        idempotencyKey: engineIdempotencyKey("run-one"),
+      }),
+      limits: LIMITS,
+      checkpoint: null,
+      onCheckpoint: async () => true,
+      deadlineAt: Date.now() + 60_000,
+    });
+    assert.equal(outcome.status, "uncertain");
+    if (outcome.status === "uncertain") assert.equal(outcome.stage, "submit");
+    assert.equal(calls.filter((call) => call === "POST").length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("runner: a poll failure keeps the handle and does not re-submit", async () => {
+  const methods: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (_url: string | URL, init?: RequestInit) => {
+    methods.push(init?.method ?? "GET");
+    if (init?.method === "POST") return fakeResponse(202, startBody());
+    throw new TypeError("network down");
+  }) as typeof fetch;
+  try {
+    const outcome = await runEngineRun({
+      config: ENGINE_CONFIG,
+      request: buildEngineRequest({
+        projectId: "proj-one",
+        runId: "run-one",
+        prompt: "build me a website",
+        framework: "next-app-router",
+        modelId: "deepseek/deepseek-v4.1-flash",
+        limits: { maxWallClockMs: 300_000, maxProviderAttempts: 24, ...LIMITS },
+        idempotencyKey: engineIdempotencyKey("run-one"),
+      }),
+      limits: LIMITS,
+      checkpoint: null,
+      onCheckpoint: async () => true,
+      deadlineAt: Date.now() + 60_000,
+    });
+    assert.equal(outcome.status, "uncertain");
+    if (outcome.status === "uncertain") assert.equal(outcome.stage, "poll");
+    assert.equal(methods.filter((method) => method === "POST").length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("checkpoint: a durable handle round-trips and malformed envelopes are ignored", () => {
+  const checkpoint = {
+    runId: "ohb_abcdefghijklmnopqrst",
+    idempotencyKey: engineIdempotencyKey("run-one"),
+    submittedAt: new Date().toISOString(),
+  };
+  assert.deepEqual(readEngineCheckpoint(engineCheckpointManifest(checkpoint)), checkpoint);
+  assert.equal(readEngineCheckpoint(null), null);
+  assert.equal(readEngineCheckpoint({ files: [] }), null);
+  assert.equal(readEngineCheckpoint({ engine: { runId: "../escape" } }), null);
+});
+
+// ── Framework resolution: saved source decides, never the prompt ─────────────
+
+const NEXT_PACKAGE = JSON.stringify({ dependencies: { next: "15.0.0", react: "19.0.0" } });
+
+test("framework: an empty source set resolves to the platform's Next.js starter", () => {
+  assert.equal(resolveEngineFramework([]), "next-app-router");
+});
+
+test("framework: a Next.js App Router project resolves to next-app-router", () => {
+  assert.equal(
+    resolveEngineFramework([
+      { path: "package.json", content: NEXT_PACKAGE },
+      { path: "app/layout.tsx", content: "export default function L(){return null}" },
+      { path: "app/page.tsx", content: "export default function P(){return null}" },
+    ]),
+    "next-app-router",
   );
-  assert.equal(runAgent.includes("generation-engine"), false);
-  assert.equal(worker.includes("generation-engine"), false);
+});
+
+test("framework: a Vite + React project resolves to react-vite", () => {
+  assert.equal(
+    resolveEngineFramework([
+      {
+        path: "package.json",
+        content: JSON.stringify({ dependencies: { react: "19.0.0" }, devDependencies: { vite: "7.0.0" } }),
+      },
+      { path: "index.html", content: "<div id=root></div>" },
+      { path: "src/main.tsx", content: "console.log(1)" },
+    ]),
+    "react-vite",
+  );
+});
+
+test("framework: Expo, static HTML and ambiguous source are never routed", () => {
+  assert.equal(resolveEngineFramework([{ path: "app.json", content: "{}" }]), null);
+  assert.equal(resolveEngineFramework([{ path: "index.html", content: "<html></html>" }]), null);
+  assert.equal(
+    resolveEngineFramework([
+      {
+        path: "package.json",
+        content: JSON.stringify({ dependencies: { next: "1", vite: "1", react: "1" } }),
+      },
+      { path: "app/page.tsx", content: "" },
+    ]),
+    null,
+  );
 });

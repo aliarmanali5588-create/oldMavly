@@ -382,14 +382,24 @@ are verified against the deployed service.
 
 | Variable | Purpose | Required | Secret |
 |---|---|---|---|
-| `MAVLY_GENERATION_ENGINE_ENABLED` | Turn on the engine hand-off | no (off) | no |
-| `MAVLY_GENERATION_ENGINE_PROJECTS` | Explicit project-id cohort; empty means none | when enabled | no |
+| `MAVLY_GENERATION_ENGINE_ENABLED` | Master kill switch; when on, eligible new websites route automatically | no (off) | no |
+| `MAVLY_GENERATION_ENGINE_PROJECTS` | OPTIONAL canary restriction; empty means every eligible project | no (automatic) | no |
+| `MAVLY_GENERATION_ENGINE_OPTOUT_PROJECTS` | Explicit per-project opt-out; always wins | no | no |
 | `MAVLY_GENERATION_ENGINE_URL` | Actual public HTTPS root origin assigned to the Bench service by Railway | when enabled | no |
 | `MAVLY_GENERATION_ENGINE_TOKEN` | Internal bearer, ≥32 chars | when enabled | **yes** |
 | `MAVLY_GENERATION_ENGINE_TIMEOUT_SECONDS` | Per-call timeout (5–30) | no (15) | no |
 | `MAVLY_GENERATION_ENGINE_POLL_MS` | Status poll interval (1000–15000) | no (2000) | no |
 | `MAVLY_GENERATION_ENGINE_MAX_WAIT_SECONDS` | Platform-side wait for one run (30–280) | no (240) | no |
 | `MAVLY_GENERATION_ENGINE_MAX_PROMPT_CHARS` | Prompt bound (200–8000) | no (6000) | no |
+
+Routing is automatic once the engine is fully configured: an empty
+`MAVLY_GENERATION_ENGINE_PROJECTS` authorizes every eligible project, a
+non-empty value is an exact canary allowlist, and
+`MAVLY_GENERATION_ENGINE_OPTOUT_PROJECTS` always wins. Eligibility is narrow on
+purpose: website, new/`create` mode, standard strategy, a framework Mavly's
+finalization can verify (Next.js App Router), and a bounded prompt. Android,
+updates, Expo and 3D stay on the platform pipeline. The enabled flag remains
+the emergency kill switch.
 
 The OpenHands Bench service uses the separate names
 `MAVLY_OPENHANDS_BENCH_TOKEN`, `OPENROUTER_API_KEY`, `E2B_API_KEY`, and

@@ -6,15 +6,20 @@
  * receives `eligible: false` must keep using the existing platform path; it
  * must never fall back to the engine after a refusal.
  *
- * The decision is intentionally narrow while the engine is new:
+ * Routing is AUTOMATIC once the deployment is configured: an empty canary list
+ * authorizes every eligible project, an explicit opt-out always wins, and the
+ * enabled flag is the kill switch. "Automatic" is still narrow:
  *   · the feature flag is on AND every prerequisite is configured;
- *   · the project is in the explicit cohort;
+ *   · the project is not opted out (and, when a canary list exists, is in it);
  *   · it is a website (Android keeps the existing pipeline);
+ *   · it is a NEW project (`create`); the engine is not given existing source,
+ *     so routing an update would overwrite the user's code from scratch;
  *   · the framework is one the engine can build and verify;
  *   · the prompt is present and within the configured bound.
  */
 
 import type { EngineConfig } from "./config";
+import { engineProjectPolicy } from "./config";
 import { ENGINE_MAX_FILE_BYTES, ENGINE_MAX_FILES, ENGINE_MAX_TOTAL_BYTES } from "./config";
 import {
   ENGINE_FRAMEWORKS,
@@ -28,6 +33,19 @@ export interface EngineEligibilityInput {
   projectType: string;
   framework: string | null | undefined;
   prompt: string;
+  /**
+   * `create` is a new project with no user source yet; `update` has existing
+   * source. The engine request carries no files, so only `create` is eligible.
+   * Defaults to `create` so older pure-test callers keep their meaning.
+   */
+  mode?: "create" | "update";
+  /**
+   * The engine request carries no attachments and no resolved Figma design
+   * context, so a run that has either stays on the platform pipeline instead of
+   * silently losing the reference the user supplied.
+   */
+  hasAttachments?: boolean;
+  hasDesignReference?: boolean;
 }
 
 export type EngineEligibility =
@@ -59,10 +77,17 @@ function limitsFor(config: EngineConfig): EngineLimits {
 
 const DETAIL: Record<EngineIneligibleReason, string> = {
   flag_disabled: "The generation engine is not enabled on this deployment.",
-  cohort_mismatch: "This project is not in the generation engine cohort.",
+  cohort_mismatch: "This project is outside the generation engine's canary restriction.",
+  opted_out: "This project is explicitly opted out of the generation engine.",
   not_a_website: "The generation engine currently handles website projects only.",
+  not_a_new_project:
+    "The generation engine currently handles new projects only; existing source stays on the platform pipeline.",
   framework_unsupported:
     "This project's framework is not supported by the generation engine yet.",
+  has_attachments:
+    "This request includes attachments, which the generation engine does not yet receive.",
+  has_design_reference:
+    "This request references a Figma design, which the generation engine does not yet receive.",
   engine_unconfigured:
     "The generation engine is enabled but not fully configured; the platform path is unchanged.",
   prompt_empty: "The request is empty, so there is nothing to generate.",
@@ -78,16 +103,28 @@ export function evaluateEngineEligibility(
   if (!config.requested) reasons.push("flag_disabled");
   else if (!config.ready) reasons.push("engine_unconfigured");
 
-  if (config.ready && !config.cohort.includes(input.projectId.toLowerCase())) {
-    reasons.push("cohort_mismatch");
+  /**
+   * The policy is evaluated even while the engine is unconfigured, because
+   * "you opted this project out" is more actionable than "the engine is
+   * half-configured". Only a READY deployment can actually route.
+   */
+  if (config.ready) {
+    const policy = engineProjectPolicy(input.projectId, config);
+    if (policy === "opted_out") reasons.push("opted_out");
+    else if (policy === "not_in_canary") reasons.push("cohort_mismatch");
   }
 
   if (input.projectType !== "website") reasons.push("not_a_website");
+
+  if ((input.mode ?? "create") !== "create") reasons.push("not_a_new_project");
 
   const framework = input.framework ?? null;
   const frameworkSupported =
     framework !== null && (ENGINE_FRAMEWORKS as readonly string[]).includes(framework);
   if (!frameworkSupported) reasons.push("framework_unsupported");
+
+  if (input.hasAttachments === true) reasons.push("has_attachments");
+  if (input.hasDesignReference === true) reasons.push("has_design_reference");
 
   const prompt = input.prompt.trim();
   if (prompt.length === 0) reasons.push("prompt_empty");

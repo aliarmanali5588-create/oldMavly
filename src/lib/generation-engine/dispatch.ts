@@ -5,9 +5,10 @@
  * independent engine, or keep using the existing in-process pipeline?
  *
  * ⚠️ DEFAULT IS THE EXISTING PIPELINE. There is no branch here that can select
- * the engine unless the feature flag, the full configuration, the explicit
- * project cohort, the project type, the framework and the prompt all pass. A
- * refusal is never retried against the engine.
+ * the engine unless the feature flag, the full configuration, the project
+ * routing policy (automatic, canary or opt-out), the project type, the new-
+ * project requirement, the framework and the prompt all pass. A refusal is
+ * never retried against the engine.
  *
  * ⚠️ THIS MODULE PERFORMS NO I/O. It is pure so the decision can be unit-tested
  * without a provider, a database or a network. The caller (the generation

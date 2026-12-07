@@ -1,8 +1,10 @@
 # Independent Generation Engine — Architecture
 
-Status: **implemented boundary, opt-in, not enabled in production.** This document
-describes the separation that exists in the repository today and, just as
-importantly, what is *not* yet wired or verified.
+Status: **implemented boundary and production dispatch, disabled by default,
+not enabled in production.** The platform now wires the engine into the real
+generation path (`src/lib/mavly/run-agent.ts`), gated by the master kill switch
+and a fail-closed eligibility rule. No live staging acceptance has been
+performed: this document separates what is wired from what is verified.
 
 ## 1. Why a separate engine
 
@@ -22,9 +24,12 @@ Browser / workspace
 Mavly platform (Next.js)                    src/lib/generation-engine/*
   · auth, RBAC, projects, credits, admin
   · contract.ts   versioned request/result
-  · config.ts     all-or-nothing prerequisites + cohort
+  · config.ts     all-or-nothing prerequisites + routing policy (automatic/canary/opt-out)
   · eligibility.ts pure, fail-closed gate
   · dispatch.ts   pure route decision (default: platform)
+  · framework.ts  saved source → engine framework (never the prompt)
+  · checkpoint.ts durable engine run handle (submit once, then poll)
+  · runner.ts     submit-once / poll / cancel orchestration
   · client.ts     authenticated HTTP, no blind retry
   · telemetry.ts  generation.stage_timing with engine.* stages
         │  Bearer + contract version
@@ -65,25 +70,48 @@ failure. A missing cleanup schedule is an operational defect, not a warning.
 It selects the engine only when **all** of these hold:
 
 - the feature flag is on and every prerequisite is configured;
-- the project is in the explicit cohort (an empty cohort means *none*);
+- the project's routing policy allows it: not in
+  `MAVLY_GENERATION_ENGINE_OPTOUT_PROJECTS`, and — when
+  `MAVLY_GENERATION_ENGINE_PROJECTS` is non-empty — inside that canary list. An
+  **empty** canary list means *every eligible project*; there is no wildcard token;
 - the project type is `website`;
-- the framework is `next-app-router` or `react-vite`;
+- the run is a **new project** (`create`), because the engine request carries no
+  existing source and routing an update would overwrite the user's code;
+- the saved source resolves to a framework Mavly can verify (`next-app-router`
+  today; `framework.ts` also recognizes `react-vite`, which the platform
+  finalization does not yet verify end to end);
 - the prompt is non-empty and within the configured bound.
 
-A refusal is never retried against the engine. The engine cannot be reached by
-a browser-supplied project id, model, command, path or budget.
+Android, updates, Expo and 3D runs stay on the platform pipeline. A refusal is
+never retried against the engine. The engine cannot be reached by a
+browser-supplied project id, model, command, path or budget.
 
 ## 5. What is actually wired
 
 | Concern | State |
 |---|---|
-| Contract, config, eligibility, dispatch, client, telemetry | **Implemented** as an isolated boundary; the production run path does not import it |
+| Contract, config, eligibility, dispatch, client, telemetry | **Implemented** |
+| Production dispatch from `run-agent.ts` | **Wired**: after the baseline, an eligible create run calls `executeOnGenerationEngine`; the engine result is written through the same RLS-scoped `writeFiles`, then `complete()` applies Mavly's security review, static verification, work log, result snapshot, terminal write, credits and usage |
+| Submit-once semantics | **Implemented**: the engine run id is persisted in `project_runs.generation_manifest` before the first poll; every later attempt polls that handle and never re-submits. An ambiguous submit is terminal (`engine_uncertain`) |
+| Framework resolution | **Implemented**: `framework.ts` maps saved source to `next-app-router` / `react-vite`; Expo, static and ambiguous source are ineligible |
 | `/v1/engine/runs` create/status/cancel API | **Implemented** on the Bench service with bearer and version checks; run creation currently fails closed with `503 EGRESS_POLICY_UNAVAILABLE` |
 | OpenHands executor | **Experimental** (`openhands-bench/`); sandbox egress is requested disabled and installs are offline-only, but generation/build routes remain blocked pending live policy/cache verification |
-| Dispatch from the durable Mavly worker | **Not wired** — the current aggregate engine usage cannot satisfy Mavly's per-provider-attempt accounting, and there is no verified durable hand-off/persistence path |
 | Egress policy | **Implemented fail-closed in code** — E2B creation requests deny-all internet access and npm install is offline-only; provider enforcement and required-package cache coverage remain unverified |
-| Tests | Focused TypeScript and Python API tests are present; **not run** under the repository's verification policy |
+| Tests | Focused TypeScript tests were run for this change; live acceptance was not |
 | Live OpenHands / E2B / Railway / build execution | **Not verified**; controlled staging acceptance remains outstanding |
+
+## 5a. Failure handling on the engine path
+
+- `pending` — the engine is still working when the platform's window closes — is
+  resumable: the durable handle is polled by the next attempt.
+- `uncertain` before a handle exists is terminal (`GENERATION_ENGINE_UNCERTAIN`):
+  a POST may have started a paid run, so no automatic retry is made.
+- A terminal engine failure is written as `GENERATION_ENGINE_FAILED` and is never
+  retried by running the platform pipeline for the same run.
+- A cancelled run releases its credit hold and records usage; it is never
+  charged.
+- `complete()` still performs Mavly's own security review and static
+  verification. An engine "completed" status is never accepted on its own.
 
 ## 6. Security posture
 
@@ -125,14 +153,17 @@ The 5-minute target is **not demonstrated**. Telemetry exists as a schema
 ## 8. Rollout and rollback
 
 - Default: off. With the env block unset, generation is byte-for-byte the
-  existing path. Even with the variables set, no production dispatch is wired.
-- When approved, begin with one internal project id and expand only after
-  controlled staging evidence.
+  existing path. The production dispatch is wired, so enabling is a single
+  operator switch plus its prerequisites.
+- Recommended rollout: set `MAVLY_GENERATION_ENGINE_PROJECTS` to one internal
+  project id, verify a controlled staging run, then **clear** it to route every
+  eligible project automatically. Use `MAVLY_GENERATION_ENGINE_OPTOUT_PROJECTS`
+  for any project that must stay on the platform pipeline.
 - Do not enable until egress is enforced, provider-attempt usage and durable
-  Mavly persistence/credit handling are integrated, and a controlled staging
-  run meets every acceptance criterion.
-- Rollback is immediate after a future approved rollout: unset
-  `MAVLY_GENERATION_ENGINE_ENABLED` or remove the project from the cohort. No
-  database migration is currently required for the isolated contract.
+  Mavly persistence/credit handling are verified, and a controlled staging run
+  meets every acceptance criterion.
+- Rollback is immediate: unset `MAVLY_GENERATION_ENGINE_ENABLED` (global kill
+  switch) or add the project to the opt-out list. No database migration is
+  required for the isolated contract.
 
 See `docs/runbooks/generation-engine.md` for the operator procedure.

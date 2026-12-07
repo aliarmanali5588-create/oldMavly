@@ -155,8 +155,12 @@ export interface EngineResultV1 {
 export const ENGINE_INELIGIBLE_REASONS = [
   "flag_disabled",
   "cohort_mismatch",
+  "opted_out",
   "not_a_website",
+  "not_a_new_project",
   "framework_unsupported",
+  "has_attachments",
+  "has_design_reference",
   "engine_unconfigured",
   "prompt_empty",
   "prompt_too_long",

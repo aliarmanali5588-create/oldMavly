@@ -1,23 +1,38 @@
 /**
- * ═══ GENERATION ENGINE CONFIGURATION — ALL-OR-NOTHING, SERVER-ONLY ══════════
+ * ═══ GENERATION ENGINE CONFIGURATION — AUTOMATIC, KILL-SWITCHED, SERVER-ONLY ══
  *
- * The independent engine is OPT-IN and COHORT-SCOPED. It is never enabled by a
- * single boolean: a half-configured deployment that dispatches a run to a
- * service which cannot finish it would strand the user's request, so every
- * prerequisite is required together and the caller gets an exact reason.
+ * The independent engine is OPT-IN but AUTOMATICALLY ROUTED once enabled. It is
+ * never enabled by a single boolean: a half-configured deployment that dispatches
+ * a run to a service which cannot finish it would strand the user's request, so
+ * every prerequisite is required together and the caller gets an exact reason.
  *
- *   MAVLY_GENERATION_ENGINE_ENABLED          1/true/yes/on
- *   MAVLY_GENERATION_ENGINE_PROJECTS         explicit project ids (comma/semicolon)
+ *   MAVLY_GENERATION_ENGINE_ENABLED          1/true/yes/on — MASTER KILL SWITCH
  *   MAVLY_GENERATION_ENGINE_URL              sidecar origin (https, or http on localhost)
  *   MAVLY_GENERATION_ENGINE_TOKEN            internal bearer, >= 32 chars, server-only
+ *   MAVLY_GENERATION_ENGINE_PROJECTS         OPTIONAL canary restriction (comma/semicolon)
+ *   MAVLY_GENERATION_ENGINE_OPTOUT_PROJECTS  explicit per-project opt-out (comma/semicolon)
  *   MAVLY_GENERATION_ENGINE_TIMEOUT_SECONDS  per engine call (5..30, default 15)
  *   MAVLY_GENERATION_ENGINE_POLL_MS          status poll (1000..15000, default 2000)
  *   MAVLY_GENERATION_ENGINE_MAX_WAIT_SECONDS platform-side wait for one run (30..280)
  *   MAVLY_GENERATION_ENGINE_MAX_PROMPT_CHARS prompt bound (200..8000, default 6000)
  *
- * ⚠️ THE COHORT IS REQUIRED. An empty list does not mean "every project"; it
- * means no project. The existing platform path stays the default and is never
- * touched by this module.
+ * ═══ ROUTING POLICY ═════════════════════════════════════════════════════════
+ *
+ * `MAVLY_GENERATION_ENGINE_ENABLED` remains the emergency kill switch. When it
+ * is off, nothing is ever routed to the engine.
+ *
+ * When it is on:
+ *   · `MAVLY_GENERATION_ENGINE_PROJECTS` is EMPTY/UNSET ⇒ every eligible project
+ *     is routed automatically. No manual project-id maintenance is required.
+ *   · `MAVLY_GENERATION_ENGINE_PROJECTS` is NON-EMPTY ⇒ it is a canary
+ *     restriction: only those projects are routed (staging / gradual rollout).
+ *   · `MAVLY_GENERATION_ENGINE_OPTOUT_PROJECTS` always wins: a listed project is
+ *     never routed, even when the list above is empty.
+ *
+ * There is no wildcard token. An empty restriction list means "automatic",
+ * a non-empty one is an exact allowlist, and the opt-out list is an exact denylist.
+ * Eligibility (website only, supported framework, new project, bounded prompt) is
+ * enforced separately in `eligibility.ts`; this module only answers the policy.
  *
  * ⚠️ THE TOKEN IS NEVER SERIALIZED. `engineConfigView()` exists for diagnostics
  * and deliberately omits it.
@@ -25,6 +40,7 @@
 
 export const ENGINE_ENABLED_ENV = "MAVLY_GENERATION_ENGINE_ENABLED";
 export const ENGINE_PROJECTS_ENV = "MAVLY_GENERATION_ENGINE_PROJECTS";
+export const ENGINE_OPTOUT_ENV = "MAVLY_GENERATION_ENGINE_OPTOUT_PROJECTS";
 export const ENGINE_URL_ENV = "MAVLY_GENERATION_ENGINE_URL";
 export const ENGINE_TOKEN_ENV = "MAVLY_GENERATION_ENGINE_TOKEN";
 export const ENGINE_TIMEOUT_ENV = "MAVLY_GENERATION_ENGINE_TIMEOUT_SECONDS";
@@ -34,6 +50,7 @@ export const ENGINE_MAX_PROMPT_ENV = "MAVLY_GENERATION_ENGINE_MAX_PROMPT_CHARS";
 
 export const MIN_ENGINE_TOKEN_LENGTH = 32;
 export const MAX_ENGINE_COHORT = 500;
+export const MAX_ENGINE_OPTOUT = 500;
 export const MAX_ENGINE_WAIT_SECONDS = 280;
 export const MIN_ENGINE_PROMPT_CHARS = 200;
 export const MAX_ENGINE_PROMPT_CHARS = 8_000;
@@ -52,8 +69,14 @@ export type EngineConfigProblem =
   | "missing_token"
   | "invalid_token"
   | "invalid_limit"
-  | "missing_cohort"
   | "invalid_cohort";
+
+/**
+ * How a project is treated by the routing policy, independent of whether the
+ * service is configured. `blind` is never a result: an opted-out project is
+ * always reported as such.
+ */
+export type EngineProjectPolicy = "eligible" | "not_in_canary" | "opted_out";
 
 export interface EngineConfig {
   requested: boolean;
@@ -63,7 +86,12 @@ export interface EngineConfig {
   baseUrl: string;
   /** Server-only bearer. Never serialize, log or pass to a client. */
   token: string | null;
+  /** Optional canary restriction. Empty means "every eligible project". */
   cohort: string[];
+  /** Explicit opt-out. Always consulted. */
+  optOut: string[];
+  /** `automatic` when no canary restriction is configured. */
+  policy: "automatic" | "restricted";
   requestTimeoutMs: number;
   pollIntervalMs: number;
   maxWaitSeconds: number;
@@ -76,7 +104,7 @@ function isOn(value: string | undefined): boolean {
   return typeof value === "string" && /^(1|true|yes|on)$/i.test(value.trim());
 }
 
-function splitCohort(raw: string): string[] {
+function splitList(raw: string, limit: number): string[] {
   const entries = raw
     .split(/[,;]+/)
     .map((entry) => entry.trim().toLowerCase())
@@ -85,14 +113,14 @@ function splitCohort(raw: string): string[] {
   for (const entry of entries) {
     if (!unique.includes(entry)) unique.push(entry);
   }
-  return unique.slice(0, MAX_ENGINE_COHORT);
+  return unique.slice(0, limit);
 }
 
 /**
- * A cohort entry is a project id (a routable slug). Refusing anything else stops
+ * A list entry is a project id (a routable slug). Refusing anything else stops
  * a typo or a wildcard from silently authorizing every project.
  */
-function isCohortEntry(value: string): boolean {
+function isListEntry(value: string): boolean {
   return /^[a-z0-9][a-z0-9-]{0,62}$/.test(value);
 }
 
@@ -148,9 +176,19 @@ export function parseEngineConfig(env: EngineEnvironment): EngineConfig {
   if (!token) problems.push("missing_token");
   else if (token.length < MIN_ENGINE_TOKEN_LENGTH) problems.push("invalid_token");
 
-  const cohort = splitCohort(env[ENGINE_PROJECTS_ENV] ?? "");
-  if (cohort.length === 0) problems.push("missing_cohort");
-  else if (cohort.some((projectId) => !isCohortEntry(projectId))) problems.push("invalid_cohort");
+  /**
+   * ⚠️ NEITHER LIST IS REQUIRED. An empty restriction list means automatic
+   * routing for every eligible project; an empty opt-out list opts nothing out.
+   * Only a MALFORMED entry is a configuration problem.
+   */
+  const cohort = splitList(env[ENGINE_PROJECTS_ENV] ?? "", MAX_ENGINE_COHORT);
+  const optOut = splitList(env[ENGINE_OPTOUT_ENV] ?? "", MAX_ENGINE_OPTOUT);
+  if (
+    cohort.some((projectId) => !isListEntry(projectId)) ||
+    optOut.some((projectId) => !isListEntry(projectId))
+  ) {
+    problems.push("invalid_cohort");
+  }
 
   const requestTimeoutMs =
     bounded(env[ENGINE_TIMEOUT_ENV], 15, 5, 30, problems) * 1_000;
@@ -178,6 +216,8 @@ export function parseEngineConfig(env: EngineEnvironment): EngineConfig {
     baseUrl: baseUrl ?? "",
     token: token.length >= MIN_ENGINE_TOKEN_LENGTH ? token : null,
     cohort,
+    optOut,
+    policy: cohort.length === 0 ? "automatic" : "restricted",
     requestTimeoutMs,
     pollIntervalMs,
     maxWaitSeconds,
@@ -190,13 +230,34 @@ export function engineConfig(): EngineConfig {
   return parseEngineConfig(process.env);
 }
 
+/**
+ * Apply the routing policy to one project. Configuration readiness is the
+ * caller's concern; this answers only "is this project opted in?".
+ *
+ * ⚠️ OPT-OUT WINS OVER EVERYTHING. A canary restriction and an opt-out list can
+ * both name the same project; the project is then NOT routed. There is no branch
+ * where a malformed or unexpected id becomes eligible.
+ */
+export function engineProjectPolicy(
+  projectId: string,
+  config: EngineConfig,
+): EngineProjectPolicy {
+  const id = (projectId ?? "").trim().toLowerCase();
+  if (!id) return "not_in_canary";
+  if (config.optOut.includes(id)) return "opted_out";
+  if (config.cohort.length > 0 && !config.cohort.includes(id)) return "not_in_canary";
+  return "eligible";
+}
+
 /** Diagnostics view. Deliberately omits the token. */
 export function engineConfigView(config: EngineConfig = engineConfig()): {
   requested: boolean;
   ready: boolean;
   problems: EngineConfigProblem[];
   baseUrl: string;
+  policy: "automatic" | "restricted";
   cohort: number;
+  optOut: number;
   requestTimeoutMs: number;
   pollIntervalMs: number;
   maxWaitSeconds: number;
@@ -207,7 +268,9 @@ export function engineConfigView(config: EngineConfig = engineConfig()): {
     ready: config.ready,
     problems: config.problems,
     baseUrl: config.baseUrl,
+    policy: config.policy,
     cohort: config.cohort.length,
+    optOut: config.optOut.length,
     requestTimeoutMs: config.requestTimeoutMs,
     pollIntervalMs: config.pollIntervalMs,
     maxWaitSeconds: config.maxWaitSeconds,
@@ -215,9 +278,14 @@ export function engineConfigView(config: EngineConfig = engineConfig()): {
   };
 }
 
+/**
+ * True only when the deployment is ready AND the project's policy is eligible.
+ * Kept for callers that only need a boolean; `engineProjectPolicy` carries the
+ * reason so eligibility can report `cohort_mismatch` vs `opted_out`.
+ */
 export function isProjectInEngineCohort(
   projectId: string,
   config: EngineConfig = engineConfig(),
 ): boolean {
-  return config.ready && config.cohort.includes(projectId.toLowerCase());
+  return config.ready && engineProjectPolicy(projectId, config) === "eligible";
 }

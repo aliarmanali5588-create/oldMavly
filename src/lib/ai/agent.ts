@@ -619,6 +619,10 @@ export type AgentGenerationFailureCode =
   | "GENERATION_PERSIST_FAILED"
   | "GENERATION_CONTRACT_INVALID"
   | "GENERATION_NO_FILES"
+  /** The independent generation engine reported a terminal failure. */
+  | "GENERATION_ENGINE_FAILED"
+  /** The engine may have started a paid run whose outcome is unprovable. */
+  | "GENERATION_ENGINE_UNCERTAIN"
   /** The plan left the project's approved change scope. Nothing was written. */
   | "GENERATION_SCOPE_VIOLATION"
   | "GENERATION_MODEL_NOT_ALLOWED";

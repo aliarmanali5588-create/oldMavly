@@ -2,12 +2,13 @@
  * ═══ GENERATION ENGINE — SERVER-ONLY BARREL ═════════════════════════════════
  *
  * The independent engine boundary: contract, configuration, eligibility,
- * client and telemetry. Nothing here is imported by a browser component, the
- * generation worker's production path, or the existing provider adapter.
+ * framework resolution, dispatch, client, runner, checkpoint and telemetry.
+ * Nothing here is imported by a browser component.
  *
- * ⚠️ THE PLATFORM PATH IS UNCHANGED. Until the engine is verified end to end
- * and an operator widens the cohort, `evaluateEngineEligibility` refuses every
- * project and `src/lib/mavly/run-agent.ts` keeps doing exactly what it does.
+ * ⚠️ THE PLATFORM PATH REMAINS THE DEFAULT. `src/lib/mavly/run-agent.ts` calls
+ * `decideEngineDispatch` and keeps the existing pipeline unless the engine is
+ * fully configured and the run is eligible. Nothing is enabled by this module
+ * alone.
  */
 
 export {
@@ -41,12 +42,15 @@ export {
   ENGINE_MAX_PROVIDER_ATTEMPTS,
   ENGINE_MAX_TOTAL_BYTES,
   ENGINE_MAX_WALL_CLOCK_MS,
+  ENGINE_OPTOUT_ENV,
   engineConfig,
   engineConfigView,
+  engineProjectPolicy,
   isProjectInEngineCohort,
   parseEngineConfig,
   type EngineConfig,
   type EngineConfigProblem,
+  type EngineProjectPolicy,
 } from "./config";
 
 export {
@@ -72,6 +76,17 @@ export {
   type EngineStartView,
   type EngineStatusView,
 } from "./client";
+
+export {
+  engineCheckpointManifest,
+  engineIdempotencyKey,
+  readEngineCheckpoint,
+  type EngineRunCheckpoint,
+} from "./checkpoint";
+
+export { runEngineRun, type EngineRunOutcome, type RunEngineInput } from "./runner";
+
+export { resolveEngineFramework, type FrameworkSourceFile } from "./framework";
 
 export {
   ENGINE_STAGES,
