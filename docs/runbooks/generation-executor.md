@@ -32,6 +32,22 @@ worker-dispatched run, and refuses with `503 EXECUTOR_UNAVAILABLE` and a sentenc
 an operator can act on. So today the failure is honest. This document is how to
 stop seeing it.
 
+### The probe must not depend only on run history
+
+A queue can only prove a worker is alive while runs keep arriving. If admission
+is refused because the queue has been quiet for ten minutes, no new run can
+create a fresh trace, so a **healthy but idle** worker is declared absent
+forever. That is a self-locking probe, not evidence of a dead worker.
+
+`executorBlock()` therefore accepts the worker's own **fresh model-verification
+record** (migrations 68/86, written by the Railway worker on every tick before it
+claims, 90-second TTL) as primary proof of a live executor, and uses the run
+trace as the fallback for a worker whose long job let the 90-second record age
+out. In a production launch this record is already required by the
+`MODEL_UNAVAILABLE` gate, so a launch that reaches `EXECUTOR_UNAVAILABLE` now
+means the worker stopped refreshing that record — not merely that the queue was
+quiet.
+
 ---
 
 ## Path A — deploy the durable worker (the architecture)
@@ -86,6 +102,12 @@ MAVLY_GENERATION_INLINE_FALLBACK=1
 `dispatchModeForProject` (`src/lib/generation/worker-config.ts`) then returns
 `inline` in production, and the request's own `after()` continuation executes the
 run instead of queueing it.
+
+This deployment then executes the run, so it must also hold a usable
+`OPENROUTER_API_KEY` (admission refuses with `BACKEND_NOT_CONFIGURED` otherwise),
+and it is deliberately exempt from the Railway-only `MODEL_UNAVAILABLE` evidence
+gate — requiring the down worker's verification record would make the fallback
+impossible in exactly the outage it exists for.
 
 ### What you get
 

@@ -50,6 +50,7 @@ export interface ExecutorTraceRow {
 export type ExecutorLiveness =
   | { alive: true; reason: "recent_worker_trace" }
   | { alive: true; reason: "no_worker_history" }
+  | { alive: true; reason: "fresh_worker_verification" }
   | { alive: false; reason: "worker_silent"; silentForMs: number };
 
 function newestTrace(row: ExecutorTraceRow): number | null {
@@ -134,5 +135,38 @@ export function executorUnavailableMessage(silentForMs: number): string {
     `No generation worker has claimed or progressed a run in ${minutes} minutes, so this build would be queued for a process that is not running. ` +
     "Nothing was charged and no run was created. Start the Railway generation-worker service (or enable the documented inline fallback) and retry."
   );
+}
+
+/**
+ * ═══ THE LIVENESS PROBE MUST NOT DEADLOCK ON AN IDLE QUEUE ═══════════════════
+ *
+ * `assessExecutorLiveness` proves liveness from `project_runs` progress. That
+ * evidence only exists while runs keep arriving, which makes it self-locking on
+ * a quiet deployment: admission is refused for lack of a recent trace, the
+ * refusal creates no trace, and the refusal repeats forever even though the
+ * worker is healthy and polling.
+ *
+ * The worker already writes a trace that does not depend on the queue: the
+ * canonical engineering-model verification record (migrations 68/86), refreshed
+ * on every tick before a claim with a 90-second TTL and written only by the
+ * Railway worker. Fresh, verified evidence is therefore independent proof that
+ * the executor is alive and ticking with an empty queue.
+ *
+ * It is an OR, not a replacement: a long job can let the 90-second record age
+ * out while its claim/heartbeat is still fresh, so the run trace remains a
+ * second, independent signal.
+ */
+export function assessExecutorAvailability(
+  input: {
+    readonly verificationFresh: boolean;
+    readonly traces: readonly ExecutorTraceRow[];
+  },
+  nowMs = Date.now(),
+  silenceWindowMs = EXECUTOR_SILENCE_WINDOW_MS,
+): ExecutorLiveness {
+  if (input.verificationFresh) {
+    return { alive: true, reason: "fresh_worker_verification" };
+  }
+  return assessExecutorLiveness(input.traces, nowMs, silenceWindowMs);
 }
 

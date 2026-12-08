@@ -49,7 +49,7 @@ import {
   funnelEntitlementBlockMessage,
 } from "@/lib/ai/funnel-entitlement";
 import {
-  assessExecutorLiveness,
+  assessExecutorAvailability,
   executorUnavailableMessage,
 } from "@/lib/generation/executor-liveness";
 import { parseImageGenerationRequest, resolveImageModel } from "@/lib/ai/image-models";
@@ -1042,6 +1042,11 @@ async function createProjectResponse(userId: string, body: unknown): Promise<Nex
  * This probe reads the queue's own recent history and refuses honestly when
  * nothing has drained it. A truthful 503 beats an infinite spinner.
  *
+ * ⚠️ IT ALSO ACCEPTS INDEPENDENT WORKER EVIDENCE. The queue history can only
+ * prove liveness while runs keep arriving; on an idle deployment it deadlocks
+ * itself (see the body). The worker's own fresh model-verification record is
+ * used as the primary positive signal, and the run trace remains the fallback.
+ *
  * ⚠️ IT FAILS OPEN ON A READ ERROR. An unreadable queue is not evidence of a
  * dead worker, and blocking every launch on a transient database error would be
  * a worse failure than the one this prevents.
@@ -1050,10 +1055,37 @@ async function executorBlock(): Promise<string | null> {
   const workerClient = createSupabaseWorkerClient();
   if (!workerClient) return null;
 
+  /**
+   * ═══ RUN TRACES ALONE ARE A DEADLOCK, NOT A LIVENESS PROBE ═════════════════
+   *
+   * The queue probe below infers "worker alive" from a recent claim/progress.
+   * That holds only while runs keep arriving. On an idle deployment it is
+   * self-locking: no admitted run means no fresh trace, a fresh trace is
+   * required to admit a run, so a perfectly healthy worker is declared absent
+   * forever after `EXECUTOR_SILENCE_WINDOW_MS` (10 minutes) of quiet.
+   *
+   * The worker already refreshes an independent record on EVERY tick before it
+   * claims: the canonical engineering-model verification (migration 68/86,
+   * 90-second TTL, written only by the Railway worker). Fresh evidence is
+   * therefore proof that the worker process is running and ticking even when
+   * the queue has been empty for days, which is exactly the case that used to
+   * produce a permanent `EXECUTOR_UNAVAILABLE`.
+   *
+   * ⚠️ It is an OR, not a replacement. A long-running job can let the 90-second
+   * record age out while its own claim/heartbeat is still fresh, so the trace
+   * probe remains a second, independent signal.
+   */
+  const verification = await readEngineeringModelVerification(workerClient);
+  const verificationFresh =
+    verification.ok && modelVerificationIsFresh(verification.status);
+
   const traces = await listRecentWorkerTraces(workerClient, 25);
   if (isStoreFailure(traces)) return null;
 
-  const liveness = assessExecutorLiveness(traces.data);
+  const liveness = assessExecutorAvailability({
+    verificationFresh,
+    traces: traces.data,
+  });
   if (liveness.alive) return null;
   return executorUnavailableMessage("silentForMs" in liveness ? liveness.silentForMs : 0);
 }
@@ -1106,9 +1138,27 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
   if (selection.ok === false) {
     return fail(400, "MODEL_NOT_ALLOWED", selection.error);
   }
-  if (workerConfig.production) {
+  /**
+   * ⚠️ THE RAILWAY MODEL GATE BELONGS TO THE RAILWAY EXECUTOR ONLY. The
+   * `MAVLY_GENERATION_INLINE_FALLBACK` stopgap deliberately executes the run on
+   * this deployment instead of the worker, so requiring the worker's
+   * verification record would make the documented fallback impossible whenever
+   * the worker is the thing that is down. The local key/model readiness is
+   * checked above and by the funnel gate; the adapter still verifies access
+   * before every paid completion.
+   */
+  const dispatchMode = dispatchModeForProject(requestedId, workerConfig);
+  if (dispatchMode === "worker") {
     const blocked = await engineeringModelVerificationBlock();
     if (blocked) return fail(503, "MODEL_UNAVAILABLE", blocked);
+  }
+  /**
+   * An inline run executes on THIS deployment, so it needs this deployment's
+   * provider key. Production skips the non-production readiness check above, and
+   * the inline fallback must not admit a run that has no executor key.
+   */
+  if (dispatchMode === "inline" && !isAiConfigured()) {
+    return fail(503, "BACKEND_NOT_CONFIGURED", generationConfigurationError());
   }
   /**
    * ═══ THE WHOLE FUNNEL, NOT JUST THE CODER ══════════════════════════════════
@@ -1130,7 +1180,7 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
    * ⚠️ A WORKER-DISPATCHED RUN NEEDS A WORKER. Checked BEFORE the project is
    * created, so a refusal leaves nothing behind and charges nothing.
    */
-  if (dispatchModeForProject(requestedId, workerConfig) === "worker") {
+  if (dispatchMode === "worker") {
     const executorBlocked = await executorBlock();
     if (executorBlocked) return fail(503, "EXECUTOR_UNAVAILABLE", executorBlocked);
   }
@@ -1205,7 +1255,6 @@ async function launchProjectResponse(userId: string, body: unknown): Promise<Nex
     return fail(attachments.status, attachments.code, attachments.error);
   }
 
-  const dispatchMode = dispatchModeForProject(created.data.project_id, workerConfig);
   const creditPolicy = creditAdmissionForProject(created.data.project_id);
   if (creditPolicy.kind === "misconfigured") {
     if (!mayReuseExistingProject) await deleteProject(userId, created.data.project_id);
@@ -2979,9 +3028,14 @@ async function startAgentResponse(userId: string, projectId: string, body: unkno
   if (selection.ok === false) {
     return fail(400, "MODEL_NOT_ALLOWED", selection.error);
   }
-  if (workerConfig.production) {
+  /** Same executor-only gate as launch; see the note there. */
+  const dispatchMode = dispatchModeForProject(projectId, workerConfig);
+  if (dispatchMode === "worker") {
     const blocked = await engineeringModelVerificationBlock();
     if (blocked) return fail(503, "MODEL_UNAVAILABLE", blocked);
+  }
+  if (dispatchMode === "inline" && !isAiConfigured()) {
+    return fail(503, "BACKEND_NOT_CONFIGURED", generationConfigurationError());
   }
   /**
    * ═══ THE WHOLE FUNNEL, ON THE FOLLOW-UP PATH TOO ═══════════════════════════
@@ -2996,6 +3050,16 @@ async function startAgentResponse(userId: string, projectId: string, body: unkno
   if (funnelBlocked) return fail(503, "MODEL_UNAVAILABLE", funnelBlocked);
   const model = selection.model;
 
+  /**
+   * A follow-up is admitted into the same durable queue as a launch. Without the
+   * same executor check it can queue a worker run that nothing drains — the
+   * exact orphan this probe exists to prevent.
+   */
+  if (dispatchMode === "worker") {
+    const executorBlocked = await executorBlock();
+    if (executorBlocked) return fail(503, "EXECUTOR_UNAVAILABLE", executorBlocked);
+  }
+
   if (projectRecord.data.project_type !== "android") {
     const rules = await ensureProjectRuleFiles({
       userId,
@@ -3005,7 +3069,6 @@ async function startAgentResponse(userId: string, projectId: string, body: unkno
     if (!rules.ok) return fail(500, "GENERATION_PERSIST_FAILED", (rules as { ok: false; error: string }).error);
   }
 
-  const dispatchMode = dispatchModeForProject(projectId, workerConfig);
   const creditPolicy = creditAdmissionForProject(projectId);
   if (creditPolicy.kind === "misconfigured") {
     return fail(
@@ -3200,9 +3263,14 @@ async function resumeAgentResponse(userId: string, projectId: string): Promise<N
   if (modelSelection.ok === false) {
     return fail(503, "MODEL_UNAVAILABLE", modelSelection.error);
   }
-  if (workerConfig.production) {
+  /** Same executor-only gate as launch; see the note there. */
+  const dispatchMode = dispatchModeForProject(projectId, workerConfig);
+  if (dispatchMode === "worker") {
     const blocked = await engineeringModelVerificationBlock();
     if (blocked) return fail(503, "MODEL_UNAVAILABLE", blocked);
+  }
+  if (dispatchMode === "inline" && !isAiConfigured()) {
+    return fail(503, "BACKEND_NOT_CONFIGURED", generationConfigurationError());
   }
   /** A resume re-enters the same funnel, so it needs the same whole-funnel answer. */
   const funnel = await checkFunnelEntitlement();
@@ -3214,7 +3282,7 @@ async function resumeAgentResponse(userId: string, projectId: string): Promise<N
    * button is an infinite loop: it reopens the run, the same absent worker never
    * claims it, and the owner is offered resume again.
    */
-  if (dispatchModeForProject(projectId, workerConfig) === "worker") {
+  if (dispatchMode === "worker") {
     const executorBlocked = await executorBlock();
     if (executorBlocked) return fail(503, "EXECUTOR_UNAVAILABLE", executorBlocked);
   }
