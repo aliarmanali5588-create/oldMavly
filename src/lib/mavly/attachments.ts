@@ -294,6 +294,22 @@ export interface AttachmentRunContext {
 }
 
 /**
+ * ═══ `text` IS NULL WHEN NOTHING WAS ATTACHED — THAT IS THE CONTRACT ═════════
+ *
+ * `loadRunAttachmentContext` returns `text: null` for the ordinary case: no
+ * client, no run bindings, or no attachment rows. Consumers that want "does this
+ * run carry attachment material?" must ask this helper instead of calling
+ * `context.text.trim()` directly, which crashes on the null the loader
+ * deliberately returns (and is invisible to the type checker while
+ * `strictNullChecks` is off).
+ */
+export function attachmentContextHasContent(
+  context: AttachmentRunContext,
+): boolean {
+  return Boolean(context.text?.trim()) || context.images.length > 0;
+}
+
+/**
  * Read exactly what THIS run was admitted with. A later edit to the message,
  * the composer or the request body cannot change the evidence the worker sees.
  */

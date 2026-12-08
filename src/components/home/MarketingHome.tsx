@@ -1,3 +1,4 @@
+import "@/styles/home-colors.css";
 import { ScrollProgressIndicator } from "@/components/common/ScrollProgressIndicator";
 import { HomeNavigation } from "@/components/home/HomeNavigation";
 import { HeroSection } from "@/components/home/HeroSection";
@@ -11,7 +12,7 @@ import { HomeFooter } from "@/components/home/HomeFooter";
 
 export default function MarketingHome() {
   return (
-    <div className="min-h-screen bg-white text-foreground mavly-page-enter">
+    <div className="mavly-home min-h-screen bg-white text-foreground mavly-page-enter">
       <ScrollProgressIndicator />
       <HomeNavigation variant="hero" />
 

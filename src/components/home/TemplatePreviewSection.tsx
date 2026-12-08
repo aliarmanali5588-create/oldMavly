@@ -11,19 +11,19 @@ const STARTER_PREVIEWS = [
   {
     title: "Creative Studio",
     category: "Agency & Portfolio",
-    accent: "bg-[var(--brand-deep-navy)]",
+    accent: "bg-[var(--accent)]",
     tint: "bg-muted",
   },
   {
     title: "Modern Storefront",
     category: "Ecommerce",
-    accent: "bg-[var(--brand-pink)]",
-    tint: "bg-[#FEF1F5]",
+    accent: "bg-[var(--accent-hover)]",
+    tint: "bg-[var(--tint)]",
   },
   {
     title: "Editorial Journal",
     category: "Publishing & Media",
-    accent: "bg-black",
+    accent: "bg-[var(--ink)]",
     tint: "bg-muted",
   },
   {

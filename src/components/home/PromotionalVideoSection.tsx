@@ -17,7 +17,7 @@ export function PromotionalVideoSection() {
         className="pointer-events-none absolute left-1/2 top-1/2 -z-0 h-[480px] w-[min(1000px,120vw)] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-70 blur-3xl"
         style={{
           background:
-            "radial-gradient(closest-side, rgba(51, 133, 249, 0.12), rgba(249, 38, 111, 0.06) 55%, transparent 100%)",
+            "radial-gradient(closest-side, rgba(176, 141, 87, 0.14), rgba(233, 215, 176, 0.08) 55%, transparent 100%)",
         }}
       />
 

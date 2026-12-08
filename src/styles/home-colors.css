@@ -1,0 +1,174 @@
+/* ==========================================================
+   MAVLY HOME — Ivory & Champagne Gold color system (scoped)
+   ------------------------------------------------------------
+   This file changes COLORS ONLY for the marketing Home Page.
+   Every rule is scoped under `.mavly-home` (the wrapper rendered
+   by MarketingHome). Nothing here applies to any other route,
+   and no global design token is modified.
+
+   Palette (fixed):
+     Ivory #FBFAF7 · Paper #FFFFFF · Linen #F4F1EA · Ink #0B0B0C
+     Body #47433C · Muted #8A8478
+     Gold #B08D57 · Deep Gold #8C6B3A · Light Gold #E9D7B0 · Gold Tint #F7F0E1
+     Border rgba(20,16,10,.10)
+   ========================================================== */
+
+.mavly-home {
+  /* Page + surfaces */
+  --bg: #fbfaf7;
+  --bg-alt: #f4f1ea;
+  --bg-warm: #f4f1ea;
+  --surface: #ffffff;
+  --surface-2: #f4f1ea;
+
+  /* Text */
+  --ink: #0b0b0c;
+  --ink-2: #47433c;
+  --ink-3: #8a8478;
+  --text: #47433c;
+  --foreground: #0b0b0c;
+  --muted: #8a8478;
+  --muted-foreground: #8a8478;
+
+  /* Lines */
+  --line: rgba(20, 16, 10, 0.1);
+  --line-strong: rgba(20, 16, 10, 0.18);
+  --border: rgba(20, 16, 10, 0.1);
+  --border-strong: rgba(20, 16, 10, 0.18);
+
+  /* Accent = Champagne Gold (restrained) */
+  --accent: #b08d57;
+  --accent-hover: #8c6b3a;
+  --accent-55: rgba(176, 141, 87, 0.55);
+  --accent-28: rgba(176, 141, 87, 0.28);
+  --accent-soft: rgba(176, 141, 87, 0.14);
+  --accent-ring: rgba(176, 141, 87, 0.32);
+
+  /* Peach/tint aliases remapped to gold family */
+  --peach: #e9d7b0;
+  --peach-soft: #f7f0e1;
+  --tint: #f7f0e1;
+
+  /* Semantic bridges */
+  --background: #fbfaf7;
+  --card: #ffffff;
+  --card-foreground: #0b0b0c;
+  --popover: #ffffff;
+  --popover-foreground: #0b0b0c;
+  --primary: #0b0b0c;
+  --primary-foreground: #ffffff;
+  --primary-subtle: #f7f0e1;
+  --primary-subtle-foreground: #0b0b0c;
+  --secondary: #f4f1ea;
+  --secondary-foreground: #0b0b0c;
+  --ring: #b08d57;
+
+  /* Neutral, subtle shadows (structure preserved) */
+  --sh-1: 0 1px 2px rgba(20, 16, 10, 0.05);
+  --sh-2: 0 2px 8px rgba(20, 16, 10, 0.06), 0 1px 2px rgba(20, 16, 10, 0.05);
+  --sh-3: 0 12px 32px rgba(20, 16, 10, 0.1), 0 2px 6px rgba(20, 16, 10, 0.05);
+
+  /* Page surface */
+  background-color: #fbfaf7;
+  color: #47433c;
+}
+
+/* Alternate sections use Linen; primary surfaces use Ivory/Paper.
+   Attribute selectors cover both static and template-literal class names. */
+.mavly-home [class*="bg-muted"] { background-color: #f4f1ea; }
+.mavly-home [class*="bg-white"] { background-color: #ffffff; }
+
+/* Headings + primary text -> Ink */
+.mavly-home [class*="text-foreground"] { color: #0b0b0c; }
+.mavly-home [class*="text-white"] { color: #ffffff; }
+.mavly-home [class*="text-black"] { color: #0b0b0c; }
+
+/* Secondary / muted text -> Muted */
+.mavly-home [class*="text-muted-foreground"] { color: #8a8478; }
+
+/* Gold accent text (icons, badges, highlights) */
+.mavly-home [class*="text-[var(--primary)]"] { color: #b08d57; }
+
+/* Borders */
+.mavly-home [class*="border-border"] { border-color: rgba(20, 16, 10, 0.1); }
+
+/* Template / preview mockup title bars stay Ink (dark, not gold) */
+.mavly-home [class*="bg-black/80"] { background-color: #0b0b0c; }
+
+/* ---- Shared: Prompt composer (Paper card, gold focus) ---- */
+.mavly-home .ui-prompt {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(20, 16, 10, 0.1);
+}
+.mavly-home .ui-prompt__card {
+  background: #ffffff;
+  border-color: rgba(20, 16, 10, 0.1);
+}
+.mavly-home .ui-prompt:focus-within .ui-prompt__card {
+  border-color: #b08d57;
+  box-shadow: 0 0 0 4px rgba(176, 141, 87, 0.14);
+}
+.mavly-home .ui-prompt textarea { color: #0b0b0c; }
+.mavly-home .ui-prompt textarea::placeholder { color: #8a8478; }
+.mavly-home .ui-menu { background: #ffffff; border-color: rgba(20, 16, 10, 0.1); }
+.mavly-home .ui-menu__item { color: #0b0b0c; }
+.mavly-home .ui-menu__item:hover,
+.mavly-home .ui-menu__item[data-highlighted] { background: #f7f0e1; }
+
+/* ---- Shared: Buttons ---- */
+.mavly-home .mavly-btn-primary,
+.mavly-home .mavly-btn-dark { background: #0b0b0c; color: #ffffff; }
+.mavly-home .mavly-btn-secondary {
+  background: #ffffff;
+  color: #0b0b0c;
+  border-color: rgba(20, 16, 10, 0.18);
+}
+.mavly-home .mavly-btn-secondary:hover:not(:disabled) { border-color: #0b0b0c; }
+
+/* ---- Shared: Badge (gold dot) ---- */
+.mavly-home .badge { background: #ffffff; border-color: rgba(20, 16, 10, 0.1); color: #0b0b0c; }
+.mavly-home .badge::before { background: #b08d57; }
+
+/* ---- Shared: Pricing highlight word + promo badge ---- */
+.mavly-home .hl { color: #b08d57; }
+.mavly-home .ui-badge-promo { background: #f7f0e1; color: #8c6b3a; }
+
+/* ---- Shared: Footer (Ink surface, Paper headings, gold hover) ---- */
+.mavly-home .footer {
+  background: #0b0b0c;
+  color: #e9d7b0;
+  border-top-color: rgba(233, 215, 176, 0.12);
+}
+/* The oversized wordmark is a light-on-dark image; keep it on the Ink ground. */
+.mavly-home .footer img { filter: none; }
+.mavly-home .footer [class*="text-[var(--ink)]"] { color: #ffffff; }
+.mavly-home .footer [class*="text-[var(--ink-3)]"] { color: rgba(233, 215, 176, 0.72); }
+.mavly-home .footer [class*="text-[var(--ink-2)]"] { color: #e9d7b0; }
+.mavly-home .footer a:hover { color: #b08d57; }
+.mavly-home .footer .mavly-btn-primary { background: #ffffff; color: #0b0b0c; }
+.mavly-home .footer .mavly-btn-secondary {
+  background: transparent;
+  color: #e9d7b0;
+  border-color: rgba(233, 215, 176, 0.24);
+}
+.mavly-home .footer .mavly-btn-secondary:hover:not(:disabled) { border-color: #b08d57; color: #ffffff; }
+
+/* ---- Shared: Domain search section glows retuned to gold ---- */
+.mavly-home .domain-glow--top {
+  background-image: radial-gradient(
+    in oklch 62% 100% at 50% 0%,
+    #f7f0e1 0%,
+    #e9d7b0 26%,
+    #b08d57 58%,
+    #0b0b0c 100%
+  );
+}
+.mavly-home .domain-glow--bottom {
+  background-image: radial-gradient(
+    in oklch 62% 100% at 50% 100%,
+    #f7f0e1 0%,
+    #e9d7b0 26%,
+    #b08d57 58%,
+    #0b0b0c 100%
+  );
+}

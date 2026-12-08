@@ -48,7 +48,7 @@ const STEPS = [
         <div className="flex items-center gap-1.5">
           <span className="h-3 w-3 rounded-full bg-black" />
           <span className="h-3 w-3 rounded-full bg-[var(--primary)]" />
-          <span className="h-3 w-3 rounded-full bg-[var(--brand-pink)]" />
+          <span className="h-3 w-3 rounded-full bg-[var(--accent)]" />
           <span className="ml-auto text-[10px] text-muted-foreground">Instant sync</span>
         </div>
       </div>

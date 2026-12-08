@@ -108,7 +108,10 @@ import {
   type RunFinishPatch,
   type RunRow,
 } from "./store";
-import { loadRunAttachmentContext } from "@/lib/mavly/attachments";
+import {
+  attachmentContextHasContent,
+  loadRunAttachmentContext,
+} from "@/lib/mavly/attachments";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   emitActivity,
@@ -1809,9 +1812,7 @@ async function execute(
             framework: engineFramework,
             prompt: input.prompt,
             mode,
-            hasAttachments:
-              attachmentContext.text.trim().length > 0 ||
-              attachmentContext.images.length > 0,
+            hasAttachments: attachmentContextHasContent(attachmentContext),
             hasDesignReference: typeof design.data === "string" && design.data.length > 0,
           },
           engineConfiguration,
