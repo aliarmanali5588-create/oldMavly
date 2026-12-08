@@ -108,8 +108,8 @@
   border-color: #b08d57;
   box-shadow: 0 0 0 4px rgba(176, 141, 87, 0.14);
 }
-.mavly-home .ui-prompt textarea { color: #0b0b0c; }
-.mavly-home .ui-prompt textarea::placeholder { color: #8a8478; }
+.mavly-home .ui-prompt textarea { color: #0b0b0c; text-align: left; }
+.mavly-home .ui-prompt textarea::placeholder { color: #8a8478; text-align: left; }
 .mavly-home .ui-menu { background: #ffffff; border-color: rgba(20, 16, 10, 0.1); }
 .mavly-home .ui-menu__item { color: #0b0b0c; }
 .mavly-home .ui-menu__item:hover,
@@ -139,8 +139,11 @@
   color: #e9d7b0;
   border-top-color: rgba(233, 215, 176, 0.12);
 }
-/* The oversized wordmark is a light-on-dark image; keep it on the Ink ground. */
-.mavly-home .footer img { filter: none; }
+/* The oversized wordmark is a light-on-dark image; force it WHITE with an
+   image-only filter so the surrounding footer colors are untouched. */
+.mavly-home .footer img {
+  filter: brightness(0) invert(1);
+}
 .mavly-home .footer [class*="text-[var(--ink)]"] { color: #ffffff; }
 .mavly-home .footer [class*="text-[var(--ink-3)]"] { color: rgba(233, 215, 176, 0.72); }
 .mavly-home .footer [class*="text-[var(--ink-2)]"] { color: #e9d7b0; }
@@ -152,6 +155,24 @@
   border-color: rgba(233, 215, 176, 0.24);
 }
 .mavly-home .footer .mavly-btn-secondary:hover:not(:disabled) { border-color: #b08d57; color: #ffffff; }
+
+/* ---- Shared: Navbar / menu button visibility (Home hero only) ---- */
+/* The Home hero navbar sits over the banner image. Keep every label legible
+   and stop secondary/ghost buttons from rendering as empty white capsules.
+   Scoped under .mavly-home, which only wraps the Home Page, so no other
+   route (all use variant="solid" via MarketingPageShell) is affected. */
+.mavly-home header .ui-btn--ghost {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.5);
+  color: #ffffff;
+}
+.mavly-home header .ui-btn--ghost:hover { background: rgba(255, 255, 255, 0.24); color: #ffffff; }
+.mavly-home header .ui-btn--primary,
+.mavly-home header .ui-btn--primary:hover { color: #0b0b0c; }
+.mavly-home header .ui-btn { white-space: nowrap; overflow: visible; }
+.mavly-home header .ui-btn > span,
+.mavly-home header .ui-btn a { position: relative; z-index: 1; }
+.mavly-home header .ui-btn img { display: inline-block; object-fit: contain; }
 
 /* ---- Shared: Domain search section glows retuned to gold ---- */
 .mavly-home .domain-glow--top {

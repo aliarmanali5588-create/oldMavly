@@ -292,11 +292,23 @@ export function HomeNavigation({ variant }: { variant?: "hero" | "solid" }) {
             >
               <Link href="/login" onClick={() => setOpenMenu(null)}>
                 <span>Get started</span>
-                <ArrowRight
-                  className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 ease-[var(--ease)] group-hover:translate-x-1"
-                  aria-hidden="true"
-                  strokeWidth={1.75}
-                />
+                {/* Home-only oblo8 arrow asset; other routes keep the inline icon. */}
+                {heroTopMode ? (
+                  <img
+                    src="/assets/icons/oblo8.svg"
+                    alt=""
+                    aria-hidden="true"
+                    width={16}
+                    height={16}
+                    className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 ease-[var(--ease)] group-hover:translate-x-1"
+                  />
+                ) : (
+                  <ArrowRight
+                    className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 ease-[var(--ease)] group-hover:translate-x-1"
+                    aria-hidden="true"
+                    strokeWidth={1.75}
+                  />
+                )}
               </Link>
             </Button>
 

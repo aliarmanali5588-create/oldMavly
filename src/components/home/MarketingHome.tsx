@@ -1,4 +1,5 @@
 import "@/styles/home-colors.css";
+import "@/styles/home-neomorphism.css";
 import { ScrollProgressIndicator } from "@/components/common/ScrollProgressIndicator";
 import { HomeNavigation } from "@/components/home/HomeNavigation";
 import { HeroSection } from "@/components/home/HeroSection";

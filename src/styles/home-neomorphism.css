@@ -1,0 +1,207 @@
+/* ==========================================================
+   MAVLY HOME — Premium Soft Neomorphism (scoped)
+   ------------------------------------------------------------
+   Layers subtle tactile depth on top of the Ivory & Champagne
+   Gold palette. COLORS are unchanged; this file adds surfaces,
+   shadows and interaction states only.
+
+   Every rule is scoped under `.mavly-home` (rendered by
+   MarketingHome), so no other route is affected and no global
+   token is modified.
+
+   System:
+     --neo-raised   soft outer shadow (cards, buttons, nav)
+     --neo-raised-lg deeper raised (hover elevation)
+     --neo-inset    pressed / recessed (inputs, active, selected)
+     --neo-flat     no shadow (sections, content)
+   ========================================================== */
+
+.mavly-home {
+  --neo-raised: 5px 5px 14px rgba(20, 16, 10, 0.06),
+    -5px -5px 14px rgba(255, 255, 255, 0.85);
+  --neo-raised-sm: 3px 3px 8px rgba(20, 16, 10, 0.05),
+    -3px -3px 8px rgba(255, 255, 255, 0.8);
+  --neo-raised-lg: 8px 8px 22px rgba(20, 16, 10, 0.09),
+    -8px -8px 22px rgba(255, 255, 255, 0.9);
+  --neo-inset: inset 3px 3px 7px rgba(20, 16, 10, 0.07),
+    inset -3px -3px 7px rgba(255, 255, 255, 0.85);
+  --neo-inset-sm: inset 2px 2px 4px rgba(20, 16, 10, 0.06),
+    inset -2px -2px 4px rgba(255, 255, 255, 0.8);
+  --neo-t: 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Keep every scoped transition in the 180–250ms band. */
+.mavly-home .ui-btn,
+.mavly-home .mavly-btn-primary,
+.mavly-home .mavly-btn-secondary,
+.mavly-home .mavly-btn-dark,
+.mavly-home .ui-card,
+.mavly-home .ui-seg,
+.mavly-home .ui-seg button,
+.mavly-home .footer a {
+  transition: box-shadow var(--neo-t), transform var(--neo-t),
+    background-color var(--neo-t), border-color var(--neo-t),
+    color var(--neo-t);
+}
+
+/* ── A. Soft raised: buttons ─────────────────────────────── */
+.mavly-home .ui-btn {
+  background: #ffffff;
+  border-color: rgba(20, 16, 10, 0.08);
+  box-shadow: var(--neo-raised-sm);
+}
+.mavly-home .ui-btn:hover { box-shadow: var(--neo-raised); transform: translateY(-1px); }
+
+/* Primary / dark buttons: Ink raised surface, Paper text */
+.mavly-home .ui-btn--primary,
+.mavly-home .mavly-btn-primary,
+.mavly-home .mavly-btn-dark {
+  background: #0b0b0c;
+  border-color: #0b0b0c;
+  color: #ffffff;
+  box-shadow: 4px 4px 12px rgba(20, 16, 10, 0.18),
+    -4px -4px 12px rgba(255, 255, 255, 0.7);
+}
+.mavly-home .ui-btn--primary:hover,
+.mavly-home .mavly-btn-primary:hover:not(:disabled),
+.mavly-home .mavly-btn-dark:hover:not(:disabled) {
+  box-shadow: 6px 6px 16px rgba(20, 16, 10, 0.22),
+    -6px -6px 16px rgba(255, 255, 255, 0.75);
+  transform: translateY(-1px);
+  filter: none;
+}
+
+/* Secondary: Paper raised */
+.mavly-home .mavly-btn-secondary {
+  background: #ffffff;
+  color: #0b0b0c;
+  border-color: rgba(20, 16, 10, 0.1);
+  box-shadow: var(--neo-raised-sm);
+}
+.mavly-home .mavly-btn-secondary:hover:not(:disabled) {
+  box-shadow: var(--neo-raised);
+  border-color: rgba(20, 16, 10, 0.18);
+}
+
+/* ── B. Soft pressed / inset: active + focus ─────────────── */
+.mavly-home .ui-btn:active,
+.mavly-home .mavly-btn-primary:active:not(:disabled),
+.mavly-home .mavly-btn-secondary:active:not(:disabled),
+.mavly-home .mavly-btn-dark:active:not(:disabled) {
+  box-shadow: var(--neo-inset-sm);
+  transform: translateY(0) scale(0.995);
+}
+.mavly-home .ui-btn:focus-visible {
+  outline: 2px solid #b08d57;
+  outline-offset: 2px;
+  box-shadow: var(--neo-inset-sm);
+}
+
+/* ── Hero prompt input: recessed, left aligned ───────────── */
+.mavly-home .ui-prompt {
+  background: #f4f1ea;            /* flat linen shell, no glass */
+  border-color: rgba(20, 16, 10, 0.08);
+  box-shadow: var(--neo-inset);
+  backdrop-filter: none;
+}
+.mavly-home .ui-prompt__card {
+  background: #ffffff;
+  border-color: rgba(20, 16, 10, 0.08);
+  box-shadow: var(--neo-raised-sm);
+}
+.mavly-home .ui-prompt:focus-within .ui-prompt__card {
+  border-color: #b08d57;
+  box-shadow: var(--neo-raised-sm), 0 0 0 3px rgba(176, 141, 87, 0.14);
+}
+.mavly-home .ui-prompt textarea,
+.mavly-home .ui-prompt textarea::placeholder { text-align: left; }
+
+/* ── Cards: restrained raised depth ──────────────────────── */
+.mavly-home .ui-card {
+  background: #ffffff;
+  border-color: rgba(20, 16, 10, 0.08);
+  box-shadow: var(--neo-raised);
+}
+.mavly-home .ui-card--link:hover {
+  box-shadow: var(--neo-raised-lg);
+  transform: translateY(-2px);
+}
+/* Home feature / template / pricing / step cards (inline Tailwind) */
+.mavly-home [class*="rounded-2xl"][class*="border"],
+.mavly-home [class*="rounded-[24px]"] {
+  transition: box-shadow var(--neo-t), transform var(--neo-t),
+    border-color var(--neo-t);
+}
+.mavly-home [class*="rounded-2xl"][class*="shadow-xs"],
+.mavly-home [class*="rounded-[24px]"]:not([class*="bg-black"]):not([class*="bg-[var(--ink)"]) {
+  box-shadow: var(--neo-raised-sm);
+}
+.mavly-home [class*="rounded-2xl"][class*="hover:shadow-md"]:hover,
+.mavly-home [class*="rounded-[24px]"]:hover {
+  box-shadow: var(--neo-raised);
+}
+
+/* ── Chips (3D mode) + segmented (inset when selected) ───── */
+.mavly-home .ui-btn[aria-pressed="true"] {
+  background: #f7f0e1;
+  border-color: rgba(176, 141, 87, 0.35);
+  color: #0b0b0c;
+  box-shadow: var(--neo-inset-sm);
+}
+.mavly-home .ui-seg {
+  background: #f4f1ea;
+  border-color: rgba(20, 16, 10, 0.08);
+  box-shadow: var(--neo-inset-sm);
+}
+.mavly-home .ui-seg .ui-seg__thumb {
+  background: #ffffff;
+  border-color: rgba(20, 16, 10, 0.1);
+  box-shadow: var(--neo-raised-sm);
+}
+
+/* ── Navigation: solid scrolled surface, raised inner ────── */
+.mavly-home header[class*="backdrop-blur"] {
+  background: rgba(251, 250, 247, 0.9);
+  border-bottom-color: rgba(20, 16, 10, 0.08);
+}
+.mavly-home header nav a:hover,
+.mavly-home header nav button:hover {
+  box-shadow: var(--neo-raised-sm);
+}
+/* Keep hero (transparent) nav labels legible over the banner */
+.mavly-home header .ui-btn { overflow: visible; }
+.mavly-home header .ui-btn > span,
+.mavly-home header .ui-btn a { position: relative; z-index: 1; }
+
+/* ── FAQ accordion: raised card, inset open icon ─────────── */
+.mavly-home [class*="rounded-2xl"][class*="bg-white"] { box-shadow: var(--neo-raised-sm); }
+.mavly-home [data-state="open"] > span[aria-hidden="true"],
+.mavly-home button[aria-expanded="true"] > span[aria-hidden="true"] {
+  box-shadow: var(--neo-inset-sm);
+}
+
+/* ── Footer: flat Ink, raised light button ───────────────── */
+.mavly-home .footer { box-shadow: none; }
+.mavly-home .footer .mavly-btn-primary {
+  background: #ffffff;
+  color: #0b0b0c;
+  border-color: #ffffff;
+  box-shadow: var(--neo-raised-sm);
+}
+.mavly-home .footer a { transition: color var(--neo-t); }
+
+/* ── Flat sections: no stray shadows ─────────────────────── */
+.mavly-home main > section { box-shadow: none; }
+
+/* ── Reduced motion ──────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .mavly-home .ui-btn,
+  .mavly-home .mavly-btn-primary,
+  .mavly-home .mavly-btn-secondary,
+  .mavly-home .ui-card,
+  .mavly-home .ui-btn[aria-pressed="true"],
+  .mavly-home [class*="rounded-2xl"],
+  .mavly-home [class*="rounded-[24px]"] {
+    transition: none;
+  }
+}
